@@ -24,7 +24,7 @@ import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/step
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
 import {
-  appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installMainWatch, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
+  appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, readMainState, readPageState, READING_LIMIT_MS, settleStall, SETTLE_LIMIT_MS, type Reading, type StallCalls, type StallReadings,
 } from './launch-stall'
 
@@ -229,7 +229,7 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
     // Electron's before-input-event gave it since the press (the watch installed at load). The page: its visibility, document.hasFocus(), the
     // keys its window listeners saw since the press, its long tasks of the last 10 s. Then its frames for a second. A window not focused is
     // no candidate on its own: every e2e window is shown inactive and off every display (src/main/index.ts, E2E_HEADLESS).
-    main: (pressedAt) => app.evaluate(readMainState, { pressedAt, slackMs: KEY_SLACK_MS }),
+    main: () => app.evaluate(readMainState),
     renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),
     frames: () => page.evaluate(countFrames, FRAME_WINDOW_MS),
     processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
@@ -295,13 +295,10 @@ export async function launchIsolatedApp(opts?: {
     reach('loaded')
     // Diagnostics only (2.1.3-beta.38, lane SD38; launch-stall.ts): from load,
     // the page keeps the keys its window sees, its visibility changes and its
-    // long tasks, and main the keys Electron's before-input-event gives it, so
-    // a press that is not answered says where the key stopped. Each install
-    // is bounded and its outcome dropped: a start that finishes is the same.
-    await Promise.all([
-      bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS),
-      bounded(() => app!.evaluate(installMainWatch), READING_LIMIT_MS),
-    ])
+    // long tasks, so a press that is not answered says whether its key ever
+    // reached the page. Bounded, its outcome dropped: a start that finishes
+    // is the same.
+    await bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)
     // Deterministic readiness: the sidebar's Saved TAB (which carries the
     // data-tour="new-config" tour anchor since the two-mode panel) renders once
     // the shell has hydrated and setup is complete (env hook → isSetupComplete).

@@ -32,10 +32,9 @@
  *
  * 2.1.3-beta.38, lane SD38: the stall kept coming back on Windows runners with
  * main and the renderer both answering, so the readings now say where the key
- * stopped and what each hypothesis needs: whether main saw the key (Electron's
- * before-input-event, a watch installed at load: installMainWatch) and whether
- * the page did (a keydown and keyup listener on the window, capture and bubble
- * phase: installPageWatch), the page's long tasks over the last 10 s (a
+ * stopped and what each hypothesis needs: whether the page saw the key (a
+ * keydown and keyup listener on the window, capture and bubble phase, a watch
+ * installed at load: installPageWatch), the page's long tasks over the last 10 s (a
  * long-task observer from load), its visibility, document.hasFocus() and its
  * frames (requestAnimationFrame counted for a second), the window's bounds,
  * and when the press itself finally answered: raced on beside the readings
@@ -73,16 +72,14 @@ export type Reading<T> =
   | { outcome: 'threw'; ms: number; error: string }
   | { outcome: 'no answer'; ms: number }
 
-/** A key event as main (Electron's before-input-event) or the page (a keydown or keyup listener on the window) saw it. `key`: a named key
- *  (`Escape`) by its name, any printable key as `char`, its text never kept. `at`: when it was seen (epoch ms). The page's carry the listener's
- *  phase, and a bubble-phase one whether a handler prevented it. */
+/** A key event as the page (a keydown or keyup listener on the window) saw it. `key`: a named key (`Escape`) by its name, any printable key
+ *  as `char`, its text never kept. `at`: when it was seen (epoch ms). `phase`: the listener's, and a bubble-phase one whether a handler
+ *  prevented it. */
 export interface KeySeen { type: string; key: string; at: number; phase?: 'capture' | 'bubble'; prevented?: boolean }
 /** A long task the page's observer saw: its start (epoch ms) and its length. */
 export interface LongTask { start: number; ms: number }
 /** What installPageWatch keeps in the page, from load. */
 export interface PageWatch { installedAt: number; keys: KeySeen[]; longTasks: LongTask[]; longTaskObserver: boolean; visibility: Array<{ state: string; at: number }> }
-/** What installMainWatch keeps in main, from load. */
-export interface MainWatch { installedAt: number; keys: KeySeen[]; hooked: number }
 
 /** What the main-process functions use of Electron's module (app.evaluate gives it as the first argument). */
 export interface MainElectron {
@@ -93,7 +90,7 @@ export interface MainElectron {
       isMinimized(): boolean
       isFocused(): boolean
       getBounds(): { x: number; y: number; width: number; height: number }
-      webContents: { isLoading(): boolean; isCrashed(): boolean; on(event: 'before-input-event', listener: (event: unknown, input: { type: string; key: string }) => void): unknown }
+      webContents: { isLoading(): boolean; isCrashed(): boolean }
     }>
   }
   webContents: { getAllWebContents(): Array<{ getType(): string }> }
@@ -257,38 +254,30 @@ export function pageWords(value: unknown): string {
   return parts.join(', ')
 }
 
-/** The keys a watch saw, as `keyDown +2 ms, keyUp +4 ms` from the press; for the page, its capture-phase events, each followed by `(did not
+/** The keys the page's watch saw, as `keydown +3 ms, keyup +5 ms` from the press: its capture-phase events, each followed by `(did not
  *  bubble)` when the window's bubble-phase listener never saw it after (stopped, or held in a handler) or `(prevented)` when a handler
  *  prevented it. null for no list. */
-function keysSaid(keys: unknown, pressedAt: number, page: boolean): string | null {
+function keysSaid(keys: unknown, pressedAt: number): string | null {
   if (!Array.isArray(keys)) return null
   const seen = keys.filter((k): k is KeySeen => typeof k === 'object' && k !== null && typeof (k as KeySeen).type === 'string' && typeof (k as KeySeen).at === 'number')
-  const named = page ? seen.filter((k) => k.phase === 'capture') : seen
+  const named = seen.filter((k) => k.phase === 'capture')
   if (named.length === 0) return 'none'
   return named.map((k) => {
-    let after = ''
-    if (page) {
-      const bubbled = seen.find((b) => b.phase === 'bubble' && b.type === k.type && b.at >= k.at)
-      after = !bubbled ? ' (did not bubble)' : bubbled.prevented === true ? ' (prevented)' : ''
-    }
+    const bubbled = seen.find((b) => b.phase === 'bubble' && b.type === k.type && b.at >= k.at)
+    const after = !bubbled ? ' (did not bubble)' : bubbled.prevented === true ? ' (prevented)' : ''
     return `${k.type} +${k.at - pressedAt} ms${after}`
   }).join(', ')
 }
 
-/** Where the key stopped, in words (SD38): `keys: main keyDown +2 ms | page none`. Main's are the keys Electron's before-input-event gave it
- *  (main has the key from the DevTools input path, before it is sent to the page); the page's, its window listeners'. `no watch` when the
- *  answer has no watch (not installed, or the page reloaded since); '' when neither answer has the shape. Main saw it and the page did not:
- *  held between the browser and the page. Neither: held before the browser handed it on. Both, with no answer: the acknowledgement was held. */
-export function keyWords(main: unknown, page: unknown, pressedAt: number): string {
-  const parts: string[] = []
-  const m = main as { keys?: unknown } | null | undefined
-  if (m && typeof m === 'object' && 'keys' in m) parts.push(`main ${keysSaid(m.keys, pressedAt, false) ?? 'no watch'}`)
-  const p = page as { watch?: unknown; visibility?: unknown } | null | undefined
-  if (p && typeof p === 'object' && 'watch' in p) {
-    const w = p.watch as { keys?: unknown } | null | undefined
-    parts.push(`page ${w && typeof w === 'object' ? (keysSaid(w.keys, pressedAt, true) ?? 'no watch') : 'no watch'}`)
-  }
-  return parts.length > 0 ? `keys: ${parts.join(' | ')}` : ''
+/** Where the key stopped, in words (SD38): `keys: page none`, or the page's keys as keysSaid says them. `no watch` when the answer has no
+ *  watch (not installed, or the page reloaded since); '' for an answer of another shape. Main is no witness: Electron's before-input-event
+ *  never fires for Playwright's keys (it sends them through DevTools, past it; 0 of 479 healthy starts of the SD38 stress run saw one), so
+ *  only the page can say whether the key arrived. */
+export function keyWords(page: unknown, pressedAt: number): string {
+  const p = page as { watch?: unknown } | null | undefined
+  if (!p || typeof p !== 'object' || !('watch' in p)) return ''
+  const w = p.watch as { keys?: unknown } | null | undefined
+  return `keys: page ${w && typeof w === 'object' ? (keysSaid(w.keys, pressedAt) ?? 'no watch') : 'no watch'}`
 }
 
 /** What the page was doing (SD38): its long tasks over the last LONG_TASK_WINDOW_MS (`long tasks: none in the last 10000 ms`, `long tasks: 2 in
@@ -334,7 +323,7 @@ export function stallSummary(r: StallReadings): string {
   const parts = [
     said('main', r.main, main !== undefined ? windowWords(main) : ''),
     said('renderer', r.renderer, page !== undefined ? pageWords(page) : ''),
-    keyWords(main, page, pressedAt),
+    keyWords(page, pressedAt),
     pageWatchWords(page),
     framesSaid(r.frames),
     pressSaid(r.pressLate),
@@ -485,36 +474,14 @@ export function countFrames(windowMs: number): Promise<{ frames: number; ms: num
   })
 }
 
-/** In main, at load (SD38): keeps every key Electron's before-input-event gives each window's contents (the key from the DevTools input path,
- *  before it is sent to the page), in `globalThis.__cccStallWatch`. A named key by its name, any printable key as `char`. Records only: it never
- *  prevents a key. Once per process: `already` the second time. */
-export function installMainWatch(electron: MainElectron): string {
-  const g = globalThis as unknown as { __cccStallWatch?: MainWatch }
-  if (g.__cccStallWatch) return 'already'
-  const watch: MainWatch = { installedAt: Date.now(), keys: [], hooked: 0 }
-  g.__cccStallWatch = watch
-  for (const win of electron.BrowserWindow.getAllWindows()) {
-    win.webContents.on('before-input-event', (_event, input) => {
-      const key = String(input.key)
-      watch.keys.push({ type: String(input.type), key: /^[A-Z][A-Za-z0-9]+$/.test(key) ? key : 'char', at: Date.now() })
-      if (watch.keys.length > 60) watch.keys.splice(0, watch.keys.length - 60)
-    })
-    watch.hooked++
-  }
-  return `hooked ${watch.hooked}`
-}
-
 /** In main, at a stall (SD38): each window's visible, minimized, focused, bounds, and whether its page is loading or crashed; every web
- *  contents by its type; the keys main saw since the press (null with no watch); and the disable-features switch (whether Playwright's list,
- *  and an experiment's feature, reached the process). */
-export function readMainState(electron: MainElectron, arg: { pressedAt: number; slackMs: number }): { windows: unknown[]; contents: string[]; keys: KeySeen[] | null; disableFeatures: string } {
-  const watch = (globalThis as unknown as { __cccStallWatch?: MainWatch }).__cccStallWatch
+ *  contents by its type; and the disable-features switch (whether Playwright's list, and an experiment's feature, reached the process). */
+export function readMainState(electron: MainElectron): { windows: unknown[]; contents: string[]; disableFeatures: string } {
   return {
     windows: electron.BrowserWindow.getAllWindows().map((w) => ({
       visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused(), bounds: w.getBounds(), loading: w.webContents.isLoading(), crashed: w.webContents.isCrashed(),
     })),
     contents: electron.webContents.getAllWebContents().map((c) => c.getType()),
-    keys: watch ? watch.keys.filter((k) => k.at >= arg.pressedAt - arg.slackMs) : null,
     disableFeatures: electron.app.commandLine.getSwitchValue('disable-features'),
   }
 }

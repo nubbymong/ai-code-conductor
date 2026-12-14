@@ -125,7 +125,7 @@ function startChurn(): Churn {
   return { ticks: () => ticks, errors: () => errors.slice(), stop: () => { try { child.kill() } catch { /* already gone */ } } }
 }
 
-/** A healthy start's readings once it is ready: main's windows and every key it saw since load, the page's state and keys and long tasks, its frames. */
+/** A healthy start's readings once it is ready: main's windows and switch, the page's state, keys since load and long tasks, its frames. */
 interface Baseline { main: Reading<unknown>; page: Reading<unknown>; frames: Reading<unknown> }
 
 interface StartRecord {
@@ -160,7 +160,7 @@ async function oneStart(n: number, arm: Arm, moduleFile: string): Promise<StartR
     const app = ctx.app
     const page = ctx.page
     const [main, pageState, frames] = await Promise.all([
-      bounded(() => app.evaluate(readMainState, { pressedAt: 0, slackMs: 0 }), READING_LIMIT_MS),
+      bounded(() => app.evaluate(readMainState), READING_LIMIT_MS),
       bounded(() => page.evaluate(readPageState, { pressedAt: 0, windowMs: LONG_TASK_WINDOW_MS, slackMs: 0 }), READING_LIMIT_MS),
       bounded(() => page.evaluate(countFrames, FRAME_WINDOW_MS), READING_LIMIT_MS),
     ])
@@ -183,7 +183,7 @@ interface ArmFacts {
   starts: number; answered: number; stalls: number; failed: number
   pressMs: { p50: number | null; p95: number | null; max: number | null }
   frames: { min: number | null; median: number | null }
-  pageNotVisible: number; hasFocusFalse: number; mainSawKeys: number; pageSawKeys: number; baselines: number
+  pageNotVisible: number; hasFocusFalse: number; pageSawKeys: number; baselines: number
   switchOn: number; switchOff: number; playwrightListKept: number; longTaskStarts: number
 }
 
@@ -204,7 +204,6 @@ function factsOf(records: StartRecord[], arm: Arm): ArmFacts {
     frames: { min: frames.length ? frames[0] : null, median: pct(frames, 0.5) },
     pageNotVisible: pages.filter((v) => v.visibility !== 'visible').length,
     hasFocusFalse: pages.filter((v) => v.hasFocus === false).length,
-    mainSawKeys: healthy.filter((r) => ((valueOf(r.baseline?.main)?.keys as KeySeen[] | null | undefined) ?? []).length > 0).length,
     pageSawKeys: pages.filter((v) => (((v.watch as { keys?: KeySeen[] } | null)?.keys) ?? []).length > 0).length,
     baselines: pages.length,
     switchOn: mains.filter((v) => features(v).includes(FEATURE)).length,
@@ -218,12 +217,12 @@ function summaryOf(records: StartRecord[], churn: Churn | null): string {
   const lines = [
     `### Escape stall stress (${process.platform} ${process.arch}, ${DESKTOP} desktop, ${PER_ARM} starts per arm)`,
     '',
-    '| arm | starts | answered | stalls | failed otherwise | press ms p50 / p95 / max | frames in 1 s min / median | page not visible | hasFocus false | main saw keys | page saw keys | feature off in main | Playwright list kept |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| arm | starts | answered | stalls | failed otherwise | press ms p50 / p95 / max | frames in 1 s min / median | page not visible | hasFocus false | page saw keys | feature off in main | Playwright list kept |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ]
   for (const arm of ARMS) {
     const f = factsOf(records, arm)
-    lines.push(`| ${arm} | ${f.starts} | ${f.answered} | ${f.stalls} | ${f.failed} | ${f.pressMs.p50} / ${f.pressMs.p95} / ${f.pressMs.max} | ${f.frames.min} / ${f.frames.median} | ${f.pageNotVisible} of ${f.baselines} | ${f.hasFocusFalse} of ${f.baselines} | ${f.mainSawKeys} of ${f.answered} | ${f.pageSawKeys} of ${f.baselines} | ${f.switchOn} of ${f.switchOn + f.switchOff} | ${f.playwrightListKept} of ${f.switchOn + f.switchOff} |`)
+    lines.push(`| ${arm} | ${f.starts} | ${f.answered} | ${f.stalls} | ${f.failed} | ${f.pressMs.p50} / ${f.pressMs.p95} / ${f.pressMs.max} | ${f.frames.min} / ${f.frames.median} | ${f.pageNotVisible} of ${f.baselines} | ${f.hasFocusFalse} of ${f.baselines} | ${f.pageSawKeys} of ${f.baselines} | ${f.switchOn} of ${f.switchOn + f.switchOff} | ${f.playwrightListKept} of ${f.switchOn + f.switchOff} |`)
   }
   lines.push('')
   if (churn) lines.push(`Busy desktop: ${churn.ticks()} ticks of the window and tray program${churn.errors().length ? `; its lines: ${churn.errors().join(' / ')}` : ''}.`, '')

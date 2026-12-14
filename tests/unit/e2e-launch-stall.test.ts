@@ -11,25 +11,27 @@
  * itself hang.
  *
  * Writes no file and starts no process: every call is a stand-in, the clock
- * is vitest's, and the one file read is the helper's own source.
+ * is vitest's, and the files read are the helpers' own sources.
  *
  * 2.1.3-beta.38, lane SD38: the readings that decide each hypothesis for the
- * Windows stall are pinned here too (where the key stopped: main's
- * before-input-event and the page's keydown listener; the page's long tasks,
- * frames, visibility and focus; the window's bounds; when the press finally
- * answered), with the page and main watches run against stand-in globals.
+ * Windows stall are pinned here too (where the key stopped: the page's
+ * keydown listener; the page's long tasks, frames, visibility and focus; the
+ * window's bounds; when the press finally answered), with the page's watch
+ * and main's read run against stand-in globals.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   FRAME_WINDOW_MS, KEY_SLACK_MS, LONG_TASK_WINDOW_MS, LaunchStallError, PRESS_ANSWER_MS, READING_LIMIT_MS, SETTLE_LIMIT_MS, STALL_STEP,
-  appProcessRows, bounded, countFrames, installMainWatch, installPageWatch, keyWords, logTail, pageWatchWords, pageWords, parsePosixRows,
+  appProcessRows, bounded, countFrames, installPageWatch, keyWords, logTail, pageWatchWords, pageWords, parsePosixRows,
   parseWindowsRows, pressOrRead, processKind, processTree, readMainState, readPageState, settleStall, stallSummary, windowWords,
   type AppProcess, type KeySeen, type MainElectron, type StallCalls, type StallReadings,
 } from '../e2e/helpers/launch-stall'
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
+/** launch-stall.ts as text, for what it must not hold. */
+const STALL_MODULE = readFileSync(resolve(__dirname, '../e2e/helpers/launch-stall.ts'), 'utf8')
 
 const PROCESSES: AppProcess[] = [
   { pid: 100, ppid: 1, kind: 'main', state: 'responding', args: 'electron.exe <repo>/out/main/index.js' },
@@ -294,11 +296,11 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
 
   it('SD38: says where the key stopped, what the page did in the last 10 s, its frames and when the press answered, in that order, on one line', () => {
     const p = Date.parse('2026-12-13T01:23:01.000Z')
-    const main = { windows: [{ visible: true, minimized: false, focused: false, bounds: { x: -10000, y: -10000, width: 1280, height: 800 } }], keys: [{ type: 'keyDown', key: 'Escape', at: p + 2 }] }
+    const main = { windows: [{ visible: true, minimized: false, focused: false, bounds: { x: -10000, y: -10000, width: 1280, height: 800 } }] }
     const page = { visibility: 'visible', hasFocus: true, dialogs: 0, watch: { installedAt: p - 3000, keys: [], longTaskObserver: true, longTasks: [], visibility: [] } }
     const line = stallSummary(readingsOf(main, page))
     expect(line).toBe('main answered in 3 ms (1 window: visible, not focused, at -10000,-10000 1280x800); renderer answered in 2 ms (page visible, hasFocus true); '
-      + 'keys: main keyDown +2 ms | page none; long tasks: none in the last 10000 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; '
+      + 'keys: page none; long tasks: none in the last 10000 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; '
       + '3 processes: main responding, renderer, gpu-process; no app log')
     expect(line).not.toMatch(/[\r\n]/)
   })
@@ -309,25 +311,22 @@ describe('SD38: keyWords and pageWatchWords, where the key stopped and what the 
   const k = (type: string, at: number, extra: Partial<KeySeen> = {}): KeySeen => ({ type, key: 'Escape', at: p + at, ...extra })
   const watchOf = (keys: KeySeen[], extra: Record<string, unknown> = {}) => ({ watch: { installedAt: p - 3000, keys, longTaskObserver: true, longTasks: [], visibility: [], ...extra } })
 
-  it('names each key main and the page saw, with its time from the press, page events by their capture listener', () => {
-    const main = { keys: [k('keyDown', 2), k('keyUp', 4)] }
+  it('names each key the page saw, with its time from the press, by its capture listener', () => {
     const page = watchOf([k('keydown', 3, { phase: 'capture' }), k('keydown', 3, { phase: 'bubble', prevented: false }), k('keyup', 5, { phase: 'capture' }), k('keyup', 5, { phase: 'bubble', prevented: false })])
-    expect(keyWords(main, page, p)).toBe('keys: main keyDown +2 ms, keyUp +4 ms | page keydown +3 ms, keyup +5 ms')
+    expect(keyWords(page, p)).toBe('keys: page keydown +3 ms, keyup +5 ms')
   })
 
-  it('says none for a watch that saw no key, and no watch for one that was not there (not installed, or the page reloaded)', () => {
-    expect(keyWords({ keys: [k('keyDown', 2)] }, watchOf([]), p)).toBe('keys: main keyDown +2 ms | page none')
-    expect(keyWords({ keys: [] }, watchOf([]), p)).toBe('keys: main none | page none')
-    expect(keyWords({ windows: [], keys: null }, { visibility: 'visible', watch: null }, p)).toBe('keys: main no watch | page no watch')
-    // Main or the page not read (no answer, or an answer of the old shape): only the other is said; neither, nothing.
-    expect(keyWords(undefined, watchOf([k('keydown', 1, { phase: 'capture' }), k('keydown', 1, { phase: 'bubble' })]), p)).toBe('keys: page keydown +1 ms')
-    expect(keyWords(1, 1, p)).toBe('')
+  it('says none for a watch that saw no key, no watch for one that was not there (not installed, or the page reloaded), and nothing for an answer of another shape', () => {
+    expect(keyWords(watchOf([]), p)).toBe('keys: page none')
+    expect(keyWords({ visibility: 'visible', watch: null }, p)).toBe('keys: page no watch')
+    expect(keyWords(1, p)).toBe('')
+    expect(keyWords(undefined, p)).toBe('')
   })
 
   it('says a keydown that never reached the window\'s bubble listener (stopped or held in a handler), and one a handler prevented', () => {
-    expect(keyWords({ keys: [k('keyDown', 2)] }, watchOf([k('keydown', 3, { phase: 'capture' })]), p)).toBe('keys: main keyDown +2 ms | page keydown +3 ms (did not bubble)')
-    expect(keyWords({ keys: [k('keyDown', 2)] }, watchOf([k('keydown', 3, { phase: 'capture' }), k('keydown', 9, { phase: 'bubble', prevented: true })]), p))
-      .toBe('keys: main keyDown +2 ms | page keydown +3 ms (prevented)')
+    expect(keyWords(watchOf([k('keydown', 3, { phase: 'capture' })]), p)).toBe('keys: page keydown +3 ms (did not bubble)')
+    expect(keyWords(watchOf([k('keydown', 3, { phase: 'capture' }), k('keydown', 9, { phase: 'bubble', prevented: true })]), p))
+      .toBe('keys: page keydown +3 ms (prevented)')
   })
 
   it('words the long tasks of the last 10 s, whether they could be observed, and the visibility changes since load', () => {
@@ -425,7 +424,7 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
   }, 10_000)
 })
 
-describe('SD38: the page and main watches (run in the page and in main; here against stand-in globals)', () => {
+describe('SD38: the page\'s watch and main\'s read (run in the page and in main; here against stand-in globals)', () => {
   type Listener = { target: string; type: string; capture: boolean; fn: (e: Record<string, unknown>) => void }
   let listeners: Listener[]
   let observed: unknown
@@ -532,32 +531,25 @@ describe('SD38: the page and main watches (run in the page and in main; here aga
     await expect(none).resolves.toEqual({ frames: 0, ms: 1000 })
   })
 
-  it('installMainWatch hooks before-input-event on every window once and keeps each key (named, or `char`); readMainState reads the windows, their bounds, the contents, the keys since the press and the disable-features switch', () => {
-    const hooks: Array<(e: unknown, input: { type: string; key: string }) => void> = []
+  it('readMainState reads the windows, their bounds, whether each page is loading or crashed, the contents and the disable-features switch; main keeps no key watch', () => {
+    // Main is no witness of the press: Electron's before-input-event never fired for Playwright's keys in 479 healthy starts of the SD38 stress
+    // run (Playwright sends them through DevTools, past it), so a main-process key watch would only ever say none.
     const win = (bounds: { x: number; y: number; width: number; height: number }) => ({
       isVisible: () => true, isMinimized: () => false, isFocused: () => false, getBounds: () => bounds,
-      webContents: { isLoading: () => false, isCrashed: () => false, on: (event: string, fn: (e: unknown, input: { type: string; key: string }) => void) => { if (event === 'before-input-event') hooks.push(fn); return undefined } },
+      webContents: { isLoading: () => false, isCrashed: () => false },
     })
     const electron: MainElectron = {
       app: { commandLine: { getSwitchValue: (name: string) => (name === 'disable-features' ? 'PaintHolding,Translate' : '') } },
       BrowserWindow: { getAllWindows: () => [win({ x: -10000, y: -10000, width: 1280, height: 800 })] },
       webContents: { getAllWebContents: () => [{ getType: () => 'window' }] },
     }
-    expect(installMainWatch(electron)).toBe('hooked 1')
-    expect(installMainWatch(electron)).toBe('already')
-    expect(hooks).toHaveLength(1)
-    const t = Date.now()
-    hooks[0]({}, { type: 'keyDown', key: 'Escape' })
-    hooks[0]({}, { type: 'keyDown', key: 's' })
-    expect(readMainState(electron, { pressedAt: t, slackMs: KEY_SLACK_MS })).toEqual({
+    expect(readMainState(electron)).toEqual({
       windows: [{ visible: true, minimized: false, focused: false, bounds: { x: -10000, y: -10000, width: 1280, height: 800 }, loading: false, crashed: false }],
       contents: ['window'],
-      keys: [{ type: 'keyDown', key: 'Escape', at: t }, { type: 'keyDown', key: 'char', at: t }],
       disableFeatures: 'PaintHolding,Translate',
     })
-    expect(readMainState(electron, { pressedAt: t + 1000, slackMs: KEY_SLACK_MS }).keys).toEqual([])
-    delete (globalThis as { __cccStallWatch?: unknown }).__cccStallWatch
-    expect(readMainState(electron, { pressedAt: t, slackMs: KEY_SLACK_MS }).keys).toBeNull()
+    expect(STALL_MODULE).not.toMatch(/\.on\(\s*'before-input-event'/)
+    expect(STALL_MODULE).not.toContain('installMainWatch')
   })
 })
 
@@ -685,9 +677,9 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
 
   it('gives it the press, main\'s and the renderer\'s answer with their state, the app\'s processes and log, the scrub, and the probe\'s step', () => {
     expect(helper).toContain("press: () => page.keyboard.press('Escape'),")
-    // Main's window state (readMainState: visible, minimized, focused, bounds, the keys main saw) and the page's (readPageState: visibility,
-    // hasFocus, the keys it saw, its long tasks), each given the press's start: not a bare 1.
-    expect(helper).toContain('main: (pressedAt) => app.evaluate(readMainState, { pressedAt, slackMs: KEY_SLACK_MS }),')
+    // Main's window state (readMainState: visible, minimized, focused, bounds, the disable-features switch) and the page's (readPageState:
+    // visibility, hasFocus, the keys it saw since the press, its long tasks): not a bare 1.
+    expect(helper).toContain('main: () => app.evaluate(readMainState),')
     expect(helper).toContain('renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),')
     expect(helper).toContain('frames: () => page.evaluate(countFrames, FRAME_WINDOW_MS),')
     expect(helper).not.toContain('app.evaluate(() => 1)')
@@ -698,14 +690,14 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
     expect(helper).toContain('step: reach,')
   })
 
-  it('SD38: installs the page\'s and main\'s watches at load (after the page loaded, before the shell is waited for), each bounded, so a start that finishes is the same', () => {
+  it('SD38: installs the page\'s watch at load (after the page loaded, before the shell is waited for), bounded, so a start that finishes is the same; nothing is installed in main', () => {
     const loaded = fn.indexOf("reach('loaded')")
     const shell = fn.indexOf("page.waitForSelector('[data-tour=\"new-config\"]'")
-    for (const call of ['bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)', 'bounded(() => app!.evaluate(installMainWatch), READING_LIMIT_MS)']) {
-      expect(fn.indexOf(call), call).toBeGreaterThan(loaded)
-      expect(fn.indexOf(call), call).toBeLessThan(shell)
-    }
+    const call = 'await bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)'
+    expect(fn.indexOf(call), call).toBeGreaterThan(loaded)
+    expect(fn.indexOf(call), call).toBeLessThan(shell)
     expect(loaded).toBeGreaterThan(0)
+    expect(helper).not.toContain('installMainWatch')
   })
 
   it('SD38: after the close of a stalled start, keeps when its press finally settled, before the error is rethrown; each press\'s time goes to the probe', () => {
