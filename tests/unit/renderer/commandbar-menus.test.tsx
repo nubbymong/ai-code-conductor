@@ -744,6 +744,19 @@ describe('the Add caret: the add menu', () => {
     expect(byTestId('add-review')?.textContent).toBe('Review 2 commands…')
   })
 
+  it('the caret says it opens a menu and whether it is open (aria-expanded), as the Partner and Snap triggers do', async () => {
+    await mount()
+    const caret = mustGet('command-add-caret')
+    expect(caret.getAttribute('aria-haspopup')).toBe('menu')
+    expect(caret.getAttribute('aria-expanded')).toBe('false')
+    click(caret)
+    expect(menus()).toHaveLength(1)
+    expect(mustGet('command-add-caret').getAttribute('aria-expanded')).toBe('true')
+    click(byTestId('add-manage'))
+    expect(menus()).toHaveLength(0)
+    expect(mustGet('command-add-caret').getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('Add section… from the caret creates it in the Session band while a config is active', async () => {
     await mount()
     click(mustGet('command-add-caret'))

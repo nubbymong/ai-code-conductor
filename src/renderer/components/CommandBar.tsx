@@ -1410,6 +1410,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             title="Add command · Add section · Add note · Manage commands"
             aria-label="More ways to add"
             aria-haspopup="menu"
+            aria-expanded={menu?.kind === 'add'}
             data-testid="command-add-caret"
           >
             <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>
@@ -1592,8 +1593,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               partner: !onTogglePartner ? null : partnerMenuOffered ? { machine: partnerMachine } : { on: partnerOn, agent: agentWord },
               canvasQueue,
               artifactsTarget,
-            },
               hideAsks: hideAsks(menu.tool),
+            },
             {
               onPartnerPlace: (place) => onShowPartner?.(place),
               onTogglePartner: () => onTogglePartner?.(),
