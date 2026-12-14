@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 
-const { useCommandStore } = await import('../../../src/renderer/stores/commandStore')
+const { useCommandStore, bandMembers } = await import('../../../src/renderer/stores/commandStore')
 const { saveConfigNow } = await import('../../../src/renderer/utils/config-saver')
 type CustomCommand = import('../../../src/renderer/stores/commandStore').CustomCommand
 
@@ -139,5 +139,24 @@ describe('addCommand', () => {
     expect(byId('c3').order).toBe(2)
     useCommandStore.getState().addCommand(cmd('g4'))
     expect(byId('g4').order).toBe(3)
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): the store reads the show rule', () => {
+  it('getCommandsForSession holds a Selected configs button on each config it lists, and on no other', () => {
+    useCommandStore.getState().hydrate([...useCommandStore.getState().commands, cmd('l1', { scope: 'config', configId: 'other', configIds: ['other', 'cfg'] })])
+    const ids = (c?: string) => useCommandStore.getState().getCommandsForSession(c).map((x) => x.id)
+    expect(ids('cfg')).toContain('l1')
+    expect(ids('other')).toContain('l1')
+    expect(ids('elsewhere')).not.toContain('l1')
+    expect(ids(undefined)).toEqual(['g1', 'g2', 'g3'])
+  })
+
+  it('a new Selected configs button goes to the END of every band it shows in, with one order number', () => {
+    useCommandStore.getState().addCommand(cmd('c3', { scope: 'config', configId: 'cfg' }))
+    expect(byId('c3').order).toBe(2)
+    useCommandStore.getState().addCommand(cmd('l1', { scope: 'config', configId: 'other', configIds: ['other', 'cfg'] }))
+    expect(byId('l1').order).toBe(3)
+    expect(bandMembers(useCommandStore.getState().commands, 'config', 'other').map((c) => c.id)).toEqual(['o1', 'l1'])
   })
 })

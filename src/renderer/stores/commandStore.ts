@@ -3,6 +3,7 @@ import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
 import { bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
 import type { GuiExePolicy } from '../../shared/gui-exe'
 import type { CommandPlace } from '../lib/command-place'
+import { configsShownIn, showsInConfig } from '../../shared/command-shows-in'
 
 /**
  * Why an existing command was tagged for the user's attention on the first
@@ -31,6 +32,12 @@ export interface CustomCommand {
   prompt: string           // Base command (script path) — no longer includes arguments
   scope: 'global' | 'config'
   configId?: string
+  /** Selected configs (2.1.3-beta.38): the saved configs a button for two or
+   *  more shows in, in the saved configs' order, read only when `scope` is
+   *  'config'. `configId` is then the first, so a build without the list
+   *  shows it in that one config only. A button for one config has no list,
+   *  as before. Where a button shows is one rule: shared/command-shows-in. */
+  configIds?: string[]
   color?: string
   /** Which pane this button runs in. The cluster it sits in IS this value -- there
    *  is deliberately no 'any': a button that ran in whichever pane happened to
@@ -170,10 +177,13 @@ export const useCommandStore = create<CommandState>((set, get) => ({
 
   addCommand: (command) =>
     set((state) => {
-      // A new button goes to the END of its band.
+      // A new button goes to the END of its band; a Selected configs button,
+      // which has one order number, to the end of every band it shows in.
       const band = bandOf(command)
-      const members = bandMembers(state.commands, band, command.configId)
-      const last = members.length ? Math.max(...members.map((c, i) => c.order ?? i)) : -1
+      const bands = band === 'global'
+        ? [bandMembers(state.commands, band)]
+        : configsShownIn(command).map((cfg) => bandMembers(state.commands, band, cfg))
+      const last = Math.max(-1, ...bands.flatMap((members) => members.map((c, i) => c.order ?? i)))
       const commands = [...state.commands, { ...command, order: command.order ?? last + 1 }]
       saveConfigNow('commands', commands)
       console.log('[commandStore] Added command:', command.label, 'scope:', command.scope, 'configId:', command.configId, 'total:', commands.length)
@@ -245,12 +255,7 @@ export const useCommandStore = create<CommandState>((set, get) => ({
       return { commands }
     }),
 
-  getCommandsForSession: (configId?: string) => {
-    const all = get().commands
-    return all.filter(
-      (c) => c.scope === 'global' || (c.scope === 'config' && c.configId === configId)
-    )
-  },
+  getCommandsForSession: (configId?: string) => get().commands.filter((c) => showsInConfig(c, configId)),
 
   addSection: (section) =>
     set((state) => {

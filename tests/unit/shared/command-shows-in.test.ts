@@ -73,7 +73,7 @@ const READERS: Record<string, (cmd: CustomCommand, c: string | undefined) => boo
 }
 /** The readers that call the rule, held to every row; the others, to the two
  *  shapes every build has written. */
-const ON_THE_RULE = new Set<string>([])
+const ON_THE_RULE = new Set<string>(['store'])
 
 describe('the show rule, one table', () => {
   for (const [name, fields, c, shows] of ROWS) {
