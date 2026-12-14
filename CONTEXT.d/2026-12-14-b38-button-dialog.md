@@ -558,12 +558,16 @@ shell's environment). For the one round before stable, each secret path:
   exists and none is added; no IPC channel, preload or PTY argv changes.
   A value reaches a shell only as `CCC_CMD_SECRET_<id>` in its environment
   at spawn; the typed line holds a reference.
-- The two consent cards before a secret's reach widens, each counting
-  every secret, named ones included, by one sentence in
-  `lib/command-secret-save.ts`: the scope card, before one button moves
-  into All configs (`secretsRideWords`), and the section-band card, before
-  a section and every button in it move there (`sectionSecretsRideWords`,
-  dragged onto a Global section or by its menu's Move).
+- The three consent points before a secret's reach widens, each counting
+  every secret, named ones included, by `lib/command-secret-save.ts`: the
+  scope card, before one button moves into All configs
+  (`secretsRideWords`); the section-band card, before a section and every
+  button in it move there (`sectionSecretsRideWords`, dragged onto a
+  Global section or by its menu's Move); and the button dialog's Shows in,
+  on both Edit paths (the bar's and Settings'), where a save would widen a
+  button's reach past its stored record (`widenedSecretReach`: Secret:
+  every shell, with the scope card's words on hover, or Secret: +N
+  configs; since the merge gate below).
 - What keeps a value out: of logs, main logs nothing and the renderer's
   warning names the key only (it no longer carries the error's text); of
   argv, the environment only; of the renderer after save, no read channel,
@@ -579,9 +583,10 @@ each code fix with its test red first (logs kept outside the repo).
 - MAJOR, the scope card: the card that asks before a button moves into All
   configs said its secret then rides every shell on this computer only
   when `hasSecretArg` was true, so a button holding named secrets only
-  widened with no word, and that card is one of the two consents a user
-  sees before a secret's reach widens (the section-band card is the
-  other: see the recheck below). It now reads `commandHoldsSecret` and
+  widened with no word, and that card is one of the three consent points
+  a user meets before a secret's reach widens (the section-band card and
+  the dialog's Shows in are the others: see the recheck and the merge gate
+  below). It now reads `commandHoldsSecret` and
   counts: its secret, or its N secrets, then ride every shell here
   (`secretsRideWords`, `lib/command-secret-save.ts`;
   `commandbar-secret-keys.test.tsx`: 1 red, then 1 more for the count).
@@ -607,10 +612,11 @@ each code fix with its test red first (logs kept outside the repo).
   mutants. The pins this round adds were shown red on the copy before it.
 
 ADR-009 note for this round: renderer only, no channel, preload, PTY argv
-or key pattern change. Two cards are the consent before a secret's reach
-widens: the scope card, which now covers named secrets, and the
-section-band card, which says it since the recheck (below); the dialog's
-refused reference now fails closed.
+or key pattern change. Three consent points come before a secret's reach
+widens: the scope card, which now covers named secrets; the section-band
+card, which says it since the recheck (below); and the dialog's Shows in,
+which says it since the merge gate (below). The dialog's refused reference
+now fails closed.
 
 ### Recheck (independent recheck of the review round, settled at the beta.38 merge)
 
@@ -633,13 +639,15 @@ merge, each code fix with its test red first (logs kept outside the repo).
   switch on for named secrets only, it had no row and no state, the line
   showed it as written, Save stayed on and a press typed the literal; Add
   made only an empty named row, and the only way to the unnamed row was
-  the switch off, which drops every named secret, stored ones included. A
-  `{secret}` the unnamed secret does not fill now counts whenever the
-  text holds it: Add turns the unnamed secret on for it and keeps every
-  named one, and stays on for it at 8 named secrets (the cap is the named
-  ones'); otherwise Add makes a named row as before
+  the switch off, which drops every named secret, stored ones included.
+  For a `{secret}` that no secret fills, Add now offers the unnamed secret
+  first: it turns the unnamed secret on and keeps every named one, and
+  stays on for it at 8 named secrets (the cap is the named ones');
+  otherwise Add makes a named row as before
   (`command-dialog-secrets.test.tsx`: 3 of 21 red, the new button, the
-  stored named-only edit and the cap of 8).
+  stored named-only edit and the cap of 8). The token is not counted until
+  then: the line shows it as written, Save stays on, and a press would type
+  it so. Since the merge gate (below) the Secret row says No secret for it.
 - NIT, "two places conflict" over a list of three, under Owed to MENU38
   (PR 3): it says three, with how each was resolved.
 
@@ -647,3 +655,43 @@ The surfaces were read again and stay true: the Feature Guide, the tip and
 the user guide say what Add does for a named secret, which is unchanged,
 and the cards' sentence is the scope card's, which no surface quotes.
 
+### Merge gate (the beta.38 aggregate after this merge, settled before it moved)
+
+The CI run of the merged tip (run 49382108133, d8695663c) was red on one
+Snap e2e test, D12, from a weakness of that test and not of this lane (see
+`2026-12-14-b38-snap-d12-reference-pictures.md`). Its independent check
+also gave this lane a MINOR and a NIT, both fixed on the aggregate, each
+code fix with its test red first (logs kept outside the repo).
+
+- MINOR, a third widening with no word. Opened from the bar's Edit or from
+  Settings' Edit (both open the dialog on the stored record), a This
+  config only or Selected configs button holding a secret could be
+  switched to All configs, or given more configs, and saved at once; main
+  then gave each of its secrets to every shell on this computer, or to the
+  new configs' shells. It predates PR 3 for `{secret}`; PR 3 extended it
+  to named secrets. Shows in now says it as a state beside its switch,
+  read off the stored record by the show rule main reads
+  (`widenedSecretReach` in `lib/command-secret-save.ts`): Secret: every
+  shell (Secrets: for more than one), the scope card's words on hover by
+  `secretsRideWords` on the draft; or Secret: +1 config, +2 configs, the
+  configs named on hover. Nothing for a new button, a button with no
+  secret, or a save that does not widen; a secret turned on in the same
+  edit counts (`command-dialog-secrets.test.tsx`: 7 of 32 red, the
+  named-only and unnamed switches, the Selected configs one, more configs
+  ticked and a secret turned on in the same edit among them).
+- NIT, the recheck's wording above said a `{secret}` no secret fills
+  "counts whenever the text holds it"; it does not, until Add fills it.
+  The wording, and the code comment that said the same, now say what the
+  code does, and the Secret row says No secret for such a token, its hover
+  that it is typed as written (the same test: No secret for a stored
+  named-only text and for a new text among the 7).
+- The no-sentence guard holds both states to three words
+  (`command-dialog-short.test.tsx`, three new states), and the Feature
+  Guide says both (`app-knowledge.ts`, pinned in
+  `button-dialog-release-copy.test.ts`); with the dialog and the Feature
+  Guide as they were, those four were red.
+
+ADR-009 note for the gate: renderer only (a state and its hover), no
+channel, preload, PTY argv or key pattern change; the reach is read by the
+same show rule main uses to load a shell's secrets, so the word and what a
+shell gets cannot disagree.
