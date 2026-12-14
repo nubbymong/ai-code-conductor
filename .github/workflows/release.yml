@@ -1218,6 +1218,7 @@ jobs:
 
       - name: Rebuild native modules
         run: |
+          node scripts/node-pty-close-on-exec.mjs
           node -e "
           const { rebuild } = require('@electron/rebuild');
           rebuild({
@@ -1456,6 +1457,7 @@ jobs:
 
       - name: Rebuild native modules
         run: |
+          node scripts/node-pty-close-on-exec.mjs
           node -e "
           const { rebuild } = require('@electron/rebuild');
           rebuild({

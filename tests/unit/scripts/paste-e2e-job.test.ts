@@ -139,6 +139,8 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
     expect(step('Install dependencies').run).toBe('npm ci --ignore-scripts')
     expect(step('Install Electron binary').run).toBe('node node_modules/electron/install.js')
     expect(String(step('Rebuild native modules').run)).toContain("onlyModules: ['node-pty', 'better-sqlite3']")
+    // node-pty's close-on-exec line goes in before the rebuild (the guard is node-pty-close-on-exec.test.ts).
+    expect(String(step('Rebuild native modules').run).split('\n')[0]).toBe('node scripts/node-pty-close-on-exec.mjs')
     expect(step('Build the app').run).toBe('npm run build')
     const codex = step('Install Codex 0.157.1 into its own prefix')
     expect(String(codex.run).trim()).toBe('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
