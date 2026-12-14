@@ -17,16 +17,21 @@
  * Windows stall are pinned here too (where the key stopped: the page's
  * keydown listener; the page's long tasks, frames, visibility and focus; the
  * window's bounds; when the press finally answered), with the page's watch
- * and main's read run against stand-in globals.
+ * and main's read run against stand-in globals. And the stall's two key
+ * probes, after the readings: a no-op key through main's native input path
+ * and through a fresh DevTools session, whether the page saw each, and
+ * whether either freed the held press.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  FRAME_WINDOW_MS, KEY_SLACK_MS, LONG_TASK_WINDOW_MS, LaunchStallError, PRESS_ANSWER_MS, READING_LIMIT_MS, SETTLE_LIMIT_MS, STALL_STEP,
+  FRAME_WINDOW_MS, KEY_SLACK_MS, LONG_TASK_WINDOW_MS, LaunchStallError, PRESS_ANSWER_MS, PROBE_KEY, PROBE_KEY_CODE, PROBE_LIMIT_MS,
+  PROBE_SETTLE_MS, READING_LIMIT_MS, SETTLE_LIMIT_MS, STALL_STEP,
   appProcessRows, bounded, countFrames, installPageWatch, keyWords, logTail, pageWatchWords, pageWords, parsePosixRows,
-  parseWindowsRows, pressOrRead, processKind, processTree, readMainState, readPageState, settleStall, stallSummary, windowWords,
-  type AppProcess, type KeySeen, type MainElectron, type StallCalls, type StallReadings,
+  parseWindowsRows, pressOrRead, probeKey, probeWords, processKind, processTree, readMainState, readPageState, sendDevtoolsKey, sendNativeKey,
+  settleStall, stallSummary, windowWords,
+  type AppProcess, type KeyProbe, type KeySeen, type MainElectron, type StallCalls, type StallReadings,
 } from '../e2e/helpers/launch-stall'
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
@@ -40,6 +45,12 @@ const PROCESSES: AppProcess[] = [
 ]
 const LOG_LINE = '[2026-12-13T01:23:01.000Z] [INFO] [pty] Spawning PTY for session s1'
 const FILE = 'test-results/x/launch-stall-ccc-e2e-AbC123.json'
+/** The probes' limits as this file reads them (pinned to the module's below): each probe's send and page read are raced against PROBE_LIMIT, the page read PROBE_SETTLE after the send. */
+const PROBE_LIMIT = 2_000
+const PROBE_SETTLE = 1_000
+/** The longest a stall with the default stand-ins takes to throw: the press's limit, the readings' limit, then the two probes one at a time, each
+ *  its send (answered at once), its settle and its page read (the default renderer never answers). */
+const STALL_MS = PRESS_ANSWER_MS + READING_LIMIT_MS + 2 * (PROBE_SETTLE + PROBE_LIMIT)
 
 /** Stand-in calls: a press that never answers, main that answers, a renderer that never does; what is kept and each step, recorded. */
 function standIns(over: Partial<StallCalls> = {}): { calls: StallCalls; kept: StallReadings[]; steps: string[] } {
@@ -54,6 +65,8 @@ function standIns(over: Partial<StallCalls> = {}): { calls: StallCalls; kept: St
     appLog: async () => [LOG_LINE],
     keep: (r) => { kept.push(r); return FILE },
     step: (name) => { steps.push(name) },
+    nativeKey: async () => 'queued',
+    devtoolsKey: async () => 'acknowledged',
     ...over,
   }
   return { calls, kept, steps }
@@ -77,7 +90,10 @@ describe('pressOrRead: a press that answers changes nothing', () => {
 
   it('a press that answers gives back its own reading (its time, for a healthy start\'s baseline) and nothing else: no step, no reading, nothing kept, no timer left', async () => {
     fakeClock()
-    const read = { main: vi.fn(async () => 1), renderer: vi.fn(async () => 1), frames: vi.fn(async () => 1), processes: vi.fn(async () => PROCESSES), appLog: vi.fn(async () => null), keep: vi.fn(() => FILE) }
+    const read = {
+      main: vi.fn(async () => 1), renderer: vi.fn(async () => 1), frames: vi.fn(async () => 1), processes: vi.fn(async () => PROCESSES), appLog: vi.fn(async () => null), keep: vi.fn(() => FILE),
+      nativeKey: vi.fn(async () => 'queued'), devtoolsKey: vi.fn(async () => 'acknowledged'),
+    }
     const { calls, steps } = standIns({ press: async () => undefined, ...read })
     await expect(pressOrRead(calls, 'Escape 1 of 3')).resolves.toEqual({ outcome: 'answered', ms: 0, value: undefined })
     for (const [name, fn] of Object.entries(read)) expect(fn, name).not.toHaveBeenCalled()
@@ -119,8 +135,8 @@ describe('pressOrRead: a press that never answers', () => {
     expect(steps).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     expect(steps).toEqual([STALL_STEP])
-    // The readings run side by side: the one that never answers ends them at one limit, not four.
-    await vi.advanceTimersByTimeAsync(READING_LIMIT_MS)
+    // The readings run side by side: the one that never answers ends them at one limit, not four. Then the two probes, one at a time.
+    await vi.advanceTimersByTimeAsync(READING_LIMIT_MS + 2 * (PROBE_SETTLE + PROBE_LIMIT))
     await s.run
     const err = s.state.err as LaunchStallError
     expect(err).toBeInstanceOf(LaunchStallError)
@@ -140,20 +156,27 @@ describe('pressOrRead: a press that never answers', () => {
       renderer: { outcome: 'no answer', ms: 5_000 },
       frames: { outcome: 'answered', ms: 0, value: { frames: 60, ms: 1000 } },
       pressLate: { outcome: 'no answer', ms: 15_000 },
+      nativeKey: { sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'answered', ms: 0, value: 'queued' }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 18_000 } },
+      devtoolsKey: { sentAt: '2026-12-13T01:23:19.000Z', sent: { outcome: 'answered', ms: 0, value: 'acknowledged' }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 21_000 } },
       processes: { outcome: 'answered', ms: 0, value: PROCESSES },
       appLog: { outcome: 'answered', ms: 0, value: [LOG_LINE] },
     })
-    expect(err.summary).toBe(`main answered in 0 ms; renderer no answer in 5000 ms; frames: 60 in 1000 ms; press: still unanswered at 15000 ms; 3 processes: main responding, renderer, gpu-process; app log 1 line read; readings in ${FILE}`)
+    expect(err.summary).toBe('main answered in 0 ms; renderer no answer in 5000 ms; frames: 60 in 1000 ms; press: still unanswered at 15000 ms; '
+      + 'native key: sent in 0 ms, page no answer in 2000 ms, press still unanswered at 18000 ms; '
+      + 'devtools key: sent in 0 ms, page no answer in 2000 ms, press still unanswered at 21000 ms; '
+      + `3 processes: main responding, renderer, gpu-process; app log 1 line read; readings in ${FILE}`)
     expect(err.message).toBe(`launch step "escape unanswered" (Escape 3 of 3: no answer in 10000 ms): ${err.summary}`)
     expect(err.message).not.toMatch(/[\r\n]/)
     // The summary holds no log text: the log's lines are in the kept file only.
     expect(err.message).not.toContain('Spawning PTY')
   }, 10_000)
 
-  it('no reading can hang: each reading and the keep that never answer come back at their own limit, and the error still comes', async () => {
-    const { calls, steps } = standIns({ main: () => never(), frames: () => never(), processes: () => never(), appLog: () => never(), keep: () => never() })
+  it('no reading can hang: each reading, each probe and the keep that never answer come back at their own limit, and the error still comes', async () => {
+    const { calls, steps } = standIns({
+      main: () => never(), frames: () => never(), processes: () => never(), appLog: () => never(), keep: () => never(), nativeKey: () => never(), devtoolsKey: () => never(),
+    })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS + 2 * (PROBE_LIMIT + PROBE_SETTLE + PROBE_LIMIT))
     expect(steps).toEqual([STALL_STEP])
     expect(s.state.done).toBe(false)
     await vi.advanceTimersByTimeAsync(READING_LIMIT_MS)
@@ -161,8 +184,13 @@ describe('pressOrRead: a press that never answers', () => {
     const err = s.state.err as LaunchStallError
     expect(err).toBeInstanceOf(LaunchStallError)
     for (const k of ['main', 'renderer', 'frames', 'processes', 'appLog'] as const) expect(err.readings[k], k).toEqual({ outcome: 'no answer', ms: 5_000 })
+    expect(err.readings.nativeKey).toEqual({ sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 20_000 } })
+    expect(err.readings.devtoolsKey).toEqual({ sentAt: '2026-12-13T01:23:21.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 25_000 } })
     expect(err.file).toBeNull()
-    expect(err.summary).toBe('main no answer in 5000 ms; renderer no answer in 5000 ms; frames no answer in 5000 ms; press: still unanswered at 15000 ms; process list no answer in 5000 ms; app log no answer in 5000 ms; readings not kept (no answer in 5000 ms)')
+    expect(err.summary).toBe('main no answer in 5000 ms; renderer no answer in 5000 ms; frames no answer in 5000 ms; press: still unanswered at 15000 ms; '
+      + 'native key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 20000 ms; '
+      + 'devtools key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 25000 ms; '
+      + 'process list no answer in 5000 ms; app log no answer in 5000 ms; readings not kept (no answer in 5000 ms)')
     expect(vi.getTimerCount()).toBe(0)
   }, 10_000)
 
@@ -174,21 +202,23 @@ describe('pressOrRead: a press that never answers', () => {
       keep: () => { throw new Error('EACCES: permission denied') },
     })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     expect(err.readings.main).toEqual({ outcome: 'threw', ms: 0, error: 'electronApplication.evaluate: Target closed Call log: - waiting' })
     expect(err.readings.processes).toEqual({ outcome: 'threw', ms: 0, error: 'the app has no main process id' })
     expect(err.readings.appLog).toEqual({ outcome: 'answered', ms: 0, value: null })
     expect(err.file).toBeNull()
-    expect(err.summary).toBe('main threw in 0 ms (electronApplication.evaluate: Target closed Call log: - waiting); renderer no answer in 5000 ms; frames: 60 in 1000 ms; press: still unanswered at 15000 ms; process list threw in 0 ms (the app has no main process id); no app log; readings not kept (EACCES: permission denied)')
+    expect(err.summary).toBe('main threw in 0 ms (electronApplication.evaluate: Target closed Call log: - waiting); renderer no answer in 5000 ms; frames: 60 in 1000 ms; press: still unanswered at 15000 ms; '
+      + 'native key: sent in 0 ms, page no answer in 2000 ms, press still unanswered at 18000 ms; devtools key: sent in 0 ms, page no answer in 2000 ms, press still unanswered at 21000 ms; '
+      + 'process list threw in 0 ms (the app has no main process id); no app log; readings not kept (EACCES: permission denied)')
   }, 10_000)
 
   it('names at most twelve processes in the summary, and says how many more', async () => {
     const many: AppProcess[] = Array.from({ length: 15 }, (_, i) => ({ pid: 200 + i, ppid: 100, kind: 'cmd.exe', state: null, args: 'cmd.exe' }))
     const { calls } = standIns({ processes: async () => many })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     expect((s.state.err as LaunchStallError).summary).toContain(`15 processes: ${Array(12).fill('cmd.exe').join(', ')}, 3 more; `)
   }, 10_000)
@@ -208,16 +238,20 @@ describe('pressOrRead: what a reading throws is scrubbed before it is kept or sa
       processes: () => { throw new Error(`spawn ${DIR}\\x.exe ENOENT`) },
       appLog: async () => { throw new Error('EPERM for someone') },
       keep: () => { throw new Error(`EACCES: permission denied, mkdir '${DIR}\\out'`) },
+      nativeKey: async () => { throw new Error(`evaluate: ${DIR}\\y`) },
       scrub,
     })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     expect(err).toBeInstanceOf(LaunchStallError)
     expect(err.readings.main).toEqual({ outcome: 'threw', ms: 0, error: "ENOENT: no such file or directory, open '<data>\\debug\\app.log'" })
     expect(err.readings.processes).toEqual({ outcome: 'threw', ms: 0, error: 'spawn <data>\\x.exe ENOENT' })
     expect(err.readings.appLog).toEqual({ outcome: 'threw', ms: 0, error: 'EPERM for <user>' })
+    // A probe's thrown send, and its page read (the renderer throws here too), go through the same scrub.
+    expect(err.readings.nativeKey.sent).toEqual({ outcome: 'threw', ms: 0, error: 'evaluate: <data>\\y' })
+    expect(err.readings.nativeKey.page).toEqual({ outcome: 'threw', ms: 0, error: 'page crashed at <data>\\x' })
     expect(err.summary).toContain("readings not kept (EACCES: permission denied, mkdir '<data>\\out')")
     for (const text of [JSON.stringify(err.readings), err.summary, err.message]) {
       expect(text).not.toContain('someone')
@@ -228,13 +262,25 @@ describe('pressOrRead: what a reading throws is scrubbed before it is kept or sa
   it('without a scrub the messages are kept as they are', async () => {
     const { calls } = standIns({ main: async () => { throw new Error('plain failure') } })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     expect((s.state.err as LaunchStallError).readings.main).toEqual({ outcome: 'threw', ms: 0, error: 'plain failure' })
   }, 10_000)
 })
 
 describe('stallSummary: what main\'s and the renderer\'s answers say about the input path', () => {
+  const sent16 = Date.parse('2026-12-13T01:23:16.000Z')
+  /** The two probes as a stall keeps them: the native key seen by the page; the DevTools key never acknowledged, and not seen. */
+  const NATIVE: KeyProbe = {
+    sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'answered', ms: 1, value: 'queued' },
+    page: { outcome: 'answered', ms: 2, value: { visibility: 'visible', watch: { keys: [{ type: 'keydown', key: 'F24', at: sent16 + 4, phase: 'capture' }, { type: 'keydown', key: 'F24', at: sent16 + 4, phase: 'bubble', prevented: false }] } } },
+    press: { outcome: 'no answer', ms: 16_002 },
+  }
+  const DEVTOOLS: KeyProbe = {
+    sentAt: '2026-12-13T01:23:17.000Z', sent: { outcome: 'no answer', ms: 2_000 },
+    page: { outcome: 'answered', ms: 1, value: { visibility: 'visible', watch: { keys: [] } } }, press: { outcome: 'no answer', ms: 19_001 },
+  }
+  const PROBES_SAID = 'native key: sent in 1 ms, page F24 keydown +4 ms, press still unanswered at 16002 ms; devtools key: send no answer in 2000 ms, page none, press still unanswered at 19001 ms; '
   const readingsOf = (main: unknown, renderer: unknown): StallReadings => ({
     step: STALL_STEP,
     press: 'Escape 1 of 3',
@@ -246,6 +292,8 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
     renderer: { outcome: 'answered', ms: 2, value: renderer },
     frames: { outcome: 'answered', ms: 1000, value: { frames: 0, ms: 1000 } },
     pressLate: { outcome: 'no answer', ms: 15_000 },
+    nativeKey: NATIVE,
+    devtoolsKey: DEVTOOLS,
     processes: { outcome: 'answered', ms: 1, value: PROCESSES },
     appLog: { outcome: 'answered', ms: 1, value: null },
   })
@@ -289,19 +337,19 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
 
   it('puts both in the one-line summary, beside whether each answered, so an input that was not acknowledged can be told apart', () => {
     const line = stallSummary(readingsOf({ windows: [{ visible: false, minimized: true, focused: false }] }, { visibility: 'hidden' }))
-    expect(line).toBe('main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden); frames: 0 in 1000 ms; press: still unanswered at 15000 ms; 3 processes: main responding, renderer, gpu-process; no app log')
-    // An answer with no state in it reads as before, with the frames and the press's late watch.
-    expect(stallSummary(readingsOf(1, 1))).toBe('main answered in 3 ms; renderer answered in 2 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; 3 processes: main responding, renderer, gpu-process; no app log')
+    expect(line).toBe(`main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden); frames: 0 in 1000 ms; press: still unanswered at 15000 ms; ${PROBES_SAID}3 processes: main responding, renderer, gpu-process; no app log`)
+    // An answer with no state in it reads as before, with the frames, the press's late watch and the probes.
+    expect(stallSummary(readingsOf(1, 1))).toBe(`main answered in 3 ms; renderer answered in 2 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; ${PROBES_SAID}3 processes: main responding, renderer, gpu-process; no app log`)
   })
 
-  it('SD38: says where the key stopped, what the page did in the last 10 s, its frames and when the press answered, in that order, on one line', () => {
+  it('SD38: says where the key stopped, what the page did in the last 10 s, its frames, when the press answered and what each probe found, in that order, on one line', () => {
     const p = Date.parse('2026-12-13T01:23:01.000Z')
     const main = { windows: [{ visible: true, minimized: false, focused: false, bounds: { x: -10000, y: -10000, width: 1280, height: 800 } }] }
     const page = { visibility: 'visible', hasFocus: true, dialogs: 0, watch: { installedAt: p - 3000, keys: [], longTaskObserver: true, longTasks: [], visibility: [] } }
     const line = stallSummary(readingsOf(main, page))
     expect(line).toBe('main answered in 3 ms (1 window: visible, not focused, at -10000,-10000 1280x800); renderer answered in 2 ms (page visible, hasFocus true); '
       + 'keys: page none; long tasks: none in the last 10000 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; '
-      + '3 processes: main responding, renderer, gpu-process; no app log')
+      + `${PROBES_SAID}3 processes: main responding, renderer, gpu-process; no app log`)
     expect(line).not.toMatch(/[\r\n]/)
   })
 })
@@ -351,7 +399,7 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
     const frames = vi.fn(async () => ({ frames: 0, ms: FRAME_WINDOW_MS }))
     const { calls } = standIns({ main, renderer, frames })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     // Main reads its windows and its switch (readMainState), never keys: its before-input-event watch was dropped, so it is given no time.
@@ -369,7 +417,7 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
   it('a press that answers after its limit, while the readings are taken, is kept as pressLate with its time from the press\'s start; the start still fails', async () => {
     const { calls } = standIns({ press: () => new Promise((r) => { setTimeout(r, 12_000) }) })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     expect(err).toBeInstanceOf(LaunchStallError)
@@ -383,7 +431,7 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
       scrub: (t) => t.split('someone').join('<user>'),
     })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     expect(err.readings.pressLate).toEqual({ outcome: 'threw', ms: 11_000, error: 'closed at C:\\Users\\<user>\\x' })
@@ -394,7 +442,7 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
     let fail: (e: Error) => void = () => {}
     const { calls, kept } = standIns({ press: () => new Promise((_ok, no) => { fail = no }) })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     expect(kept).toHaveLength(1)
@@ -403,7 +451,7 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
     const done = settleStall(err, calls.keep, SETTLE_LIMIT_MS)
     await vi.advanceTimersByTimeAsync(0)
     await done
-    expect(err.readings.pressFinally).toEqual({ outcome: 'threw', ms: 30_000, error: 'Target page, context or browser has been closed' })
+    expect(err.readings.pressFinally).toEqual({ outcome: 'threw', ms: STALL_MS + 15_000, error: 'Target page, context or browser has been closed' })
     expect(kept).toHaveLength(2)
     expect(kept[1].pressFinally).toEqual(err.readings.pressFinally)
     expect(vi.getTimerCount()).toBe(0)
@@ -412,18 +460,158 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
   it('settleStall: a press that never settles is no answer at the settle limit, and a keep that throws or hangs never throws from it', async () => {
     const { calls } = standIns()
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
     const done = settleStall(err, () => never(), SETTLE_LIMIT_MS)
     await vi.advanceTimersByTimeAsync(2 * SETTLE_LIMIT_MS)
     await expect(done).resolves.toBe(err.readings)
-    expect(err.readings.pressFinally).toEqual({ outcome: 'no answer', ms: 17_000 })
+    expect(err.readings.pressFinally).toEqual({ outcome: 'no answer', ms: STALL_MS + SETTLE_LIMIT_MS })
     const again = settleStall(err, () => { throw new Error('EACCES') }, SETTLE_LIMIT_MS)
     await vi.advanceTimersByTimeAsync(SETTLE_LIMIT_MS)
     await expect(again).resolves.toBe(err.readings)
     expect(vi.getTimerCount()).toBe(0)
   }, 10_000)
+})
+
+describe('SD38: the stall\'s two key probes, after the readings', () => {
+  beforeEach(() => { fakeClock() })
+  afterEach(() => { vi.useRealTimers() })
+  const P = Date.parse('2026-12-13T01:23:01.000Z')
+  const t = (): number => Date.now() - P
+  /** A page whose watch holds what the stand-in sends put in it, read from a time as readPageState reads it. */
+  const pageOf = () => {
+    const keys: KeySeen[] = []
+    const add = (key: string) => {
+      for (const type of ['keydown', 'keyup']) keys.push({ type, key, at: Date.now(), phase: 'capture' }, { type, key, at: Date.now(), phase: 'bubble', prevented: false })
+    }
+    const read = (since: number) => ({ visibility: 'visible', hasFocus: true, dialogs: 0, watch: { installedAt: P - 3000, keys: keys.filter((k) => k.at >= since), longTaskObserver: true, longTasks: [], visibility: [] } })
+    return { add, read }
+  }
+
+  it('the probes\' limits and key: F24 (VK_F24 135), each send and page read raced against 2 s, the page read 1 s after the send', () => {
+    expect([PROBE_KEY, PROBE_KEY_CODE, PROBE_LIMIT_MS, PROBE_SETTLE_MS]).toEqual(['F24', 135, PROBE_LIMIT, PROBE_SETTLE])
+  })
+
+  it('after every reading, sends the key through main, then through a fresh DevTools session, one at a time, and reads the page from each send', async () => {
+    const log: string[] = []
+    const page = pageOf()
+    const via = (name: string, answer: string) => async () => { log.push(`${name} sent at ${t()}`); page.add(PROBE_KEY); return answer }
+    const { calls } = standIns({
+      main: async () => { log.push(`main at ${t()}`); return 1 },
+      renderer: async (since) => { log.push(`page read at ${t()} from ${since - P}`); return page.read(since) },
+      nativeKey: via('native', 'queued'),
+      devtoolsKey: via('devtools', 'acknowledged'),
+    })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err).toBeInstanceOf(LaunchStallError)
+    // The readings first, untouched by any probe (the held press's own limit ends them); the native key; its page read; then the DevTools key.
+    expect(log).toEqual(['main at 10000', 'page read at 10000 from 0', 'native sent at 15000', 'page read at 16000 from 15000', 'devtools sent at 16000', 'page read at 17000 from 16000'])
+    expect(err.readings.nativeKey).toEqual({ sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'answered', ms: 0, value: 'queued' }, page: { outcome: 'answered', ms: 0, value: expect.objectContaining({ visibility: 'visible' }) }, press: { outcome: 'no answer', ms: 16_000 } })
+    // Each probe's page read holds the keys from its own send only: the native read, made before the DevTools key, holds the native key's.
+    const keysOf = (probe: KeyProbe): string[] => ((probe.page as { value: { watch: { keys: KeySeen[] } } }).value.watch.keys).map((k) => `${k.key} ${k.type} ${k.phase} +${k.at - P}`)
+    expect(keysOf(err.readings.nativeKey)).toEqual(['F24 keydown capture +15000', 'F24 keydown bubble +15000', 'F24 keyup capture +15000', 'F24 keyup bubble +15000'])
+    expect(keysOf(err.readings.devtoolsKey)).toEqual(['F24 keydown capture +16000', 'F24 keydown bubble +16000', 'F24 keyup capture +16000', 'F24 keyup bubble +16000'])
+    expect(err.readings.devtoolsKey.sentAt).toBe('2026-12-13T01:23:17.000Z')
+    expect(err.readings.devtoolsKey.press).toEqual({ outcome: 'no answer', ms: 17_000 })
+    expect(err.summary).toContain('; press: still unanswered at 15000 ms; '
+      + 'native key: sent in 0 ms, page F24 keydown +0 ms, F24 keyup +0 ms, press still unanswered at 16000 ms; '
+      + 'devtools key: sent in 0 ms, page F24 keydown +0 ms, F24 keyup +0 ms, press still unanswered at 17000 ms; 3 processes')
+    expect(vi.getTimerCount()).toBe(0)
+  }, 10_000)
+
+  it('a probe that frees the held press is told: the press answers after the native key, and each probe keeps the press as it then was', async () => {
+    let release: () => void = () => {}
+    const page = pageOf()
+    const { calls } = standIns({
+      press: () => new Promise<void>((r) => { release = r }),
+      renderer: async (since) => page.read(since),
+      nativeKey: async () => { page.add(PROBE_KEY); release(); return 'queued' },
+    })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err.readings.pressLate).toEqual({ outcome: 'no answer', ms: 15_000 })
+    expect(err.readings.nativeKey.press).toEqual({ outcome: 'answered', ms: 15_000, value: undefined })
+    expect(err.readings.devtoolsKey.press).toEqual({ outcome: 'answered', ms: 15_000, value: undefined })
+    expect(err.summary).toContain('; native key: sent in 0 ms, page F24 keydown +0 ms, F24 keyup +0 ms, press answered at 15000 ms; devtools key: sent in 0 ms, page none, press answered at 15000 ms; ')
+  }, 10_000)
+
+  it('no probe can hang or throw: a send or page read that never answers comes back at the probe limit, one that throws is kept scrubbed, and the error still comes', async () => {
+    const { calls } = standIns({
+      nativeKey: () => never(),
+      devtoolsKey: async () => { throw new Error('Protocol error (Target.attachToTarget): at C:\\Users\\someone\\x') },
+      scrub: (text) => text.split('someone').join('<user>'),
+    })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS + (PROBE_LIMIT + PROBE_SETTLE + PROBE_LIMIT) + (PROBE_SETTLE + PROBE_LIMIT))
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err).toBeInstanceOf(LaunchStallError)
+    expect(err.readings.nativeKey).toEqual({ sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 20_000 } })
+    expect(err.readings.devtoolsKey).toEqual({
+      sentAt: '2026-12-13T01:23:21.000Z', sent: { outcome: 'threw', ms: 0, error: 'Protocol error (Target.attachToTarget): at C:\\Users\\<user>\\x' }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 23_000 },
+    })
+    expect(err.summary).toContain('; native key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 20000 ms; '
+      + 'devtools key: send threw in 0 ms (Protocol error (Target.attachToTarget): at C:\\Users\\<user>\\x), page no answer in 2000 ms, press still unanswered at 23000 ms; ')
+    expect(JSON.stringify(err.readings)).not.toContain('someone')
+    expect(vi.getTimerCount()).toBe(0)
+  }, 10_000)
+
+  it('probeKey alone (a healthy start\'s baseline): the send, the page read from it, and no press when none is given; it never throws', async () => {
+    const page = pageOf()
+    const done = probeKey(async () => { page.add(PROBE_KEY); return 'queued' }, async (since) => page.read(since))
+    await vi.advanceTimersByTimeAsync(PROBE_SETTLE)
+    const probe = await done
+    expect(probe).toEqual({ sentAt: '2026-12-13T01:23:01.000Z', sent: { outcome: 'answered', ms: 0, value: 'queued' }, page: { outcome: 'answered', ms: 0, value: page.read(P) } })
+    expect(probeWords('native key', probe)).toBe('native key: sent in 0 ms, page F24 keydown +0 ms, F24 keyup +0 ms')
+    const thrown = probeKey(() => { throw new Error('no window') }, () => { throw new Error('no page') })
+    await vi.advanceTimersByTimeAsync(PROBE_SETTLE)
+    await expect(thrown).resolves.toMatchObject({ sent: { outcome: 'threw', error: 'no window' }, page: { outcome: 'threw', error: 'no page' } })
+    expect(vi.getTimerCount()).toBe(0)
+  }, 10_000)
+
+  it('probeWords: the send, the page\'s keys by name from the send (a key the probe freed is named too), and the press then; nothing for no probe', () => {
+    const at = Date.parse('2026-12-13T01:23:16.000Z')
+    const probe = (keys: KeySeen[] | null, over: Partial<KeyProbe> = {}): KeyProbe => ({
+      sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'answered', ms: 3, value: 'queued' },
+      page: { outcome: 'answered', ms: 2, value: { visibility: 'visible', watch: keys === null ? null : { keys } } }, press: { outcome: 'no answer', ms: 16_005 }, ...over,
+    })
+    const both = (key: string, type: string, ms: number): KeySeen[] => [{ type, key, at: at + ms, phase: 'capture' }, { type, key, at: at + ms, phase: 'bubble', prevented: false }]
+    expect(probeWords('native key', probe([...both('F24', 'keydown', 4), ...both('F24', 'keyup', 5)]))).toBe('native key: sent in 3 ms, page F24 keydown +4 ms, F24 keyup +5 ms, press still unanswered at 16005 ms')
+    expect(probeWords('native key', probe([{ type: 'keydown', key: 'Escape', at: at + 6, phase: 'capture' }, ...both('F24', 'keydown', 7)], { press: { outcome: 'answered', ms: 15_010, value: undefined } })))
+      .toBe('native key: sent in 3 ms, page Escape keydown +6 ms (did not bubble), F24 keydown +7 ms, press answered at 15010 ms')
+    expect(probeWords('devtools key', probe([], { sent: { outcome: 'no answer', ms: 2_000 } }))).toBe('devtools key: send no answer in 2000 ms, page none, press still unanswered at 16005 ms')
+    expect(probeWords('devtools key', probe(null, { sent: { outcome: 'threw', ms: 1, error: 'Target closed' }, press: { outcome: 'threw', ms: 16_100, error: 'closed' } })))
+      .toBe('devtools key: send threw in 1 ms (Target closed), page no watch, press threw at 16100 ms (closed)')
+    expect(probeWords('native key', probe([], { page: { outcome: 'threw', ms: 0, error: 'Execution context was destroyed' } }))).toBe('native key: sent in 3 ms, page threw in 0 ms (Execution context was destroyed), press still unanswered at 16005 ms')
+    expect(probeWords('native key', probe([], { page: { outcome: 'no answer', ms: 2_000 }, press: undefined }))).toBe('native key: sent in 3 ms, page no answer in 2000 ms')
+    expect(probeWords('native key', undefined)).toBe('')
+  })
+
+  it('sendNativeKey (run in main on the page\'s own window) sends the key down then up through its webContents.sendInputEvent, and says it queued them', () => {
+    const sent: unknown[] = []
+    expect(sendNativeKey({ webContents: { sendInputEvent: (e) => { sent.push(e) } } }, PROBE_KEY)).toBe('queued')
+    expect(sent).toEqual([{ type: 'keyDown', keyCode: 'F24' }, { type: 'keyUp', keyCode: 'F24' }])
+  })
+
+  it('sendDevtoolsKey sends Input.dispatchKeyEvent down, and up only once the down is acknowledged (as Playwright\'s press does); answers once both are', async () => {
+    const sent: unknown[] = []
+    let ack: () => void = () => {}
+    const done = sendDevtoolsKey((method, params) => { sent.push([method, params]); return new Promise<void>((r) => { ack = r }) }, PROBE_KEY, PROBE_KEY_CODE)
+    await vi.advanceTimersByTimeAsync(0)
+    const event = (type: string) => ['Input.dispatchKeyEvent', { type, key: 'F24', code: 'F24', windowsVirtualKeyCode: 135, nativeVirtualKeyCode: 135 }]
+    expect(sent).toEqual([event('rawKeyDown')])
+    ack()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toEqual([event('rawKeyDown'), event('keyUp')])
+    ack()
+    await expect(done).resolves.toBe('acknowledged')
+  })
 })
 
 describe('SD38: the page\'s watch and main\'s read (run in the page and in main; here against stand-in globals)', () => {
@@ -478,7 +666,7 @@ describe('SD38: the page\'s watch and main\'s read (run in the page and in main;
     const at = Date.now()
     fire('keydown', true, { key: 'Escape' })
     fire('keydown', false, { key: 'Escape', defaultPrevented: true })
-    for (const key of ['Q', 'é', 'ArrowUp', '😀', '']) fire('keyup', true, { key })
+    for (const key of ['Q', 'é', 'ArrowUp', '😀', '', 'F24']) fire('keyup', true, { key })
     const keys = pageState().keys as KeySeen[]
     expect(keys).toEqual([
       { type: 'keydown', key: 'Escape', at, phase: 'capture' },
@@ -488,6 +676,8 @@ describe('SD38: the page\'s watch and main\'s read (run in the page and in main;
       { type: 'keyup', key: 'ArrowUp', at, phase: 'capture' },
       { type: 'keyup', key: 'char', at, phase: 'capture' },
       { type: 'keyup', key: 'char', at, phase: 'capture' },
+      // The probes' key is kept by its name, so a probe's page read can tell it from the held Escape.
+      { type: 'keyup', key: 'F24', at, phase: 'capture' },
     ])
     expect(JSON.stringify(keys)).not.toMatch(/"Q"|é|😀/)
   })
@@ -708,6 +898,21 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
     expect(caught.indexOf('closeIsolatedApp(')).toBeLessThan(caught.indexOf('settleStall('))
     expect(caught.indexOf('settleStall(')).toBeLessThan(caught.indexOf('throw err'))
     expect(fn).toMatch(/const pressed = await pressOrRead\(calls, label\)\s+probe\?\.press\?\.\(label, pressed\)/)
+  })
+
+  it('SD38: gives the stall the two key probes: main\'s native path on the page\'s own window, and a fresh DevTools session of the page; each lets go of what it opened without waiting on it', () => {
+    const probes = helper.slice(helper.indexOf('export function keyProbeCalls'), helper.indexOf('export async function launchIsolatedApp'))
+    const stall = helper.slice(helper.indexOf('function stallCalls'), helper.indexOf('export function keyProbeCalls'))
+    expect(probes.length).toBeGreaterThan(0)
+    expect(stall.length).toBeGreaterThan(0)
+    expect(stall).toContain('...keyProbeCalls(app, page),')
+    expect(probes).toContain('renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),')
+    expect(probes).toContain('const win = await app.browserWindow(page)')
+    expect(probes).toContain('return await win.evaluate(sendNativeKey, PROBE_KEY)')
+    expect(probes).toContain('void win.dispose().catch(() => {})')
+    expect(probes).toContain('const session = await page.context().newCDPSession(page)')
+    expect(probes).toContain('return await sendDevtoolsKey((method, params) => session.send(method, params), PROBE_KEY, PROBE_KEY_CODE)')
+    expect(probes).toContain('void session.detach().catch(() => {})')
   })
 
   it('SD38: an experiment\'s Electron arguments go before the app\'s path (Electron reads a -r module only there), and none by default', () => {
