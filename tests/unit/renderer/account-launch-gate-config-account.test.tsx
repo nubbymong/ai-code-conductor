@@ -61,12 +61,14 @@ beforeEach(() => {
 })
 afterEach(() => { act(() => root.unmount()); container.remove() })
 
-/** The picker for the session a start of `cfg` builds, as TerminalView asks it. */
-function pickerFor(cfg: any): HTMLSelectElement {
+/** The picker for the session a start of `cfg` builds, as TerminalView asks
+ *  it: the account its account control has selected (2.1.3-beta.38: the
+ *  control and its Account menu, in place of a dropdown's value). */
+function pickerFor(cfg: any): { value: string | null } {
   const session = buildLaunchSession(cfg)!
   gateState.queue = [{ sessionId: session.id, sessionLabel: session.label, currentProfileId: session.profileId, resolve: () => {} }]
   act(() => root.render(<AccountLaunchGate />))
-  return container.querySelector('[data-testid="account-launch-select"]') as HTMLSelectElement
+  return { value: container.querySelector('[data-testid="account-launch-select"]')!.getAttribute('data-account') }
 }
 
 describe('R1: a config starts on the account it last ran on', () => {

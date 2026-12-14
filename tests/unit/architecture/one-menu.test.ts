@@ -79,8 +79,9 @@ export const Row = () => <button type="button">Dismiss</button>
 
 // --- the pins -------------------------------------------------------------------
 
-/** The menus moved onto the part so far (PR 1), by their number in the lane's inventory. */
-const MOVED = [11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+/** The menus moved onto the part so far (PR 1, and 41: the Start session
+ *  dialog's Account menu), by their number in the lane's inventory. */
+const MOVED = [11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
@@ -99,6 +100,7 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
   'src/renderer/components/CanvasQueuePopover.tsx': { mounts: 1, menus: [38], what: "the Agent Canvas's review queue" },
   'src/renderer/components/LaunchAckConfirm.tsx': { mounts: 1, menus: [39], what: "the launch notice's More menu" },
   'src/renderer/components/TipCard.tsx': { mounts: 1, menus: [40], what: "the tip card's \"...\"" },
+  'src/renderer/components/AccountLaunchGate.tsx': { mounts: 1, menus: [41], what: "the Start session dialog's Account menu" },
 }
 
 /** Rule 2: a trigger other than DotsButton that says it opens a menu: how many
@@ -109,6 +111,7 @@ const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string 
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },
   'src/renderer/components/AgentCanvasButton.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasQueuePopover.tsx', what: "the Canvas button's count, which opens the review queue" },
+  'src/renderer/components/AccountLaunchGate.tsx': { count: 1, mountedIn: 'src/renderer/components/AccountLaunchGate.tsx', what: 'the account control, a labelled button that draws the selected account' },
 }
 
 /** Rule 3: every onContextMenu, by file, at its count, and what it is. */

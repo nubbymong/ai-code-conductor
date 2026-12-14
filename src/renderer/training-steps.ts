@@ -122,7 +122,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       'Run more than one Claude account side by side. Your existing login is captured into a protected primary account on first run, and every session runs under a saved, isolated account, so signing in to one never disturbs another or your default login.',
     highlights: [
-      'Pick the account at **launch time** -- the first time a session spawns this run, a small dialog asks which account to use (pre-set to the last one you used)',
+      'Pick the account at **launch time** -- the first time a session spawns this run, a small dialog asks which account to use, listing them as Switch account does (pre-set to the session\'s own account, else the primary; the last one you used shows above it as **Most recent**, with **Use**)',
       'Add an account by running `/login` in a session: The app detects the new login and offers to save it as a separate named account',
       '**Per-session isolation** -- each session gets its own private home, so two sessions on different accounts never cross over',
       'Your **primary** account (the one captured on first run) is protected and can never be deleted',
