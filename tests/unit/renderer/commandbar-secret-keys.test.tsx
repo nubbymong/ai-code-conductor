@@ -9,8 +9,9 @@
  * secret's; a Save deletes the keys of the secrets it dropped (one removed,
  * or every one when the kind changes), on Save and not before; Duplicate's
  * copy starts with no secret; the card that asks before a move into All
- * configs counts every secret it holds, named ones included (a button can
- * hold those with no unnamed one). Kept out of commandbar-menus.test.tsx, which
+ * configs, and the Delete card, count every secret it holds, named ones
+ * included (a button can hold those with no unnamed one), by the words
+ * Settings' card uses. Kept out of commandbar-menus.test.tsx, which
  * the menus' own lane owns: these assert the bar's handlers, not the menus.
  *
  * The dialog is a stub that parks its props, so a test hands the bar a save
@@ -20,6 +21,8 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { commandSecretKey } from '../../../src/shared/command-secret'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -245,6 +248,14 @@ describe('the bar\'s cards count every secret the button holds, its named ones t
     Object.defineProperty(evt, 'dataTransfer', { value: { setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '' } })
     act(() => { el.dispatchEvent(evt) })
   }
+  const deleteBody = async (id: string) => {
+    await mount()
+    rightClick(chip(id))
+    click(byTestId('menu-delete'))
+    const body = byTestId('confirm-delete-body')
+    if (!body) throw new Error('expected the delete card')
+    return body.textContent ?? ''
+  }
   /** The body of the card that asks before `id` moves into All configs. */
   const scopeBody = async (id: string) => {
     await mountIn()
@@ -270,5 +281,26 @@ describe('the bar\'s cards count every secret the button holds, its named ones t
   it('a button with no secret is not', async () => {
     COMMANDS = [NAMED, HERE, PLAIN]
     expect(await scopeBody('jj99')).not.toContain('secret')
+  })
+
+  it('Delete says its secrets go by the count Settings says: one named secret is its secret', async () => {
+    expect(await deleteBody('dd44')).toContain('Its secret is removed from the keychain.')
+  })
+
+  it('its own and two named: its 3 secrets', async () => {
+    expect(await deleteBody('aa11')).toContain('Its 3 secrets are removed from the keychain.')
+  })
+
+  it('a button with no secret says none goes', async () => {
+    COMMANDS = [BOTH, NAMED, { ...PLAIN, scope: 'global', configId: undefined }]
+    expect(await deleteBody('jj99')).not.toContain('keychain')
+  })
+
+  it('the bar and Settings say it by one helper, so the two cards cannot drift', () => {
+    const src = (f: string) => readFileSync(resolve(__dirname, '../../..', f), 'utf8')
+    for (const f of ['src/renderer/components/CommandBar.tsx', 'src/renderer/components/settings/CustomCommandsTab.tsx']) {
+      expect(src(f), f).toMatch(/secretsGoWords\(/)
+      expect(src(f), f).not.toContain('removed from the keychain')
+    }
   })
 })

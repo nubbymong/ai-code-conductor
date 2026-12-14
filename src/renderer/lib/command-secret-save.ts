@@ -40,6 +40,18 @@ export function secretsRideWords(cmd: SecretFields): string {
     : ' Its secret then rides the environment of every shell you open on this computer, not only this config\'s.'
 }
 
+/**
+ * What a Delete card says of a button's secrets, after its own sentence:
+ * the bar's card and Settings' say it by this one helper, so they cannot
+ * drift. Nothing for a button that holds none; else its secret, or its N
+ * secrets, by the keys the one helper lists (commandSecretIds). Named
+ * secrets count: a button can hold them with no unnamed one.
+ */
+export function secretsGoWords(cmd: SecretFields): string {
+  const n = commandSecretIds(cmd).length
+  return n === 0 ? '' : n === 1 ? ' Its secret is removed from the keychain.' : ` Its ${n} secrets are removed from the keychain.`
+}
+
 /** Who saved, for a failed write: the console line's tag, and the tab whose
  *  toast says it (the bar's own tab; Settings' active tab; none: the
  *  console line only). */

@@ -19,7 +19,7 @@ import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
-import { secretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
+import { secretsGoWords, secretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -1800,7 +1800,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${confirmCmd.label}"?`}
-          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{secretsGoWords(confirmCmd)}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{secretsGoWords(confirmCmd)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => { deleteCommand(confirm.commandId); setConfirm(null) } }]}
           onCancel={() => setConfirm(null)}
         />

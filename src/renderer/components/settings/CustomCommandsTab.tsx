@@ -17,7 +17,7 @@ import { effectiveKind } from '../command-bar/layout'
 import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
 import { commandSecretKeys } from '../../../shared/command-secret'
-import { writeButtonSecrets } from '../../lib/command-secret-save'
+import { secretsGoWords, writeButtonSecrets } from '../../lib/command-secret-save'
 import { configListOf } from '../../../shared/command-shows-in'
 import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/snap-engine'
 import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
@@ -152,11 +152,6 @@ export function CustomCommandsTab() {
     for (const key of commandSecretKeys(cmd, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(cmd.id)
     setDeleting(null)
-  }
-  /** What the Delete card says of a button's secrets: none, its one, or its N. */
-  const secretsGo = (cmd: CustomCommand): string => {
-    const n = commandSecretKeys(cmd).length
-    return n === 0 ? '' : n === 1 ? ' Its secret is removed from the keychain.' : ` Its ${n} secrets are removed from the keychain.`
   }
 
   return (
@@ -324,7 +319,7 @@ export function CustomCommandsTab() {
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${deleting.label}"?`}
-          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{secretsGo(deleting)}</> : <>It disappears from {(listOf(deleting)?.length ?? 1) > 1 ? `its ${listOf(deleting)?.length} configs` : 'its config'}.{secretsGo(deleting)}</>}
+          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{secretsGoWords(deleting)}</> : <>It disappears from {(listOf(deleting)?.length ?? 1) > 1 ? `its ${listOf(deleting)?.length} configs` : 'its config'}.{secretsGoWords(deleting)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => deleteCommand(deleting) }]}
           onCancel={() => setDeleting(null)}
         />
