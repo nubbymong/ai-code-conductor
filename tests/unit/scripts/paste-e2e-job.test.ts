@@ -28,7 +28,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
-type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown> }
+type Step = { name?: string; id?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown> }
 type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: { matrix: Record<string, unknown> }; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: unknown }
 type Input = { type?: string; default?: unknown; required?: boolean; description?: string }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
@@ -57,8 +57,10 @@ const step = (name: string): Step => {
   return s as Step
 }
 const names = () => job.steps.map((s) => String(s.name ?? s.uses))
+/** Every step of the job with an id, as having passed (`steps.<id>.outcome`). */
+const passed = (failed: string[] = []) => Object.fromEntries(job.steps.filter((s) => s.id).map((s) => [s.id, { outcome: failed.includes(String(s.id)) ? 'failure' : 'success' }]))
 /** Whether a step runs on `os` for the dispatch's part, after earlier steps passed. */
-const on = (s: Step, os: 'macOS' | 'Linux', part: string) => s.if === undefined || evalIf(s.if, { ...dispatch({ paste_e2e: part }), runner: { os } })
+const on = (s: Step, os: 'macOS' | 'Linux', part: string, failed: string[] = []) => s.if === undefined || evalIf(s.if, { ...dispatch({ paste_e2e: part }), runner: { os }, steps: passed(failed) })
 
 describe('ci.yml: the Paste e2e job runs only on a dispatch that names its part', () => {
   it('exists, as Paste e2e (macos-latest) and (ubuntu-latest)', () => {
@@ -215,6 +217,37 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
     for (const n of order) expect(on(step(n), 'macOS', 'probe'), n).toBe(false)
     expect(on(step('Run the paste end-to-end check (macOS)'), 'Linux', 'probe')).toBe(false)
     expect(on(step('Run the paste end-to-end check (macOS)'), 'macOS', 'readings')).toBe(true)
+  })
+
+  // SMF38 review: the session helper is built before the paste runs, so a
+  // direct run that waited on success() would be skipped by a red helper
+  // build, which the job's order before SMF38 never allowed. Each direct run
+  // waits on the setup steps before the helper's instead.
+  it('a red helper build skips no direct paste run: each waits on the setup before it, not on success()', () => {
+    const helperSteps = ['Install the pinned Rust toolchain', 'Build the session helper (release)', 'Put the session helper beside the built app'].map(step)
+    // Nothing can name a helper step's outcome, so only an implicit success() could read one.
+    for (const s of helperSteps) expect(s.id, String(s.name)).toBeUndefined()
+    const setup = names().indexOf('Locate the installed Claude Code')
+    expect(step('Locate the installed Claude Code').id).toBe('claudebin')
+    for (const s of helperSteps) expect(job.steps.indexOf(s), String(s.name)).toBeGreaterThan(setup)
+    const direct: Array<[string, 'macOS' | 'Linux', string]> = [
+      ['Run the paste end-to-end check (macOS)', 'macOS', 'claudebin'],
+      ['Remove xclip and wl-clipboard (Linux)', 'Linux', 'claudebin'],
+      ['Run the paste end-to-end check, neither program (Linux)', 'Linux', 'noclip'],
+    ]
+    expect(step('Remove xclip and wl-clipboard (Linux)').id).toBe('noclip')
+    for (const [n, os, waits] of direct) {
+      // A status function in the condition: GitHub adds no success() to it.
+      expect(String(step(n).if), n).toMatch(/!cancelled\(\)/)
+      expect(String(step(n).if), n).not.toMatch(/success\(\)|always\(\)/)
+      for (const part of ['probe', 'readings']) {
+        expect(on(step(n), os, part), `${n} ${part}`).toBe(true)
+        expect(on(step(n), os, part, [waits]), `${n} ${part}, ${waits} failed`).toBe(false)
+      }
+      expect(job.steps.indexOf(step(n)), n).toBeGreaterThan(job.steps.indexOf(helperSteps[2]))
+    }
+    // The held runs read the helper's absence as SETUP, not as the app.
+    expect(read(SPEC)).toContain('SETUP, not the app: the job did not put the session helper where the app reads it')
   })
 
   it('uploads the readings and the reports as paste-e2e-<os> even when a step failed', () => {

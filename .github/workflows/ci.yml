@@ -2649,10 +2649,15 @@ jobs:
       # need the helper where the unpackaged app reads it (beside out/main:
       # app.getAppPath(), install.ts bundledHelperPath), as the Snap e2e job
       # puts it there. Built before the paste runs (SMF38), so the held runs
-      # find it; the runs with the route off never start it. Each step names
-      # the job's two runners, so the PE import check's guard
-      # (tests/unit/scripts/check-pe-imports.test.ts) reads this build as one
-      # that makes no Windows program.
+      # find it; the runs with the route off never start it. A helper step
+      # that fails skips no direct paste run: each of those waits on the setup
+      # steps before the helper's (steps.claudebin; on Linux the removal of
+      # both programs, steps.noclip), not on success(), so a red helper build
+      # still leaves the direct readings, and the held runs then fail at their
+      # SETUP check (no helper beside out/main) and the crash resume check at
+      # its holders. Each step names the job's two runners, so the PE import
+      # check's guard (tests/unit/scripts/check-pe-imports.test.ts) reads this
+      # build as one that makes no Windows program.
       - name: Install the pinned Rust toolchain
         if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
         shell: bash
@@ -2676,7 +2681,7 @@ jobs:
           cp helper/target/release/aicc-helper out/main/helper/target/release/aicc-helper
 
       - name: Run the paste end-to-end check (macOS)
-        if: runner.os == 'macOS'
+        if: ${{ runner.os == 'macOS' && !cancelled() && steps.claudebin.outcome == 'success' }}
         shell: bash
         env:
           PASTE_E2E: ${{ inputs.paste_e2e }}
@@ -2717,12 +2722,13 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       - name: Remove xclip and wl-clipboard (Linux)
-        if: runner.os == 'Linux'
+        id: noclip
+        if: ${{ runner.os == 'Linux' && !cancelled() && steps.claudebin.outcome == 'success' }}
         shell: bash
         run: sudo apt-get remove -y -q xclip wl-clipboard
 
       - name: Run the paste end-to-end check, neither program (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && !cancelled() && steps.noclip.outcome == 'success' }}
         shell: bash
         env:
           PASTE_E2E: ${{ inputs.paste_e2e }}
