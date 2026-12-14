@@ -529,11 +529,9 @@ describe('review fix round: keyboard, a This terminal button, the approved ids, 
 
 describe('Shows in says All configs and This config only, from one module (2.1.3-beta.38)', () => {
   it('the words module holds the words once; the stored values, band keys and test ids do not change', async () => {
-    const { SHOWS_IN_WORDS, showsInWord } = await import('../../../src/renderer/lib/shows-in-words')
+    const { SHOWS_IN_WORDS } = await import('../../../src/renderer/lib/shows-in-words')
     expect(SHOWS_IN_WORDS).toEqual({ global: 'All configs', config: 'This config only', globalOnly: 'All configs only' })
     expect(Object.isFrozen(SHOWS_IN_WORDS)).toBe(true)
-    expect(showsInWord('global')).toBe('All configs')
-    expect(showsInWord('config')).toBe('This config only')
   })
 
   it('the two halves of Shows in, by their test ids and the approved ux ids', () => {

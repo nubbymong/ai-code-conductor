@@ -17,8 +17,3 @@ export const SHOWS_IN_WORDS = Object.freeze({
   /** What only an All configs button can do (Send to all), as a refusal. */
   globalOnly: 'All configs only',
 } as const)
-
-/** The word for a stored scope. */
-export function showsInWord(scope: 'global' | 'config'): string {
-  return scope === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config
-}
