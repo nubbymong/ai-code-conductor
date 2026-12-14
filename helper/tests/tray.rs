@@ -599,6 +599,19 @@ fn verdicts(asks: &[(u64, Option<Ask>)]) -> Vec<bool> {
         .collect()
 }
 
+/// The ask's own reading (`window_answers`): Windows' word counts only for an
+/// ask that came back at once, before ANSWER_WAIT, unanswered.
+#[test]
+fn an_ask_is_windows_word_only_when_it_came_back_at_once_unanswered() {
+    let at_once = Duration::from_millis(3);
+    assert_eq!(tray::ask_of(true, at_once, false), Ask::Answered);
+    assert_eq!(tray::ask_of(true, at_once, true), Ask::Answered, "it answered");
+    assert_eq!(tray::ask_of(false, at_once, true), Ask::HungByWindows);
+    assert_eq!(tray::ask_of(false, at_once, false), Ask::Missed, "back at once with no word from Windows: a window gone, not a hang");
+    assert_eq!(tray::ask_of(false, tray::ANSWER_WAIT, true), Ask::Missed, "it waited: one miss, however Windows reads it now");
+    assert_eq!(tray::ask_of(false, tray::ANSWER_WAIT, false), Ask::Missed);
+}
+
 #[test]
 fn two_stalls_of_about_a_second_five_seconds_apart_are_not_a_hang() {
     // Each stall outlasts one ask's wait (ANSWER_WAIT), so each is a miss;

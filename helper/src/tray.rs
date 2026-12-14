@@ -73,9 +73,13 @@
 //!   asks the app's top-level window (its first visible one with no owner,
 //!   then that same window while it is the app's: Windows hides a hung one
 //!   behind its ghost) for `WM_NULL` with `SendMessageTimeoutW` and
-//!   `SMTO_ABORTIFHUNG`, waiting at most `ANSWER_WAIT`; a window is hung (`Hang`) once
-//!   an ask it did not answer is followed `HUNG_AFTER` or more later by another it did
-//!   not, none answered between them (the asks are all it sees): a main process that does not answer;
+//!   `SMTO_ABORTIFHUNG`, waiting at most `ANSWER_WAIT`; from 2.1.3-beta.38
+//!   (SMF38) a window is hung (`Hang`, `hang_verdict`) only when Windows
+//!   itself says so (the ask came back at once, before `ANSWER_WAIT`,
+//!   unanswered, and `IsHungAppWindow` agrees: `ask_of`) or once unanswered
+//!   asks span `HUNG_AFTER` (10 s), none answered between them (the asks are
+//!   all it sees), so two stalls of about a second a look apart are not a
+//!   hang: a main process that does not answer;
 //! - at the same look it reads the running mark, where the app says its
 //!   window's page does not answer (`"window":"unresponsive"`, manager.ts
 //!   `noteWindowStall`, from Electron's unresponsive and responsive events:
@@ -348,6 +352,21 @@ pub enum Ask {
     /// It came back unanswered at once, before `ANSWER_WAIT`: Windows already
     /// counts the window as hung (`SMTO_ABORTIFHUNG` does not wait for one).
     HungByWindows,
+}
+
+/// One ask from what it came back with (`window_answers`): whether it was
+/// answered, how long it waited, and whether Windows counts the window as
+/// hung (`IsHungAppWindow`). Unanswered at once, before `ANSWER_WAIT`, with
+/// Windows' word: `HungByWindows`. Unanswered at once without it (a window
+/// gone between the look and the ask), or after the wait: `Missed`.
+pub fn ask_of(answered: bool, waited: Duration, hung_by_windows: bool) -> Ask {
+    if answered {
+        Ask::Answered
+    } else if waited < ANSWER_WAIT && hung_by_windows {
+        Ask::HungByWindows
+    } else {
+        Ask::Missed
+    }
 }
 
 /// An unbroken run of unanswered asks of the app's window (`hang_verdict`).
@@ -967,7 +986,7 @@ pub fn hidden(raw: &[OsString]) -> ExitCode {
 #[cfg(windows)]
 mod sys {
     use super::{
-        app_stalled, confirm_texts, counted, decide, end_held, first_notice_due, first_text, ico_frames, mark_told, mutex_name, next_look, pick, read_mark, slept, started_words, went, window_title,
+        app_stalled, ask_of, confirm_texts, counted, decide, end_held, first_notice_due, first_text, ico_frames, mark_told, mutex_name, next_look, pick, read_mark, slept, started_words, went, window_title,
         with_stall, woke, App, Ask, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went, ANSWER_WAIT, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, FIRST_TITLE, HIDDEN,
         LINE, OPEN_ITEM, PRODUCT, START_WAIT, WINDOW_LOOK,
     };
@@ -998,7 +1017,7 @@ mod sys {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows,
-        FindWindowW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowThreadProcessId, IsWindow, IsWindowVisible, MessageBoxW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+        FindWindowW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowThreadProcessId, IsHungAppWindow, IsWindow, IsWindowVisible, MessageBoxW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
         SendMessageTimeoutW, SetForegroundWindow, SetMenuDefaultItem, TrackPopupMenuEx, TranslateMessage, IDOK, LR_DEFAULTCOLOR, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND,
         MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT, SMTO_ABORTIFHUNG, SMTO_BLOCK, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON,
         GW_OWNER, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
@@ -1532,11 +1551,12 @@ mod sys {
 
     /// Ask the app's window to answer (`WM_NULL`), waiting at most
     /// `ANSWER_WAIT`; a window Windows already counts as hung is not waited
-    /// for (`SMTO_ABORTIFHUNG`). The window is the one asked last while it is
-    /// still the app's (`window_of`: a ghosted one is hidden), else its first
-    /// visible one with no owner (`app_window`), kept in `last`. None: the app
-    /// has no such window.
-    fn window_answers(pid: u32, last: &mut HWND) -> Option<bool> {
+    /// for (`SMTO_ABORTIFHUNG`), and the ask comes back at once (`ask_of`).
+    /// The window is the one asked last while it is still the app's
+    /// (`window_of`: a ghosted one is hidden), else its first visible one
+    /// with no owner (`app_window`), kept in `last`. None: the app has no
+    /// such window.
+    fn window_answers(pid: u32, last: &mut HWND) -> Option<Ask> {
         if last.is_null() || !window_of(*last, pid) {
             *last = app_window(pid).unwrap_or(std::ptr::null_mut());
         }
@@ -1545,10 +1565,14 @@ mod sys {
         }
         let window = *last;
         let mut answer: usize = 0;
+        let asked = Instant::now();
         // SAFETY: `answer` is a local the call writes; a window that does not
         // answer is given up on after the wait.
         let sent = unsafe { SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, ANSWER_WAIT.as_millis() as u32, &mut answer) };
-        Some(sent != 0)
+        let waited = asked.elapsed();
+        // SAFETY: a plain call; it answers for any value, a window or not.
+        let hung_by_windows = sent == 0 && unsafe { IsHungAppWindow(window) } != 0;
+        Some(ask_of(sent != 0, waited, hung_by_windows))
     }
 
     /// Put `look` (an icon and its tip) in the notification area: changed
@@ -1989,7 +2013,7 @@ mod sys {
                 if slept(Some(at), asked) {
                     hang.restart(asked);
                 }
-                let hung = hang.look(window_answers(app.pid, &mut app.window).map(|answered| if answered { Ask::Answered } else { Ask::Missed }), asked);
+                let hung = hang.look(window_answers(app.pid, &mut app.window), asked);
                 let mark = read_mark(&start.store).ok().flatten();
                 let now_stalled = app_stalled(hung, mark.as_deref(), app.pid);
                 if now_stalled != stalled {

@@ -697,6 +697,9 @@ does not show on its tab), is not in this PR. It is open for the owner.
    Rust in helper/src/tray.rs, so it is built and tested in CI's Helper
    jobs; it was not changed at the merge into the aggregate (no Rust
    toolchain on the merging PC).
+   DONE in beta.38 (SMF38, 2026-12-14-b38-paste-held-and-hang.md): the rule
+   is the pure `hang_verdict` (HUNG_AFTER 10 s; Windows' own word through
+   `ask_of`), red first in CI's Helper jobs, then green.
 
 **Changelog lines for the cut** (folded into the aggregate's 2.1.3-beta.38
 entry at the merge, one line each, naming Claude Code and Codex; the text
