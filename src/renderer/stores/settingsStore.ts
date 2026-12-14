@@ -112,14 +112,18 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
 
 /** Conductor MCP built-in tool toggles (onboarding p6 / Settings). Each key
  *  filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  Host screenshots has no switch any more (the Agent tools page has no row
- *  for it); a saved hostTransfer key is left in the file and read by nothing. */
+ *  hostTransfer (Host screenshots) has its switch on the Agent tools page's
+ *  Vision row alone, no longer in Settings or onboarding; main reads it, so an
+ *  off saved there before is kept. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
   codexReview: boolean
   /** Codex sessions may ask Claude for a review (claude_review). */
   claudeReview: boolean
+  /** Sessions may fetch an image from this computer's screenshots folder
+   *  (fetch_host_screenshot). */
+  hostTransfer: boolean
   canvas: boolean
 }
 
@@ -127,6 +131,7 @@ export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   vision: true,
   codexReview: true,
   claudeReview: true,
+  hostTransfer: true,
   canvas: true,
 }
 
@@ -771,7 +776,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
 /** One built-in tool's switch, written over the defaults from the store's
  *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
  *  Settings, General, Built-in Tools and the Agent tools page write each of
- *  the four keys through this one call. */
+ *  the five keys through this one call. */
 export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
   const s = useSettingsStore.getState()
   return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })
