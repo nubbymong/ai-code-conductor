@@ -177,16 +177,16 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     act(() => { providers.useProviderAccountsStore.setState({ snapshot: harness.snapshot({ accounts: [a, harness.claudeMain] }) }) })
   }
 
-  it('with no account known: Codex CLI grey, its refresh with nothing to check, no chatgpt.com; never a Claude group', () => {
+  it('with no account known: Codex CLI grey, no refresh (nothing to check), no chatgpt.com; never a Claude group', () => {
     renderWith(makeSession())
     // 2.1.3-beta.37 (UXS1): a local tab's connection group, Local, after the harness group.
     expect(names()).toEqual(['Codex', 'Local', 'GitHub'])
     const cli = part('session-pill-codexcli')!
     expect(cli.getAttribute('data-s')).toBe('wait')
     expect(cli.querySelector('[data-testid="codex-restart"]')).toBeNull()
-    const refresh = cli.querySelector('[data-testid="session-pill-refresh"]') as HTMLButtonElement
-    expect(refresh.className).toBe('cap-mini')
-    expect(refresh.disabled).toBe(true)
+    // A button that could never act is not drawn (a Claude tab with no profile
+    // has no group at all).
+    expect(cli.querySelector('[data-testid="session-pill-refresh"]')).toBeNull()
     expect(part('session-pill-chatgpt')).toBeNull()
     expect(part('session-pill-claudeai')).toBeNull()
   })

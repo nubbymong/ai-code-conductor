@@ -536,9 +536,9 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
  * as the account list last knew it, with Claude's refresh (CXF38 part 2,
  * 2.1.3-beta.38: the same glyph, class and words as a Claude tab's), which
  * checks both sign-ins again: the CLI's (`codex login status`, the Accounts
- * page's Check sign-in) and chatgpt.com's; held while they run, and with
- * nothing to check. A tab with no account of this computer to act on has no
- * chatgpt.com part.
+ * page's Check sign-in) and chatgpt.com's; held while they run. A tab with no
+ * account of this computer to act on has no chatgpt.com part and no refresh
+ * (nothing to check: a button that could never act is not drawn).
  */
 function CodexGroup({ session }: { session: Session }) {
   const webId = useProviderAccountsStore((s) => codexWebActionAccountId(session, s.snapshot))
@@ -593,17 +593,19 @@ function CodexGroup({ session }: { session: Session }) {
         title="Codex CLI sign-in for this session's account"
         testId="session-pill-codexcli"
       >
-        <button
-          type="button"
-          onClick={() => { void doRefresh() }}
-          disabled={checking || (!cliId && !webId)}
-          title="Refresh auth status"
-          aria-label="Refresh auth status"
-          className="cap-mini"
-          data-testid="session-pill-refresh"
-        >
-          {REFRESH_GLYPH}
-        </button>
+        {(cliId || webId) && (
+          <button
+            type="button"
+            onClick={() => { void doRefresh() }}
+            disabled={checking}
+            title="Refresh auth status"
+            aria-label="Refresh auth status"
+            className="cap-mini"
+            data-testid="session-pill-refresh"
+          >
+            {REFRESH_GLYPH}
+          </button>
+        )}
       </CapPart>
     </Cap>
   )
