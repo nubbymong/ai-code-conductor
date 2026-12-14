@@ -18,6 +18,12 @@
 // The key is the kit's shift-key-small.svg up to 24 px (at 16 px and below its
 // own media query shows the bare mark) and shift-key.svg from 32 px up.
 //
+// A fifth, key.ico (2.1.3-beta.38, RECP3), is the notice's title-bar icon
+// (helper/src/notice.rs KEY_ICON): the key alone, with no status shape and
+// no grey, drawn from shift-key-small.svg at every size, as the approved
+// notice (helper tray v1) shows it in its title bar. The tray's light does
+// not reach the notice's title bar.
+//
 // It renders with Playwright's headless Chromium (playwright-core, already a dev
 // dependency; its browser from the usual Playwright folder, or the Chromium
 // --chromium names when that folder holds another build): each frame is one
@@ -26,9 +32,11 @@
 // command line and only its two SVG files are opened.
 //
 // Usage:
-//   node scripts/export-tray-icons.mjs --kit <kit folder> [--chromium <chrome.exe>]
+//   node scripts/export-tray-icons.mjs --kit <kit folder> [--chromium <chrome.exe>] [--only <icon>]
 //
-// The kit folder is the one holding shift-key-small.svg and shift-key.svg. The
+// The kit folder is the one holding shift-key-small.svg and shift-key.svg.
+// --only exports one icon (grey, green, amber, red or key) and leaves the
+// others as they are; key needs only shift-key-small.svg. The
 // ICO layout (readIco, packIco) and the badge drawing are exported for
 // tests/unit/scripts/export-tray-icons.test.ts, which checks the committed
 // files; the test never starts a browser.
@@ -43,6 +51,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const SIZES = [16, 20, 24, 32, 40, 48, 64]
 /** The four lights, in the order helper/src/tray.rs names them. */
 export const LIGHTS = ['grey', 'green', 'amber', 'red']
+/** The notice's title-bar icon: the key alone. */
+export const KEY = 'key'
+/** Every icon written, each to <name>.ico: the lights, then the key. */
+export const ICONS = [...LIGHTS, KEY]
 /** The largest frame drawn from shift-key-small.svg; larger ones use shift-key.svg. */
 export const SMALL_UP_TO = 24
 /** Where the ICOs go, from the repo root. */
@@ -125,39 +137,48 @@ export function badgeSvg(light) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`
 }
 
-/** Which kit file draws the key at `size`. */
-export function keyFile(size) {
-  return size <= SMALL_UP_TO ? 'shift-key-small.svg' : 'shift-key.svg'
+/** Which kit file draws the key at `size`, for `icon`: the notice's key is
+ *  the small one at every size, as its title bar shows it. */
+export function keyFile(size, icon) {
+  return icon === KEY || size <= SMALL_UP_TO ? 'shift-key-small.svg' : 'shift-key.svg'
 }
 
 /**
  * The page one frame is shot from: the key filling the square, the status
- * shape over its lower right, on nothing (the shot keeps the transparency).
+ * shape over its lower right (none for the notice's key), on nothing (the
+ * shot keeps the transparency).
  * @param {string} keySvg the kit file's text
- * @param {string} light
+ * @param {string} light a light, or KEY
  * @param {number} size
  */
 export function framePage(keySvg, light, size) {
   const badge = Math.round(size * BADGE_SHARE)
   const key = `data:image/svg+xml;base64,${Buffer.from(keySvg, 'utf8').toString('base64')}`
   const grey = light === 'grey' ? 'filter:grayscale(1);' : ''
-  return `<!DOCTYPE html><html><head><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}#f{position:relative;width:${size}px;height:${size}px}#k{position:absolute;left:0;top:0;width:${size}px;height:${size}px;${grey}}#b{position:absolute;right:0;bottom:0;width:${badge}px;height:${badge}px}</style></head><body><div id="f"><img id="k" src="${key}" width="${size}" height="${size}" alt=""><img id="b" src="data:image/svg+xml;base64,${Buffer.from(badgeSvg(light), 'utf8').toString('base64')}" width="${badge}" height="${badge}" alt=""></div></body></html>`
+  const shape = light === KEY ? '' : `<img id="b" src="data:image/svg+xml;base64,${Buffer.from(badgeSvg(light), 'utf8').toString('base64')}" width="${badge}" height="${badge}" alt="">`
+  return `<!DOCTYPE html><html><head><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}#f{position:relative;width:${size}px;height:${size}px}#k{position:absolute;left:0;top:0;width:${size}px;height:${size}px;${grey}}#b{position:absolute;right:0;bottom:0;width:${badge}px;height:${badge}px}</style></head><body><div id="f"><img id="k" src="${key}" width="${size}" height="${size}" alt="">${shape}</div></body></html>`
 }
 
-/** Render every frame of every light from the kit and write the four ICOs. */
-async function exportIcons(kit, executablePath) {
+/** The kit files `icon` is drawn from, at every size. */
+function kitFiles(icon) {
+  return [...new Set(SIZES.map((size) => keyFile(size, icon)))]
+}
+
+/** Render every frame of each icon (all, or `only`) from the kit and write its ICO. */
+async function exportIcons(kit, executablePath, only) {
   const { chromium } = await import('playwright-core')
-  const keys = new Map(['shift-key-small.svg', 'shift-key.svg'].map((f) => [f, readFileSync(path.join(kit, f), 'utf8')]))
+  const icons = only ? [only] : ICONS
+  const keys = new Map([...new Set(icons.flatMap(kitFiles))].map((f) => [f, readFileSync(path.join(kit, f), 'utf8')]))
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) })
   const out = path.join(ROOT, OUT_DIR)
   mkdirSync(out, { recursive: true })
   try {
-    for (const light of LIGHTS) {
+    for (const light of icons) {
       const frames = []
       for (const size of SIZES) {
         const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 })
         try {
-          await page.setContent(framePage(keys.get(keyFile(size)), light, size))
+          await page.setContent(framePage(keys.get(keyFile(size, light)), light, size))
           await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0))
           const png = await page.screenshot({ type: 'png', omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } })
           const got = pngSize(png)
@@ -176,29 +197,33 @@ async function exportIcons(kit, executablePath) {
   }
 }
 
-const USAGE = 'usage: node scripts/export-tray-icons.mjs --kit <kit folder> [--chromium <chrome.exe>]'
+const USAGE = 'usage: node scripts/export-tray-icons.mjs --kit <kit folder> [--chromium <chrome.exe>] [--only <icon>]'
 
 /**
- * The kit folder `--kit` names and the Chromium `--chromium` names (none:
- * Playwright's own), or an error. The kit is outside the repo only: the
- * script writes into the repo, and the kit must stay as it is.
+ * The kit folder `--kit` names, the Chromium `--chromium` names (none:
+ * Playwright's own) and the one icon `--only` names (none: every icon), or
+ * an error. The kit is outside the repo only: the script writes into the
+ * repo, and the kit must stay as it is. It must hold the key files the icons
+ * to export are drawn from.
  * @param {string[]} argv
  */
 export function parseArgs(argv) {
   const opts = new Map()
   for (let i = 0; i < argv.length; i += 2) {
     const [name, value] = [argv[i], argv[i + 1]]
-    if (!['--kit', '--chromium'].includes(name) || !value || opts.has(name)) return { error: USAGE }
+    if (!['--kit', '--chromium', '--only'].includes(name) || !value || opts.has(name)) return { error: USAGE }
     opts.set(name, value)
   }
   if (!opts.has('--kit')) return { error: USAGE }
+  const only = opts.get('--only')
+  if (only !== undefined && !ICONS.includes(only)) return { error: USAGE }
   const chromium = opts.has('--chromium') ? path.resolve(opts.get('--chromium')) : undefined
   if (chromium && !existsSync(chromium)) return { error: `there is no ${chromium}` }
   const kit = path.resolve(opts.get('--kit'))
   const rel = path.relative(ROOT, kit)
   if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return { error: 'the kit folder is inside this repo; name the brand kit itself' }
-  for (const f of ['shift-key-small.svg', 'shift-key.svg']) if (!existsSync(path.join(kit, f))) return { error: `the kit folder has no ${f}` }
-  return { kit, chromium }
+  for (const f of [...new Set((only ? [only] : ICONS).flatMap(kitFiles))]) if (!existsSync(path.join(kit, f))) return { error: `the kit folder has no ${f}` }
+  return { kit, chromium, only }
 }
 
 /**
@@ -224,7 +249,7 @@ if (isEntryPoint(process.argv[1], import.meta.url)) {
     console.error(`[export-tray-icons] ${args.error}`)
     process.exitCode = 2
   } else {
-    exportIcons(args.kit, args.chromium).catch((e) => {
+    exportIcons(args.kit, args.chromium, args.only).catch((e) => {
       console.error(`[export-tray-icons] ${e instanceof Error ? e.message : String(e)}`)
       process.exitCode = 1
     })
