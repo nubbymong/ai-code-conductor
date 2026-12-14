@@ -62,8 +62,8 @@ import { AccountCard } from './AccountCard'
 import { weeklyOrder } from './cards'
 import { Contexts } from './Contexts'
 import { contextShows, newViewId } from './dashboard'
-import { LineMenu, type LineMenuItem } from './LineMenu'
-import { RowMenu, type MenuItem } from '../ui/RowMenu'
+import { DotsButton, ItemMenu, isMenuItem, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
+import { MENU_WORDS, asks } from '../ui/menuWords'
 import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
 import { ViewEditor } from './bar/ViewEditor'
@@ -219,13 +219,15 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   // "...": its items' words are kept here, and a choice runs the body's
   // latest action), the colour picked while adding, the view's name as it is
   // typed.
-  const detailsActions = useRef<MenuItem[]>([])
-  const [detailsMenu, setDetailsMenu] = useState<readonly Omit<MenuItem, 'onSelect'>[]>([])
-  const onMenuItems = useCallback((list: MenuItem[]) => {
+  const detailsActions = useRef<readonly MenuEntry[]>([])
+  const [detailsMenu, setDetailsMenu] = useState<readonly MenuEntry[]>([])
+  const onMenuItems = useCallback((list: readonly MenuEntry[]) => {
     detailsActions.current = list
-    const words = list.map(({ key, label, separated, detail }) => ({ key, label, separated, detail }))
-    setDetailsMenu((cur) => (JSON.stringify(cur) === JSON.stringify(words) ? cur : words))
+    // Its words (a JSON copy holds no actions): the head draws again only when they change.
+    setDetailsMenu((cur) => (JSON.stringify(cur) === JSON.stringify(list) ? cur : list))
   }, [])
+  // The details' "..." open, for the account it opened on (the one menu part).
+  const [barMenu, setBarMenu] = useState<{ key: string; at: HTMLElement } | null>(null)
   const [addAccent, setAddAccent] = useState<IdentityColorKey | null>(null)
   const [viewName, setViewName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -295,39 +297,29 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   }
 
   // The right-click menu, and what it says when a change is refused.
-  const [menu, setMenu] = useState<{ key: string; at: { x: number; y: number } } | null>(null)
+  const [menu, setMenu] = useState<{ key: string; at: { x: number; y: number; from: Element } } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const menuItem = menu ? byKey.get(menu.key) : undefined
-  const menuItems: LineMenuItem[] = []
-  if (menuItem) {
-    const k = menuItem.account
-    menuItems.push({ key: 'details', label: 'Open details', onSelect: () => openDetails(menuItem.key) })
-    // The bar's own rules (accountAbilities): nothing the bar would refuse.
-    const can = accountAbilities(menuItem, snapshot)
-    if (can.editable) menuItems.push({ key: 'rename', label: 'Rename', onSelect: () => { setDraft(null); setBar({ mode: 'details', key: menuItem.key, focusName: Date.now() }) } })
-    if (menuItem.active ? can.canMakeInactive : can.canMakeActive) {
-      const next = !menuItem.active
-      menuItems.push({
-        key: next ? 'make-active' : 'make-inactive',
-        label: next ? 'Make active' : 'Make inactive',
-        onSelect: () => {
-          setNotice(null)
-          void actions.setActive(k, next).then((r) => { if (!r.ok) setNotice(r.message) }, () => setNotice(DID_NOT_WORK))
-        },
-      })
-    }
-    menuItems.push({
-      key: 'throwaway',
-      label: menuItem.throwaway ? 'Not a throwaway' : 'Mark as throwaway',
-      onSelect: () => {
+  // The bar's own rules (accountAbilities): nothing the bar would refuse.
+  const can = menuItem ? accountAbilities(menuItem, snapshot) : null
+  const menuItems = menuItem && can ? accountLineMenu(
+    { editable: can.editable, active: menuItem.active, canToggleActive: menuItem.active ? can.canMakeInactive : can.canMakeActive, throwaway: menuItem.throwaway },
+    {
+      openDetails: () => openDetails(menuItem.key),
+      rename: () => { setDraft(null); setBar({ mode: 'details', key: menuItem.key, focusName: Date.now() }) },
+      setActive: (next) => {
+        setNotice(null)
+        void actions.setActive(menuItem.account, next).then((r) => { if (!r.ok) setNotice(r.message) }, () => setNotice(DID_NOT_WORK))
+      },
+      toggleThrowaway: () => {
         const on = !menuItem.throwaway
         onEdited(menuItem.key, { throwaway: on, throwawayUntil: null })
         if (on) openDetails(menuItem.key)
-        void actions.setThrowaway(k, on).then((why) => { if (why) { onEdited(menuItem.key, undefined); setNotice(why) } })
+        void actions.setThrowaway(menuItem.account, on).then((why) => { if (why) { onEdited(menuItem.key, undefined); setNotice(why) } })
       },
-    })
-  }
+    },
+  ) : []
 
   // The bar's own content.
   const shownItem = bar?.mode === 'details' ? byKey.get(bar.key) : undefined
@@ -356,15 +348,27 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         ? {
           title: shownItem.name,
           accent: resolveIdentityColor(shownItem.colourKey as IdentityColorKey, theme),
+          // No rare action to offer: the "..." stays drawn, greyed, as it was.
           actions: (
-            <RowMenu
-              items={detailsMenu.map((w) => ({ ...w, onSelect: () => detailsActions.current.find((i) => i.key === w.key)?.onSelect() }))}
-              disabled={detailsMenu.length === 0}
-              label={`More actions for ${shownItem.name}`}
-              testId="accounts-bar-menu"
-              itemTestId={(k) => `accounts-bar-menu-${k}`}
-              width={236}
-            />
+            <>
+              <DotsButton
+                label={`More actions for ${shownItem.name}`}
+                expanded={barMenu?.key === shownItem.key}
+                onOpen={(b) => setBarMenu((m) => (m?.key === shownItem.key ? null : { key: shownItem.key, at: b }))}
+                testId="accounts-bar-menu"
+                disabled={detailsMenu.length === 0}
+              />
+              {barMenu?.key === shownItem.key && barMenu.at.isConnected && detailsMenu.length > 0 && (
+                <ItemMenu
+                  label={`More actions for ${shownItem.name}`}
+                  // Its words; a press runs the details' latest action of that id.
+                  items={detailsMenu.map((e) => (isMenuItem(e) ? { ...e, run: () => { const a = detailsActions.current.find((x) => x.id === e.id); if (a && isMenuItem(a)) a.run?.() } } : e))}
+                  at={barMenu.at}
+                  onClose={() => setBarMenu(null)}
+                  testId="accounts-bar-menu-menu"
+                />
+              )}
+            </>
           ),
           onClose: () => closeDetails(shownItem.key),
         }
@@ -435,7 +439,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         stepBack={bar?.mode === 'details' && bar.key !== item.key}
         nameOf={nameOf}
         onOpen={openDetails}
-        onMenu={(key, at) => setMenu({ key, at })}
+        onMenu={(key, at) => { const from = lineEl(key); if (from) setMenu({ key, at: { ...at, from } }) }}
         onSignIn={actions.signInAgain}
         onRefresh={(key) => { void actions.refreshUsage(key) }}
         refreshing={data.refreshing?.has(refreshKeyOf(item.account)) ?? false}
@@ -517,7 +521,24 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           </div>
         )}
       </div>
-      {menu && menuItem && <LineMenu at={menu.at} items={menuItems} label={`Actions for ${menuItem.name}`} onClose={closeMenu} restoreFocus={() => lineEl(menu.key)?.focus()} anchor={() => lineEl(menu.key)} />}
+      {menu && menuItem && <ItemMenu at={menu.at} items={menuItems} label={`Actions for ${menuItem.name}`} onClose={closeMenu} testId="accounts-line-menu" />}
     </PageFrame>
   )
+}
+
+/** An account line's right-click menu (28): Open details, Rename…, Make
+ *  inactive or Make active, Mark as throwaway (or Unmark throwaway), each
+ *  only where the details bar has it (accountAbilities). The rarer actions
+ *  are in the details' "..." (AccountDetails accountDetailsMenu). */
+export function accountLineMenu(
+  s: { editable: boolean; active: boolean; canToggleActive: boolean; throwaway: boolean },
+  act: { openDetails: () => void; rename: () => void; setActive: (next: boolean) => void; toggleThrowaway: () => void },
+): MenuEntry[] {
+  const item = (id: string, label: string, run: () => void): MenuItem => ({ id, label, run, testId: `accounts-line-menu-${id}` })
+  return [
+    item('details', 'Open details', act.openDetails),
+    ...(s.editable ? [item('rename', asks(MENU_WORDS.rename), act.rename)] : []),
+    ...(s.canToggleActive ? [s.active ? item('make-inactive', 'Make inactive', () => act.setActive(false)) : item('make-active', 'Make active', () => act.setActive(true))] : []),
+    item('throwaway', s.throwaway ? 'Unmark throwaway' : 'Mark as throwaway', act.toggleThrowaway),
+  ]
 }

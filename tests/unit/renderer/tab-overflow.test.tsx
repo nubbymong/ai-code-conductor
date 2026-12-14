@@ -140,47 +140,45 @@ describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
     render(six({ s5: { needsAttention: true }, s6: { status: 'disconnected' } }))
     act(() => { over().click() })
     expect(over().getAttribute('aria-expanded')).toBe('true')
-    const items = Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    const items = Array.from(document.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
     expect(items.map((i) => i.querySelector('.tab-over-nm')!.textContent)).toEqual(['Tab s3', 'Tab s4', 'Tab s5', 'Tab s6'])
     expect(items[2].querySelector('[data-testid="tab-over-need"]')).not.toBeNull()
     expect(items[3].querySelector('[data-testid="tab-over-alert"]')!.getAttribute('aria-label')).toBe('Disconnected')
     expect(document.activeElement).toBe(items[0])
     act(() => { items[2].click() })
     expect(onActivateSession).toHaveBeenCalledWith('s5')
-    expect(container.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
+    expect(document.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
   })
 
   it('the list closes when Tab leaves it, and the keys go on from its button', () => {
     render(six())
     act(() => { over().click() })
-    const items = () => Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
-    expect(container.querySelector('[data-testid="tab-over-menu"]')).not.toBeNull()
+    const items = () => Array.from(document.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    expect(document.querySelector('[data-testid="tab-over-menu"]')).not.toBeNull()
     act(() => { items()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })) })
-    expect(container.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
+    expect(document.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
     expect(over().getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(over())
   })
 
-  it('the list closes when focus moves to something outside it, and stays while it moves inside or to its button', () => {
+  it('the list closes on a press outside it, which reaches nothing, and on Escape, which gives the keys back to its button', () => {
     render(six())
     const outside = document.createElement('button')
+    const pressed = vi.fn()
+    outside.addEventListener('mousedown', pressed)
     document.body.appendChild(outside)
-    const menu = () => container.querySelector('[data-testid="tab-over-menu"]')
-    const items = () => Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    const menu = () => document.querySelector('[data-testid="tab-over-menu"]')
     act(() => { over().click() })
-    act(() => { items()[1].focus() })
     expect(menu()).not.toBeNull()
-    act(() => { over().focus() })
-    expect(menu()).not.toBeNull()
-    // From its button, out to something else.
-    act(() => { outside.focus() })
+    act(() => { outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })) })
     expect(menu()).toBeNull()
-    // From inside the list, out to something else.
+    expect(pressed).not.toHaveBeenCalled()
+    act(() => { outside.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true })) })
     act(() => { over().click() })
-    act(() => { items()[0].focus() })
     expect(menu()).not.toBeNull()
-    act(() => { outside.focus() })
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
     expect(menu()).toBeNull()
+    expect(document.activeElement).toBe(over())
     outside.remove()
   })
 

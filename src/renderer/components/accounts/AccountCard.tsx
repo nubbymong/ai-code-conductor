@@ -23,7 +23,7 @@
 //    role (Primary, or a provider's Default).
 //
 // A click opens the account's details in the right bar; a right-click, the
-// ContextMenu key or Shift+F10 opens LineMenu (the page draws it).
+// ContextMenu key or Shift+F10 opens its right-click menu (the page draws it).
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
 import { DOT_SIZE } from '../usage-dots'

@@ -330,18 +330,18 @@ describe('another machine\'s bar', () => {
     await mount(page())
     await click(card(ONE.did))
     const item = await pick($('machines-bar-menu'), 'remove')
-    expect(item.disabled).toBe(true)
+    expect(item.getAttribute('aria-disabled')).toBe('true')
     expect(visible($('machines-bar-menu-remove-why'))).toBe('2 tabs open')
   })
 
-  it('a menu whose every item is refused still closes from the keyboard: it takes the focus, Escape shuts it and gives the focus back; Escape on the trigger shuts an open menu and not the bar', async () => {
+  it('a menu whose every item is refused still closes from the keyboard: its refused item takes the focus, Escape shuts it and gives the focus back; Escape on the trigger shuts an open menu and not the bar', async () => {
     install({ remote: remoteState([{ ...ONE, inUse: 2 }]) })
     await mount(page())
     await click(card(ONE.did))
     const trigger = $('machines-bar-menu') as HTMLElement
     await click(trigger)
-    expect(($('machines-bar-menu-remove') as HTMLButtonElement).disabled).toBe(true)
-    expect(document.activeElement).toBe($('machines-bar-menu-menu'))
+    expect($('machines-bar-menu-remove')?.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe($('machines-bar-menu-remove'))
     await key(document.activeElement, 'Escape')
     expect($('machines-bar-menu-menu')).toBeNull()
     expect($('machines-bar')).toBeTruthy()

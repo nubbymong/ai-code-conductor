@@ -306,13 +306,13 @@ describe('Simple, the default: This computer and each added machine, one card ea
     const api = mockApi()
     const c = await render()
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
-    const items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Show log', 'Copy report'])
     await click(items[2])
     const copied = JSON.parse(writeText.mock.calls[0][0] as string)
     expect(copied).toMatchObject({ name: 'lab-pi', state: 'healthy', sessions: 2, unreported: 0, report: { cpu: '0.0%', mem: '13 MB', errors: 2 } })
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
-    await click(c.querySelector('[role="menuitem"]'))
+    await click(document.querySelector('[role="menuitem"]'))
     expect(api.check).toHaveBeenCalledWith('dev-lab-pi-0001')
     expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Reachable')
   })
@@ -449,7 +449,7 @@ describe('review round 1: a machine\'s holders that answer in part', () => {
     expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['5 sessions', '0.1% CPU', '4 MB', '4 no report'])
     expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['5 sessions', '0.1% CPU', '4 MB', '4 no report', 'reachable'])
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
-    await click(Array.from(c.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Copy report')!)
+    await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Copy report')!)
     expect(JSON.parse(writeText.mock.calls[0][0] as string)).toMatchObject({ name: 'lab-pi', sessions: 5, unreported: 4 })
   })
 
@@ -631,7 +631,7 @@ describe('review round 2: the actions as v3 draws them', () => {
     expect(text(local.querySelector('.svc-st'))).toBe('not installed')
     expect(local.querySelector('.svc-why .svc-act')).toBeNull()
     await click(local.querySelector('.svc-dots'))
-    expect((Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
+    expect((Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
   })
 
   it('while it is on its way the menu leads with the state\'s action: Start as This computer starts, Reconnect as a machine reconnects', async () => {
@@ -647,13 +647,13 @@ describe('review round 2: the actions as v3 draws them', () => {
     // On its way there is no button on the card: the state is the word.
     expect(c.querySelector('.svc-card .svc-act')).toBeNull()
     await click(card(c, 'this-computer').querySelector('.svc-dots'))
-    let items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    let items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     expect(items.map((b) => b.textContent)).toEqual(['Start', 'Show log', 'Copy report'])
     await click(items[0])
     expect(api.selfTest).toHaveBeenCalledOnce()
     expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Started')
     await click(card(c, 'dev-a').querySelector('.svc-dots'))
-    items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Show log', 'Copy report'])
     await click(items[0])
     expect(api.check).toHaveBeenCalledWith('dev-a')
@@ -668,13 +668,13 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
     const onClose = vi.fn()
     const c = await render(true, { onOpenMachine, onClose })
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
-    let items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    let items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
     await click(items[1])
     expect(onOpenMachine).toHaveBeenCalledWith('dev-lab-pi-0001')
     expect(onClose).toHaveBeenCalledOnce()
     await click(card(c, 'this-computer').querySelector('.svc-dots'))
-    items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     await click(items.find((b) => b.textContent === 'Open machine')!)
     expect(onOpenMachine).toHaveBeenLastCalledWith(null)
   })
@@ -687,12 +687,12 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
     })
     const c = await render(true, { onOpenMachine: () => {} })
     await click(card(c, 'this-computer').querySelector('.svc-dots'))
-    let items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    let items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     expect(items.map((b) => b.textContent)).toEqual(['Start', 'Open machine', 'Show log', 'Copy report'])
     await click(items[0])
     expect(api.selfTest).toHaveBeenCalledOnce()
     await click(card(c, 'dev-gone-0003').querySelector('.svc-dots'))
-    items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
     expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Open machine', 'Show log', 'Copy report'])
     await click(items[0])
     expect(api.check).toHaveBeenCalledWith('dev-gone-0003')
@@ -718,7 +718,7 @@ describe('no sentence on the overlay (planning #565)', () => {
     expect(sentencesIn(panelOf(c), data)).toEqual([])
     // The menus too.
     await click(c.querySelector('[data-testid="services-panel-menu"]'))
-    expect(sentencesIn(c.querySelector('[role="menu"]')!, data)).toEqual([])
+    expect(sentencesIn(document.querySelector('[role="menu"]')!, data)).toEqual([])
     await click(c.querySelector('[data-testid="services-panel-menu"]'))
     await click(c.querySelector('[data-testid="services-view-simple"]'))
   })

@@ -183,7 +183,7 @@ function AiUsagePopoverBody({
     }
     // Fixer 8b: it is placed once, from the chip's rect when it opened, so a
     // resize closes it rather than leaving it away from the chip (a menu that
-    // follows its trigger, RowMenu, places itself again on a resize instead).
+    // follows its trigger, ui/ItemMenu.tsx, places itself again on a resize instead).
     const onResize = () => onClose()
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)

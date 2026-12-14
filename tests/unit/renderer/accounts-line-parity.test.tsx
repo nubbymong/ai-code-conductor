@@ -559,7 +559,7 @@ describe("this computer's own sign-in asks before it is signed out or archived",
     const row = rowOf(registryKey(1))
     await click(one('accounts-bar-menu', row))
     const labels = [...document.body.querySelectorAll('[data-testid^="accounts-bar-menu-"]')].map((e) => e.textContent)
-    expect(labels.at(-1)).toBe('Sign Codex out on this computer...')
+    expect(labels.at(-1)).toBe('Sign Codex out on this computer…')
     await click(inBody('accounts-bar-menu-sign-out'))
     // Review F3: one line; the whole reason is its hover.
     expect(inBody('external-ack-text')!.textContent).toBe('Signs out other apps')

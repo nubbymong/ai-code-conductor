@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CanvasVersion } from '../../shared/canvas'
 import { defaultPackName, verdictLabel } from '../../shared/canvas'
 import { CanvasArtifact, groupVersionsIntoArtifacts, locateVersion, splitArchived } from '../canvas/canvas-history'
 import { relativeTime } from '../utils/relativeTime'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
-import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { ItemMenu, menuBlock, menuLabel, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WORDS } from './ui/menuWords'
 
 /**
  * Two-level history (item C, phase 4): the version identity in the pane chrome
@@ -102,41 +103,23 @@ function updatedLabel(iso: string, now: number): string {
 }
 
 export default function CanvasHistoryControl({ versions, activeVersionId, title, configName, observationsByVersion, onSelectVersion, onArchive, onDelete }: Props) {
-  const [open, setOpen] = useState(false)
-  useMenuOccludesNativePanes(open)
+  // The history menu, open from its trigger (the one menu part).
+  const [at, setAt] = useState<HTMLElement | null>(null)
+  const open = at !== null
+  const closeMenu = useCallback(() => setAt(null), [])
   /** Withdrawn versions stay out of the default list (C1) — the audit trail
    *  keeps them; this reveals them for the session. */
   const [showWithdrawn, setShowWithdrawn] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   // Double-click-proofing (#456).
   const delConfirm = useArmedConfirm(confirmDelete)
-  const rootRef = useRef<HTMLDivElement | null>(null)
 
   const artifacts = useMemo(() => groupVersionsIntoArtifacts(versions), [versions])
   const located = useMemo(() => locateVersion(artifacts, activeVersionId), [artifacts, activeVersionId])
   const { live, archived } = useMemo(() => splitArchived(artifacts), [artifacts])
 
-  // The menu closes on a press outside it, and on Escape only while its canvas
-  // is on screen (#505): a menu left open in a hidden session hears no Escape
-  // pressed in the session in front. A press outside still closes it, as
-  // useClickOutside does: a press anywhere else is outside it.
-  const onScreen = useSurfaceOnScreen()
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
-  }, [open])
-  useEffect(() => {
-    if (!open || !onScreen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onScreen])
+  // A press outside it, Escape (only while its canvas is on screen, #505) and
+  // its tab leaving the screen close it: the one menu part's rules.
   useEffect(() => setConfirmDelete(null), [open])
 
   const stepTo = useCallback(
@@ -161,7 +144,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
   const pickArtifact = (a: CanvasArtifact) => {
     // Open the artifact's LATEST version — the freshest of that run.
     onSelectVersion(a.versions[a.versions.length - 1].id)
-    setOpen(false)
+    closeMenu()
   }
 
   const artifactRow = (a: CanvasArtifact, isArchivedGroup: boolean) => {
@@ -171,8 +154,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
     const label = artifactLabel(a, configName, title)
     return (
       <div
-        key={a.key}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded-md group"
+        className="flex items-center gap-2 w-[296px] px-2.5 py-1.5 rounded-md group"
         style={{ background: isCurrent ? 'var(--surface-overlay)' : undefined, opacity: isArchivedGroup ? 0.72 : 1 }}
         data-testid="canvas-history-row"
         data-artifact-kind={a.kind}
@@ -204,7 +186,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
         {/* Row actions (Phase 5). Archive is recoverable; delete is permanent
             and takes the notes with it, so it confirms first. */}
         {(onArchive || onDelete) && (
-          <span className="shrink-0 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          <span className="shrink-0 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
             {/* Archive is reversible for a user-archived artifact; a legacy uat
                 build is inherently archived and has no toggle. */}
             {onArchive && a.kind !== 'uat' && (
@@ -218,7 +200,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
                   : 'Tuck this artifact into Archived — out of the picker, recoverable any time.'}
                 data-testid="canvas-history-archive"
               >
-                {a.archived ? 'unarchive' : 'archive'}
+                {a.archived ? 'Unarchive' : MENU_WORDS.archive}
               </button>
             )}
             {/* Delete is offered only when another artifact would remain — the
@@ -229,24 +211,24 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
                 <button
                   type="button"
                   ref={delConfirm.confirmRef}
-                  onClick={delConfirm.guarded(() => { onDelete(a); setConfirmDelete(null); setOpen(false) })}
+                  onClick={delConfirm.guarded(() => { onDelete(a); setConfirmDelete(null); closeMenu() })}
                   className="text-[10.5px] font-semibold focus-ring rounded px-1"
                   style={{ color: 'var(--status-danger)', background: 'color-mix(in srgb, var(--status-danger) 15%, transparent)' }}
                   title="Permanently delete this artifact, its versions and their review notes. This cannot be undone."
                   data-testid="canvas-history-delete-confirm"
                 >
-                  delete {a.versions.length} + notes
+                  Delete {a.versions.length} + notes
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(a.key)}
                   className="text-[10.5px] focus-ring rounded px-0.5"
-                  style={{ color: 'var(--text-muted)' }}
+                  style={{ color: 'var(--status-danger)' }}
                   title="Delete this artifact, its versions and their review notes — permanent, and it stays gone across restarts and re-renders."
                   data-testid="canvas-history-delete"
                 >
-                  delete…
+                  Delete…
                 </button>
               ))}
           </span>
@@ -278,17 +260,15 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
     // panel does with "by the agent on your instruction". 'system' (an
     // automatic supersession) and 'user' need no marker.
     const fromChat = v.verdict?.by === 'agent-chat'
-    return (
-      <button
-        key={v.id}
-        type="button"
-        role="menuitem"
-        onClick={() => { onSelectVersion(v.id); setOpen(false) }}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left focus-ring"
-        style={{ background: isCurrent ? 'var(--surface-overlay)' : undefined }}
-        data-testid="canvas-history-version-row"
-        data-version={v.id}
-      >
+    return {
+      id: `version-${v.id}`,
+      label: v.id,
+      run: () => onSelectVersion(v.id),
+      tick: isCurrent,
+      testId: 'canvas-history-version-row',
+      attrs: { version: v.id },
+      content: (
+      <span className="flex items-center gap-2 w-[266px] min-w-0">
         <span className="shrink-0 w-[26px] text-[12px] font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{v.id}</span>
         <span
           className="shrink-0 text-[8.5px] font-bold tracking-[0.05em] rounded px-1.5 py-px"
@@ -313,12 +293,24 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
         <span className="ml-auto shrink-0 text-[10.5px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
           {relativeTime(Date.parse(v.createdAt), now)}
         </span>
-      </button>
-    )
+      </span>
+      ),
+    }
   }
 
+  // The menu (37): the current artifact's versions, newest first, the current
+  // one ticked; Show withdrawn while any are hidden; then the other artifacts
+  // and the archived ones, each a row with its own buttons.
+  const items: MenuEntry[] = [
+    menuLabel('versions', 'Versions', located.artifact.label),
+    ...listed.map(versionRow),
+    ...(withdrawnCount > 0 && !showWithdrawn ? [{ id: 'show-withdrawn', label: 'Show withdrawn', end: String(withdrawnCount), keepOpen: true, run: () => setShowWithdrawn(true), testId: 'canvas-history-show-withdrawn' }] : []),
+    ...(otherLive.length > 0 ? [menuLabel('others', 'Other artifacts'), ...otherLive.map((a) => menuBlock(`artifact-${a.key}`, () => artifactRow(a, false)))] : []),
+    ...(archived.length > 0 ? [menuLabel('archived', 'Archived'), ...archived.map((a) => menuBlock(`archived-${a.key}`, () => artifactRow(a, true)))] : []),
+  ]
+
   return (
-    <div className="relative shrink-0 flex items-center" ref={rootRef}>
+    <div className="relative shrink-0 flex items-center">
       {/* ONE version control (C3): the ‹ › stepper folded into the History
           trigger, with the open-round pill riding it — "v8 of 8 OPEN ▾".
           The pill says OPEN rather than "1 pending" (W21): it marks the one
@@ -340,7 +332,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
         </button>
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={(e) => { const el = e.currentTarget; setAt((x) => (x ? null : el)) }}
           aria-expanded={open}
           aria-haspopup="menu"
           data-testid="canvas-history-button"
@@ -374,48 +366,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
         </button>
       </div>
 
-      {open && (
-        <div
-          role="menu"
-          data-testid="canvas-history-popover"
-          className="absolute right-0 top-full mt-1 z-30 w-[320px] rounded-lg p-1.5 max-h-[420px] overflow-y-auto"
-          style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', boxShadow: '0 16px 40px rgba(0,0,0,0.55)' }}
-        >
-          {/* THE HISTORY (C3): the current artifact's versions, newest first,
-              each wearing its outcome — the thing the old dropdown never had. */}
-          <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--text-muted)' }}>
-            Versions — {located.artifact.label}
-          </div>
-          {listed.map(versionRow)}
-          {withdrawnCount > 0 && !showWithdrawn && (
-            <button
-              type="button"
-              onClick={() => setShowWithdrawn(true)}
-              className="w-full text-left px-2.5 py-1 text-[10.5px] focus-ring rounded"
-              style={{ color: 'var(--text-muted)' }}
-              data-testid="canvas-history-show-withdrawn"
-            >
-              {withdrawnCount} withdrawn — kept in the audit trail, click to show
-            </button>
-          )}
-          {otherLive.length > 0 && (
-            <>
-              <div className="px-2 pt-2 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', marginTop: 4 }}>
-                Other artifacts on this canvas
-              </div>
-              {otherLive.map((a) => artifactRow(a, false))}
-            </>
-          )}
-          {archived.length > 0 && (
-            <>
-              <div className="px-2 pt-2 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.09em]" style={{ color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', marginTop: 4 }}>
-                Archived
-              </div>
-              {archived.map((a) => artifactRow(a, true))}
-            </>
-          )}
-        </div>
-      )}
+      {at && <ItemMenu label={`History of ${located.artifact.label}`} items={items} at={at} onClose={closeMenu} testId="canvas-history-popover" />}
     </div>
   )
 }

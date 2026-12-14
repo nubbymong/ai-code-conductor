@@ -85,9 +85,9 @@ describe('the Add panel', () => {
     await click($('machines-add-fill'))
     const items = $$('machines-add-fill-item')
     expect(items.map((i) => visible(i))).toEqual([
-      'Lab host inactive ops@lab-host.lan:2222',
+      'Lab host ops@lab-host.lan:2222 inactive',
       'Lab host (logs) ops@lab-host.lan:2222',
-      'Build box inactive dev@build-box.lan:22',
+      'Build box dev@build-box.lan:22 inactive',
     ])
     await click(items[0])
     expect([field('host').value, field('user').value, field('port').value]).toEqual(['lab-host.lan', 'ops', '2222'])

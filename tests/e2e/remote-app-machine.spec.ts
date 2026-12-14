@@ -1097,7 +1097,8 @@ async function menuEvidence(page: Page, what: string, menu: { trigger: string; i
         atTrigger: over ? `${over.tagName.toLowerCase()}${over.getAttribute('data-testid') ? `[data-testid="${over.getAttribute('data-testid')}"]` : ''}` : null,
         menu: m !== null,
         menuBox: box(m),
-        item: i ? { disabled: i.disabled, why: one(`[data-testid="${trigger}-${item}-why"]`)?.textContent ?? null } : null,
+        // Refused by aria-disabled since the one menu part (2.1.3-beta.38).
+        item: i ? { disabled: i.disabled || i.getAttribute('aria-disabled') === 'true', why: one(`[data-testid="${trigger}-${item}-why"]`)?.textContent ?? null } : null,
         focused: active ? `${active.tagName.toLowerCase()}${active.getAttribute('data-testid') ? `[data-testid="${active.getAttribute('data-testid')}"]` : ''}` : null,
         window: { width: window.innerWidth, height: window.innerHeight, scrollY: window.scrollY },
       }
@@ -1137,7 +1138,7 @@ async function removeMachine(page: Page, did: string, what: string): Promise<voi
     // makes a click that never lands throw here while the app is still open (no action timeout is set).
     await trigger.click({ timeout: 20_000 })
     await expect(trigger, `${what}: the bar's menu did not open or closed itself`).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
-    // Remove is refused (greyed, its reason beside it) while a tab on the machine is open or the page is busy.
+    // Remove is refused (greyed, its reason under it) while a tab on the machine is open or the page is busy.
     await expect(remove, `${what}: Remove in the bar's open menu is missing or still refused (a tab open there, or the page busy)`).toBeEnabled({ timeout: 30_000 })
   } catch (e) {
     await menuEvidence(page, what, { trigger: 'machines-bar-menu', item: 'remove', did })

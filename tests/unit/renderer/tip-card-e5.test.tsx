@@ -70,7 +70,8 @@ afterEach(() => {
   document.querySelectorAll('[data-ux-id="sidebar-tip-pill"]').forEach((el) => el.remove())
 })
 
-const q = (id: string) => container.querySelector(`[data-testid="${id}"]`)
+// The card's "..." menu is drawn on the page (the one menu part), not in the card.
+const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`)
 
 /** Arm a tip and put the card on screen. */
 function open(tip = FREE_TIPS[0]) {
@@ -318,10 +319,10 @@ describe('tip card -- the "stop showing me this" actions live under the header â
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
     const menu = q('tip-card-overflow-menu')!
     expect(menu.textContent).toContain('Silence until restart')
-    expect(menu.textContent).toContain("Don't show this tip again")
-    for (const item of menu.querySelectorAll('button')) {
-      expect(item.className).toContain('whitespace-nowrap')
-    }
+    expect(menu.textContent).toContain('Never show again')
+    // Its items are the part's, whose rows never wrap.
+    for (const item of menu.querySelectorAll('button')) expect(item.classList.contains('svc-mi')).toBe(true)
+    expect(read('styles.css')).toMatch(/\.svc-menu \.svc-mi \{[^}]*white-space: nowrap/)
   })
 
   it('"Silence until restart" still silences', () => {
@@ -332,7 +333,7 @@ describe('tip card -- the "stop showing me this" actions live under the header â
     expect(closed).toBeGreaterThanOrEqual(1)
   })
 
-  it('"Don\'t show this again" still dismisses the tip for good', () => {
+  it('"Never show again" still dismisses the tip for good', () => {
     const tip = open()
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
     act(() => { (q('tip-card-never') as HTMLButtonElement).click() })
@@ -350,24 +351,25 @@ describe('tip card -- the "stop showing me this" actions live under the header â
     expect(closed).toBe(1)
   })
 
-  it('the menu closes on mousedown, not on click, and never closes the card', () => {
+  it('the menu closes on a press outside it, not on a click, and never closes the card', () => {
     open()
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
-    mouse(q('tip-card-overflow-backdrop')!, 'click')
+    mouse(document.body, 'click')
     expect(q('tip-card-overflow-menu')).not.toBeNull()
-    mouse(q('tip-card-overflow-backdrop')!, 'mousedown', { button: 0 })
+    mouse(document.body, 'mousedown', { button: 0 })
     expect(q('tip-card-overflow-menu')).toBeNull()
+    mouse(document.body, 'mouseup', { button: 0 })
     expect(closed, 'dismissing the menu must not dismiss the card').toBe(0)
   })
 
-  it('a right-click on the menu backdrop dismisses the menu inertly, swallowed', () => {
+  it('a right-click outside the menu dismisses it inertly, swallowed', () => {
     open()
     act(() => { (q('tip-card-overflow') as HTMLButtonElement).click() })
-    mouse(q('tip-card-overflow-backdrop')!, 'mousedown', { button: 2 })
-    expect(q('tip-card-overflow-menu'), 'a right-button mousedown must not dismiss').not.toBeNull()
-    const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
-    act(() => { q('tip-card-overflow-backdrop')!.dispatchEvent(evt) })
+    mouse(document.body, 'mousedown', { button: 2, buttons: 2 })
     expect(q('tip-card-overflow-menu')).toBeNull()
+    mouse(document.body, 'mouseup', { button: 2 })
+    const evt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    act(() => { document.body.dispatchEvent(evt) })
     expect(evt.defaultPrevented).toBe(true)
     expect(closed).toBe(0)
   })

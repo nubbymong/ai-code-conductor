@@ -16,7 +16,7 @@ import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark, th
 import { containerNameOf, resolveTransportBadge } from './sidebar/transportBadge'
 import { useRestartSession } from '../hooks/useRestartSession'
 import { useRestartFlowStore } from '../stores/restartFlowStore'
-import { RowMenu } from './ui/RowMenu'
+import { ItemMenu, type MenuEntry } from './ui/ItemMenu'
 import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
@@ -109,26 +109,45 @@ function AskHeaderLead({ session }: { session: Session }) {
  * again the session its machine keeps, so nothing new starts and there is
  * nothing to pick.
  */
+/** The conversation caret's menu (14): Pick a conversation… (it asks
+ *  first: the Restart warning, then the picker). */
+export function conversationMenu(pick: () => void): MenuEntry[] {
+  return [{ id: 'pick', label: 'Pick a conversation…', run: pick, testId: 'codex-restart-pick' }]
+}
+
 function CodexRestartMenu({ session }: { session: Session }) {
   // 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the status
   // line's Restart is the one Restart (components/RestartControl.tsx); this
   // caret keeps only "Pick a conversation", which opens that Restart's
   // warning, its Restart then opening the picker. A tab its machine keeps
-  // has nothing to pick, so no caret.
+  // has nothing to pick, so no caret. Its menu is the one menu part's.
+  const [at, setAt] = React.useState<HTMLElement | null>(null)
   const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
   if (keptOnMachine) return null
   return (
-    <RowMenu
-      label="Restart this session"
-      title="Pick a conversation"
-      testId="codex-restart"
-      itemTestId={(key) => `codex-restart-${key}`}
-      triggerClass="cap-mini"
-      trigger={CARET_GLYPH}
-      items={[
-        { key: 'pick', label: 'Pick a conversation', onSelect: () => useRestartFlowStore.getState().openWarning(session.id, { pick: true }) },
-      ]}
-    />
+    <span className="relative inline-flex shrink-0">
+      <button
+        type="button"
+        className="cap-mini"
+        aria-label="Restart this session"
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        title="Pick a conversation"
+        onClick={(e) => { const el = e.currentTarget; setAt((x) => (x ? null : el)) }}
+        data-testid="codex-restart"
+      >
+        {CARET_GLYPH}
+      </button>
+      {at && (
+        <ItemMenu
+          label="Restart this session"
+          items={conversationMenu(() => useRestartFlowStore.getState().openWarning(session.id, { pick: true }))}
+          at={at}
+          onClose={() => setAt(null)}
+          testId="codex-restart-menu"
+        />
+      )}
+    </span>
   )
 }
 

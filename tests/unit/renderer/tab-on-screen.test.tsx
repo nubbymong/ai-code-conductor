@@ -57,7 +57,7 @@ import { resolve } from 'node:path'
 const { usePaneOcclusionStore, nativePaneCover, TabOnScreen, PortalOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
 const { DialogOverlay, useDialogEscape } = await import('../../../src/renderer/components/ui/Dialog')
-const { RowMenu } = await import('../../../src/renderer/components/ui/RowMenu')
+const { DotsButton, ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { AccountsModal } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { default: MemoryReadingDrawer } = await import('../../../src/renderer/components/memory/MemoryReadingDrawer')
 const { default: WindowPickerModal } = await import('../../../src/renderer/components/WindowPickerModal')
@@ -747,22 +747,35 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
   })
 })
 
-describe('a portal onto document.body stays on screen when its tab is hidden, so its hold stays', () => {
-  it('the shared "..." row menu, open when its tab is hidden: still on the body, still held, until it closes', () => {
+describe('a menu on the one menu part closes when its tab is hidden, and its hold goes with it', () => {
+  function Row() {
+    const [at, setAt] = React.useState<HTMLElement | null>(null)
+    return (
+      <>
+        <DotsButton label="Row actions" expanded={at !== null} onOpen={(el) => setAt((x) => (x ? null : el))} testId="row" />
+        {at && <ItemMenu label="Row actions" items={[{ id: 'x', label: 'Do it', run: noop }]} at={at} onClose={() => setAt(null)} testId="row-menu" />}
+      </>
+    )
+  }
+  it('a "..." menu, open when its tab is hidden: gone, and nothing held; shown again, it stays closed', () => {
     const row = (shown: boolean) => (
       <TabOnScreen shown={shown}>
-        <RowMenu label="Row actions" testId="row" items={[{ key: 'x', label: 'Do it', onSelect: noop }]} />
+        <Row />
       </TabOnScreen>
     )
     mount(row(true))
     act(() => { (container.querySelector('[data-testid="row"]') as HTMLButtonElement).click() })
     expect(menus()).toBe(1)
     mount(row(false))
-    expect(document.querySelector('[data-testid="row-menu"]')).toBeTruthy()
-    expect(menus()).toBe(1)
-    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(document.querySelector('[data-testid="row-menu"]')).toBeNull()
+    expect(menus()).toBe(0)
+    mount(row(true))
+    expect(document.querySelector('[data-testid="row-menu"]')).toBeNull()
     expect(menus()).toBe(0)
   })
+})
+
+describe('a portal onto document.body stays on screen when its tab is hidden, so its hold stays', () => {
 
   it('an account dialog opened from Settings still covers the window after a tab switch, and still hides the panes', () => {
     const modal = (shown: boolean) => (

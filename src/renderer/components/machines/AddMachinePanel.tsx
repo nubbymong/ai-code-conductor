@@ -31,14 +31,13 @@
 // its raised button (`.gb`) with a border; the panel is the mockup's three
 // sections, the connection, the name (a divider before it) and the actions.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { RemoteConnectAnswer, RemoteConnectRequest, RemoteConsentAsk, RemoteConnectSeen, RemoteSignInKind } from '../../../shared/remote-machines'
 import { REMOTE_ADDRESS_MAX, REMOTE_KEY_FILE_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_PORT_MAX } from '../../../shared/remote-machines'
 import { REMOTE_SIGN_IN_ANSWER_MAX } from '../../../shared/remote-sign-in'
 import { REMOTE_USER_MAX } from '../../../shared/remote-names'
 import { MACHINE_REASON_WORDS, reasonDataText } from '../../../shared/machine-reason-words'
 import { DialogButton } from '../ui/Dialog'
-import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { RightBarSection } from '../RightBar'
 import type { FillItem } from './model'
 import { targetOf } from './model'
@@ -83,78 +82,44 @@ export const TEXT_BUTTON_HOVER = 'enabled:hover:!bg-[color-mix(in_srgb,var(--tex
 export const CANCEL_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }
 export const CANCEL_HOVER = 'enabled:hover:!text-[var(--text-primary)]'
 
-/** The saved configs, as Fill from config lists them. */
+/** Fill from config's menu (36): a row per saved config, its name and its
+ *  address (data), Inactive at its end for a config that is off. */
+export function fillMenu(items: readonly FillItem[], act: { pick: (item: FillItem) => void }): MenuEntry[] {
+  return items.map((it) => ({
+    id: it.configId,
+    label: it.label,
+    run: () => act.pick(it),
+    testId: 'machines-add-fill-item',
+    attrs: { config: it.configId },
+    content: (
+      <span className="svc-mi-2">
+        <span className="svc-mi-l" data-copy="data">{it.label}</span>
+        <span className="svc-mi-sub font-mono" data-copy="data">{it.target}</span>
+      </span>
+    ),
+    ...(it.inactive ? { end: W.inactive } : {}),
+  }))
+}
+
+/** Fill from config: its own button, and the menu of the saved configs. */
 function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item: FillItem) => void }) {
-  const [open, setOpen] = useState(false)
-  useMenuOccludesNativePanes(open, { onBody: true })
-  const trigger = useRef<HTMLButtonElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
-  useEffect(() => {
-    if (!open) return
-    const t = trigger.current?.getBoundingClientRect()
-    if (t) setPos({ top: t.bottom + 4, left: t.left })
-    const onDown = (e: MouseEvent) => {
-      if (menu.current?.contains(e.target as Node) || trigger.current?.contains(e.target as Node)) return
-      setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
-  useEffect(() => { if (open && pos) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus() }, [open, pos])
-  const onKey = (e: React.KeyboardEvent) => {
-    const list = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
-    const at = list.indexOf(document.activeElement as HTMLElement)
-    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus(); return }
-    if (e.key === 'ArrowDown' && list.length) { e.preventDefault(); list[(at + 1) % list.length].focus() }
-    if (e.key === 'ArrowUp' && list.length) { e.preventDefault(); list[(at - 1 + list.length) % list.length].focus() }
-  }
+  const [at, setAt] = useState<HTMLElement | null>(null)
   return (
     <div className="flex items-center min-h-6 mb-2">
       <button
-        ref={trigger}
         type="button"
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={!!at}
         disabled={items.length === 0}
-        onClick={() => setOpen((o) => !o)}
-        className={`inline-flex items-center gap-1.5 h-6 px-[9px] rounded-[7px] border text-[12px] leading-none font-medium whitespace-nowrap focus-ring disabled:opacity-40 ${open ? '' : TEXT_BUTTON_HOVER}`}
-        style={textButtonStyle(open)}
+        onClick={(e) => { const el = e.currentTarget; setAt((x) => (x ? null : el)) }}
+        className={`inline-flex items-center gap-1.5 h-6 px-[9px] rounded-[7px] border text-[12px] leading-none font-medium whitespace-nowrap focus-ring disabled:opacity-40 ${at ? '' : TEXT_BUTTON_HOVER}`}
+        style={textButtonStyle(!!at)}
         data-testid="machines-add-fill"
       >
         {W.fillFromConfig}
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ color: 'var(--text-muted)' }}><path d="M2 3.5L5 6.5L8 3.5" /></svg>
       </button>
-      {open && createPortal(
-        <div
-          ref={menu}
-          role="menu"
-          aria-label={W.fillFromConfig}
-          onKeyDown={onKey}
-          className="fixed z-[60] w-[292px] max-h-[320px] overflow-y-auto rounded-[9px] border p-1 shadow-xl"
-          style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden', background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)' }}
-          data-testid="machines-add-fill-menu"
-        >
-          {items.map((it) => (
-            <button
-              key={it.configId}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => { setOpen(false); onPick(it) }}
-              className="w-full grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 items-baseline text-left px-2.5 py-1.5 rounded-[6px] text-[12px] font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none"
-              style={{ color: 'var(--text-primary)' }}
-              data-testid="machines-add-fill-item"
-              data-config={it.configId}
-            >
-              <span className="min-w-0 truncate" data-copy="data">{it.label}</span>
-              {it.inactive ? <span className="text-[11px] font-normal" style={{ color: 'var(--text-muted)' }}>{W.inactive}</span> : <span />}
-              <span className="col-span-2 min-w-0 truncate text-[11px] font-normal leading-4 font-mono" style={{ color: 'var(--text-muted)' }} data-copy="data">{it.target}</span>
-            </button>
-          ))}
-        </div>,
-        document.body,
-      )}
+      {at && <ItemMenu label={W.fillFromConfig} items={fillMenu(items, { pick: onPick })} at={at} onClose={() => setAt(null)} testId="machines-add-fill-menu" />}
     </div>
   )
 }

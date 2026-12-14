@@ -3701,7 +3701,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // A Codex account's menu holds Make default, Make reviewer, Sign out and
     // Archive; it has no Sign in again now. Since 2.1.3-beta.31 (#534) the
     // menu is the details' menu, not a line's.
-    expect(a).toContain("Sign in again now, in a Claude Code account's details menu, resets its forced sign-in countdown and opens a terminal for it.")
+    expect(a).toContain("Sign in again, in a Claude Code account's details menu, resets its forced sign-in countdown and opens a terminal for it.")
     expect(a).not.toContain('a Codex card has no menu.')
     expect(body('privacy')).toContain('the app\'s slow background check of idle accounts can ask Codex to run its own usage check in that account\'s folder')
     expect(body('privacy')).toContain('That happens at most once every 3 hours for each account')
@@ -3713,7 +3713,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const lapsed = issue('An idle Claude Code account whose sign-in has lapsed is not read in the background')
     expect(lapsed).toBeDefined()
     expect(lapsed!).toContain('its figures marked ~, and its details say Last reading, how long ago, and estimate')
-    expect(lapsed!).toContain("Workaround: open a session on the account, or choose Sign in again now in its details' menu")
+    expect(lapsed!).toContain("Workaround: open a session on the account, or choose Sign in again in its details' menu")
     expect(body('known-issues')).not.toContain('The primary account may keep its last reading until a session runs on it.')
     const helper = issue('Accounts page and the session helper (preview):')
     expect(helper).toBeDefined()
@@ -3918,7 +3918,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     // 2.1.3-beta.31 (planning #534): the line keeps its sign-in state (the
     // Sign-in column, ledger.ts signInCellOf); Check sign-in's answer and the
     // account's menu are in its details (AccountDetails.tsx).
-    expect(all).toContain("choose Sign in again now in its details' menu;")
+    expect(all).toContain("choose Sign in again in its details' menu;")
     expect(all).toContain("showing on the first account's line until the tab starts again")
     expect(all).toContain("its line shows the last reading from that account's latest session")
     expect(all).toContain('so its details read Confirm each launch and Cannot run reviews')
@@ -4035,7 +4035,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(readme).not.toContain('Remove or Archive.')
     expect(highlights).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**')
     expect(highlights).not.toContain('**Sign out** and **Archive**')
-    expect(tip).toContain('**Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.')
+    expect(tip).toContain('**Sign in again**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.')
     expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
     // Settings, General: the per-limit toggles' hint named a view that is gone.
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
@@ -4729,5 +4729,18 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
       expect(text).not.toMatch(/\u2014/)
       expect(text).not.toMatch(/Codex tab\b/)
     }
+  })
+})
+
+// 2.1.3-beta.38 (MENU38): the Services overlay's menus say Copy report (it
+// said Copy diagnostics and Copy details). The Feature Guide, and so Ask
+// Conductor, teaches the word the app shows.
+// Mutation to prove this can fail: the guide's sentence as it was ("The overlay's own menu has Copy diagnostics and Open logs").
+describe('the Services overlay menus are named as they are drawn (MENU38)', () => {
+  it('no section teaches Copy diagnostics or Copy details; the overlay\'s own menu has Copy report and Open logs', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain('Copy diagnostics')
+    expect(all).not.toContain('Copy details')
+    expect(all).toContain("The overlay's own menu has Copy report and Open logs.")
   })
 })

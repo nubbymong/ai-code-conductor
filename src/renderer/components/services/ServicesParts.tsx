@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react'
-import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import React from 'react'
+import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
@@ -27,84 +27,6 @@ export function StatePill({ state, testId }: { state: ItemState; testId?: string
   )
 }
 
-/** An item's dots: its menu. */
-export function DotsButton({ label, expanded, onOpen, testId }: { label: string; expanded: boolean; onOpen: (button: HTMLElement) => void; testId?: string }) {
-  return (
-    <button
-      type="button"
-      className="svc-dots"
-      aria-haspopup="menu"
-      aria-expanded={expanded}
-      aria-label={label}
-      title={label}
-      data-testid={testId}
-      onClick={(e) => { e.stopPropagation(); onOpen(e.currentTarget) }}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></svg>
-    </button>
-  )
-}
-
-export interface MenuItemSpec {
-  label: string
-  run?: () => void
-  /** Set for an item that cannot be used now: why, in a few words. */
-  why?: string | null
-}
-
-/** An item's menu, drawn beside the panel, over it, while it is open
- *  (mounted only then, so it holds the panes aside only then). */
-export function ItemMenu({ label, items, x, y, alignRight, onClose }: { label: string; items: MenuItemSpec[]; x: number; y: number; alignRight: boolean; onClose: () => void }) {
-  useMenuOccludesNativePanes()
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const first = ref.current?.querySelector<HTMLButtonElement>('.svc-mi:not([aria-disabled="true"])')
-    first?.focus()
-  }, [])
-  const move = (by: number) => {
-    const all = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('.svc-mi') ?? [])
-    if (all.length === 0) return
-    const at = all.indexOf(document.activeElement as HTMLButtonElement)
-    all[(at + by + all.length) % all.length]?.focus()
-  }
-  return (
-    <div
-      ref={ref}
-      className="svc-menu"
-      role="menu"
-      aria-label={label}
-      data-testid="services-menu"
-      data-services-menu
-      style={{ left: x, top: y, transform: alignRight ? 'translateX(-100%)' : undefined }}
-      onMouseDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
-        else if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
-      }}
-    >
-      {items.map((it) => (
-        <React.Fragment key={it.label}>
-          <button
-            type="button"
-            role="menuitem"
-            className="svc-mi"
-            aria-disabled={it.why ? 'true' : undefined}
-            onClick={() => {
-              if (it.why) return
-              onClose()
-              it.run?.()
-            }}
-          >
-            {it.label}
-          </button>
-          {it.why ? <div className="svc-mi-why">{it.why}</div> : null}
-        </React.Fragment>
-      ))}
-    </div>
-  )
-}
-
 /** A label and its figure, as a counter. */
 export function FigureCell({ f }: { f: Figure }) {
   return (
@@ -127,7 +49,7 @@ interface ItemProps {
   advanced: boolean
   menuOpen: boolean
   onToggle: () => void
-  onMenu: (at: { x: number; y: number } | HTMLElement) => void
+  onMenu: (at: MenuAt) => void
 }
 
 function itemHandlers(p: ItemProps) {
@@ -138,7 +60,7 @@ function itemHandlers(p: ItemProps) {
       e.preventDefault()
       p.onToggle()
     },
-    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); p.onMenu({ x: e.clientX, y: e.clientY }) },
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); p.onMenu({ x: e.clientX, y: e.clientY, from: e.currentTarget }) },
   }
 }
 

@@ -30,7 +30,8 @@ import { AddMachinePanel } from './machines/AddMachinePanel'
 import type { BarSession } from './machines/BarParts'
 import { RemoteBar, ThisComputerBar } from './machines/Bars'
 import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Cards'
-import { MachineMenu } from './machines/MachineMenu'
+import { DotsButton, ItemMenu } from './ui/ItemMenu'
+import { machineBarMenu } from './machines/machineMenus'
 import {
   HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
   type AccountRow, type DotTone, type MachineContext,
@@ -41,7 +42,7 @@ import { useThisComputer, type LocalResult } from './machines/useThisComputer'
 import { useLocalSignIns } from './machines/useLocalSignIns'
 import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
-import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
+import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
@@ -126,6 +127,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const [context, setContext] = useState<MachineContext>('all')
   const [toast, setToast] = useState<Toast | null>(null)
   const [removing, setRemoving] = useState<'ask' | 'not-answering' | null>(null)
+  // The bar head's menu, open for the machine it opened on (the one menu part).
+  const [barMenu, setBarMenu] = useState<{ did: string; at: HTMLElement } | null>(null)
   const [justPassed, setJustPassed] = useState(false)
   const toastSeq = useRef(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -459,19 +462,18 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         label={name}
         testId="machines-bar"
         actions={(
-          <MachineMenu
-            items={[{
-              key: 'remove',
-              label: MACHINE_ACTIONS.remove,
-              ariaLabel: `${MACHINE_ACTIONS.remove} ${name}`,
-              danger: true,
-              disabled: working || m.inUse > 0,
-              ...(m.inUse > 0 ? { why: tabsOpenText(m.inUse) } : {}),
-              onSelect: () => setRemoving('ask'),
-            }]}
-            label={`${name}: ${W.actions}`}
-            testId="machines-bar-menu"
-          />
+          <>
+            <DotsButton className="svc-dots focus-ring" label={`${name}: ${W.actions}`} expanded={barMenu?.did === m.did} onOpen={(b) => setBarMenu((x) => (x?.did === m.did ? null : { did: m.did, at: b }))} testId="machines-bar-menu" />
+            {barMenu?.did === m.did && barMenu.at.isConnected && (
+              <ItemMenu
+                label={`${name}: ${W.actions}`}
+                items={machineBarMenu({ inUse: m.inUse, busy: working }, { remove: () => setRemoving('ask') }, 'machines-bar-menu')}
+                at={barMenu.at}
+                onClose={() => setBarMenu(null)}
+                testId="machines-bar-menu-menu"
+              />
+            )}
+          </>
         )}
       >
         <RemoteBar

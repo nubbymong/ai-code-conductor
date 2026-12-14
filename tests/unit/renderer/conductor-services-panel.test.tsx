@@ -7,7 +7,7 @@
  *
  * Verifies, on the rebuilt panel:
  *   - each service is one row: its name, its port, its state as one word;
- *   - Copy diagnostics (the panel's menu) writes the DiagnosticsSnapshot JSON,
+ *   - Copy report (the panel's menu; Copy diagnostics before 2.1.3-beta.38) writes the DiagnosticsSnapshot JSON,
  *     and says Copied;
  *   - Restart (a row's menu, or the action beside a down row's reason) calls
  *     serviceHealth.restart with that row's own id; where a row has no
@@ -81,7 +81,8 @@ async function click(el: Element): Promise<void> {
 /** Opens an item's menu by its dots, and answers its items. */
 async function menuOf(container: HTMLElement, item: HTMLElement): Promise<HTMLButtonElement[]> {
   await click(item.querySelector('.svc-dots') as HTMLElement)
-  return Array.from(container.querySelectorAll('[role="menu"] [role="menuitem"]')) as HTMLButtonElement[]
+  // The menu is drawn on the page (the one menu part), not in the panel.
+  return Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')) as HTMLButtonElement[]
 }
 const named = (items: HTMLButtonElement[], label: string) => items.find((b) => b.textContent === label) as HTMLButtonElement
 
@@ -135,7 +136,7 @@ describe('ConductorServicesPanel: the App section', () => {
     ])
   })
 
-  it('Copy diagnostics (the panel\'s menu) writes the DiagnosticsSnapshot JSON, and says Copied', async () => {
+  it('Copy report (the panel\'s menu) writes the DiagnosticsSnapshot JSON, and says Copied', async () => {
     const snap = mkSnap('listening')
     snap.services[0].eventsTotal = 42
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -144,14 +145,14 @@ describe('ConductorServicesPanel: the App section', () => {
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
-    const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Copy diagnostics', 'Open logs'])
-    await click(named(items, 'Copy diagnostics'))
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Copy report', 'Open logs'])
+    await click(named(items, 'Copy report'))
     expect(writeText).toHaveBeenCalledOnce()
     expect(JSON.parse(writeText.mock.calls[0][0] as string)).toEqual(snap)
     expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Copied')
     // The menu closed on its choice.
-    expect(r.container.querySelector('[role="menu"]')).toBeNull()
+    expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 
   it('Restart in a row\'s menu calls serviceHealth.restart with that row\'s id', async () => {
@@ -159,7 +160,7 @@ describe('ConductorServicesPanel: the App section', () => {
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     const items = await menuOf(r.container, row(r.container, 'hooks'))
-    expect(items.map((b) => b.textContent)).toEqual(['Restart', 'Show log', 'Copy details'])
+    expect(items.map((b) => b.textContent)).toEqual(['Restart', 'Show log', 'Copy report'])
     expect(named(items, 'Restart').getAttribute('aria-disabled')).toBeNull()
     await click(named(items, 'Restart'))
     expect(restartMock).toHaveBeenCalledWith('hooks')
@@ -182,9 +183,9 @@ describe('ConductorServicesPanel: the App section', () => {
       expect(restart.nextElementSibling?.textContent).toBe(why)
       await click(restart)
       // A disabled item leaves the menu open: its dots close it.
-      expect(r.container.querySelector('[role="menu"]')).not.toBeNull()
+      expect(document.querySelector('[role="menu"]')).not.toBeNull()
       await click(row(r.container, id).querySelector('.svc-dots') as HTMLElement)
-      expect(r.container.querySelector('[role="menu"]')).toBeNull()
+      expect(document.querySelector('[role="menu"]')).toBeNull()
     }
     expect(restartMock).not.toHaveBeenCalled()
     // A degraded gateway in fallback has its reason line, and no Restart beside it.
@@ -408,11 +409,11 @@ describe('ConductorServicesPanel: the App section', () => {
     await act(async () => { pill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     pill.remove()
     await menuOf(r.container, row(r.container, 'hooks'))
-    await act(async () => { r.container.querySelector('[role="menuitem"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    await act(async () => { document.querySelector('[role="menuitem"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     expect(onClose).not.toHaveBeenCalled()
     // Escape in the menu closes the menu alone; the next closes the panel.
-    await act(async () => { r.container.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(r.container.querySelector('[role="menu"]')).toBeNull()
+    await act(async () => { document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(document.querySelector('[role="menu"]')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
     await act(async () => { r.container.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(onClose).toHaveBeenCalledOnce()
@@ -527,8 +528,8 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     const note = () => r.container.querySelector('[data-testid="services-note"]') as HTMLElement
     const copyDiagnostics = async () => {
       await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
-      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-      await click(named(items, 'Copy diagnostics'))
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy report'))
     }
     await copyDiagnostics()
     expect(note().textContent).toBe('Copied')
@@ -558,8 +559,8 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     const words = () => r.container.querySelector('.svc-note-t') as HTMLElement
     const copyDiagnostics = async () => {
       await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
-      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-      await click(named(items, 'Copy diagnostics'))
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy report'))
     }
     const region = r.container.querySelector('.svc-note') as HTMLElement
     expect(region.getAttribute('role')).toBe('status')
@@ -665,7 +666,8 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
   it('the layout is read when something changes, not on every render', async () => {
     const reads = { n: 0 }
     const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
-    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { reads.n++; return 0 } })
+    // The panel's reads: the menu measures itself to be placed (the one menu part, 2.1.3-beta.38).
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get(this: Element) { if (!this.closest?.('[data-item-menu]')) reads.n++; return 0 } })
     try {
       ;(navigator as any).clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
       mockApi(mkSnap('listening'))
@@ -675,8 +677,8 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
       expect(before).toBeGreaterThan(0)
       // A menu opening, a choice and a note: three renders that change no section.
       await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
-      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-      await click(named(items, 'Copy diagnostics'))
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy report'))
       expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Copied')
       expect(reads.n).toBe(before)
     } finally {

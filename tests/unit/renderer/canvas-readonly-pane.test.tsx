@@ -266,7 +266,8 @@ const foreignState = (versions: CanvasVersion[], activeId?: string): CanvasState
 let container: HTMLDivElement
 let root: Root
 
-const byTestId = (id: string): HTMLElement | null => container.querySelector(`[data-testid="${id}"]`)
+// The History menu is drawn on the page (the one menu part), not in the pane.
+const byTestId = (id: string): HTMLElement | null => document.querySelector(`[data-testid="${id}"]`)
 
 /** The handlers the pane registered with the (captured) inbound channel — how
  *  a test plays the page. */
