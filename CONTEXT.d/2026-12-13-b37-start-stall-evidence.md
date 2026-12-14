@@ -220,6 +220,8 @@ The sightings with readings that the open points below name are not numbered her
 
 Sighting 5 (14 Dec 2026, read at the beta.38 merge of the S2.9 lane): CI run 49182963557, job 151299973261, Remote helper e2e (windows-x64), at db98eb38a, that lane's tip, a branch without the sessions outlive the app code: the same E4 failure (:1890, the Resume click at :1924 cut off at "performing click action"; 1 failed, 1 skipped, 6 did not run, 19 passed), no readings, not re-run, cause unproven.
 
+Sighting 6 (14 Dec 2026, read at the beta.38 merge of the Codex -c lane): CI run 49174318612, job 151272190360, Remote helper e2e (windows-x64), at 4cbf4cb5d, that lane's fix tip: remote-app-machine.spec.ts:3220 test 22 (a local Claude Code tab, held by the session helper), LaunchStallError "escape unanswered" (Escape 1 of 3, no answer in 10000 ms) at the app's own launch before any session; main answered in 14 ms (1 window, visible, not focused), the renderer in 12 ms (page visible), 8 processes with electron.exe responding, 43 app log lines read; readings file named in the log, the job's artifact 16702765263; 1 failed, 21 passed; a test that runs none of that lane's Codex launch code; not re-run; a sighting of the start-stall class, cause unproven.
+
 ### Open points
 
 - The cause stays unproven until a sighting with these readings.

@@ -253,16 +253,14 @@ covered, only in what is counted (lines against literals, and the shell's
 ### Open points
 
 - The WP1 ledger row for `tests/unit/providers/codex/spawn-daemon-auto-start.test.ts`
-  describes the B1F daemon-key test only. The read and the scan sit in that
+  described the B1F daemon-key test only. The read and the scan sit in that
   file (a new file under a Codex-named folder would need a ledger row of its
-  own, and the lane may not edit the ledger). The orchestrator is asked to add
-  an evidence clause for this lane's read and scan to that row, or to move
-  them into dedicated files with their own rows in a later PR.
-- No ADR was written. The route rule (never the account's config.toml, no
-  version gate, a closed list that only shrinks) is a lasting decision, but
-  ADR-047 and a possible S2.8 ADR are merging in parallel and the numbers are
-  the orchestrator's to give at the merge. The record and this fragment carry
-  the decision until then.
+  own, and the lane may not edit the ledger). At the beta.38 merge the row
+  gained an evidence clause for this lane's read and scan; moving them into
+  dedicated files with their own rows is left to a later PR.
+- The route rule (never the account's config.toml, no version gate, a closed
+  list that only shrinks, and what would lift each key) is ADR-049, written
+  at the beta.38 merge, where the number was given.
 
 ### ADR-009 note
 
