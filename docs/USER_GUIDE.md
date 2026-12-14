@@ -426,8 +426,8 @@ minutes later.
 Click or right-click the icon for its menu: **Open AI Code Conductor** starts
 the app as the Start menu does, and **End all sessions** ends every held
 Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
-the default; Escape cancels). Plain terminals are neither counted nor ended
-there. The icon goes by itself once the app has closed with no session held.
+the default; Escape cancels). Plain terminals, and an Insights report the app
+runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held.
 
 ### Notices, copying and pictures
 
