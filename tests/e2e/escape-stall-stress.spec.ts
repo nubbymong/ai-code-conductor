@@ -24,7 +24,13 @@
  * page's long tasks, frames, visibility and focus, the window's bounds and
  * when the press finally answered; for a start that answered, the same
  * readings once it is ready (a healthy start's baseline, which no other spec
- * records) and each press's time. The `busy` desktop runs a program that
+ * records) and each press's time. Each start that answered also runs the
+ * stall's two key probes once ready (launch-stall.ts probeKey: a no-op key
+ * through main's native input path, then through a fresh DevTools session),
+ * the baseline a stall's probes are read against: a probe the page never
+ * sees at a stall says something only if a healthy page does see it. The
+ * switch columns read main's command line (app.commandLine), not Chromium's
+ * feature state. The `busy` desktop runs a program that
  * shows, hides and moves a window and a tray icon every 50 ms for the whole
  * run, the kind of window activity a sighting had beside it (the session
  * helper's tray started 59 ms before one stalled press).
@@ -43,11 +49,11 @@ import { test, expect } from '@playwright/test'
 import { spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
 import path from 'path'
-import { closeIsolatedApp, launchIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { closeIsolatedApp, keyProbeCalls, launchIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { localEvidenceScrub, scrubText, scrubValue } from './helpers/launch-evidence'
 import {
-  bounded, countFrames, FRAME_WINDOW_MS, LaunchStallError, LONG_TASK_WINDOW_MS, readMainState, readPageState, READING_LIMIT_MS,
-  type KeySeen, type Reading, type StallReadings,
+  bounded, countFrames, FRAME_WINDOW_MS, LaunchStallError, LONG_TASK_WINDOW_MS, PROBE_KEY, probeKey, readMainState, readPageState, READING_LIMIT_MS,
+  type KeyProbe, type KeySeen, type Reading, type StallReadings,
 } from './helpers/launch-stall'
 
 const STRESS = process.env.ESCAPE_STALL_STRESS === '1'
@@ -125,8 +131,9 @@ function startChurn(): Churn {
   return { ticks: () => ticks, errors: () => errors.slice(), stop: () => { try { child.kill() } catch { /* already gone */ } } }
 }
 
-/** A healthy start's readings once it is ready: main's windows and switch, the page's state, keys since load and long tasks, its frames. */
-interface Baseline { main: Reading<unknown>; page: Reading<unknown>; frames: Reading<unknown> }
+/** A healthy start's readings once it is ready: main's windows and switch, the page's state, keys since load and long tasks, its frames; then
+ *  the stall's two key probes, one at a time (no press is held, so neither keeps a press). */
+interface Baseline { main: Reading<unknown>; page: Reading<unknown>; frames: Reading<unknown>; nativeKey: KeyProbe; devtoolsKey: KeyProbe }
 
 interface StartRecord {
   n: number
@@ -164,7 +171,11 @@ async function oneStart(n: number, arm: Arm, moduleFile: string): Promise<StartR
       bounded(() => page.evaluate(readPageState, { pressedAt: 0, windowMs: LONG_TASK_WINDOW_MS, slackMs: 0 }), READING_LIMIT_MS),
       bounded(() => page.evaluate(countFrames, FRAME_WINDOW_MS), READING_LIMIT_MS),
     ])
-    return { n, arm, outcome: 'answered', ms: Date.now() - t0, presses, baseline: { main, page: pageState, frames } }
+    // After the readings, so they see the start as every spec leaves it: the stall's key probes on a healthy page (each bounded, never throws).
+    const probes = keyProbeCalls(app, page)
+    const nativeKey = await probeKey(probes.nativeKey, probes.renderer)
+    const devtoolsKey = await probeKey(probes.devtoolsKey, probes.renderer)
+    return { n, arm, outcome: 'answered', ms: Date.now() - t0, presses, baseline: { main, page: pageState, frames, nativeKey, devtoolsKey } }
   } catch (err) {
     if (err instanceof LaunchStallError) return { n, arm, outcome: 'stall', ms: Date.now() - t0, presses, stall: { summary: err.summary, file: err.file ? path.basename(err.file) : null, readings: err.readings } }
     return { n, arm, outcome: 'failed', ms: Date.now() - t0, presses, error: scrubText(String((err as Error)?.message ?? err).replace(/\s+/g, ' '), scrub).slice(0, 400) }
@@ -179,12 +190,17 @@ const valueOf = (r: Reading<unknown> | undefined): Record<string, unknown> | und
 
 const pct = (sorted: number[], p: number): number | null => (sorted.length === 0 ? null : sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))])
 
+/** Whether a probe's page read saw the probe's key go down (a capture-phase keydown of PROBE_KEY since its send). */
+const pageSawProbe = (p: KeyProbe | undefined): boolean =>
+  ((valueOf(p?.page)?.watch as { keys?: KeySeen[] } | null | undefined)?.keys ?? []).some((k) => k.key === PROBE_KEY && k.type === 'keydown' && k.phase === 'capture')
+
 interface ArmFacts {
   starts: number; answered: number; stalls: number; failed: number
   pressMs: { p50: number | null; p95: number | null; max: number | null }
   frames: { min: number | null; median: number | null }
   pageNotVisible: number; hasFocusFalse: number; pageSawKeys: number; baselines: number
   switchOn: number; switchOff: number; playwrightListKept: number; longTaskStarts: number
+  nativeSeen: number; devtoolsAcked: number; devtoolsSeen: number
 }
 
 function factsOf(records: StartRecord[], arm: Arm): ArmFacts {
@@ -210,6 +226,9 @@ function factsOf(records: StartRecord[], arm: Arm): ArmFacts {
     switchOff: mains.filter((v) => !features(v).includes(FEATURE)).length,
     playwrightListKept: mains.filter((v) => features(v).includes('PaintHolding')).length,
     longTaskStarts: pages.filter((v) => (((v.watch as { longTasks?: unknown[] } | null)?.longTasks) ?? []).length > 0).length,
+    nativeSeen: healthy.filter((r) => pageSawProbe(r.baseline?.nativeKey)).length,
+    devtoolsAcked: healthy.filter((r) => r.baseline?.devtoolsKey.sent.outcome === 'answered').length,
+    devtoolsSeen: healthy.filter((r) => pageSawProbe(r.baseline?.devtoolsKey)).length,
   }
 }
 
@@ -217,12 +236,12 @@ function summaryOf(records: StartRecord[], churn: Churn | null): string {
   const lines = [
     `### Escape stall stress (${process.platform} ${process.arch}, ${DESKTOP} desktop, ${PER_ARM} starts per arm)`,
     '',
-    '| arm | starts | answered | stalls | failed otherwise | press ms p50 / p95 / max | frames in 1 s min / median | page not visible | hasFocus false | page saw keys | feature off in main | Playwright list kept |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    "| arm | starts | answered | stalls | failed otherwise | press ms p50 / p95 / max | frames in 1 s min / median | page not visible | hasFocus false | page saw keys | switch on main's command line | Playwright list kept | native key seen | devtools key acknowledged | devtools key seen |",
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ]
   for (const arm of ARMS) {
     const f = factsOf(records, arm)
-    lines.push(`| ${arm} | ${f.starts} | ${f.answered} | ${f.stalls} | ${f.failed} | ${f.pressMs.p50} / ${f.pressMs.p95} / ${f.pressMs.max} | ${f.frames.min} / ${f.frames.median} | ${f.pageNotVisible} of ${f.baselines} | ${f.hasFocusFalse} of ${f.baselines} | ${f.pageSawKeys} of ${f.baselines} | ${f.switchOn} of ${f.switchOn + f.switchOff} | ${f.playwrightListKept} of ${f.switchOn + f.switchOff} |`)
+    lines.push(`| ${arm} | ${f.starts} | ${f.answered} | ${f.stalls} | ${f.failed} | ${f.pressMs.p50} / ${f.pressMs.p95} / ${f.pressMs.max} | ${f.frames.min} / ${f.frames.median} | ${f.pageNotVisible} of ${f.baselines} | ${f.hasFocusFalse} of ${f.baselines} | ${f.pageSawKeys} of ${f.baselines} | ${f.switchOn} of ${f.switchOn + f.switchOff} | ${f.playwrightListKept} of ${f.switchOn + f.switchOff} | ${f.nativeSeen} of ${f.answered} | ${f.devtoolsAcked} of ${f.answered} | ${f.devtoolsSeen} of ${f.answered} |`)
   }
   lines.push('')
   if (churn) lines.push(`Busy desktop: ${churn.ticks()} ticks of the window and tray program${churn.errors().length ? `; its lines: ${churn.errors().join(' / ')}` : ''}.`, '')
@@ -271,7 +290,7 @@ test('starts the isolated app in two interleaved arms, presses Escape as launchI
   for (const arm of ARMS) {
     const f = factsOf(records, arm)
     expect(f.answered, `${arm}: no start answered, so the arm measured nothing`).toBeGreaterThan(0)
-    // The arms differ only where they should: the feature off in every occlusion-off start's main, in no as-is start's, and Playwright's own
+    // The arms differ only where they should: the switch on every occlusion-off start's main command line, on no as-is start's, and Playwright's own
     // list kept in both (a switch that replaced it would turn PaintHolding back on and change every start).
     expect(arm === 'occlusion-off' ? f.switchOff : f.switchOn, `${arm}: the feature switch is not as the arm says`).toBe(0)
     expect(f.playwrightListKept, `${arm}: Playwright's --disable-features list was lost`).toBe(f.switchOn + f.switchOff)
