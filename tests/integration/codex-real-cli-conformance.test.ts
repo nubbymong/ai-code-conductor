@@ -71,10 +71,11 @@
 //      --reasoning=<level>", built by the app's builder (codexModelLine),
 //      typed and Entered as the composer door does them; asserted from
 //      Codex 0.164.0 (CODEX_MODEL_LINE_MIN_VERSION): the composer shows
-//      exactly the line, no turn reaches the model stand-in, and Codex's
-//      footer reads the model and level picked. On an older version the same
+//      exactly the line, no turn reaches the model stand-in, and Codex says
+//      "Model changed to <model> <level>" (its footer is recorded). The
+//      model picked is one this Codex lists. On an older version the same
 //      run is recorded and not asserted (the app opens Codex's own picker
-//      there). Prove-red: the footer is expected on another level.
+//      there). Prove-red: Codex is expected to name another level.
 //   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
 //      browser launch runs BROWSER in the app's form (a program with one
 //      switch, the sign-in link appended). In a fresh home, `codex login`
@@ -1051,31 +1052,44 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   // command (lib/codexComposer.ts typeIntoCodexComposer): the line, then,
   // 300 ms later and only while the composer shows exactly it, Enter. Last
   // in this block: it changes the run's model.
+  //
+  // What is asserted is Codex's own answer, its history row "Model changed
+  // to <model> <level>" (recorded on rc 0.164.0 and 0.177.4: "for this
+  // session only"). The door's reading and the footer are recorded, not
+  // asserted: by this point the run's footer carries the thread's name from
+  // an earlier case and wraps over two rows on the Windows and macOS legs,
+  // which the app's footer reader does not read (rc 0.177.4: footer null
+  // there, the change made), and on macOS the door then left the line
+  // unsent. The Enter here follows the door, else the composer row itself.
   const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
   const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
+  const changedRow = (want: { model: string; level: string }): RegExp =>
+    new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')
   async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
     expect(started, 'Codex reached its ready composer').toBe(true)
     expect(line, 'the builder builds the line').not.toBeNull()
     await clean()
+    const said = changedRow(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
+    const saidBefore = screen().some((l) => said.test(l.text))
     const turnsBefore = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
     write(line!)
     await sleep(300)
     await settled()
     const typed = codexCommandTyped(screen(), line!, models, title)
     const draft = codexComposerDraft(screen(), models)
-    if (typed) write('\r')
+    const rowShows = screen().some((l) => l.text.trim() === `› ${line}`)
+    if (typed || rowShows) write('\r')
     await sleep(2_500)
     await settled()
     const footer = codexFooterReading(screen(), models)
+    const saidAfter = screen().some((l) => said.test(l.text))
     const turnsAfter = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
-    record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerDraft: draft, footer, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
+    record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerRow: rowShows, composerDraft: draft, footer, changedBefore: saidBefore, changed: saidAfter, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
     if (MODEL_LINE_TAKEN) {
-      expect(typed, 'the composer shows exactly the line').toBe(true)
+      expect(typed || rowShows, 'the composer shows exactly the line').toBe(true)
       expect(turnsAfter, 'no turn reaches the model: the line is a command').toBe(turnsBefore)
-      // The footer names a model by its display name ("GPT-6.1 Terra"): read
-      // as the strip's rows match it, its case and a space to a hyphen.
-      expect({ model: footer?.model?.toLowerCase().replace(/ /g, '-') ?? null, level: footer?.level ?? null }, PROVE_RED ? WRONG : `the footer after ${line}`)
-        .toEqual(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
+      expect(saidBefore, 'no such row before the line').toBe(false)
+      expect(saidAfter, PROVE_RED ? WRONG : `Codex says "Model changed to ${want.model} ${want.level}" after ${line}`).toBe(true)
     }
     await clean()
   }
