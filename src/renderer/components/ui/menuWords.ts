@@ -11,3 +11,15 @@ export const MENU_WORDS = {
   openLogs: 'Open logs',
   showLog: 'Show log',
 } as const
+
+/** The reasons an item is refused that more than one menu gives (1 to 4
+ *  words, sentence case, no full stop). */
+export const MENU_WHY = {
+  /** Something on the page is under way. */
+  busy: 'Busy',
+  /** A tab runs on it. */
+  inUse: 'In use',
+} as const
+
+/** The label of an action that asks for more first (R2). */
+export const asks = (label: string): string => `${label}…`

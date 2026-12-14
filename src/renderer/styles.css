@@ -2839,8 +2839,12 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 26px; padding: 0 9px; border-radius: 6px; font-weight: 500; color: var(--text-primary); white-space: nowrap; transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1); }
 .svc-menu .svc-mi-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .svc-menu .svc-mi-end { flex: none; margin-left: auto; font-weight: 400; color: var(--text-muted); }
+/* A row drawn as its own data (a config: its name, its address under it). */
+.svc-menu .svc-mi[data-content] { padding-top: 4px; padding-bottom: 4px; }
+.svc-menu .svc-mi-2 { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.svc-menu .svc-mi-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi:hover, .svc-menu .svc-mi:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); outline: none; }
-.svc-menu .svc-mi[data-red] { color: var(--color-red); }
+.svc-menu .svc-mi[data-red] { color: var(--status-danger); }
 .svc-menu .svc-mi[aria-disabled="true"], .svc-menu .svc-mi[aria-disabled="true"]:hover { color: var(--text-muted); background: none; cursor: not-allowed; }
 .svc-menu .svc-mi[aria-disabled="true"]:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
 .svc-menu .svc-mi-why { padding: 0 9px 5px; font-size: 10px; line-height: 13px; color: var(--text-muted); }

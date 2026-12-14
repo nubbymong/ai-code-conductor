@@ -9,14 +9,15 @@
 // (Claude Code and Codex, each its version or its reason), the rows of its
 // Connection section, and why it needs a Check. The page's reads and actions
 // are machines/useRemoteMachines.ts; its parts are under machines/.
-import React from 'react'
+import React, { useState } from 'react'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
 import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
 import { PROVIDER_NAMES } from '../provider-names'
 import { LineButton } from './rows/RowParts'
 import { RemoteCard } from './machines/Cards'
-import { MachineMenu } from './machines/MachineMenu'
+import { DotsButton, ItemMenu } from './ui/ItemMenu'
+import { otherMachinesMenu } from './machines/machineMenus'
 import { openGuideCard } from '../utils/openGuide'
 import type { ConnectionRow, HarnessRow, Reason } from './machines/Bars'
 import { MACHINE_CONTEXTS, type MachineContext, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
@@ -79,6 +80,7 @@ export const MACHINES_GUIDE_CARD = 'machines'
  *  it works opens that card (2.1.3-beta.34, lane ND; the approved mockup
  *  v3's kebab-other-machines). */
 function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: boolean; onAdd: () => void; addRef?: React.Ref<HTMLButtonElement> }) {
+  const [moreAt, setMoreAt] = useState<HTMLElement | null>(null)
   return (
     <div className="flex items-center gap-2 min-h-7 flex-wrap">
       <h2 className="m-0 text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-machines-title">{W.otherMachines}</h2>
@@ -98,11 +100,16 @@ function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: bool
       >
         {MACHINE_ACTIONS.addMachine}
       </button>
-      <MachineMenu
-        items={[{ key: 'how', label: W.howItWorks, onSelect: () => openGuideCard(MACHINES_GUIDE_CARD) }]}
-        label={W.otherMachinesActions}
-        testId="remote-machines-more"
-      />
+      <DotsButton className="svc-dots focus-ring" label={W.otherMachinesActions} expanded={!!moreAt} onOpen={(b) => setMoreAt((at) => (at ? null : b))} testId="remote-machines-more" />
+      {moreAt && (
+        <ItemMenu
+          label={W.otherMachinesActions}
+          items={otherMachinesMenu({ howItWorks: () => openGuideCard(MACHINES_GUIDE_CARD) }, 'remote-machines-more')}
+          at={moreAt}
+          onClose={() => setMoreAt(null)}
+          testId="remote-machines-more-menu"
+        />
+      )}
     </div>
   )
 }

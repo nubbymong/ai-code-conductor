@@ -402,7 +402,7 @@ const PINS: Pin[] = [
         return M.$('machines-bar-menu-menu')
       },
       read: (m: Element) => items(m, firstText),
-      lines: state === 'no tabs' ? ['Remove'] : ['Remove · off'],
+      lines: state === 'no tabs' ? ['Remove…'] : ['Remove… · off'],
     })),
   },
   {
@@ -416,9 +416,9 @@ const PINS: Pin[] = [
         return byTest('pin-running-menu-menu')
       },
       read: (m: Element) => items(m, firstText),
-      lines: state === 'free' ? ['Go to tab', 'Re-attach', 'End']
-        : state === 'busy' ? ['Go to tab · off', 'Re-attach · off', 'End · off']
-          : ['Re-attach', 'End'],
+      lines: state === 'free' ? ['Go to tab', 'Re-attach', 'End…']
+        : state === 'busy' ? ['Go to tab · off', 'Re-attach · off', 'End… · off']
+          : ['Re-attach', 'End…'],
     })),
   },
   {
