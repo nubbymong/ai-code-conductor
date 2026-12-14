@@ -76,7 +76,8 @@ npm run test:e2e     # Playwright
   sentences, red for end, delete and remove; a refused item says why in one to
   four words. Do not build a menu by hand (`role="menu"`, `menuitem`), and
   give `aria-haspopup="menu"` only to `DotsButton` or to a trigger pinned
-  where its part is mounted: the scan
+  where its part is mounted. A label two menus share is written once, in
+  `menuWords.ts`: the scan
   (`tests/unit/architecture/one-menu.test.ts`) fails it, pins every
   `onContextMenu` and every mount of the part, and keeps an OWED list of the
   menus not moved yet, which may only shrink. The pins of what each menu says
