@@ -108,7 +108,7 @@ lane's); the remote rule after a report stays strict.
   AuthManager, gives `raw_model_catalog(RefreshStrategy::OnlineIfUncached,
   ...)`, printed to stdout as one JSON line, as at 0.177.4. 0.177.4 adds
   only a runtime sign-in behind its RuntimeAgentInstances feature
-  (2261-2273). Both pass `enable_codex_api_key_env` true, which is why the
+  (2261-2274). Both pass `enable_codex_api_key_env` true, which is why the
   read's environment is the usage read's allowlist (c29a059e5).
 - app-server-protocol src/protocol/common.rs, re-read for the alternative:
   `model/list` (ModelListParams, ModelListResponse) at rust-v0.153.4 lines
@@ -153,8 +153,10 @@ file and its -c checks no key. No launch line changes.
 - The live list's LIMIT: an account that always has a session open is
   never read, so its picker shows the bundled list and what other accounts'
   lists added (the Feature Guide says so as a known issue, with the
-  workaround: close its sessions for a moment, then Check again). Check
-  again and Re-run read one idle account, not a chosen one: the one whose
+  workaround: close its sessions for a moment, then press Check again for
+  Codex, once more if you have several idle Codex accounts, each press
+  reading the one read longest ago). Check again and Re-run read one idle
+  account, not a chosen one: the one whose
   list was never asked for, then the one asked longest ago (held in
   memory, so after a restart the first in the registry until each is
   read).
@@ -259,9 +261,10 @@ Betas skip the adversarial pass; no pass was run. Security-sensitive paths
 touched: what is typed into a Codex terminal (the typing gate):
 src/shared/codex-screen.ts, src/renderer/lib/codexComposer.ts,
 src/main/providers/codex/composer-submit.ts, src/main/providers/codex/
-session-screen.ts and src/main/providers/types.ts (types only), and the
-remote helper's typing gate (src/main/remote-helper/index.ts tabModels,
-which now reads the registry's names).
+session-screen.ts, src/main/providers/types.ts and
+src/shared/codex-image-screen.ts (types only), and the remote helper's
+typing gate (src/main/remote-helper/index.ts tabModels, which now reads
+the registry's names).
 
 What the pre-stable round should read:
 
