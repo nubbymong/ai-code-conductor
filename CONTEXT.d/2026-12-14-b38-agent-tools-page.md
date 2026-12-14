@@ -80,7 +80,11 @@ hostTransfer in a comment for the tool's deletion with the old SSH path in
 Undone at the Agent tools PR 2 merge into beta.38, as a privacy regression:
 main reads a saved hostTransfer false again, the switch is in the page's
 Vision row, and the warning is gone (2026-12-14-b38-agent-tools-services.md,
-"At the beta.38 merge").
+"At the beta.38 merge"). The same undoes two more places below: the 2.0.0
+What's New line (WhatsNewV2Step.tsx, "Built-in Tools, your call") names
+host screenshots among the tools with a switch of their own again, and the
+ADR-009 note's item (3) no longer holds: a saved hostTransfer false is read,
+so nothing is offered again to a user who had switched it off.
 
 ### Pictures
 

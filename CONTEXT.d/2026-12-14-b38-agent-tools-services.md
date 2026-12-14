@@ -226,4 +226,8 @@ settings read, and a launch's list offers it under the same rule; the
 Agent tools page only writes the key, and a renderer that never wrote it
 leaves the tool on, as before PR 1. vision-handlers.ts (an IPC handler)
 gains one log line on a failed launch, the reason it already returns to the
-window; no new channel, argument or answer.
+window; no new channel, argument or answer. vision-manager.ts gains log
+words only, and conductor-tools.ts, which feeds the Codex Unrestricted
+preset's approved tools (session-flags.ts codexPresetApprovedTools), now
+leaves fetch_host_screenshot out when hostTransfer is false, exactly as
+before PR 1: a narrowing, with no new value in the launch line.
