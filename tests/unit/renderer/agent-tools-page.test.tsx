@@ -167,6 +167,28 @@ describe('the tools', () => {
     expect(canvas.map((c) => c.title)).toEqual(['This computer, 1 session'])
   })
 
+  // The Machines page's rule (machine-kinds.ts thisComputerKind): the system
+  // main read for this computer first, then the platform's kind.
+  it('This computer\'s mark is the one Machines draws: the system main read, else the platform\'s', async () => {
+    ;(window as any).electronPlatform = 'linux'
+    const status = vi.fn(async () => ({ system: { kind: 'ubuntu', name: 'Ubuntu 24.04', arch: 'x86-64' } }) as unknown)
+    ;(window as any).electronAPI = { agentTools: { inUse }, machines: { status } }
+    const kind = () => chips('vision')[0].querySelector('[data-testid="machine-glyph"]')!.getAttribute('data-kind')
+    await render()
+    expect(status).toHaveBeenCalledTimes(1)
+    expect(kind()).toBe('ubuntu')
+    status.mockImplementation(async () => ({}))
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render()
+    expect(kind()).toBe('linux')
+    status.mockImplementation(async () => { throw new Error('no answer') })
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await render()
+    expect(kind()).toBe('linux')
+  })
+
   it('a tool nobody uses shows no chips', async () => {
     await render()
     expect(chips('review')).toEqual([])
