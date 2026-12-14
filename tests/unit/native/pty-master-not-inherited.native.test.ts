@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts a real terminal (node-pty) and a child process. [CI] [VM] only -- never run on the owner's machine.
 /**
  * [CI] Linux: a terminal closes with the app (2.1.3-beta.38, #791), on the
  * real node-pty binary this checkout built, under Electron-as-Node.
