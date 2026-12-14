@@ -25,10 +25,11 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   useSettingsStore.getState = () => settingsState
   return { useSettingsStore, DEFAULT_STATUS_LINE: { showAccount: true } }
 })
-vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
+vi.mock('../../../src/renderer/stores/accountProfilesStore', async (importOriginal) => {
   const useAccountProfilesStore: any = (sel: (s: any) => unknown) => sel(profilesState)
   useAccountProfilesStore.getState = () => profilesState
-  return { useAccountProfilesStore }
+  // Its pure helpers as they are (the Switch account list orders by them).
+  return { ...(await importOriginal<object>()), useAccountProfilesStore }
 })
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn() }
@@ -39,6 +40,8 @@ const { chipColourKeyForEmail, chipColourKeyForProfile, uniqueProfileForEmail } 
 const { resolveIdentityColor } = await import('../../../src/shared/identity-colors')
 const { resolveAccountColourKey } = await import('../../../src/shared/account-chip-color')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 
 const PROFILES = [
   { id: 'p-a', name: 'Ann', accountEmail: 'a@x.com', createdAt: 0 },
@@ -156,13 +159,27 @@ describe('the launch picker reads it (P3.6, row 7)', () => {
     // shortcut shows only while its account is not the selection.
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p-b', resolve: () => {} }]
     settingsState.settings = { ...settingsState.settings, lastUsedAccountId: 'p-a' }
+    // The tab being started is a tab, so the dialog draws the Switch account
+    // list's rows and dots (its production path), not the name-only rows it
+    // draws for an account the list has no row for. Both accounts are signed
+    // in here, so neither row stands in for a sign-in; another tab runs on
+    // p-a, which only the list's rows can say (In use).
+    const tab = (id: string, profileId: string) => ({ id, label: id, workingDirectory: 'C:/work', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', profileId }) as never
+    useSessionStore.setState({ sessions: [tab('s1', 'p-b'), tab('s2', 'p-a')] })
+    forgetSwitchListReads()
+    authInfo.mockClear()
+    ;(window as any).electronAPI = { accountProfiles: { authInfo } }
   })
   afterEach(() => {
     act(() => root.unmount()); container.remove()
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+    useSessionStore.setState({ sessions: [] })
+    forgetSwitchListReads()
+    delete (window as any).electronAPI
     profilesState.profiles = []
     gateState.queue = []
   })
+  const authInfo = vi.fn(async () => ['p-a', 'p-b'].map((profileId) => ({ profileId, hasRefreshToken: true, expiresAt: Date.now() + 3_600_000 })))
   const css = (key: IdentityColorKey) => { const el = document.createElement('span'); el.style.backgroundColor = resolveIdentityColor(key, 'dark'); return el.style.backgroundColor }
   /** The account dots (the rows' RowDot; a share pill is rounded too, and inline-flex). */
   const dots = () => Array.from(container.querySelectorAll('span.rounded-full:not(.inline-flex)')).map((s) => (s as HTMLElement).style.backgroundColor)
@@ -170,10 +187,20 @@ describe('the launch picker reads it (P3.6, row 7)', () => {
   it('the last-used and the selected dot take the profile\'s identity colour; without the list, its override', async () => {
     const { default: AccountLaunchGate } = await import('../../../src/renderer/components/AccountLaunchGate')
     useProviderAccountsStore.setState({ snapshot: SNAP, loaded: true })
-    act(() => root.render(React.createElement(AccountLaunchGate)))
+    await act(async () => { root.render(React.createElement(AccountLaunchGate)) })
+    // The Switch account list is live for the tab (it read the sign-ins here),
+    // and its rows are the ones drawn: signed in, so no Sign in word.
+    expect(authInfo).toHaveBeenCalled()
+    expect(container.querySelector('[data-testid$="-state"]')).toBeNull()
     // The shortcut (p-a, mirrored: its identity's indigo), then the selection
     // (p-b, not mirrored: its override, violet).
     expect(dots()).toEqual([css('indigo'), css('violet')])
+    // The menu's rows are the list's: p-a is In use (a name-only row never
+    // is), and each row's dot is the colour the list's row carries.
+    await act(async () => { (container.querySelector('[data-testid="account-launch-select"]') as HTMLElement).click() })
+    expect(document.querySelector('[data-testid="account-launch-group-used"]'), 'the list put p-a In use').not.toBeNull()
+    const rowDot = (id: string) => (document.querySelector(`[data-testid="account-launch-row-${id}"] span.rounded-full:not(.inline-flex)`) as HTMLElement).style.backgroundColor
+    expect([rowDot('p-a'), rowDot('p-b')]).toEqual([css('indigo'), css('violet')])
     act(() => root.unmount()); root = createRoot(container)
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
     act(() => root.render(React.createElement(AccountLaunchGate)))
