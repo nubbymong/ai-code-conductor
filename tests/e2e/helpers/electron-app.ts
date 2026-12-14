@@ -25,7 +25,8 @@ import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
-  pressOrRead, readMainState, readPageState, READING_LIMIT_MS, settleStall, SETTLE_LIMIT_MS, type Reading, type StallCalls, type StallReadings,
+  pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
+  SETTLE_LIMIT_MS, type Reading, type StallCalls, type StallReadings,
 } from './launch-stall'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
@@ -231,13 +232,41 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
     // tasks of the last 10 s. Then its frames for a second. A window not focused is no candidate on its own: every e2e window is shown
     // inactive and off every display (src/main/index.ts, E2E_HEADLESS).
     main: () => app.evaluate(readMainState),
-    renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),
+    // The page's read (also each key probe's, from its send), and the two key probes that follow the readings (keyProbeCalls).
+    ...keyProbeCalls(app, page),
     frames: () => page.evaluate(countFrames, FRAME_WINDOW_MS),
     processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
     appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),
     keep: (readings) => keepStallReadings(dataDir, readings),
     scrub: clean,
     step: reach,
+  }
+}
+
+/** The page's read and the stall's two key probes (launch-stall.ts, SD38 round 2): PROBE_KEY through main's webContents.sendInputEvent on the
+ *  page's own window (the native input path, which no DevTools session carries), and through a fresh DevTools session of the page (not
+ *  Playwright's own, whose press is the one held). Each lets go of the handle or session it opened without waiting on it: a hung release
+ *  must not hold the stall's readings. Exported for the stress spec, which runs the same probes on a healthy start: the baseline a stall's
+ *  probes are read against. */
+export function keyProbeCalls(app: ElectronApplication, page: Page): Pick<StallCalls, 'renderer' | 'nativeKey' | 'devtoolsKey'> {
+  return {
+    renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),
+    nativeKey: async () => {
+      const win = await app.browserWindow(page)
+      try {
+        return await win.evaluate(sendNativeKey, PROBE_KEY)
+      } finally {
+        void win.dispose().catch(() => {})
+      }
+    },
+    devtoolsKey: async () => {
+      const session = await page.context().newCDPSession(page)
+      try {
+        return await sendDevtoolsKey((method, params) => session.send(method, params), PROBE_KEY, PROBE_KEY_CODE)
+      } finally {
+        void session.detach().catch(() => {})
+      }
+    },
   }
 }
 
@@ -314,8 +343,9 @@ export async function launchIsolatedApp(opts?: {
     // key press with no limit of its own, and one that never answered held a
     // start for its test's whole limit with nothing kept (CI run 49049037190).
     // A press that answers, or fails, is as before; one that does not answer
-    // is read (main, the renderer, the app's processes, its log) and thrown
-    // as a LaunchStallError naming the step.
+    // is read (main, the renderer, the app's processes, its log), probed
+    // (a no-op key through main's native path, then a fresh DevTools
+    // session) and thrown as a LaunchStallError naming the step.
     const calls = stallCalls(app, page, dataDir, reach)
     for (let i = 0; i < 3; i++) {
       const label = `Escape ${i + 1} of 3`

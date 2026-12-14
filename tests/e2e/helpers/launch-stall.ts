@@ -43,6 +43,17 @@
  * app.evaluate), so each is self-contained: no name from this module in it.
  * A key's text is never kept: a named key by its name, any printable key as
  * `char` (a later test may type a password into the same page).
+ *
+ * SD38, round 2: at the one reproduced stall those readings said the key was
+ * held between Playwright's DevTools call and the page, and not where. So
+ * after the readings the stall sends two key probes, one at a time
+ * (probeKey): a no-op key (PROBE_KEY) through main's
+ * webContents.sendInputEvent, Electron's native input path, which no DevTools
+ * session carries (sendNativeKey), then through a fresh DevTools session of
+ * the page, not Playwright's own (sendDevtoolsKey). Each keeps whether its
+ * send answered, the keys the page saw since it (by name, so a held Escape
+ * that a probe freed shows too) and the held press's state then. A start
+ * that finishes sends neither.
  */
 import { execFile } from 'child_process'
 import fs from 'fs'
@@ -62,6 +73,14 @@ export const LONG_TASK_WINDOW_MS = 10_000
 export const SETTLE_LIMIT_MS = 2_000
 /** A key the page saw this long before the press's start still counts as its own: the page and this process each read their own Date.now(). */
 export const KEY_SLACK_MS = 20
+/** The key a stall's probes send (SD38): F24, a named key that no handler of the app and no runner's keyboard uses, kept by its name. */
+export const PROBE_KEY = 'F24'
+/** Its Windows virtual-key code (VK_F24), which DevTools' Input.dispatchKeyEvent is given with it. */
+export const PROBE_KEY_CODE = 135
+/** The most a probe's send, and its page read, may take, each (SD38). */
+export const PROBE_LIMIT_MS = 2_000
+/** How long after a probe's send has answered (or run out its limit) the page is read (SD38): on a healthy start a key reaches the page within milliseconds. */
+export const PROBE_SETTLE_MS = 1_000
 
 export interface StallLimits { pressMs: number; readingMs: number }
 export const STALL_LIMITS: StallLimits = { pressMs: PRESS_ANSWER_MS, readingMs: READING_LIMIT_MS }
@@ -80,6 +99,18 @@ export interface KeySeen { type: string; key: string; at: number; phase?: 'captu
 export interface LongTask { start: number; ms: number }
 /** What installPageWatch keeps in the page, from load. */
 export interface PageWatch { installedAt: number; keys: KeySeen[]; longTasks: LongTask[]; longTaskObserver: boolean; visibility: Array<{ state: string; at: number }> }
+
+/** One key probe (SD38, probeKey): PROBE_KEY sent another way than Playwright's press, and whether the page saw it. */
+export interface KeyProbe {
+  /** When it was sent: the page's keys are read from then, and their `+N ms` count from it. */
+  sentAt: string
+  /** The send, raced against PROBE_LIMIT_MS: the DevTools one answers once the page has acknowledged both events, main's once it has queued them. */
+  sent: Reading<unknown>
+  /** The page's state (readPageState: its watch's keys since the send) PROBE_SETTLE_MS later, raced against PROBE_LIMIT_MS. */
+  page: Reading<unknown>
+  /** The held press then: answered or threw, its time from the press's start, or no answer while still held. Absent outside a stall. */
+  press?: Reading<unknown>
+}
 
 /** What the main-process functions use of Electron's module (app.evaluate gives it as the first argument). */
 export interface MainElectron {
@@ -132,6 +163,10 @@ export interface StallReadings {
   frames: Reading<unknown>
   /** The same press, raced on beside the readings: answered or threw, with its time from pressedAt, or still no answer then (SD38). */
   pressLate: Reading<unknown>
+  /** After the readings, PROBE_KEY through main's webContents.sendInputEvent, the native input path, past DevTools (SD38). */
+  nativeKey: KeyProbe
+  /** After the native probe, PROBE_KEY through a fresh DevTools session of the page (Input.dispatchKeyEvent), not Playwright's own (SD38). */
+  devtoolsKey: KeyProbe
   /** The press's final outcome, after the start was closed (settleStall), its time from pressedAt: a press that never answered rejects at the
    *  close. Absent until then. */
   pressFinally?: Reading<unknown>
@@ -140,12 +175,16 @@ export interface StallReadings {
   appLog: Reading<string[] | null>
 }
 
-/** Every call pressOrRead makes, given to it. Only the renderer is given the press's start (epoch ms), to read the keys its page saw since;
- *  main reads its windows and its switch (readMainState) and takes nothing. */
+/** Every call pressOrRead makes, given to it. Only the renderer is given a time (epoch ms): the press's start, or a probe's send, to read the
+ *  keys its page saw since; main reads its windows and its switch (readMainState) and takes nothing. */
 export interface StallCalls {
   press: () => Promise<unknown>
   main: () => Promise<unknown>
   renderer: (pressedAt: number) => Promise<unknown>
+  /** Sends PROBE_KEY, down then up, through main's webContents.sendInputEvent on the page's own window (sendNativeKey). */
+  nativeKey: () => Promise<unknown>
+  /** Sends PROBE_KEY, down then up, through a fresh DevTools session of the page (sendDevtoolsKey). */
+  devtoolsKey: () => Promise<unknown>
   frames: () => Promise<unknown>
   processes: () => Promise<AppProcess[]>
   appLog: () => Promise<string[] | null>
@@ -256,18 +295,18 @@ export function pageWords(value: unknown): string {
   return parts.join(', ')
 }
 
-/** The keys the page's watch saw, as `keydown +3 ms, keyup +5 ms` from the press: its capture-phase events, each followed by `(did not
- *  bubble)` when the window's bubble-phase listener never saw it after (stopped, or held in a handler) or `(prevented)` when a handler
- *  prevented it. null for no list. */
-function keysSaid(keys: unknown, pressedAt: number): string | null {
+/** The keys the page's watch saw, as `keydown +3 ms, keyup +5 ms` from `pressedAt` (each led by its name, `F24 keydown +3 ms`, when `named`):
+ *  its capture-phase events, each followed by `(did not bubble)` when the window's bubble-phase listener never saw it after (stopped, or held
+ *  in a handler) or `(prevented)` when a handler prevented it. null for no list. */
+function keysSaid(keys: unknown, pressedAt: number, named = false): string | null {
   if (!Array.isArray(keys)) return null
   const seen = keys.filter((k): k is KeySeen => typeof k === 'object' && k !== null && typeof (k as KeySeen).type === 'string' && typeof (k as KeySeen).at === 'number')
-  const named = seen.filter((k) => k.phase === 'capture')
-  if (named.length === 0) return 'none'
-  return named.map((k) => {
-    const bubbled = seen.find((b) => b.phase === 'bubble' && b.type === k.type && b.at >= k.at)
+  const captured = seen.filter((k) => k.phase === 'capture')
+  if (captured.length === 0) return 'none'
+  return captured.map((k) => {
+    const bubbled = seen.find((b) => b.phase === 'bubble' && b.type === k.type && b.key === k.key && b.at >= k.at)
     const after = !bubbled ? ' (did not bubble)' : bubbled.prevented === true ? ' (prevented)' : ''
-    return `${k.type} +${k.at - pressedAt} ms${after}`
+    return `${named ? `${k.key} ` : ''}${k.type} +${k.at - pressedAt} ms${after}`
   }).join(', ')
 }
 
@@ -307,17 +346,35 @@ function framesSaid(r: Reading<unknown>): string {
   return said('frames', r)
 }
 
-/** The press's late outcome in words, its time from the press's start: `press: answered at 12000 ms`, `press: still unanswered at 15000 ms`. */
-function pressSaid(r: Reading<unknown>): string {
-  return r.outcome === 'answered' ? `press: answered at ${r.ms} ms` : r.outcome === 'threw' ? `press: threw at ${r.ms} ms (${r.error.slice(0, 120)})` : `press: still unanswered at ${r.ms} ms`
+/** The press's late outcome in words, its time from the press's start: `press: answered at 12000 ms`, `press: still unanswered at 15000 ms`
+ *  (led by `lead`: a probe says `press answered at ...`). */
+function pressSaid(r: Reading<unknown>, lead = 'press: '): string {
+  return r.outcome === 'answered' ? `${lead}answered at ${r.ms} ms` : r.outcome === 'threw' ? `${lead}threw at ${r.ms} ms (${r.error.slice(0, 120)})` : `${lead}still unanswered at ${r.ms} ms`
+}
+
+/** A key probe in words (SD38): `native key: sent in 2 ms, page F24 keydown +4 ms, F24 keyup +5 ms, press still unanswered at 16000 ms`. The
+ *  page's keys are those its window's capture listener saw since the send, each by its name: the probe's own, and the held press's own if
+ *  the probe freed it. `page none`: the page never saw the key; `send no answer`: it was never acknowledged (DevTools) or queued (main).
+ *  '' for no probe. */
+export function probeWords(name: string, p: KeyProbe | undefined): string {
+  if (!p || typeof p !== 'object' || !p.sent || !p.page) return ''
+  const sentAt = Date.parse(p.sentAt)
+  const sent = p.sent.outcome === 'answered' ? `sent in ${p.sent.ms} ms`
+    : p.sent.outcome === 'threw' ? `send threw in ${p.sent.ms} ms (${p.sent.error.slice(0, 120)})` : `send no answer in ${p.sent.ms} ms`
+  let page: string
+  if (p.page.outcome === 'answered') {
+    const w = (p.page.value as { watch?: unknown } | null | undefined)?.watch as { keys?: unknown } | null | undefined
+    page = `page ${w && typeof w === 'object' ? (keysSaid(w.keys, sentAt, true) ?? 'no watch') : 'no watch'}`
+  } else page = p.page.outcome === 'threw' ? `page threw in ${p.page.ms} ms (${p.page.error.slice(0, 120)})` : `page no answer in ${p.page.ms} ms`
+  return `${name}: ${[sent, page, ...(p.press ? [pressSaid(p.press, 'press ')] : [])].join(', ')}`
 }
 
 /** How many processes the summary names; the rest are counted. */
 const SUMMARY_PROCESSES = 12
 
 /** The readings on one line: whether main and the renderer answered, with the state of main's windows and of the page; where the key stopped,
- *  what the page was doing, its frames and when the press answered (SD38); the app's processes by kind and state, how much of its log was
- *  read. No log text, and no key's text. */
+ *  what the page was doing, its frames, when the press answered and what each key probe found (SD38); the app's processes by kind and state,
+ *  how much of its log was read. No log text, and no key's text. */
 export function stallSummary(r: StallReadings): string {
   const main = r.main.outcome === 'answered' ? r.main.value : undefined
   const page = r.renderer.outcome === 'answered' ? r.renderer.value : undefined
@@ -329,6 +386,8 @@ export function stallSummary(r: StallReadings): string {
     pageWatchWords(page),
     framesSaid(r.frames),
     pressSaid(r.pressLate),
+    probeWords('native key', r.nativeKey),
+    probeWords('devtools key', r.devtoolsKey),
   ].filter((p) => p !== '')
   if (r.processes.outcome === 'answered') {
     const list = r.processes.value
@@ -350,15 +409,33 @@ function pressOutcome(press: () => Promise<unknown>, pressedAt: number, scrub?: 
 }
 
 /**
+ * One key probe (SD38): `send`, raced against PROBE_LIMIT_MS; PROBE_SETTLE_MS
+ * after it answered (or ran out its limit) the page's state from `read`, given
+ * the send's time so that it says the keys seen since, raced against
+ * PROBE_LIMIT_MS too; and, when `press` is given, the held press's state then.
+ * What a call throws is kept through `scrub`. Never throws: diagnostics only.
+ */
+export async function probeKey(send: () => Promise<unknown> | unknown, read: (since: number) => Promise<unknown>, scrub?: (text: string) => string, press?: () => Reading<unknown>): Promise<KeyProbe> {
+  const sentAt = Date.now()
+  const sent = await bounded(() => send(), PROBE_LIMIT_MS, scrub)
+  await new Promise<void>((resolve) => { setTimeout(resolve, PROBE_SETTLE_MS) })
+  const page = await bounded(() => read(sentAt), PROBE_LIMIT_MS, scrub)
+  return { sentAt: new Date(sentAt).toISOString(), sent, page, ...(press ? { press: press() } : {}) }
+}
+
+/**
  * One press, raced against `limits.pressMs`. Answered or thrown: nothing more
  * (as before), and its outcome is given back (its time, for a healthy start's
  * baseline). Not answered: the step is named, the readings are taken side by
- * side and kept, each bounded by `limits.readingMs`, the same press raced on
- * beside them (pressLate), and LaunchStallError is thrown.
+ * side, each bounded by `limits.readingMs`, the same press raced on beside
+ * them (pressLate); then the two key probes, one at a time (probeKey: main's
+ * native path, then a fresh DevTools session), each with the held press's
+ * state after it; all are kept, and LaunchStallError is thrown.
  */
 export async function pressOrRead(calls: StallCalls, press: string, limits: StallLimits = STALL_LIMITS): Promise<Reading<unknown>> {
   const pressedAt = Date.now()
-  const settled = pressOutcome(calls.press, pressedAt, calls.scrub)
+  let final: Reading<unknown> | undefined
+  const settled = pressOutcome(calls.press, pressedAt, calls.scrub).then((r) => { final = r; return r })
   const pressed = await bounded(() => settled, limits.pressMs)
   if (pressed.outcome === 'answered') return pressed.value
   const at = new Date().toISOString()
@@ -372,9 +449,14 @@ export async function pressOrRead(calls: StallCalls, press: string, limits: Stal
     bounded(calls.appLog, limits.readingMs, calls.scrub),
   ])
   const pressLate: Reading<unknown> = late.outcome === 'answered' ? late.value : { outcome: 'no answer', ms: Date.now() - pressedAt }
+  // The probes come after the readings, so the readings see the stall as it was, and one at a time, so each page read holds its own key.
+  // Whether the page saw each splits the path the held key stopped on; the press's state after each says whether a probe freed it.
+  const pressNow = (): Reading<unknown> => final ?? { outcome: 'no answer', ms: Date.now() - pressedAt }
+  const nativeKey = await probeKey(calls.nativeKey, calls.renderer, calls.scrub, pressNow)
+  const devtoolsKey = await probeKey(calls.devtoolsKey, calls.renderer, calls.scrub, pressNow)
   const readings: StallReadings = {
     step: STALL_STEP, press, pressLimitMs: limits.pressMs, readingLimitMs: limits.readingMs, pressedAt: new Date(pressedAt).toISOString(), at,
-    main, renderer, frames, pressLate, processes, appLog,
+    main, renderer, frames, pressLate, nativeKey, devtoolsKey, processes, appLog,
   }
   const kept = await bounded(() => calls.keep(readings), limits.readingMs, calls.scrub)
   const where = kept.outcome === 'answered' ? `readings in ${kept.value}`
@@ -434,7 +516,8 @@ export function installPageWatch(): string {
 }
 
 /** In the page, at a stall (SD38): its visibility, document.hasFocus(), the active element's tag, how many dialogs are open, and from its watch
- *  (null when there is none) the keys seen since the press and the long tasks that ended within the last `windowMs`. */
+ *  (null when there is none) the keys seen since `pressedAt` (the press's start, or a probe's send) and the long tasks that ended within the
+ *  last `windowMs`. */
 export function readPageState(arg: { pressedAt: number; windowMs: number; slackMs: number }): Record<string, unknown> {
   const watch = (window as unknown as { __cccStallWatch?: PageWatch }).__cccStallWatch
   const now = Date.now()
@@ -486,6 +569,28 @@ export function readMainState(electron: MainElectron): { windows: unknown[]; con
     contents: electron.webContents.getAllWebContents().map((c) => c.getType()),
     disableFeatures: electron.app.commandLine.getSwitchValue('disable-features'),
   }
+}
+
+/** What sendNativeKey uses of a BrowserWindow. */
+export interface NativeKeyWindow { webContents: { sendInputEvent(event: { type: 'keyDown' | 'keyUp'; keyCode: string }): void } }
+
+/** In main, at a stall (SD38; Playwright's JSHandle.evaluate on the page's own BrowserWindow): `key` down then up through the window's
+ *  webContents.sendInputEvent, Electron's native input path, which no DevTools session carries. Answers once both are queued:
+ *  sendInputEvent says nothing of the page, which the probe's page read does. */
+export function sendNativeKey(win: NativeKeyWindow, key: string): string {
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key })
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: key })
+  return 'queued'
+}
+
+/** One DevTools key event, as sendDevtoolsKey gives it to Input.dispatchKeyEvent. */
+export interface DevtoolsKeyEvent { type: 'rawKeyDown' | 'keyUp'; key: string; code: string; windowsVirtualKeyCode: number; nativeVirtualKeyCode: number }
+
+/** Through a DevTools session's send (SD38: a fresh session of the page, not Playwright's own): `key` down then up by Input.dispatchKeyEvent,
+ *  the up only once the down is acknowledged, as Playwright's press does. Answers once both are. */
+export async function sendDevtoolsKey(send: (method: 'Input.dispatchKeyEvent', params: DevtoolsKeyEvent) => Promise<unknown>, key: string, code: number): Promise<string> {
+  for (const type of ['rawKeyDown', 'keyUp'] as const) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code })
+  return 'acknowledged'
 }
 
 /** A command line's program, by its file name ('' for none). */
