@@ -164,6 +164,28 @@ describe('Duplicate\'s copy starts with no secret', () => {
   })
 })
 
+describe('a Save writes each new value under its secret\'s key, and no value elsewhere', () => {
+  it('a new button: its named values each under their own key; a value for a secret the record does not hold is not written', async () => {
+    await mount()
+    click(byTestId('command-add-button'))
+    const p = dialog.props
+    act(() => { p.onConfirm({ label: 'Fetch', prompt: 'fetch {secret:API}', scope: 'global', target: 'partner', kind: 'shell', secrets: [{ id: 'nn01', name: 'API' }] }, undefined, { nn01: 'made-up-api', zz99: 'made-up-stray' }) })
+    await settle()
+    expect(store.addCommand).toHaveBeenCalledWith(expect.objectContaining({ id: 'ff66', secrets: [{ id: 'nn01', name: 'API' }] }))
+    expect(credSave.mock.calls).toEqual([[commandSecretKey('nn01'), 'made-up-api']])
+    expect(JSON.stringify(store.addCommand.mock.calls)).not.toContain('made-up')
+  })
+
+  it('an edit: its own value under its own key, a named one under the secret\'s', async () => {
+    const p = await openEdit('aa11')
+    act(() => { p.onConfirm(withoutId(BOTH), 'made-up-own', { cc33: 'made-up-db' }) })
+    await settle()
+    expect([...credSave.mock.calls].sort()).toEqual([[commandSecretKey('aa11'), 'made-up-own'], [commandSecretKey('cc33'), 'made-up-db']])
+    expect(credDelete).not.toHaveBeenCalled()
+    expect(JSON.stringify(store.updateCommand.mock.calls)).not.toContain('made-up')
+  })
+})
+
 describe('a Save deletes the keys of the secrets it dropped, on Save and not before', () => {
   it('a named secret removed: its key, and only its', async () => {
     const p = await openEdit('aa11')

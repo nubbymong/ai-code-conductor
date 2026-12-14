@@ -306,12 +306,12 @@ export function CustomCommandsTab() {
           configs={configRefs}
           capabilities={capsFor(editing)}
           machineConn={configOf(editing) ? cardConnOf(configOf(editing) as never) : undefined}
-          onConfirm={(data, argSecret) => {
+          onConfirm={(data, argSecret, namedValues) => {
             const id = editing.id
             updateCommand(id, { ...data, needsReview: undefined })
             // The button's secrets by the one list of its keys
             // (lib/command-secret-save), as the command bar writes them.
-            writeButtonSecrets(editing, { ...editing, ...data, id }, argSecret ? { [id]: argSecret } : {}, (key) => {
+            writeButtonSecrets(editing, { ...editing, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, (key) => {
               console.warn('[CustomCommands] the secret for', key, 'was NOT stored (keychain unavailable)')
             })
             setEditing(null)

@@ -1008,19 +1008,19 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // A button's secrets after a save, by the one list of its keys
   // (lib/command-secret-save): each new value written, each key of a secret
   // the save dropped deleted, on Save and not before.
-  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     const id = generateId()
     addCommand({ ...data, id })
-    writeButtonSecrets(undefined, { ...data, id }, argSecret ? { [id]: argSecret } : {}, secretNotSaved)
+    writeButtonSecrets(undefined, { ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretNotSaved)
     trackUsage('commands.create-command')
     setShowDialog(null)
   }
 
-  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     if (!editingCommand) return
     const id = editingCommand.id
     updateCommand(id, { ...data, needsReview: undefined })
-    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, argSecret ? { [id]: argSecret } : {}, secretNotSaved)
+    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretNotSaved)
     setEditingCommand(null)
   }
 

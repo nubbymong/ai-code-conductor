@@ -98,3 +98,172 @@ describe('an edit keeps the named secrets; a kind change drops them all', () => 
     expect(record.secrets).toBeUndefined()
   })
 })
+
+const setValue = (el: HTMLInputElement, value: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+})
+const fill = (label: string, text: string) => {
+  setValue(byTest<HTMLInputElement>('command-label')!, label)
+  const t = byTest<HTMLTextAreaElement>('command-text')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(t, text)
+    t.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const rows = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="command-secret-row"]'))
+const inRow = <T extends Element = HTMLElement>(row: HTMLElement, id: string) => row.querySelector(`[data-testid="${id}"]`) as T | null
+const submitEnabled = () => !byTest<HTMLButtonElement>('command-submit')!.disabled
+
+describe('the Secret row is a list: each secret its name, its value and a remove control, then Add', () => {
+  it('an edit lists each named secret: its name, its value Stored, a remove control; then Add', () => {
+    render({ initial: NAMED })
+    click('command-more')
+    expect(rows().map((r) => inRow<HTMLInputElement>(r, 'command-secret-name')!.value)).toEqual(['API', 'DB'])
+    for (const r of rows()) {
+      const value = inRow<HTMLInputElement>(r, 'command-secret-named-value')!
+      expect(value.type).toBe('password')
+      expect(value.value).toBe('')
+      expect(value.placeholder).toBe('Stored')
+      expect(inRow(r, 'command-secret-named-remove')).not.toBeNull()
+    }
+    // Its unnamed secret is not held, so it has no row.
+    expect(byTest('command-secret-value')).toBeNull()
+    expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(false)
+    // The switch says it holds secrets, and the line it types holds each reference.
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.checked).toBe(true)
+    expect(byTest('command-preview-line')!.textContent).toContain('"${CCC_CMD_SECRET_bb22}"')
+    expect(byTest('command-preview-line')!.textContent).toContain('"${CCC_CMD_SECRET_cc33}"')
+  })
+
+  it('a new command: Add gives a row named after the first token of the text no secret has yet; its value is handed apart from the record', () => {
+    const { onConfirm } = render({})
+    fill('Fetch', 'fetch --api {secret:API}')
+    click('command-more')
+    click('command-secret-toggle')
+    // The switch turns the unnamed secret on, as it always has; Add, then the
+    // unnamed one removed, leaves the named one alone.
+    expect(byTest('command-secret-value')).not.toBeNull()
+    click('command-secret-add')
+    click('command-secret-remove')
+    expect(byTest('command-secret-value')).toBeNull()
+    expect(rows()).toHaveLength(1)
+    const row = rows()[0]
+    expect(inRow<HTMLInputElement>(row, 'command-secret-name')!.value).toBe('API')
+    expect(inRow<HTMLInputElement>(row, 'command-secret-named-value')!.placeholder).toBe('Value of {secret:API}')
+    expect(submitEnabled()).toBe(false)
+    setValue(inRow<HTMLInputElement>(row, 'command-secret-named-value')!, 'made-up-value-1')
+    expect(inRow(row, 'command-secret-named-next')!.textContent).toBe('Next shell start')
+    expect(byTest('command-preview-line-text')!.textContent).toBe('fetch --api "${CCC_CMD_SECRET_ad01}"')
+    submit()
+    const [record, own, named] = onConfirm.mock.calls[0]
+    expect(record.secrets).toEqual([{ id: 'ad01', name: 'API' }])
+    expect(record.hasSecretArg).toBeUndefined()
+    expect(own).toBeUndefined()
+    expect(named).toEqual({ ad01: 'made-up-value-1' })
+    // A value never appears in the record.
+    expect(JSON.stringify(record)).not.toContain('made-up-value-1')
+  })
+
+  it('a refused name says Letters, digits, _ and holds Save; a name used twice says Name taken', () => {
+    render({ initial: NAMED })
+    click('command-more')
+    const [api, db] = rows()
+    expect(inRow(api, 'command-secret-name-problem')).toBeNull()
+    setValue(inRow<HTMLInputElement>(api, 'command-secret-name')!, '9lives')
+    expect(inRow(api, 'command-secret-name-problem')!.textContent).toBe('Letters, digits, _')
+    expect(submitEnabled()).toBe(false)
+    setValue(inRow<HTMLInputElement>(api, 'command-secret-name')!, 'my-key')
+    expect(inRow(api, 'command-secret-name-problem')!.textContent).toBe('Letters, digits, _')
+    setValue(inRow<HTMLInputElement>(api, 'command-secret-name')!, 'DB')
+    expect(inRow(api, 'command-secret-name-problem')!.textContent).toBe('Name taken')
+    expect(submitEnabled()).toBe(false)
+    setValue(inRow<HTMLInputElement>(db, 'command-secret-name')!, 'DB2')
+    expect(inRow(api, 'command-secret-name-problem')).toBeNull()
+  })
+
+  it('No token beside a secret whose token is not in the text; renamed, the token follows the name', () => {
+    const { onConfirm } = render({ initial: NAMED })
+    click('command-more')
+    const [api, db] = rows()
+    expect(inRow(api, 'command-secret-named-token-missing')).toBeNull()
+    setValue(inRow<HTMLInputElement>(api, 'command-secret-name')!, 'KEY')
+    expect(inRow(api, 'command-secret-named-token-missing')!.textContent).toBe('No token')
+    expect(inRow(db, 'command-secret-named-token-missing')).toBeNull()
+    // The renamed secret keeps its id, so its stored value stays its.
+    submit()
+    expect(onConfirm.mock.calls[0][0].secrets).toEqual([{ id: 'bb22', name: 'KEY' }, { id: 'cc33', name: 'DB' }])
+    expect(onConfirm.mock.calls[0][2]).toBeUndefined()
+  })
+
+  it('a removed secret leaves the record on Save; the dialog deletes nothing itself', () => {
+    const { onConfirm } = render({ initial: NAMED })
+    click('command-more')
+    act(() => { inRow<HTMLButtonElement>(rows()[0], 'command-secret-named-remove')!.click() })
+    expect(rows().map((r) => inRow<HTMLInputElement>(r, 'command-secret-name')!.value)).toEqual(['DB'])
+    expect(onConfirm).not.toHaveBeenCalled()
+    submit()
+    expect(onConfirm.mock.calls[0][0].secrets).toEqual([{ id: 'cc33', name: 'DB' }])
+  })
+
+  it('the switch off drops every secret: hasSecretArg and secrets both undefined', () => {
+    const { onConfirm } = render({ initial: { ...NAMED, prompt: 'fetch {secret} {secret:API} {secret:DB}', hasSecretArg: true } })
+    click('command-more')
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(rows()).toHaveLength(2)
+    click('command-secret-toggle')
+    expect(rows()).toHaveLength(0)
+    expect(byTest('command-secret-value')).toBeNull()
+    submit()
+    const [record] = onConfirm.mock.calls[0]
+    expect(record.hasSecretArg).toBeUndefined()
+    expect('secrets' in record).toBe(true)
+    expect(record.secrets).toBeUndefined()
+  })
+
+  it('a button holds at most 8: Add is off at the eighth', () => {
+    render({})
+    fill('Many', 'many')
+    click('command-more')
+    click('command-secret-toggle')
+    for (let i = 0; i < 8; i++) click('command-secret-add')
+    expect(rows()).toHaveLength(8)
+    expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(true)
+  })
+
+  it('a named token in a command word is refused by the same placement rule as {secret}', () => {
+    render({ initial: { ...NAMED, prompt: '{secret:API} --db {secret:DB}' } })
+    click('command-more')
+    expect(byTest('command-secret-placement-problem')!.textContent).toContain('{secret:API}')
+    expect(submitEnabled()).toBe(false)
+  })
+
+  it('a value a shell cannot pass is refused beside its own secret', () => {
+    ;(window as unknown as { electronPlatform?: string }).electronPlatform = 'win32'
+    try {
+      render({ initial: NAMED })
+      click('command-more')
+      const api = rows()[0]
+      setValue(inRow<HTMLInputElement>(api, 'command-secret-named-value')!, 'a"b')
+      expect(inRow(api, 'command-secret-named-problem')!.textContent).toContain('cannot contain a double quote')
+      expect(inRow(api, 'command-secret-named-next')).toBeNull()
+      expect(inRow(rows()[1], 'command-secret-named-problem')).toBeNull()
+      expect(submitEnabled()).toBe(false)
+    } finally {
+      ;(window as unknown as { electronPlatform?: string }).electronPlatform = undefined
+    }
+  })
+
+  it('a token with no secret by its name stays as written in the line', () => {
+    render({ initial: { ...NAMED, prompt: 'fetch --api {secret:API} --x {secret:APY}', secrets: [{ id: 'bb22', name: 'API' }] } })
+    expect(byTest('command-preview-line-text')!.textContent).toBe('fetch --api "${CCC_CMD_SECRET_bb22}" --x {secret:APY}')
+  })
+
+  it('where a secret cannot arrive, Add is off; a stored one stays listed until removed', () => {
+    const farCaps = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.9' } } as never, 'build-box')
+    render({ initial: { ...NAMED, place: undefined }, capabilities: farCaps })
+    click('command-more')
+    expect(rows()).toHaveLength(2)
+    expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(true)
+  })
+})

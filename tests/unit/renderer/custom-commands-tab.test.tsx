@@ -737,6 +737,15 @@ describe('Commands card -- named secrets (2.1.3-beta.38): every key the button h
     expect(must('confirm-delete').textContent).toContain('Its secret is removed from the keychain.')
   })
 
+  it('an Edit writes each new named value under its secret\'s key, and only for a secret the record holds', () => {
+    COMMANDS = [N1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'fetch --api {secret:API} {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: N1.secrets }, undefined, { nk2: 'made-up-db', zz9: 'made-up-stray' }) })
+    expect(credentials().save.mock.calls).toEqual([['nk2_cmdsecret', 'made-up-db']])
+    expect(JSON.stringify(updateCommand.mock.calls)).not.toContain('made-up')
+  })
+
   it('an Edit that drops a named secret deletes its key on Save; one that drops them all deletes every key', () => {
     COMMANDS = [N1]
     render()
