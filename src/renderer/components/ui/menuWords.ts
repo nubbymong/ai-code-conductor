@@ -22,6 +22,14 @@ export const MENU_WORDS = {
   removeFromGroup: 'Remove from group',
   /** A session row's menu and a tab's. */
   closeSession: 'Close session',
+  /** Ask first (R2), `asks(...)`: the command bar's bar, band, Add and
+   *  section menus. */
+  addCommand: 'Add command',
+  addSection: 'Add section',
+  /** Ask first (R2): a core tool's menu (Notes) and the Add menu. */
+  addNote: 'Add note',
+  /** Ask first (R2): the command bar's bar, band and Add menus. */
+  manageCommands: 'Manage commands',
 } as const
 
 /** The reasons an item is refused that more than one menu gives (1 to 4

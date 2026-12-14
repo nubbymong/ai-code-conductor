@@ -102,7 +102,8 @@ const render = async (props: Record<string, unknown> = {}) => {
   })
   await flush()
 }
-const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 beforeEach(() => {
   SESSIONS = [ASK_SESSION]

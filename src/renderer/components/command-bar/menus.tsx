@@ -9,7 +9,6 @@ import { chipTitle, sendToAllOffer, type Inapplicable } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
 import { CardConnMark, type CardConn } from '../sidebar/Badges'
-import { MenuTick } from '../ui/MenuTick'
 import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartItem } from '../ui/ItemMenu'
 import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
 import { PLACE_WORDS } from '../../lib/command-place'
@@ -21,9 +20,8 @@ import { MENU_WORDS, asks } from '../ui/menuWords'
 
 const MENU_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', border: '1px solid var(--border-strong)' }
 
-/** The items the arrow keys walk: plain items and the ticked ones (the bar
- *  menu's Compact, 2.1.3-beta.37), not a disabled one. */
-const MENU_ITEMS = '[role="menuitem"]:not([aria-disabled="true"]), [role="menuitemcheckbox"]:not([aria-disabled="true"])'
+/** The items the arrow keys walk, not a disabled one. */
+const MENU_ITEMS = '[role="menuitem"]:not([aria-disabled="true"])'
 
 function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement | null>) {
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: x })
@@ -99,12 +97,9 @@ export function MenuHeader({ title, sub }: { title: string; sub?: string }) {
   )
 }
 
-export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open, checked }: {
+export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open }: {
   onClick?: () => void; children: React.ReactNode; danger?: boolean; disabled?: boolean; hint?: string
   icon?: React.ReactNode; testId?: string; submenu?: React.ReactNode; open?: boolean
-  /** A switch: a ticked item (menuitemcheckbox), its tick at the row's end
-   *  while it is on (the bar menu's Compact view, as the sidebar's). */
-  checked?: boolean
 }) {
   const [hover, setHover] = React.useState(false)
   const showSub = !!submenu && (hover || open)
@@ -112,8 +107,7 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
     <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button
         type="button"
-        role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-        aria-checked={checked}
+        role="menuitem"
         aria-disabled={disabled || undefined}
         aria-haspopup={submenu ? 'menu' : undefined}
         aria-expanded={submenu ? showSub : undefined}
@@ -131,7 +125,6 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
         {icon && <span className="w-3 h-3 inline-flex items-center justify-center shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{icon}</span>}
         <span className="flex-1 truncate">{children}</span>
         {hint && <span className="ml-3 text-[10.5px] font-mono shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{hint}</span>}
-        {checked !== undefined && <MenuTick on={checked} className="ml-3 shrink-0" />}
         {submenu && <span className="ml-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>▸</span>}
       </button>
       {showSub && (
@@ -144,15 +137,11 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
 }
 
 export function MenuRule() { return <div className="h-px my-1 mx-2" style={{ background: 'var(--border-strong)' }} /> }
-export function MenuFoot({ children, testId }: { children: React.ReactNode; testId?: string }) {
-  return <div className="px-3 pt-1 pb-1 text-[10.5px]" style={{ color: 'var(--text-muted)' }} data-testid={testId}>{children}</div>
-}
 
 const I = {
   plus: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
   lines: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>,
   gear: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>,
-  eyeoff: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>,
   lock: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>,
   warn: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>,
 }
@@ -370,7 +359,7 @@ function coreToolItems(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[]
       return [{ id: 'snap-settings', label: 'Screenshot settings…', run: a.onSnapSettings, testId: 'menu-snap-settings' }]
     case 'notes':
       return [
-        { id: 'notes-add', label: 'Add note…', run: a.onAddNote, testId: 'menu-notes-add' },
+        { id: 'notes-add', label: asks(MENU_WORDS.addNote), run: a.onAddNote, testId: 'menu-notes-add' },
         { id: 'notes-open', label: 'Open notes', run: a.onOpenNotes, testId: 'menu-notes-open' },
       ]
     case 'canvas':
@@ -497,38 +486,48 @@ export function sectionMenu(v: SectionMenuView, a: SectionMenuActions): MenuEntr
       ],
     },
     menuRule('r2'),
-    { id: 'add', label: 'Add command…', run: a.onAddCommand, testId: 'menu-section-add' },
+    { id: 'add', label: asks(MENU_WORDS.addCommand), run: a.onAddCommand, testId: 'menu-section-add' },
     menuRule('r3'),
     { id: 'delete', label: 'Delete section', red: true, end: `keeps its ${count}`, run: a.onDelete, testId: 'menu-section-delete' },
   ]
 }
 
-export function BarMenu(p: {
-  x: number; y: number; hiddenTools: Array<{ tool: CoreToolId; label: string }>
+export interface BarMenuView {
+  hiddenTools: ReadonlyArray<{ tool: CoreToolId; label: string }>
+  /** Compact (2.1.3-beta.37): each button its symbol in a square. */
+  compact: boolean
+}
+export interface BarMenuActions {
   /** Absent on the slim Ask bar (#465): it renders no bands, so a command
-   *  added from here would be created and never appear — a dead end. */
+   *  added from here would be created and never appear (a dead end). */
   onAddCommand?: () => void; onAddSection?: () => void
-  /** Compact (2.1.3-beta.37): each button its symbol in a square. Absent on
-   *  the slim Ask bar, which draws no command buttons. */
-  compact?: boolean; onCompact?: (on: boolean) => void
+  /** Absent on the slim Ask bar, which draws no command buttons. */
+  onCompact?: (on: boolean) => void
   onShowTool: (tool: CoreToolId) => void; onManage: () => void; onHideBar: () => void
-  onClose: () => void; returnFocusTo?: HTMLElement | null
-}) {
-  return (
-    <Menu x={p.x} y={p.y} onClose={p.onClose} ariaLabel="Command bar menu" returnFocusTo={p.returnFocusTo} testId="bar-menu">
-      {p.onAddCommand && <MenuItem onClick={p.onAddCommand} icon={I.plus} testId="bar-add-command">Add command…</MenuItem>}
-      {p.onAddSection && <MenuItem onClick={p.onAddSection} icon={I.lines} testId="bar-add-section">Add section…</MenuItem>}
-      {(p.onAddCommand || p.onAddSection) && <MenuRule />}
-      {p.onCompact && <MenuItem onClick={() => p.onCompact?.(!p.compact)} checked={!!p.compact} testId="bar-compact">Compact view</MenuItem>}
-      <MenuItem icon={I.eyeoff} testId="bar-show-hidden" disabled={p.hiddenTools.length === 0} hint={p.hiddenTools.length ? String(p.hiddenTools.length) : 'none'} submenu={
-        p.hiddenTools.length ? <>{p.hiddenTools.map((t) => <MenuItem key={t.tool} onClick={() => p.onShowTool(t.tool)} testId={`bar-show-${t.tool}`}>Show {t.label}</MenuItem>)}</> : undefined
-      }>Show hidden tools</MenuItem>
-      <MenuRule />
-      <MenuItem onClick={p.onManage} icon={I.gear} testId="bar-manage">Manage commands…</MenuItem>
-      <MenuItem onClick={p.onHideBar} icon={I.eyeoff} testId="bar-hide">Hide the command bar</MenuItem>
-      <MenuFoot>comes back from Settings → Custom Commands</MenuFoot>
-    </Menu>
-  )
+}
+
+/**
+ * The bar's own menu (20), on the one menu part: Add command…, Add
+ * section…; Compact view, ticked while it is on; Show hidden tools, each in
+ * a layer to the side (their count as data); Manage commands…; Hide command
+ * bar. No choice of one row or two: the bar is one row (2.1.3-beta.38).
+ */
+export function barMenu(v: BarMenuView, a: BarMenuActions): MenuEntry[] {
+  const n = v.hiddenTools.length
+  return [
+    ...(a.onAddCommand ? [{ id: 'add-command', label: asks(MENU_WORDS.addCommand), run: a.onAddCommand, testId: 'bar-add-command' }] : []),
+    ...(a.onAddSection ? [{ id: 'add-section', label: asks(MENU_WORDS.addSection), run: a.onAddSection, testId: 'bar-add-section' }] : []),
+    ...(a.onAddCommand || a.onAddSection ? [menuRule('r1')] : []),
+    ...(a.onCompact ? [{ id: 'compact', label: MENU_WORDS.compactView, check: v.compact, run: () => a.onCompact?.(!v.compact), testId: 'bar-compact' }] : []),
+    {
+      id: 'show-hidden', label: 'Show hidden tools', testId: 'bar-show-hidden',
+      end: n ? String(n) : undefined, why: n ? null : 'None hidden',
+      sub: n ? v.hiddenTools.map((t) => ({ id: `show-${t.tool}`, label: `Show ${t.label}`, run: () => a.onShowTool(t.tool), testId: `bar-show-${t.tool}` })) : undefined,
+    },
+    menuRule('r2'),
+    { id: 'manage', label: asks(MENU_WORDS.manageCommands), run: a.onManage, testId: 'bar-manage' },
+    { id: 'hide', label: 'Hide command bar', run: a.onHideBar, testId: 'bar-hide' },
+  ]
 }
 
 export function BandMenu(p: {

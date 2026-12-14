@@ -98,7 +98,8 @@ const remount = (props: Record<string, unknown> = {}) => {
   root = createRoot(container)
   render(props)
 }
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const allByTestId = (id: string, within: ParentNode = container) => Array.from(within.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const chips = (within: ParentNode = container) => allByTestId('command-chip', within)
 const chipById = (id: string) => container.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)

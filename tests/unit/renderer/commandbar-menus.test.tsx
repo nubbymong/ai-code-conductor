@@ -573,7 +573,7 @@ describe('right-click a section label: the section menu', () => {
 })
 
 describe('right-click the bar background: the bar menu', () => {
-  it('offers add command/section, hidden tools (none → disabled), Manage and Hide; no choice of one row or two (2.1.3-beta.38)', async () => {
+  it('offers add command/section, hidden tools (none: refused, None hidden), Manage and Hide command bar; no choice of one row or two, no foot sentence (2.1.3-beta.38)', async () => {
     await mount()
     rightClick(mustGet('command-bar'))
     expect(menus()).toHaveLength(1)
@@ -584,7 +584,10 @@ describe('right-click the bar background: the bar menu', () => {
     expect(byTestId('bar-overflow-wrap2')).toBeNull()
     expect(mustGet('bar-menu').textContent).not.toMatch(/one row|two rows/i)
     expect(isDisabled(byTestId('bar-show-hidden'))).toBe(true)
-    expect(hintOf(byTestId('bar-show-hidden'))).toBe('none')
+    expect(hintOf(byTestId('bar-show-hidden'))).toBeNull()
+    expect(whyOf(byTestId('bar-show-hidden'))).toBe('None hidden')
+    expect(byTestId('bar-hide')?.textContent).toBe('Hide command bar')
+    expect(mustGet('bar-menu').textContent).not.toContain('comes back from')
     key(mustGet('bar-menu'), 'Escape')
     expect(menus()).toHaveLength(0)
 

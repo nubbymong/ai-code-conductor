@@ -36,7 +36,7 @@ import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { commandMenu, coreToolMenu, sectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
+import { commandMenu, coreToolMenu, sectionMenu, barMenu, BandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -1629,18 +1629,22 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
       {menu?.kind === 'bar' && (
-        <BarMenu
-          x={menu.x} y={menu.y}
-          hiddenTools={Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] }))}
-          onAddCommand={caps.isAsk ? undefined : () => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
-          onAddSection={caps.isAsk ? undefined : () => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          compact={compact}
-          onCompact={caps.isAsk ? undefined : (on) => { setMenu(null); setCompact?.(on) }}
-          onShowTool={(tool) => { setMenu(null); showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
-          onHideBar={() => { setMenu(null); setBarCollapsed?.(true) }}
+        <ItemMenu
+          label="Command bar menu"
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="bar-menu"
+          items={barMenu(
+            { hiddenTools: Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] })), compact },
+            {
+              onAddCommand: caps.isAsk ? undefined : () => setShowDialog({ scope: configId ? 'config' : 'global' }),
+              onAddSection: caps.isAsk ? undefined : () => setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }),
+              onCompact: caps.isAsk ? undefined : (on) => setCompact?.(on),
+              onShowTool: (tool) => showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey),
+              onManage: () => openSettingsTab('commands'),
+              onHideBar: () => setBarCollapsed?.(true),
+            },
+          )}
         />
       )}
       {menu?.kind === 'band' && (

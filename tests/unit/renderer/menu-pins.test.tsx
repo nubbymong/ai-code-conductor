@@ -546,7 +546,7 @@ const TOOL_TAIL = ['---', 'Hide this tool']
 /** 19 for Tools, a Global section of one button. */
 const TOOLS_LINES = ['[Tools · All configs · 1 button]', 'Rename…', 'Colour', '---', 'Collapse', 'Move', '---', 'Add command…', '---', 'Delete section keeps its 1 · red']
 /** 20, Compact view off, nothing hidden. */
-const BAR_LINES = ['Add command…', 'Add section…', '---', 'Compact view', 'Show hidden tools none · off', '---', 'Manage commands…', 'Hide the command bar', '(comes back from Settings → Custom Commands)']
+const BAR_LINES = ['Add command…', 'Add section…', '---', 'Compact view', 'Show hidden tools · off', '(None hidden)', '---', 'Manage commands…', 'Hide command bar']
 /** The command menu (16) of chip `id`, opened by a right-click; `sub`, a submenu then pressed open. */
 async function commandMenu(id: string, sub?: string): Promise<Element | null> {
   await rightClick(chipOf(id))
@@ -1286,7 +1286,7 @@ const PINS: Pin[] = [
     ],
   },
   {
-    n: 20, menu: 'Bar', setup: barStores, hand: true,
+    n: 20, menu: 'Bar', setup: barStores,
     states: [
       { state: 'nothing hidden', open: async () => { await commandBar(); await rightClick(byTest('command-bar')); return byTest('bar-menu') }, read: menuLines, lines: BAR_LINES },
       {
@@ -1299,13 +1299,13 @@ const PINS: Pin[] = [
         state: 'a tool hidden, Show hidden tools open',
         open: async () => { await commandBar({ bar: { hiddenCoreTools: { everywhere: ['logs'], bySession: {} } } }); await rightClick(byTest('command-bar')); await press(byTest('bar-show-hidden')); return byTest('bar-menu') },
         read: menuLines,
-        lines: withSub(BAR_LINES.map((l) => (l === 'Show hidden tools none · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Logs']),
+        lines: withSub(BAR_LINES.filter((l) => l !== '(None hidden)').map((l) => (l === 'Show hidden tools · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Logs']),
       },
       {
         state: 'the Ask Conductor bar',
         open: async () => { await commandBar({ session: { kind: 'ask' } }); await rightClick(byTest('command-bar')); return byTest('bar-menu') },
         read: menuLines,
-        lines: BAR_LINES.slice(BAR_LINES.indexOf('Show hidden tools none · off')),
+        lines: BAR_LINES.slice(BAR_LINES.indexOf('Show hidden tools · off')),
       },
     ],
   },

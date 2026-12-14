@@ -74,14 +74,14 @@ describe('one drawing of the tick', () => {
   const read = (rel: string): string => fs.readFileSync(path.resolve(__dirname, '../../../', rel), 'utf8')
   const CHECK = 'points="20 6 9 17 4 12"'
 
-  // 2.1.3-beta.38 lane MENU38: the sidebar's Compact view is the one menu
-  // part's switch, so the part draws its tick.
-  it('the command bar menu and the one menu part (the sidebar\'s Compact view) both use MenuTick, and neither draws the check by hand', () => {
+  // 2.1.3-beta.38 lane MENU38: the sidebar's Compact view and the command
+  // bar's are the one menu part's switch, so the part draws their tick.
+  it('the one menu part (the sidebar\'s Compact view and the command bar\'s) uses MenuTick, and no menu draws the check by hand', () => {
+    const part = read('src/renderer/components/ui/ItemMenu.tsx')
+    expect(part, 'the part imports it').toMatch(/import \{ MenuTick \} from '.*MenuTick'/)
+    expect(part, 'the part uses it').toContain('<MenuTick')
     for (const rel of ['src/renderer/components/command-bar/menus.tsx', 'src/renderer/components/ui/ItemMenu.tsx']) {
-      const src = read(rel)
-      expect(src, `${rel} imports it`).toMatch(/import \{ MenuTick \} from '.*MenuTick'/)
-      expect(src, `${rel} uses it`).toContain('<MenuTick')
-      expect(src, `${rel} draws no check of its own`).not.toContain(CHECK)
+      expect(read(rel), `${rel} draws no check of its own`).not.toContain(CHECK)
     }
     expect(read('src/renderer/components/ui/MenuTick.tsx')).toContain(CHECK)
   })
