@@ -192,13 +192,14 @@ Issue #792. Branch `feat/b38-button-dialog-configs`, base `d957937c6`. PR 3
   into the record (`storedShowsIn`, `CommandDialog.tsx`).
 - **One show rule**, `src/shared/command-shows-in.ts` (`showsInConfig`): a
   button shows in config C when its scope is `'global'`; or its scope is
-  `'config'`, C is a string, and C is in its list when the list is a
-  non-empty array (strings only, the first 256 read), else C equals
-  `configId`. Every reader calls it: the bar's own list
+  `'config'`, C is a string, and C is in its list when it has one, else C
+  equals `configId`. A list is read only when it is an array of two or
+  more strings (the first 256 read) whose first entry is `configId` (the
+  review round, below, says why). Every reader calls it: the bar's own list
   (`CommandBar.tsx`, `visibleCommands`), the store
   (`getCommandsForSession`), the bands (`bandMembers`), and main
   (`collectCommandSecrets`). `tests/unit/shared/command-shows-in.test.ts`
-  holds the rule to a table of 26 rows and runs each row through all three
+  holds the rule to a table of 34 rows and runs each row through all three
   readers as the renderer and main call them.
 - **The bands.** A list button sits in the config band of each config it
   lists, with ONE order number (`addCommand` puts it after the last of every
@@ -275,10 +276,12 @@ This PR changes no right-click menu string and no expectation of
 
 - `chipTitle` (`command-bar/layout.ts:221`) says Session, as for a This
   config only button.
-- The bar's delete card (`CommandBar.tsx:1800`, MENU38's command bar PR)
-  says "It disappears from this config.", but a list button is deleted from
-  every config it lists. Settings' delete card already says "its N
-  configs".
+- The bar's delete card: the config branch says "It disappears from its N
+  configs." for a list button since the review round (below), so nothing
+  is owed for it but the All configs branch ("This button is Global",
+  `CommandBar.tsx:1800`), which waits for MENU38 with the rest of the
+  menu words. MENU38's command bar PR merges its words into the same body
+  line: keep the list branch, `confirmListed`, beside them.
 
 The section-band card (`CommandBar.tsx:1829`) holds for a list button: a
 config section moved to All configs says its buttons show in every config,
@@ -298,6 +301,60 @@ stable:
   so a list button is never wider than All configs. A list of no strings
   shows in no config.
 - An older build reads `configId` alone and so gives a list button's secret
-  to its first config only: it fails closed.
+  to its first config only: it fails closed on read.
+- On write an older build does not: it spreads the record on every move
+  and edit, so it can leave `configIds` behind while it sets `configId`
+  to the user's last pick. The rule (review round, below) reads a list only
+  while its first entry is `configId`, so that case follows the pick. One
+  case no marker can tell is left: an older build that sets `configId` back
+  to the list's first entry; the list is then read as the user's pick, and
+  the secret reaches only configs the user once picked for that button
+  (never wider than the list, and a list never names more than configs).
 - A config's delete removes a button's secret only when the button goes
-  with it; a list button keeps its secret for its other configs.
+  with it; a list button keeps its secret for its other configs. The
+  secrets of the buttons that go are each deleted with their own try, so
+  one failed delete skips none.
+
+### Review round (independent review of PR 2, fixes on top)
+
+The review gave 2 MINORs and 2 NITs; every one is fixed here, each test red
+first (logs kept outside the repo).
+
+- MINOR, the bar's Delete card said "It disappears from this config." for
+  a Selected configs button, which the delete removes from every config it
+  lists. The config branch now says "It disappears from its N configs.",
+  Settings' words (`commandbar-delete-selected.test.tsx`: 2 of 5 red). No
+  right-click menu string, no line of `menus.tsx` and no expectation of
+  `commandbar-menus.test.tsx` moved.
+- MINOR, an older build could leave a stale list. Before beta.38 the store
+  spreads the record on every move and edit, so a drag by that build from
+  one config's band into another's left `configIds` while `configId` took
+  the user's new pick; the rule then trusted the list and the button showed
+  in (and main gave its secret to) the configs the user had left. The
+  review offered two ways: say it, or harden it. Hardened: `configListOf`
+  reads a list only when it holds two or more strings and the first is
+  `configId`, as the dialog and a config's delete always write it, so no
+  record this build writes reads differently; any other list is stale and
+  `configId` alone decides. This changes one row of the table the brief
+  gave (a list whose `configId` is not in it: the list decided; now its
+  `configId` decides) and so is flagged for the orchestrator. Rows added
+  for it: the stale list, an older build's drag, a list that names its
+  `configId` second, a list with no `configId`, a list of one. The
+  collect and handler tests hold main to it on the file as read from disk
+  (with the table, 15 red under the earlier rule).
+- NIT, the order in a config's delete: `forgetConfig` removes the buttons
+  first, so a rejected secret delete ended the loop and skipped the secrets
+  after it, with no button left to delete them. Each delete has its own try
+  and a warning naming the button id (never a value). A new test mounts the
+  Sidebar with the real command store (`sidebar-config-delete-secrets`).
+  The three config keys and the secrets stay sequential, never parallel.
+- NIT, the read of a record of an odd shape. A record with scope
+  `'config'` and no `configId` (an orphan) was in the bar's list and
+  `bandMembers(..., 'config', undefined)` on a tab with no config, and now
+  shows nowhere. That follows the rule's "C is a string" clause, and main
+  already required a string, so the bar and main now agree; the visible
+  effect is small (the review count, the page-watch probes, the order pass
+  for an orphan). It is pinned by the table's "a config button with no
+  configId" and "a list with no configId" rows. Settings' "1 configs" for a
+  hand-edited list of one is gone with the rule (a list of one is its one
+  config: its name, no hover); pinned in Settings and in the dialog.
