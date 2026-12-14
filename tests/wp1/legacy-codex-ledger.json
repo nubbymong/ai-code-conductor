@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8617e04858d62cd48bf8ec7e00cf983138ecfdcd70a29b914adddb8ff13c48d3",
-  "manifestHead": "8c866b9ae3e68e8016669a5cf042f25c32c13fd8",
+  "manifestPathDigest": "f4ce42f5707975045d4b9b80281085c856a9223c5c91403bb0d8e62f3b3f3e2c",
+  "manifestHead": "5a6eee11e21153a30d9b68e28c04e1325602f9fe",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -331,6 +331,16 @@
       "path": "tests/unit/renderer/account-web-sign-in-mode.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping: 2.1.3-beta.27 (nubbymong/aicc_planning#499) deleted this file with Settings, Accounts' claude.ai rows; the global sign-in and artifacts pickers moved to tests/unit/renderer/accounts-surface.test.tsx (\"where claude.ai sign-in and the artifacts open\"), the per-account pre-#439 pane choice and its routing to tests/unit/renderer/accounts-row-actions.test.tsx, and the SSO browser gate to tests/unit/renderer/accounts-line-parity.test.tsx (WP1.39, WP1.68)"
+    },
+    {
+      "path": "tests/unit/renderer/conductor-mcp-canvas-card.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.38 deleted this file with the Conductor MCP page's Agent Canvas card; the card is the Agent Canvas row of the Agent tools page, its switch and the machines whose sessions use it now, tests/unit/renderer/agent-tools-page.test.tsx (\"one group, Bundled 3, and three rows in order: Vision, Agent Canvas, Code review\"); the canvas tools the row counts are the ones its switch registers, tests/unit/main/agent-tools-in-use.test.ts (\"a row's tools are the ones its switch registers\"); the page names no tool, so the card's list of the three tools went with it"
+    },
+    {
+      "path": "tests/unit/renderer/vision-sub-tool.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.38 deleted this file with the Conductor MCP page's Vision card; the card is the Vision row of the Agent tools page, its switch and the machines whose sessions use it now, tests/unit/renderer/agent-tools-page.test.tsx (\"one group, Bundled 3, and three rows in order: Vision, Agent Canvas, Code review\"); the vision tools the row counts are the ones its switch registers, tests/unit/main/agent-tools-in-use.test.ts; its Stopped, Connected and Browser launching states and its Start and Stop browser went with the card (Start and Stop browser go to the Services tool server row in the page's next PR)"
     }
   ],
   "entries": [
@@ -4462,8 +4472,10 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 final fixes: the page mounts the Claude review card beside the Codex one and names Claude review among the tools a stopped server takes down (WP1.6); tests/unit/renderer/conductor-mcp-page.test.ts, tests/unit/renderer/codex-review-sub-tool.test.ts; the header reads \"Running on port <n>\" (WP2 final fixes, VM capture at 38cbc9d7); tests/unit/renderer/conductor-mcp-page.test.ts",
-      "note": ""
+      "evidence": "WP2 final fixes: the page mounts the Claude review card beside the Codex one and names Claude review among the tools a stopped server takes down (WP1.6); conductor-mcp-page.test.ts, codex-review-sub-tool.test.ts (both deleted in 2.1.3-beta.38 with the page; their cases moved to tests/unit/renderer/agent-tools-page.test.tsx and tests/unit/renderer/code-review-tools.test.tsx); the header reads \"Running on port <n>\" (WP2 final fixes, VM capture at 38cbc9d7); conductor-mcp-page.test.ts",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the Conductor MCP page is deleted and the Agent tools page replaces it (src/renderer/components/AgentToolsPage.tsx, which names no Codex): a spanner, one master switch and three rows, Vision, Agent Canvas and Code review, each with the machines whose sessions use it now; Code review ends in the Codex review and Claude review switches, each by the rule main offers its tool on; the five cards, the port line and the list of tools a stopped server takes down went with the page, and its no Sentinel badge case moved with it; tests/unit/renderer/agent-tools-page.test.tsx, tests/unit/renderer/code-review-tools.test.tsx (\"the Agent tools page's review switches\")"
     },
     {
       "path": "src/renderer/components/FeatureGuidePage.tsx",
@@ -4889,9 +4901,9 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "user-facing copy/labels only, no account/auth/setup logic; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 4 P4.1: its comment says the canvas reaches Codex sessions; still copy only (WP1.33)",
-      "note": ""
+      "disposition": "delete",
+      "evidence": "WP1.33 deleted in 2.1.3-beta.38 with the Conductor MCP page: the Agent Canvas card is replaced by the Agent Canvas row of the Agent tools page (src/renderer/components/AgentToolsPage.tsx), its switch and the machines whose sessions use it now, tests/unit/renderer/agent-tools-page.test.tsx; the row's tools are the ones its switch registers, tests/unit/main/agent-tools-in-use.test.ts; before that: user-facing copy/labels only, no account/auth/setup logic; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 4 P4.1: its comment says the canvas reaches Codex sessions; still copy only (WP1.33)",
+      "note": "re-dispositioned in 2.1.3-beta.38 (was retain): the file is deleted"
     },
     {
       "path": "src/renderer/components/conductor-mcp/ClaudeReviewSubTool.tsx",
@@ -4899,9 +4911,11 @@
         "P11"
       ],
       "category": "REVIEW-MCP",
-      "disposition": "added",
-      "evidence": "WP2 final fixes: the Conductor MCP page's Claude review card, offered to local Codex sessions, with the state main offers claude_review on and why not (WP1.6); tests/unit/renderer/codex-review-sub-tool.test.ts, tests/unit/renderer/conductor-mcp-page.test.ts",
-      "note": "created by WP2"
+      "disposition": "replace",
+      "evidence": "WP2 final fixes: the Conductor MCP page's Claude review card, offered to local Codex sessions, with the state main offers claude_review on and why not (WP1.6); codex-review-sub-tool.test.ts, conductor-mcp-page.test.ts (both deleted in 2.1.3-beta.38 with the card; their cases moved to tests/unit/renderer/code-review-tools.test.tsx and tests/unit/renderer/agent-tools-page.test.tsx)",
+      "note": "created by WP2; re-dispositioned in 2.1.3-beta.38 (was added): the card is deleted and replaced by the Code review row's Claude review switch, so the row takes the replace terminal state",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the Claude review card is deleted and the Code review row's Claude review switch replaces it (ReviewSwitches in src/renderer/components/settings/CodeReviewTools.tsx): live while main would offer claude_review to a Codex session, else inert with the reason as its title, by reviewToolView, the rule and the write the Settings switch uses; tests/unit/renderer/code-review-tools.test.tsx (\"the Agent tools page's review switches\")"
     },
     {
       "path": "src/renderer/components/conductor-mcp/CodexReviewSubTool.tsx",
@@ -4911,8 +4925,10 @@
       ],
       "category": "REVIEW-MCP",
       "disposition": "replace",
-      "evidence": "WP2 commit 6g: the card says Codex review runs while Codex is on (Settings, Accounts) and Codex review is on (Settings, General, Built-in Tools) (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 final fixes: the card shows whether main offers codex_review now, by the conditions main asks (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review), and why not, never a fixed Available (WP1.6); tests/unit/renderer/codex-review-sub-tool.test.ts",
-      "note": "re-dispositioned in WP2 commit 6g (was retain); a live status card built on ReviewSubToolCard.tsx"
+      "evidence": "WP2 commit 6g: the card says Codex review runs while Codex is on (Settings, Accounts) and Codex review is on (Settings, General, Built-in Tools) (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 final fixes: the card shows whether main offers codex_review now, by the conditions main asks (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review), and why not, never a fixed Available (WP1.6); codex-review-sub-tool.test.ts (deleted in 2.1.3-beta.38 with the card; its live-rule cases moved to tests/unit/renderer/code-review-tools.test.tsx)",
+      "note": "re-dispositioned in WP2 commit 6g (was retain); a live status card built on ReviewSubToolCard.tsx",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the Codex review card is deleted and the Code review row's Codex review switch replaces it (ReviewSwitches in src/renderer/components/settings/CodeReviewTools.tsx): live while main would offer codex_review (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review), else inert with the reason as its title, by reviewToolView, the rule and the write the Settings switch uses; tests/unit/renderer/code-review-tools.test.tsx (\"the Agent tools page's review switches\")"
     },
     {
       "path": "src/renderer/components/conductor-mcp/ReviewSubToolCard.tsx",
@@ -4921,9 +4937,11 @@
         "P11"
       ],
       "category": "REVIEW-MCP",
-      "disposition": "added",
-      "evidence": "WP2 final fixes: reviewSubToolState, whether main offers a review tool now by the conditions main's createServer asks (offeredReviewTool), and the card both review cards share (WP1.6); tests/unit/renderer/codex-review-sub-tool.test.ts",
-      "note": "created by WP2; its P05 hit is the codexEnabled field of the settings it reads"
+      "disposition": "replace",
+      "evidence": "WP2 final fixes: reviewSubToolState, whether main offers a review tool now by the conditions main's createServer asks (offeredReviewTool), and the card both review cards share (WP1.6); codex-review-sub-tool.test.ts (deleted in 2.1.3-beta.38 with the card; its reviewSubToolState cases moved to tests/unit/renderer/code-review-tools.test.tsx)",
+      "note": "created by WP2; its P05 hit was the codexEnabled field of the settings it read; re-dispositioned in 2.1.3-beta.38 (was added): the card and reviewSubToolState are deleted and replaced, so the row takes the replace terminal state",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6): the work landed; the shared review card and reviewSubToolState are deleted; whether a review switch on the page can be on is reviewToolView's answer, the rule the Settings switches already used (src/renderer/components/settings/CodeReviewTools.tsx), and the reviewSubToolState cases moved to tests/unit/renderer/code-review-tools.test.tsx (\"the Agent tools page's review switches\")"
     },
     {
       "path": "src/renderer/components/github/config/HooksGatewaySection.tsx",
@@ -12384,8 +12402,10 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP1.33 mapping: WP2 commit 7 reworded the Codex review card to the real conditions the tool is offered under, and the WP2 final fixes made the card show the state main offers codex_review on (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review) and added the Claude review card; both are tested here, with their Off and Unavailable states and the reason each gives (WP1.6); tests/unit/renderer/codex-review-sub-tool.test.ts; WP2 final fixes: a case pins that each status pill draws with its contrast-pinned semantic token; WP2 PR 4 P4.7 fix pass 6 (d4c9fcb2): the provider fixture carries the in-use count every snapshot carries (WP1.60); tests/unit/renderer/codex-review-sub-tool.test.ts",
-      "note": "its P04 and P05 hits are fixture data (providers.codex, codexEnabled, and the ~/.codex sign-in the no-reviewer reason names)"
+      "evidence": "WP1.33 mapping: WP2 commit 7 reworded the Codex review card to the real conditions the tool is offered under, and the WP2 final fixes made the card show the state main offers codex_review on (the built-in tools and the Codex review switch on, Codex on, a Codex account that can review) and added the Claude review card; both are tested here, with their Off and Unavailable states and the reason each gives (WP1.6); codex-review-sub-tool.test.ts (deleted in 2.1.3-beta.38 with the review cards; its cases moved to tests/unit/renderer/code-review-tools.test.tsx); WP2 final fixes: a case pins that each status pill draws with its contrast-pinned semantic token; WP2 PR 4 P4.7 fix pass 6 (d4c9fcb2): the provider fixture carries the in-use count every snapshot carries (WP1.60); codex-review-sub-tool.test.ts",
+      "note": "its P04 and P05 hits are fixture data (providers.codex, codexEnabled, and the ~/.codex sign-in the no-reviewer reason names)",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6, WP1.33): the work landed; this file is deleted with the Conductor MCP page's review cards; its reviewSubToolState cases (the conditions main offers each review tool on: the master and the tool's switch, the reviewing provider off or never answered for, no account that can review, the first account list, Claude review while Codex is off, a Claude Code preference main could not read) moved to tests/unit/renderer/code-review-tools.test.tsx (\"the Agent tools page's review switches\"), as each switch's live or inert state and its title; the cards' Available, Off, Not set up and Unavailable pills and their contrast-pinned tones went with the cards; tests/unit/renderer/code-review-tools.test.tsx"
     },
     {
       "path": "tests/unit/renderer/codex-screen-hooks-review.test.ts",
@@ -12542,9 +12562,9 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "retain",
-      "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
-      "note": ""
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.38 deleted this file with the Conductor MCP page's Agent Canvas card; the card is the Agent Canvas row of the Agent tools page, its switch and the machines whose sessions use it now, tests/unit/renderer/agent-tools-page.test.tsx (\"one group, Bundled 3, and three rows in order: Vision, Agent Canvas, Code review\"); the canvas tools the row counts are the ones its switch registers, tests/unit/main/agent-tools-in-use.test.ts (\"a row's tools are the ones its switch registers\"); the page names no tool, so the card's list of the three tools went with it; before that: existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": "re-dispositioned in 2.1.3-beta.38 (was retain): the file is deleted"
     },
     {
       "path": "tests/unit/renderer/conductor-mcp-page.test.ts",
@@ -12553,8 +12573,10 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP1.58: the page now has five sub-tool cards, the Claude review card included, and the \"Available\" case is about host transfer, since the review cards follow their own conditions (WP2 final fixes; WP1.6); adapted in place: tests/unit/renderer/conductor-mcp-page.test.ts; the header case pins \"Running on port 19333\" (WP2 final fixes)",
-      "note": ""
+      "evidence": "WP1.58: the page now has five sub-tool cards, the Claude review card included, and the \"Available\" case is about host transfer, since the review cards follow their own conditions (WP2 final fixes; WP1.6); adapted in place: conductor-mcp-page.test.ts (deleted in 2.1.3-beta.38 with the page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx); the header case pins \"Running on port 19333\" (WP2 final fixes)",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.58, WP1.33): the work landed; this file is deleted with the Conductor MCP page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx: the five cards are three rows (\"one group, Bundled 3, and three rows in order\"), the no Sentinel badge case as it was, and the page is the same with the tool server down; the port line and the list of tools a stopped server takes down went with the page; host screenshots has no row, and fetch_host_screenshot follows the master alone, tests/unit/main/conductor-mcp-review-switches.test.ts"
     },
     {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
