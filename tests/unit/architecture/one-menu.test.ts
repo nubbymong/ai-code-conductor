@@ -1,7 +1,7 @@
 // One menu (2.1.3-beta.38, lane MENU38). Every right-click and "..." menu of
-// the app is to be drawn by one part, ui/ItemMenu.tsx, whose "..." is
-// DotsButton, with one set of words (ui/menuWords.ts). This scan reads every
-// source file of the renderer (@babel/parser) and holds five rules:
+// the app is drawn by one part, ui/ItemMenu.tsx, whose "..." is DotsButton,
+// with one set of words (ui/menuWords.ts). This scan reads every source file
+// of the renderer (@babel/parser) and holds five rules:
 //
 //  1. A role that starts with "menu" (menu, menuitem, menuitemcheckbox,
 //     menuitemradio) is set only in ItemMenu.tsx: a menu built by hand in a
@@ -16,12 +16,7 @@
 //  4. Every mount of the part (<ItemMenu>) is pinned, by file, in MOUNTS, to
 //     the menus it draws, by their number in the lane's inventory; the rows
 //     add up to the menus moved so far, each once.
-//  5. What still draws its own menu is listed in OWED, by file, at its count.
-//     The list may only shrink: a file that draws more than its count, or a
-//     new file, fails rule 1 or 2; a file that no longer draws its own menu
-//     must leave the list.
-//
-//  6. R3, one name per action: a label that menuWords.ts holds (MENU_WORDS) is
+//  5. R3, one name per action: a label that menuWords.ts holds (MENU_WORDS) is
 //     written there once; a menu's entries do not spell it again. A menu's
 //     entries are what a function that returns them holds (its return type
 //     names MenuEntry or MenuItem), a value typed as them, a mount of the
@@ -85,9 +80,9 @@ export const Dialog = ({ open }: { open: () => void }) => <button type="button" 
 
 // --- the pins -------------------------------------------------------------------
 
-/** The menus moved onto the part so far (PR 1, then PR 2, and 41: the Start
- *  session dialog's Account menu, then PR 3: the command bar's and Snap's),
- *  by their number in the lane's inventory. */
+/** The menus moved onto the part (PR 1, then PR 2, and 41: the Start session
+ *  dialog's Account menu, then PR 3: the command bar's and Snap's), by their
+ *  number in the lane's inventory: all of them, nothing is owed. */
 const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
@@ -144,14 +139,14 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/CommandDialog.tsx': { count: 1, what: 'the command dialog keeps a right-click from reaching what is under it' },
   'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a saved group's (3), a Running group's (5), a session row's (1)" },
   'src/renderer/components/TabBar.tsx': { count: 1, what: "a session tab hands its right-click to its menu (10)" },
-  'src/renderer/components/command-bar/AnnounceBox.tsx': { count: 2, what: "the command bar's announce box (owed with the command bar)" },
-  'src/renderer/components/command-bar/ArgsPopover.tsx': { count: 2, what: "the command bar's arguments popover (owed with the command bar)" },
-  'src/renderer/components/command-bar/BandOverflow.tsx': { count: 2, what: "the command bar's band overflow (owed with the command bar)" },
-  'src/renderer/components/command-bar/NotesTool.tsx': { count: 1, what: "the command bar's notes popover (owed with the command bar)" },
-  'src/renderer/components/command-bar/chips.tsx': { count: 3, what: "the command bar's chips (owed with the command bar)" },
-  'src/renderer/components/settings/CustomCommandsTab.tsx': { count: 1, what: "Settings' custom commands list (owed)" },
+  'src/renderer/components/command-bar/AnnounceBox.tsx': { count: 2, what: "Announce's compose box: a right-click on its backdrop is an inert dismiss, one inside it stays there" },
+  'src/renderer/components/command-bar/ArgsPopover.tsx': { count: 2, what: "the arguments popover: a right-click on its backdrop is an inert dismiss, one inside it is swallowed" },
+  'src/renderer/components/command-bar/BandOverflow.tsx': { count: 2, what: "a band's N more: a right-click on its backdrop is an inert dismiss; a row hands its right-click to its button's menu (16)" },
+  'src/renderer/components/command-bar/NotesTool.tsx': { count: 1, what: "the notes popover: a right-click on its backdrop is an inert dismiss" },
+  'src/renderer/components/command-bar/chips.tsx': { count: 3, what: "Announce swallows a right-click; a section label and a chip hand theirs to their menu (19, 16)" },
+  'src/renderer/components/settings/CustomCommandsTab.tsx': { count: 1, what: "Settings' custom commands list: a right-click on a chip opens its editor, as a press does" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { count: 4, what: "the dock's two rows, collapsed and open, open their menu at the pointer (7)" },
-  'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice (owed with the sidebar)" },
+  'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice: a right-click on its backdrop is an inert dismiss" },
   'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a config row hands its right-click to its entry row (2)" },
   'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a config row opens its menu at the pointer (2)" },
   'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a group heading hands its right-click (and its name's) to its menu (3, 5)" },
@@ -161,16 +156,6 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a Running group heading hands its right-click to its menu (5)" },
   'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a session row hands its right-click to its menu (1)" },
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx': { count: 1, what: 'the tokenomics drawer keeps a right-click from reaching what is under it' },
-}
-
-/** Rule 5: what still draws its own menu, by file: its menu roles, its
- *  menu triggers and the menus it draws, by their number in the lane's
- *  inventory (a menu drawn by hand need set no role: it is counted by its
- *  number). A later PR of the lane moves each; the list may only shrink. */
-const OWED: Record<string, { roles: number; popups: number; menus: number[]; what: string }> = {
-  'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 0, menus: [], what: "the command bar's menu triggers (its menus are menus.tsx's)" },
-  'src/renderer/components/command-bar/menus.tsx': { roles: 0, popups: 0, menus: [], what: "the command bar's menu and its submenus" },
-  'src/renderer/components/ScreenshotButton.tsx': { roles: 0, popups: 0, menus: [], what: "Snap's Rectangle and Window, a dropdown drawn by hand" },
 }
 
 /** Files that hold a menu's words without drawing it. */
@@ -296,28 +281,27 @@ function scanApp(): Map<string, Read> {
 
 // --- the rules --------------------------------------------------------------------
 
-type Pins = { mounts: typeof MOUNTS; triggers: typeof TRIGGERS; context: typeof CONTEXT; owed: typeof OWED }
-const PINS: Pins = { mounts: MOUNTS, triggers: TRIGGERS, context: CONTEXT, owed: OWED }
+type Pins = { mounts: typeof MOUNTS; triggers: typeof TRIGGERS; context: typeof CONTEXT }
+const PINS: Pins = { mounts: MOUNTS, triggers: TRIGGERS, context: CONTEXT }
 const at = (file: string, lines: number[]) => `${file} (line ${lines.join(', ')})`
 
-/** Rule 1: a menu role outside the part, beyond what OWED allows the file. */
-function handBuiltMenus(app: Map<string, Read>, pins: Pins): string[] {
+/** Rule 1: a menu role outside the part. */
+function handBuiltMenus(app: Map<string, Read>): string[] {
   const out: string[] = []
   for (const [file, r] of app) {
-    if (file === PART || r.roles.length === 0) continue
-    if (r.roles.length > (pins.owed[file]?.roles ?? 0)) out.push(at(file, r.roles))
+    if (file !== PART && r.roles.length > 0) out.push(at(file, r.roles))
   }
   return out
 }
 
-/** Rule 2: a trigger that says it opens a menu, not DotsButton, not pinned to a mounted part, not owed. */
+/** Rule 2: a trigger that says it opens a menu, not DotsButton, not pinned to a mounted part. */
 function looseTriggers(app: Map<string, Read>, pins: Pins): string[] {
   const out: string[] = []
   for (const [file, r] of app) {
     if (file === PART || r.popups.length === 0) continue
     const pin = pins.triggers[file]
     const mounted = pin ? (app.get(pin.mountedIn)?.mounts.length ?? 0) > 0 : false
-    const allowed = (pin && mounted ? pin.count : 0) + (pins.owed[file]?.popups ?? 0)
+    const allowed = pin && mounted ? pin.count : 0
     if (r.popups.length > allowed) out.push(at(file, r.popups))
   }
   return out
@@ -341,14 +325,13 @@ function unpinnedMounts(app: Map<string, Read>, pins: Pins): string[] {
   return out
 }
 
-/** Rule 6: a word of MENU_WORDS spelled again (as it is, or asking: with the ellipsis) in a menu's entries, outside menuWords.ts. */
+/** Rule 5: a word of MENU_WORDS spelled again (as it is, or asking: with the ellipsis) in a menu's entries, outside menuWords.ts. */
 function respelledWords(app: Map<string, Read>): string[] {
   const held = new Map<string, string>()
   for (const w of Object.values(MENU_WORDS)) { held.set(w, w); held.set(asks(w), w) }
   const out: string[] = []
   for (const [file, r] of app) {
-    // A menu still owed is drawn by hand and spells its words; they come in when it moves.
-    if ((!r.draws && !WORD_FILES.includes(file)) || OWED[file]) continue
+    if (!r.draws && !WORD_FILES.includes(file)) continue
     const wordFile = WORD_FILES.includes(file)
     const lines = r.words.filter((w) => (w.menu || wordFile) && held.has(w.text)).map((w) => `${w.line}: ${w.text}`)
     if (lines.length > 0) out.push(`${file} (${lines.join('; ')})`)
@@ -361,7 +344,7 @@ describe('the scan refuses the menus it exists to refuse (its two mutant sources
     const file = 'src/renderer/components/RowWithItsOwnMenu.tsx'
     const app = new Map([[file, scanSource(MUTANT_HAND_BUILT, file)]])
     expect(app.get(file)!.roles).toHaveLength(3)
-    expect(handBuiltMenus(app, PINS)).toEqual([`${file} (line 9, 10, 11)`])
+    expect(handBuiltMenus(app)).toEqual([`${file} (line 9, 10, 11)`])
     expect(looseTriggers(app, PINS)).toEqual([`${file} (line 7)`])
     expect(unpinnedRightClicks(app, PINS)).toEqual([`${file} (line 6): pinned at nothing`])
   })
@@ -392,8 +375,8 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(app.get(PART)?.popups.length, 'DotsButton, and an item with a layer to the side, say they open a menu').toBe(2)
   })
 
-  it('rule 1: no component builds a menu by hand (a menu role is set only in ItemMenu.tsx, or in a file still owed)', () => {
-    expect(handBuiltMenus(app, PINS), 'draw it with ui/ItemMenu.tsx: a pure function of its items beside the surface, mounted by the surface').toEqual([])
+  it('rule 1: no component builds a menu by hand (a menu role is set only in ItemMenu.tsx)', () => {
+    expect(handBuiltMenus(app), 'draw it with ui/ItemMenu.tsx: a pure function of its items beside the surface, mounted by the surface').toEqual([])
   })
 
   it('rule 2: a trigger says it opens a menu only as DotsButton, or pinned where its part is mounted', () => {
@@ -418,26 +401,11 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     for (const [file, pin] of Object.entries(MOUNTS)) expect(pin.menus.length, `${file}: a mount draws at least one menu`).toBeGreaterThanOrEqual(pin.mounts)
   })
 
-  it('rule 6: a word menuWords.ts holds is written there once (R3: one name per action)', () => {
+  it('rule 5: a word menuWords.ts holds is written there once (R3: one name per action)', () => {
     expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
-  it('every menu of the inventory, 1 to 41 (41 the Start session dialog\'s Account menu), is moved or owed, each once: what is owed is counted by its menus, not by the roles it happens to set', () => {
-    const owed = Object.values(OWED).flatMap((o) => o.menus)
-    const all = [...MOVED, ...owed].sort((a, b) => a - b)
-    expect(all, 'a menu moved and still owed, or one in neither list').toEqual(Array.from({ length: 41 }, (_, i) => i + 1))
-    for (const [file, o] of Object.entries(OWED)) expect(o.what.length, file).toBeGreaterThan(10)
-  })
-
-  it('rule 5: what is owed may only shrink: each entry still draws exactly what it is listed at', () => {
-    const stale: string[] = []
-    for (const [file, owed] of Object.entries(OWED)) {
-      const r = app.get(file)
-      const roles = r?.roles.length ?? 0
-      const popups = Math.max(0, (r?.popups.length ?? 0) - (TRIGGERS[file]?.count ?? 0))
-      if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
-    }
-    expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.values(OWED).flatMap((o) => o.menus).length, 'the menus still owed').toBeLessThanOrEqual(8)
+  it('every menu of the inventory, 1 to 41 (41 the Start session dialog\'s Account menu), is on the part, each once: nothing is owed', () => {
+    expect([...MOVED].sort((a, b) => a - b), 'a menu missing, or one listed twice').toEqual(Array.from({ length: 41 }, (_, i) => i + 1))
   })
 })
