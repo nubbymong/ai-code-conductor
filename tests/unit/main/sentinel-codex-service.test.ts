@@ -45,6 +45,8 @@ const svc = vi.hoisted(() => ({
   catalogue: null as null | Record<string, unknown>,
   discovers: 0,
   catalogueReads: 0,
+  // CXF38 (ADR-052): what was read, in order: an account's own list, the bundled list.
+  reads: [] as string[],
   holdRead: null as null | Promise<void>,
   prepares: [] as Array<Record<string, unknown>>,
   prepareAnswer: null as null | ((input: Record<string, unknown>) => Record<string, unknown> | null),
@@ -95,8 +97,10 @@ vi.mock('../../../src/main/provider-accounts', () => ({
       if (refusal(id)) return { ok: false, code: 'provider-disabled', message: 'off' }
       return { ok: true, installation: installationOf(id) }
     },
+    readAccountModelList: async (id: string) => { svc.reads.push(`account:${id}`); return true },
     readModelCatalogue: async (id: string) => {
       svc.catalogueReads++
+      svc.reads.push(`bundled:${id}`)
       if (svc.holdRead) await svc.holdRead
       if (refusal(id)) return { ok: false, code: 'provider-disabled', message: 'off' }
       return { ok: true, catalogue: svc.catalogue ?? { ok: false, code: 'failed', detail: 'x' } }
@@ -209,6 +213,7 @@ beforeEach(() => {
   svc.catalogue = liveList('0.155.1', V0153.filter((id) => id !== 'gpt-5.2'))
   svc.discovers = 0
   svc.catalogueReads = 0
+  svc.reads = []
   svc.holdRead = null
   svc.prepares = []
   svc.prepareAnswer = null
@@ -385,6 +390,18 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(versionStatuses(s)).toEqual({})
     expect(onDisk().filter((x) => x.startsWith('codex-version:'))).toEqual([])
     expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0 })
+  })
+
+  // CXF38 (2.1.3-beta.38, ADR-052): a Re-run asks for a closed account's own
+  // list first (the accounts service reads one only in an idle account), then
+  // reads the bundled list, over which what is kept is laid. The start-up
+  // check reads no account.
+  it('a Re-run reads an account\'s own list before the bundled one; the start-up check reads no account', async () => {
+    const s = await sentinel()
+    await s.sentinelStartupCheck()
+    expect(svc.reads).toEqual(['bundled:codex'])
+    await s.sentinelRerun('codex')
+    expect(svc.reads).toEqual(['bundled:codex', 'account:codex', 'bundled:codex'])
   })
 
   it('a live read that fails falls back to the shipped list (nothing about gpt-5.2, which the shipped list keeps)', async () => {

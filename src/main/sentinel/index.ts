@@ -36,7 +36,7 @@ import {
 import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds, type SupportedVersions } from './sentinel-codex'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
-import { readInstalledCodexModels } from '../installed-codex-models'
+import { readInstalledCodexModels, codexPickerListOf } from '../installed-codex-models'
 import { reconcileOverlay, evaluateModelCoverage, evaluateCodexModelCoverage, withInstalledCodexModels, type ExpectedModelSet } from '../../shared/model-registry'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { compareVersions } from '../../shared/version-order'
@@ -457,12 +457,20 @@ async function runCodexChecks(opts: { probe: boolean; fresh: boolean }): Promise
         if (d && d.ok) installation = d.installation
       } catch { /* not checked: said below */ }
     }
+    // CXF38 (2.1.3-beta.38, ADR-052): a Re-run reads a closed Codex
+    // account's own model list first (an idle signed-in account only, under
+    // the usage read's rule; waited for, bounded), which is kept and laid
+    // over the bundled list below.
+    if (opts.fresh && svc && typeof svc.readAccountModelList === 'function') {
+      try { await svc.readAccountModelList('codex') } catch { /* the bundled list answers */ }
+    }
     let live: CodexLiveModelList | null = null
     if (svc && typeof svc.readModelCatalogue === 'function') {
       try {
         // Runs nothing for a CLI not found or of a version the app cannot use.
         const r = await readInstalledCodexModels(svc, { fresh: opts.fresh })
-        if (r && r.ok && r.catalogue.ok) live = { version: r.catalogue.version, models: r.catalogue.models }
+        const picker = r && r.ok && r.catalogue.ok ? codexPickerListOf(r) : null
+        if (picker) live = { version: picker.version, models: picker.models, accountReadAt: picker.accountReadAt }
         else logInfo(`[sentinel] the installed Codex's model list was not read (${r && r.ok ? (r.catalogue.ok ? 'ok' : r.catalogue.code) : r?.code ?? 'no answer'}); the list shipped with this build is used`)
       } catch { /* the shipped list answers */ }
     }

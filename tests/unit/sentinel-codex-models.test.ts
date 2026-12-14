@@ -127,6 +127,19 @@ describe('Sentinel Codex model coverage against the installed CLI (row 39, P3.9)
     expect(f[0].evidence).not.toContain('read from the installed')
   })
 
+  // CXF38 (2.1.3-beta.38, ADR-052): when a signed-in account's own list was
+  // laid over the bundled one, the evidence says so, with the day it was read.
+  it('a live list an account\'s own read added to is named as such, with its day, over the bundled list', () => {
+    const at = Date.parse('2026-12-14T08:00:00Z')
+    const f = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, { ...live('0.177.4', ['-bad']), accountReadAt: at })
+    expect(f.length).toBeGreaterThan(0)
+    expect(f[0].evidence).toContain('the model list of a signed-in Codex account (read 2026-12-14, with debug models), over the model list bundled in the installed Codex 0.177.4 (its own catalogue, read with debug models --bundled)')
+    for (const none of [null, undefined]) {
+      const g = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, { ...live('0.177.4', ['-bad']), accountReadAt: none })
+      expect(g[0].evidence).not.toContain('signed-in')
+    }
+  })
+
   it('a live read has just answered first-hand: a stale shipped list is not said', () => {
     const stale = listOf(CODEX_IDS, new Date(NOW - (FIXTURE_STALE_DAYS + 30) * DAY).toISOString().slice(0, 10))
     expect(codexModelCoverageFindings(reg, stale, NOW).map((x) => x.id)).toEqual([`models:codex-list-stale:${stale.fetchedAt}`])
