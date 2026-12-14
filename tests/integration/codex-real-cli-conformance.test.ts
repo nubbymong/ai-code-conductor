@@ -71,8 +71,9 @@
 //      --reasoning=<level>", built by the app's builder (codexModelLine),
 //      typed and Entered as the composer door does them; asserted from
 //      Codex 0.164.0 (CODEX_MODEL_LINE_MIN_VERSION): the composer shows
-//      exactly the line, no turn reaches the model stand-in, and Codex says
-//      "Model changed to <model> <level>" (its footer is recorded). The
+//      exactly the line, no turn reaches the model stand-in, Codex says
+//      "Model changed to <model> <level>", and the app's door confirmed
+//      the line wherever the footer reads (the footer is recorded). The
 //      model picked is one this Codex lists. On an older version the same
 //      run is recorded and not asserted (the app opens Codex's own picker
 //      there). Prove-red: Codex is expected to name another level.
@@ -1055,12 +1056,18 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   //
   // What is asserted is Codex's own answer, its history row "Model changed
   // to <model> <level>" (recorded on rc 0.164.0 and 0.177.4: "for this
-  // session only"). The door's reading and the footer are recorded, not
-  // asserted: by this point the run's footer carries the thread's name from
-  // an earlier case and wraps over two rows on the Windows and macOS legs,
-  // which the app's footer reader does not read (rc 0.177.4: footer null
-  // there, the change made), and on macOS the door then left the line
-  // unsent. The Enter here follows the door, else the composer row itself.
+  // session only"), and, where the footer reads after the line, that the
+  // app's own door (codexCommandTyped, which presses Enter in the app)
+  // confirmed the line it typed: the recordings of rc 0.164.0 and 0.177.4
+  // hold that on every leg whose footer reads (12 lines, 7 of them read). The
+  // footer and the door's reading are otherwise recorded, not asserted: by
+  // this point the run's footer carries the thread's name from an earlier case
+  // and wraps over two rows on the Windows and macOS legs, which the app's
+  // footer reader does not read (rc 0.177.4: footer null there, the change
+  // made), and on macOS the door then left the model line unsent (the known
+  // wrapped-footer gap of the app's footer reader; app-knowledge's known
+  // issues say it). The Enter here follows the door, else the composer row
+  // itself.
   const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
   const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
   const changedRow = (want: { model: string; level: string }): RegExp =>
@@ -1087,6 +1094,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerRow: rowShows, composerDraft: draft, footer, changedBefore: saidBefore, changed: saidAfter, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
     if (MODEL_LINE_TAKEN) {
       expect(typed || rowShows, 'the composer shows exactly the line').toBe(true)
+      if (footer) expect(typed, 'the app\'s door confirms the line it typed where the footer reads').toBe(true)
       expect(turnsAfter, 'no turn reaches the model: the line is a command').toBe(turnsBefore)
       expect(saidBefore, 'no such row before the line').toBe(false)
       expect(saidAfter, PROVE_RED ? WRONG : `Codex says "Model changed to ${want.model} ${want.level}" after ${line}`).toBe(true)
