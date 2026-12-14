@@ -24,8 +24,9 @@
  * and by the crash resume check (tests/e2e/crash-keepers.spec.ts).
  */
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync } from 'fs'
-import { join, resolve } from 'path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { dirname, join, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
@@ -47,7 +48,7 @@ type Script = {
   NODE_PTY_VERSION: string
   CLOSE_ON_EXEC: string
   withCloseOnExec: (source: string, version: string) => string
-  main: (options: { root: string; read: (file: string) => string; write: (file: string, text: string) => void; log: (line: string) => void; error: (line: string) => void }) => number
+  main: (options: { root: string; read?: (file: string) => string; write?: (file: string, text: string) => void; remove?: (file: string) => void; log?: (line: string) => void; error?: (line: string) => void }) => number
 }
 const script = async (): Promise<Script> => (await import('../../../scripts/node-pty-close-on-exec.mjs')) as Script
 
@@ -179,6 +180,111 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
       expect(r.err).toHaveLength(1)
       expect(namesNodePty(r.err[0]), r.err[0]).toBe(true)
       expect(r.err[0]).not.toContain('\n')
+    }
+  })
+})
+
+describe('a tree that was built before: the line is compiled by the next rebuild', () => {
+  // @electron/rebuild, which the postinstall and electron-builder both run,
+  // leaves a module alone when build/<Release|Debug>/.forge-meta says it was
+  // already built for this architecture and ABI, unless it is told to force.
+  // On a macOS or Linux dev tree that was built before, node-pty itself has
+  // not changed, so a source change alone would be skipped: the log says the
+  // line went in and the binary never carries it. The script clears that note
+  // when it writes the change, so the next rebuild compiles the changed source.
+  const NOTES = [['build', 'Release', '.forge-meta'], ['build', 'Debug', '.forge-meta']]
+  const treeFiles = async (root: string) => ({
+    ptyCc: join(root, 'node_modules', 'node-pty', 'src', 'unix', 'pty.cc'),
+    pkgJson: join(root, 'node_modules', 'node-pty', 'package.json'),
+    notes: NOTES.map((n) => join(root, 'node_modules', 'node-pty', ...n)),
+  })
+
+  it('the skip it guards against is what the installed @electron/rebuild does: a module whose note matches is not rebuilt unless forced', () => {
+    const rebuilder = read('node_modules/@electron/rebuild/lib/module-rebuilder.js')
+    expect(rebuilder).toMatch(/'build',\s*this\.rebuilder\.buildType,\s*'\.forge-meta'/)
+    expect(rebuilder).toMatch(/alreadyBuiltByRebuild\(\)/)
+    expect(read('node_modules/@electron/rebuild/lib/rebuild.js')).toMatch(/!this\.force && \(?await moduleRebuilder\.alreadyBuiltByRebuild\(\)/)
+    // The postinstall passes no --force (electron-builder's own rebuild passes none either).
+    expect(read('scripts/postinstall-native.mjs')).not.toMatch(/--force/)
+  })
+
+  it('when it writes the change it first clears the "already built" note of both build types; a second run, and a refusal, clear nothing', async () => {
+    const { main, NODE_PTY_VERSION } = await script()
+    const root = join(ROOT, 'no-such-tree')
+    const f = await treeFiles(root)
+    const events: string[] = []
+    const files = new Map([[f.ptyCc, await pristine()], [f.pkgJson, JSON.stringify({ name: 'node-pty', version: NODE_PTY_VERSION })]])
+    const run = (map: Map<string, string>) => {
+      events.length = 0
+      const err: string[] = []
+      const status = main({
+        root,
+        read: (file) => { const t = map.get(file); if (t === undefined) throw new Error(`ENOENT ${file}`); return t },
+        write: (file, t) => { events.push(`write ${file}`); map.set(file, t) },
+        remove: (file) => { events.push(`remove ${file}`) },
+        log: () => {},
+        error: (l) => err.push(l),
+      })
+      return { status, events: [...events], err }
+    }
+    const first = run(files)
+    expect(first.status).toBe(0)
+    // Both notes are cleared, and before the source is written: a clear that
+    // fails leaves the source unchanged, so the next run tries again.
+    expect(first.events).toEqual([...f.notes.map((n) => `remove ${n}`), `write ${f.ptyCc}`])
+    expect(run(files).events, 'already changed: nothing to clear').toEqual([])
+    const refused = run(new Map([[f.ptyCc, await pristine()], [f.pkgJson, JSON.stringify({ name: 'node-pty', version: '1.2.0-beta.16' })]]))
+    expect(refused.status).not.toBe(0)
+    expect(refused.events, 'refused: nothing cleared, nothing written').toEqual([])
+  })
+
+  it('a note that cannot be cleared stops it before the source is written, with one line that names node-pty', async () => {
+    const { main, NODE_PTY_VERSION } = await script()
+    const root = join(ROOT, 'no-such-tree')
+    const f = await treeFiles(root)
+    const source = await pristine()
+    const writes: string[] = []
+    const err: string[] = []
+    const status = main({
+      root,
+      read: (file) => (file === f.pkgJson ? JSON.stringify({ name: 'node-pty', version: NODE_PTY_VERSION }) : file === f.ptyCc ? source : ''),
+      write: (file) => { writes.push(file) },
+      remove: () => { throw new Error('EBUSY: resource busy') },
+      log: () => {},
+      error: (l) => err.push(l),
+    })
+    expect(status).not.toBe(0)
+    expect(writes).toEqual([])
+    expect(err).toHaveLength(1)
+    expect(namesNodePty(err[0]), err[0]).toBe(true)
+    expect(err[0]).not.toContain('\n')
+  })
+
+  it('on real files: the notes go, the source changes, nothing else in the build folder is touched, and a second run leaves it all as it was', async () => {
+    const { main, NODE_PTY_VERSION } = await script()
+    const root = mkdtempSync(join(tmpdir(), 'node-pty-close-on-exec-'))
+    try {
+      const f = await treeFiles(root)
+      mkdirSync(dirname(f.ptyCc), { recursive: true })
+      writeFileSync(f.ptyCc, await pristine())
+      writeFileSync(f.pkgJson, JSON.stringify({ name: 'node-pty', version: NODE_PTY_VERSION }))
+      const binary = join(root, 'node_modules', 'node-pty', 'build', 'Release', 'pty.node')
+      for (const n of f.notes) { mkdirSync(dirname(n), { recursive: true }); writeFileSync(n, 'x64--145') }
+      writeFileSync(binary, 'built')
+      const log: string[] = []
+      const err: string[] = []
+      expect(main({ root, log: (l) => log.push(l), error: (l) => err.push(l) })).toBe(0)
+      expect(err).toEqual([])
+      for (const n of f.notes) expect(existsSync(n), n).toBe(false)
+      expect(readFileSync(binary, 'utf8')).toBe('built')
+      expect(readFileSync(f.ptyCc, 'utf8')).toContain('Could not set master fd to close-on-exec.')
+      // What the rebuild writes after it compiles the change is not undone by a second run.
+      for (const n of f.notes) writeFileSync(n, 'x64--145')
+      expect(main({ root, log: (l) => log.push(l), error: (l) => err.push(l) })).toBe(0)
+      for (const n of f.notes) expect(readFileSync(n, 'utf8'), n).toBe('x64--145')
+      expect(log).toHaveLength(2)
+    } finally {
+      if (root.startsWith(tmpdir())) rmSync(root, { recursive: true, force: true })
     }
   })
 })
