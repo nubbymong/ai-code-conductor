@@ -204,3 +204,22 @@ describe(`${SPEC}: the occlusion-off arm adds its feature to Playwright's list a
     expect(Array.from({ length: 8 }, (_, n) => armOf(n))).toEqual(['as-is', 'occlusion-off', 'occlusion-off', 'as-is', 'as-is', 'occlusion-off', 'occlusion-off', 'as-is'])
   })
 })
+
+describe(`${SPEC}: a healthy start's baseline for the stall's key probes, and what the switch reading is`, () => {
+  it('runs the stall\'s two key probes on every start that answered, after its baseline readings, and counts whether the page saw each', () => {
+    const readings = spec.indexOf('const [main, pageState, frames] = await Promise.all([')
+    const probes = spec.indexOf('const probes = keyProbeCalls(app, page)')
+    expect(readings).toBeGreaterThan(0)
+    expect(probes).toBeGreaterThan(readings)
+    expect(spec).toContain('const nativeKey = await probeKey(probes.nativeKey, probes.renderer)')
+    expect(spec).toContain('const devtoolsKey = await probeKey(probes.devtoolsKey, probes.renderer)')
+    expect(spec).toContain('baseline: { main, page: pageState, frames, nativeKey, devtoolsKey }')
+    // The summary counts them beside the stalls: the native key seen, the DevTools key acknowledged and seen.
+    expect(spec).toMatch(/\| native key seen \| devtools key acknowledged \| devtools key seen \|/)
+  })
+
+  it('names the switch reading for what it reads: main\'s command line (app.commandLine), not Chromium\'s feature state', () => {
+    expect(spec).toContain("| switch on main's command line |")
+    expect(spec).not.toContain('feature off in main')
+  })
+})
