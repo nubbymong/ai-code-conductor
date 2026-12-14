@@ -180,3 +180,39 @@ describe('the built-in tools are off while the settings cannot be read', () => {
     }
   })
 })
+
+// 2.1.3-beta.38 (the Agent tools page): Host screenshots has no switch any
+// more. A saved hostTransfer false (Settings or onboarding, to beta.37) is no
+// longer read: fetch_host_screenshot follows the master alone, on both routes
+// and in the list a launch on another machine is given. The tool goes with
+// the old SSH path in beta.39.
+describe('fetch_host_screenshot follows the master alone', () => {
+  const HOST_OFF = { conductorTools: { hostTransfer: false } }
+
+  it('a saved hostTransfer false is no longer read: both routes are offered it', async () => {
+    settings.value = { ...CODEX_ON, ...HOST_OFF }
+    try {
+      expect(await claudeSessionTools('rs-host-off-claude')).toContain('fetch_host_screenshot')
+      expect(await codexSessionTools('rs-host-off-codex')).toContain('fetch_host_screenshot')
+    } finally {
+      settings.value = {}
+    }
+  })
+
+  it('the list a launch is given offers it on the master alone', async () => {
+    const { CODEX_CONDUCTOR_TOOLS } = await import('../../../src/main/providers/codex/conductor-tools')
+    const host = CODEX_CONDUCTOR_TOOLS.find((t) => t.name === 'fetch_host_screenshot')!
+    expect(host.offered(HOST_OFF as never)).toBe(true)
+    expect(host.offered({ conductorToolsEnabled: false })).toBe(false)
+  })
+
+  it('the master off still takes it away', async () => {
+    settings.value = { ...CODEX_ON, conductorToolsEnabled: false, conductorTools: { hostTransfer: true } }
+    try {
+      expect(await claudeSessionTools('rs-host-master-off-claude')).not.toContain('fetch_host_screenshot')
+      expect(await codexSessionTools('rs-host-master-off-codex')).not.toContain('fetch_host_screenshot')
+    } finally {
+      settings.value = {}
+    }
+  })
+})

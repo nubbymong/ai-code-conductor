@@ -139,6 +139,6 @@ describe('Transparency recap with Claude Code off', () => {
   it('counts Claude review only while Claude Code is on', async () => {
     setSettings(CODEX_ONLY)
     await renderStep()
-    expect(row('Built-in Tools')).toBe('On: 4 of 5 tools (Vision, Codex review, Host screenshots, Agent Canvas)')
+    expect(row('Built-in Tools')).toBe('On: 3 of 4 tools (Vision, Codex review, Agent Canvas)')
   })
 })

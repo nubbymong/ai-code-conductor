@@ -542,6 +542,16 @@ describe('reviewToolView', () => {
 })
 
 describe('Built-in Tools section', () => {
+  // 2.1.3-beta.38 (the Agent tools page): Host screenshots has no switch
+  // any more (the tool follows the master alone until it goes in beta.39),
+  // and no saved key of its own.
+  it('has no Host screenshots row, and the defaults no hostTransfer key', () => {
+    setup()
+    render(React.createElement(BuiltinToolsSection, { settings: useSettingsStore.getState().settings, save: vi.fn(), onOpenAccounts }))
+    expect(q('builtin-tools-list')!.textContent).not.toMatch(/Host screenshots/)
+    expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual(['canvas', 'claudeReview', 'codexReview', 'vision'])
+  })
+
   it('hosts the Code review group instead of a single "Code review" checkbox, and the master disables it', () => {
     setup()
     const save = vi.fn()
