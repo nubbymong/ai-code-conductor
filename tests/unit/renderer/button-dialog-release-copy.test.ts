@@ -22,7 +22,7 @@ const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)
 
 describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
   it('the beta.38 entry has the one line, and CHANGELOG.md carries it', () => {
-    const line = 'New button opens on the kind you picked last, Prompt the first time. Shows in reads All configs or This config only, Where it runs shows only when there is a choice, and the line a button types is shown again.'
+    const line = 'New button opens on the kind you picked last, Prompt the first time. Shows in reads All configs or This config only, Where it runs shows only when there is a choice, and the line a button types is shown again. The notes list groups its notes under All configs and This config only.'
     const entry = changelog.find((e) => e.version === '2.1.3-beta.38')!
     expect(entry.changes.map((c) => c.description)).toContain(line)
     expect(source('CHANGELOG.md')).toContain(line)
