@@ -113,6 +113,30 @@ const items = (menu: Element, label: (el: Element) => string = (el) => squash(el
 const itemsAndRules = (menu: Element, label: (el: Element) => string = firstText) =>
   Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((el) => (el.getAttribute('role') === 'separator' ? '---' : itemLine(el, label(el))))
 
+// --- the words' rules, on every menu the one part draws ----------------------
+
+/** R1-R5 and the refusal rule, read off a menu the one part (ui/ItemMenu.tsx)
+ *  draws. Answers what breaks them, one line each. */
+function brokenRules(menu: Element): string[] {
+  const out: string[] = []
+  for (const el of Array.from(menu.querySelectorAll('[role="menuitem"]'))) {
+    const label = squash(el.querySelector('.svc-mi-l')?.textContent ?? el.textContent)
+    // A row drawn as its own data (a tab, a config, a canvas) carries names, not words.
+    const words = !el.hasAttribute('data-content')
+    if (words && /^[a-z]/.test(label) && !/^v\d/.test(label)) out.push(`R1 sentence case: ${label}`)
+    if (label.includes('...')) out.push(`R2 the ellipsis character, not three dots: ${label}`)
+    if (/[.!?]$/.test(label) && !label.endsWith('…')) out.push(`R4 no sentences: ${label}`)
+    if (words && /^(Remove|Delete|End)\b/.test(label) && !el.hasAttribute('data-red')) out.push(`R5 red: ${label}`)
+    if (el.getAttribute('aria-disabled') === 'true') {
+      const why = squash(document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent)
+      if (!why) out.push(`refused with no why: ${label}`)
+      else if (why.split(' ').length > 4 || /[.]$/.test(why) || !/^[A-Z0-9]/.test(why)) out.push(`a why is 1 to 4 words, sentence case, no full stop: ${label}: ${why}`)
+    }
+    if (el.tagName !== 'BUTTON' || el.hasAttribute('disabled')) out.push(`an item is a button, refused by aria-disabled: ${label}`)
+  }
+  return out
+}
+
 // --- fixtures -----------------------------------------------------------------
 
 const NOW = 1_765_200_000_000
@@ -276,9 +300,9 @@ const PINS: Pin[] = [
     n: 24, menu: 'Services head',
     states: [{
       state: 'open',
-      open: async () => { services(); await draw(<ConductorServicesPanel open onClose={() => {}} />); await press(byTest('services-panel-menu')); return one('[data-services-menu]') },
+      open: async () => { services(); await draw(<ConductorServicesPanel open onClose={() => {}} />); await press(byTest('services-panel-menu')); return one('[data-item-menu]') },
       read: (m) => items(m),
-      lines: ['Copy diagnostics', 'Open logs'],
+      lines: ['Copy report', 'Open logs'],
     }],
   },
   {
@@ -289,10 +313,10 @@ const PINS: Pin[] = [
         services({ restartable: state === 'running' })
         await draw(<ConductorServicesPanel open onClose={() => {}} />)
         await press(one('.svc-tray [aria-haspopup="menu"]'))
-        return one('[data-services-menu]')
+        return one('[data-item-menu]')
       },
       read: (m: Element) => items(m),
-      lines: state === 'running' ? ['Restart', 'Show log', 'Copy details'] : ['Restart · off', 'Show log', 'Copy details'],
+      lines: state === 'running' ? ['Restart', 'Show log', 'Copy report'] : ['Restart · off', 'Show log', 'Copy report'],
     })),
   },
   {
@@ -303,7 +327,7 @@ const PINS: Pin[] = [
         services({ helperLead: state === 'failed' })
         await draw(<ConductorServicesPanel open onClose={() => {}} {...(state === 'ready, no machine page' ? {} : { onOpenMachine: () => {} })} />)
         await press(one('.svc-cards [aria-haspopup="menu"]'))
-        return one('[data-services-menu]')
+        return one('[data-item-menu]')
       },
       read: (m: Element) => items(m),
       lines: state === 'ready' ? ['Check now', 'Open machine', 'Show log', 'Copy report']
@@ -320,7 +344,7 @@ const PINS: Pin[] = [
         act(() => useSentinelStore.setState({ snap: null, panelOpen: true, focus: null } as never))
         await draw(<SentinelPanel open onClose={() => {}} inUse={[]} />)
         await press(byTest('sentinel-panel-menu'))
-        return one('[data-services-menu]')
+        return one('[data-item-menu]')
       },
       read: (m) => items(m),
       lines: ['Copy report', 'Open logs'],
@@ -556,6 +580,7 @@ describe('the menu pins', () => {
           const menu = await s.open()
           expect(menu, `${pin.n} ${pin.menu} (${s.state}): no menu opened`).not.toBeNull()
           expect(s.read(menu!)).toEqual(s.lines)
+          if (menu!.hasAttribute('data-item-menu')) expect(brokenRules(menu!)).toEqual([])
         })
       }
     })

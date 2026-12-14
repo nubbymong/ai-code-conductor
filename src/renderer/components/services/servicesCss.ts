@@ -201,14 +201,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tr > span[data-quiet] { color: var(--text-muted); }
 .svc-panel .svc-tr > span[data-hot] { color: var(--status-warning); }
 
-/* A menu: on an item's dots, or on a right click. It stands beside the
-   panel (over it), in the panel's own box, so it is never cut by its scroll. */
-.svc-menu { position: absolute; z-index: 70; min-width: 164px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--highlight-inset), 0 14px 28px -10px rgba(0,0,0,.7); font-size: 12px; line-height: 16px; color: var(--text-primary); text-align: left; user-select: none; }
-.svc-menu button { font: inherit; margin: 0; background: none; border: 0; cursor: pointer; text-align: inherit; }
-.svc-menu .svc-mi { display: flex; align-items: center; width: 100%; height: 26px; padding: 0 9px; border-radius: 6px; font-weight: 500; color: var(--text-primary); white-space: nowrap; transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1); }
-.svc-menu .svc-mi:hover, .svc-menu .svc-mi:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); outline: none; }
-.svc-menu .svc-mi[aria-disabled="true"], .svc-menu .svc-mi[aria-disabled="true"]:hover { color: var(--text-muted); background: none; cursor: not-allowed; }
-.svc-menu .svc-mi-why { padding: 0 9px 5px; font-size: 10px; line-height: 13px; color: var(--text-muted); }
+/* The menus (an item's dots, a right click) are the one menu part's
+   (ui/ItemMenu.tsx), drawn on the page: their rules are in styles.css. */
 
 /* v4: the sections scroll under the head when the window is short; the head
    and the second column stay. A fade while more is below. */
@@ -280,7 +274,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use-g { padding: 3px calc(var(--use-in) - 1px) 5px; border-radius: 9px; border-color: var(--card-line); background: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
 
 @media (prefers-reduced-motion: reduce) {
-  .svc-panel, .svc-panel *, .svc-panel *::before, .svc-panel *::after, .svc-menu * { transition-duration: 0s !important; transition-delay: 0s !important; }
+  .svc-panel, .svc-panel *, .svc-panel *::before, .svc-panel *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
 }
 @media (prefers-contrast: more) {
   .svc-panel, .svc-panel :is(.svc-card, .svc-tray, .svc-switch) { border-color: var(--border-strong); }

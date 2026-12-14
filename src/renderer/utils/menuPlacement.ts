@@ -83,3 +83,51 @@ export function placeMenu({
 
   return { left, top, maxHeight: Math.max(0, roomFrom(top)) }
 }
+
+export interface MenuUnderInput {
+  /** The box of what the menu opens from (its trigger), in the window. */
+  anchor: { left: number; top: number; right: number; bottom: number }
+  /** The menu's natural size (height: its scrollHeight, as placeMenu). */
+  width: number
+  height: number
+  viewportWidth: number
+  viewportHeight: number
+  /** Gap kept between the menu and the window edge. */
+  margin?: number
+  /** Gap kept between the menu and its anchor. */
+  gap?: number
+  /** As placeMenu's: a menu left almost no room is lifted, not capped to a sliver. */
+  minHeight?: number
+}
+
+/**
+ * A menu opened from an element (2.1.3-beta.38, the one menu part,
+ * ui/ItemMenu.tsx): under it, its left edge on the element's (or its right
+ * edge on the element's right, where it would run off the right side); over
+ * it when there is no room below and there is room above; where it fits on
+ * neither side, on the roomier one with a height cap, so it scrolls. Then
+ * the same clamp as placeMenu: never closer than `margin` to an edge, at any
+ * window size.
+ */
+export function placeMenuUnder({ anchor, width, height, viewportWidth, viewportHeight, margin = 8, gap = 4, minHeight = 120 }: MenuUnderInput): MenuPlacement {
+  let left = anchor.left
+  if (left + width > viewportWidth - margin) left = anchor.right - width
+  left = Math.max(margin, Math.min(left, viewportWidth - margin - width))
+
+  const below = anchor.bottom + gap
+  const spaceBelow = viewportHeight - margin - below
+  const spaceAbove = anchor.top - gap - margin
+  let top: number
+  let room: number
+  if (height <= spaceBelow) { top = below; room = spaceBelow }
+  else if (height <= spaceAbove) { top = anchor.top - gap - height; room = height }
+  else if (spaceBelow >= spaceAbove) { top = below; room = spaceBelow }
+  else { top = margin; room = spaceAbove }
+  // Too little room to be usable: lifted, as placeMenu lifts. An anchor near
+  // or past an edge leaves no room on either side: the menu stays inside the
+  // window all the same.
+  const floor = Math.min(minHeight, height, Math.max(0, viewportHeight - margin * 2))
+  if (room < floor) { top = viewportHeight - margin - floor; room = floor }
+  top = Math.max(margin, Math.min(top, viewportHeight - margin))
+  return { left, top, maxHeight: Math.max(0, Math.min(room, viewportHeight - margin - top)) }
+}

@@ -11,7 +11,9 @@ import {
   HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
-import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type HelperCardUsage, type MenuItemSpec } from './services/ServicesParts'
+import { AdvancedColumn, HelperCard, ServiceRow, type HelperCardUsage } from './services/ServicesParts'
+import { DotsButton, ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu'
+import { helperCardMenu, serviceRowMenu, servicesHeadMenu } from './services/servicesMenus'
 import { UsageBlock, UsageChevron } from './services/UsageBlock'
 import { useOverlayFrame } from './services/useOverlayFrame'
 import { useRemoteHeldIds, useUsageReads } from './services/useUsageRead'
@@ -64,13 +66,13 @@ const machineRead = (key: string) => `m:${key}`
 
 /** What a press may land on without closing the panel: the pill that
  *  toggles it, and a menu of the panel beside it. */
-const SERVICES_KEEP = ['[data-conductor-pill]', '[data-services-menu]'] as const
+const SERVICES_KEEP = ['[data-conductor-pill]', '[data-item-menu]'] as const
 
 /** What a Restart says after the press, and what the MCP server's Relaunch says. */
 const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const
 const RELAUNCH_SAY = { ok: 'Relaunching', failed: 'Not relaunched' } as const
 
-interface MenuState { key: string; label: string; items: MenuItemSpec[]; x: number; y: number; alignRight: boolean }
+interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
 
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
   open?: boolean
@@ -434,23 +436,17 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     setOpenKey(key)
   }
 
-  const openMenu = (key: string, label: string, items: MenuItemSpec[], at: { x: number; y: number } | HTMLElement) => {
+  // A press on the dots of the open menu closes it (the one menu part).
+  const openMenu = (key: string, label: string, items: MenuEntry[], at: MenuAt) => {
     if (menu?.key === key && at instanceof HTMLElement) { setMenu(null); return }
-    // The menu stands in the panel's own box (its offset parent), beside the panel.
-    const box = (ref.current?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
-    if (at instanceof HTMLElement) {
-      const b = at.getBoundingClientRect()
-      setMenu({ key, label, items, x: b.right - (box?.left ?? 0), y: b.bottom - (box?.top ?? 0) + 4, alignRight: true })
-    } else {
-      setMenu({ key, label, items, x: at.x - (box?.left ?? 0), y: at.y - (box?.top ?? 0), alignRight: false })
-    }
+    setMenu({ key, label, items, at })
   }
 
   const advanced = view === 'advanced'
-  const panelMenu: MenuItemSpec[] = [
-    { label: 'Copy diagnostics', run: () => { if (snap) void copy(helpers ? { ...snap, helpers } : snap) } },
-    { label: 'Open logs', run: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) } },
-  ]
+  const panelMenu = servicesHeadMenu({
+    copyReport: () => { if (snap) void copy(helpers ? { ...snap, helpers } : snap) },
+    openLogs: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) },
+  })
 
   return (
     <>
@@ -465,10 +461,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         data-view={view}
         data-open={entered ? 'true' : 'false'}
         style={{ left: `calc(100% - ${SIMPLE_W}px - ${shift}px)` }}
-        onMouseDown={(e) => {
-          if (menu && !(e.target as HTMLElement).closest?.('.svc-dots')) setMenu(null)
-        }}
-        onScroll={() => { if (menu) setMenu(null) }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           // Prevented too, so no other listener acts on it.
@@ -496,7 +488,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
             />
           </div>
 
-          <div className="svc-scroll" ref={scrollRef} data-testid="svc-main-scroll" data-more={more ? '' : undefined} onScroll={() => { measure(); if (menu) setMenu(null) }} onTransitionEnd={folded}>
+          <div className="svc-scroll" ref={scrollRef} data-testid="svc-main-scroll" data-more={more ? '' : undefined} onScroll={measure} onTransitionEnd={folded}>
           <section className="svc-sec" aria-label="App" data-usage-host data-usage-open={advanced && usageReads.has(APP_READ) ? '' : undefined}>
             <div
               className="svc-label"
@@ -522,11 +514,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               {services.map((s) => {
                 const key = serviceKey(s.id)
                 const r = restartOf(s)
-                const items: MenuItemSpec[] = [
-                  r.enabled ? { label: 'Restart', run: () => restart(s.id) } : { label: 'Restart', why: r.why ?? 'Not now' },
-                  { label: 'Show log', run: () => showLog(key) },
-                  { label: 'Copy details', run: () => { void copy(s) } },
-                ]
+                const items = serviceRowMenu(r, { restart: () => restart(s.id), showLog: () => showLog(key), copyReport: () => { void copy(s) } })
                 return (
                   <ServiceRow
                     key={s.id}
@@ -551,12 +539,13 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               {cards.map((c, i) => {
                 const key = helperKey(c.key)
                 // v3: the state's action while it is not ok (needs you, or on its way), else Check now; then Open machine, Show log, Copy report.
-                const items: MenuItemSpec[] = [
-                  c.lead ? { label: HELPER_ACTION[c.lead].label, run: () => check(c, true) } : { label: 'Check now', run: () => check(c, false) },
-                  ...(onOpenMachine ? [{ label: 'Open machine', run: () => { onClose(); onOpenMachine(c.remote ? c.key : null) } }] : []),
-                  { label: 'Show log', run: () => showLog(key) },
-                  { label: 'Copy report', run: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) } },
-                ]
+                const items = helperCardMenu(c.lead ? HELPER_ACTION[c.lead].label : null, {
+                  lead: () => check(c, true),
+                  checkNow: () => check(c, false),
+                  openMachine: onOpenMachine ? () => { onClose(); onOpenMachine(c.remote ? c.key : null) } : null,
+                  showLog: () => showLog(key),
+                  copyReport: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) },
+                })
                 const read = usageReads.get(machineRead(c.key))
                 const answer = (read?.data as MachineUsage | null | undefined) ?? null
                 const named = usageNames(c, answer)
@@ -590,7 +579,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
 
         <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} />
       </div>
-      {menu && <ItemMenu label={menu.label} items={menu.items} x={menu.x} y={menu.y} alignRight={menu.alignRight} onClose={() => setMenu(null)} />}
+      {menu && <ItemMenu label={menu.label} items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>
   )
 }
