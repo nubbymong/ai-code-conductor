@@ -278,6 +278,26 @@ describe('2.1.3-beta.19 (6.5): the empty kept folder and the lock-only store a r
     expect(logs[1]).not.toContain('the helper folder itself')
   })
 
+  // 2.1.3-beta.38 (RECP3 PR 3): the tray's told mark (helper/src/tray.rs
+  // TOLD), a plain file in the store, is all such a store may hold beside its
+  // lock: it goes with the store, alone or with the lock. A told mark that is
+  // a folder is not the tray's, and keeps the store.
+  it('8. a store holding the tray\'s told mark, with or without its lock, and an empty kept go at the next start', async () => {
+    leftovers()
+    writeFileSync(join(root, 'store', '.told'), '')
+    expect((await cleanUp()).sort()).toEqual(['kept', 'store'])
+    expect(existsSync(root)).toBe(false)
+    folder('kept')
+    folder('store')
+    writeFileSync(join(root, 'store', '.told'), '')
+    expect((await cleanUp()).sort()).toEqual(['kept', 'store'])
+    expect(existsSync(root)).toBe(false)
+    folder('kept')
+    folder(join('store', '.told'))
+    expect(await cleanUp()).toEqual([])
+    expect(existsSync(join(root, 'store', '.told'))).toBe(true)
+  })
+
   // A removal that took the lock and then could not take the folder (on
   // Windows a holder still ending has the store as its working folder) leaves
   // a store with nothing in it: the next start takes it, with an empty kept.

@@ -109,7 +109,7 @@ import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
-import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
+import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
@@ -1385,7 +1385,6 @@ if (!gotTheLock) {
         onQuit: (fn) => { app.once('quit', fn) },
         quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
       })
-      setWindowSpanListener((sinceMs) => noteWindowSpan(sinceMs))
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
       // folder, an app that is not packaged): the hang record's spec reaches
       // these through Playwright's app.evaluate. No IPC channel, nothing the
@@ -1397,6 +1396,12 @@ if (!gotTheLock) {
         g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
       }
     } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
+    // The window's spans (window-watch.ts): to the watchdog's heartbeat (a
+    // post to its worker, nothing when it did not start), and from
+    // 2.1.3-beta.38 (RECP3 PR 3) to the session helper's running mark, which
+    // the tray reads to say the app is not responding. One listener, set
+    // whether or not the watchdog started: no second watcher of the window.
+    setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
     // listed in Services and toasted (5 s or more) on betas only.
     try {

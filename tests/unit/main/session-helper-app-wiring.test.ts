@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown> | null,
-  made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; setRouting: ReturnType<typeof vi.fn>; stopRouting: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; tabsKeptThroughUpdate: ReturnType<typeof vi.fn>; enabled: boolean }>,
+  made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; setRouting: ReturnType<typeof vi.fn>; stopRouting: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; noteWindowStall: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; tabsKeptThroughUpdate: ReturnType<typeof vi.fn>; enabled: boolean }>,
   /** The saved session file as peekSessionState reads it; an Error: it does not read. */
   savedState: null as { sessions: unknown[] } | null | Error,
   savedStateReads: 0,
@@ -75,6 +75,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
     stopRouting = vi.fn(() => { this.enabled = false })
     shutdown = vi.fn((): Promise<void> | null => h.quitAnswer)
     noteSavedTabs = vi.fn()
+    noteWindowStall = vi.fn()
     releaseForUpdate = vi.fn((tabs: ReadonlySet<string> | null) => tabs?.size ?? 0)
     endsForUpdate = vi.fn(() => h.updateEnds)
     reclaim = vi.fn(() => 0)
@@ -100,7 +101,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 })
 
 import {
-  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
+  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
   UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
@@ -235,6 +236,20 @@ describe('session helper wiring', () => {
     expect(h.made[0].noteSavedTabs).toHaveBeenLastCalledWith([])
     shutdownSessionHelper()
     expect(h.made[0].shutdown).toHaveBeenCalledTimes(1)
+  })
+
+  // 2.1.3-beta.38 (RECP3 PR 3, freeze detection): the window's spans (the
+  // beta.34 watch, window-watch.ts) reach the manager, which writes them in
+  // the running mark for the tray.
+  it('a span the window did not answer reaches the manager as a stall, its end as the stall\'s end; with no helper, nothing', () => {
+    expect(() => noteSessionHelperWindow(1_765_600_000_000)).not.toThrow()
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    noteSessionHelperWindow(1_765_600_000_000)
+    expect(h.made[0].noteWindowStall).toHaveBeenLastCalledWith(true)
+    noteSessionHelperWindow(null)
+    expect(h.made[0].noteWindowStall).toHaveBeenLastCalledWith(false)
+    expect(h.made[0].noteWindowStall).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -505,6 +520,11 @@ describe('index.ts calls the wiring at the right moments', () => {
     expect(beforeQuit).toBeGreaterThan(0)
     expect(willQuit - beforeQuit).toBeLessThan(300)
     expect(willQuit).toBeGreaterThan(beforeQuit)
+    // 2.1.3-beta.38 (RECP3 PR 3): the window's one span listener feeds the
+    // watchdog and the session helper's running mark, set whether or not the
+    // watchdog started.
+    expect(src.match(/setWindowSpanListener\(/g)).toHaveLength(1)
+    expect(src).toContain('setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })')
   })
 })
 

@@ -720,6 +720,11 @@ const KEPT = 'kept'
  *  makes in it and never removes (helper/src/store.rs LOCK_FILE). */
 const STORE = 'store'
 const STORE_LOCK = '.lock'
+/** 2.1.3-beta.38 (RECP3 PR 3): the tray's mark that it has told this Windows
+ *  user it keeps sessions (helper/src/tray.rs TOLD), a plain file in the
+ *  store. A store holding nothing else, or only it and the lock, is one
+ *  nothing needs (leftoversIn), and goes with both. */
+const STORE_TOLD = '.told'
 /** How long a start keeps a session an update kept running for its restored
  *  tab to take over (S16 step 5) while no restored tab waits for it unseen:
  *  from the start until Resume restores its tab (the resume prompt left open,
@@ -1067,6 +1072,12 @@ export class SessionHelperManager implements MachinesSource {
   /** 2.1.3-beta.35 (planning #580): the running mark this run last wrote
    *  has a reason ("update" or "kept", markRunning). */
   private markKeeps = false
+  /** 2.1.3-beta.38 (RECP3 PR 3): this run has written its own running mark
+   *  (writeMarker), so it may write it again for the window's renderer. */
+  private markOwn = false
+  /** 2.1.3-beta.38 (RECP3 PR 3): the window's renderer does not answer now
+   *  (noteWindowStall): the running mark says so, for the tray. */
+  private windowStalled = false
   /** A normal quit has begun: nothing new is held or kept. */
   private quitting = false
   /** 2.1.3-beta.37 (lane TRAY37): the tray start this run began (once):
@@ -1513,7 +1524,10 @@ export class SessionHelperManager implements MachinesSource {
     try {
       const exe = await this.checkedExe()
       if (this.quitting) return false
-      const args = ['tray', '--store', this.store, '--app-pid', String(tray.appPid), ...(tray.open ? ['--open', tray.open] : [])]
+      // 2.1.3-beta.38 (RECP3 PR 3): `--agents` while agent sessions go
+      // through the helper: the tray then tells this Windows user once, for
+      // this store, that it keeps them (helper/src/tray.rs FIRST_TITLE).
+      const args = ['tray', '--store', this.store, '--app-pid', String(tray.appPid), ...(tray.open ? ['--open', tray.open] : []), ...(this.agentsOn ? ['--agents'] : [])]
       const r = await this.deps.exec(exe, args, TRAY_START_TIMEOUT_MS)
       const said = lastLine(r.stdout)
       if (r.code === 0 && said.startsWith(TRAY_LINE)) {
@@ -3707,10 +3721,37 @@ export class SessionHelperManager implements MachinesSource {
     return kept
   }
 
-  /** The app's running mark: there while the app runs, gone after a normal quit. */
+  /** The app's running mark: there while the app runs, gone after a normal
+   *  quit. 2.1.3-beta.38 (RECP3 PR 3): `"window":"unresponsive"` while the
+   *  window's renderer does not answer (noteWindowStall), which the tray reads
+   *  (helper/src/tray.rs page_stalled_of); every other reader passes it by. */
   private writeMarker(reason?: 'update' | 'kept'): void {
-    fs.writeFileSync(path.join(this.root, MARKER), JSON.stringify({ v: 1, pid: process.pid, at: this.deps.now(), ...(reason ? { reason } : {}) }))
+    fs.writeFileSync(path.join(this.root, MARKER), JSON.stringify({ v: 1, pid: process.pid, at: this.deps.now(), ...(reason ? { reason } : {}), ...(this.windowStalled ? { window: 'unresponsive' } : {}) }))
     this.markKeeps = reason !== undefined
+    this.markOwn = true
+  }
+
+  /**
+   * 2.1.3-beta.38 (RECP3 PR 3, freeze detection): the window's renderer
+   * stopped (true) or started (false) answering, as Electron says it
+   * (window-watch.ts, the beta.34 freeze tracking's own watch, through its one
+   * span listener). On Windows the running mark says so, written again with
+   * its reason as this run's state has it (markRunning), so the tray, which
+   * reads the mark at its window look (helper/src/tray.rs WINDOW_LOOK), shows
+   * the app as not responding while the main process still answers. Only a
+   * mark this run wrote is written again: never the last run's, which a start
+   * after a crash or an update leaves as it is until it has kept what it
+   * keeps, and never during a quit, whose removal of the mark stands.
+   */
+  noteWindowStall(stalled: boolean): void {
+    if (this.windowStalled === stalled) return
+    this.windowStalled = stalled
+    if (this.os !== 'windows' || !this.markOwn || this.quitting) return
+    try {
+      this.markRunning()
+    } catch (err) {
+      this.deps.log(`[session-helper] the running mark could not be written again: ${message(err)}`)
+    }
   }
 
   /**
@@ -3792,6 +3833,7 @@ export class SessionHelperManager implements MachinesSource {
     this.released.clear()
     this.reclaimed.clear()
     this.adoptable.clear()
+    this.markOwn = false
     try { fs.rmSync(path.join(this.root, MARKER), { force: true }) } catch { /* the next start ends what is left */ }
     const ended = waits.length === 0 ? null : Promise.allSettled(waits).then(() => undefined)
     const tray = this.trayStart
@@ -4233,7 +4275,8 @@ function oldCopiesIn(root: string): boolean {
 /**
  * 2.1.3-beta.19 (plan section 6.5): the folders a run with a setting on left
  * that nothing needs: kept when it is empty, store when it holds nothing, or
- * only its lock (a plain file). A store with nothing in it is what a removal
+ * only its lock (a plain file), and from 2.1.3-beta.38 the tray's told mark
+ * (STORE_TOLD, a plain file) beside it or alone. A store with nothing in it is what a removal
  * leaves that took the lock and could not take the folder (on Windows a holder
  * still ending has the store as its working folder), so the next start takes
  * it. None when the running mark is there, or when either one holds anything
@@ -4247,7 +4290,8 @@ function leftoversIn(root: string): string[] {
   const store = plainFolderNames(path.join(root, STORE))
   if (kept === null || store === null) return []
   const keptEmpty = kept !== undefined && kept.length === 0
-  const storeBare = store !== undefined && (store.length === 0 || (store.length === 1 && store[0] === STORE_LOCK && plainFile(path.join(root, STORE, STORE_LOCK))))
+  // The lock and the tray's told mark (2.1.3-beta.38), each a plain file, are all a bare store may hold.
+  const storeBare = store !== undefined && store.every((name) => (name === STORE_LOCK || name === STORE_TOLD) && plainFile(path.join(root, STORE, name)))
   if ((kept !== undefined && !keptEmpty) || (store !== undefined && !storeBare)) return []
   return [...(keptEmpty ? [KEPT] : []), ...(storeBare ? [STORE] : [])]
 }
@@ -4286,7 +4330,7 @@ function removeLeftovers(root: string): { removed: string[]; rootGone: boolean }
   const removed: string[] = []
   for (const name of leftoversIn(root)) {
     try {
-      if (name === STORE) fs.rmSync(path.join(root, STORE, STORE_LOCK), { force: true })
+      if (name === STORE) for (const file of [STORE_TOLD, STORE_LOCK]) fs.rmSync(path.join(root, STORE, file), { force: true })
       fs.rmdirSync(path.join(root, name))
       removed.push(name)
     } catch { /* in use, or no longer empty: the next start looks again */ }

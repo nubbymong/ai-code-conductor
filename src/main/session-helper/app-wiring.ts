@@ -256,6 +256,18 @@ export function applySessionHelperSettings(): void {
   }
 }
 
+/**
+ * 2.1.3-beta.38 (RECP3 PR 3, freeze detection): a span the window's renderer
+ * did not answer began (its start, Date.now()) or ended (null), as the beta.34
+ * freeze tracking's watch says it (window-watch.ts setWindowSpanListener,
+ * which index.ts hands this beside the watchdog's noteWindowSpan): the running
+ * mark says so, for the tray (manager.ts noteWindowStall). Nothing when the
+ * helper was never switched on this run.
+ */
+export function noteSessionHelperWindow(sinceMs: number | null): void {
+  getSessionHelper()?.noteWindowStall(sinceMs !== null)
+}
+
 /** The tabs the app saved (ids, names and, planning #518, the account each
  *  runs on), for the Machines page. */
 export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {

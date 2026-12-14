@@ -12,6 +12,13 @@
  * held agent sessions (helper/src/tray.rs MARK, next_start). No tray on macOS
  * or Linux, with both settings off, or with no `tray` given: the manager's
  * other tests give none, and run exactly as before.
+ *
+ * 2.1.3-beta.38 (RECP3 PR 3): the start names `--agents` while agent sessions
+ * go through the helper (the tray's first notice, once per store); the
+ * running mark says `"window":"unresponsive"` while the window's page does
+ * not answer (noteWindowStall), only on a mark this run wrote and never
+ * during a quit; and the lifecycle a held agent session and the tray go
+ * through: a normal quit ends both, an update keeps both, a crash keeps both.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
@@ -34,8 +41,9 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 })
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
-import { SessionHelperManager, setSessionHelper, spawnPlainPty, type ExecResult } from '../../../src/main/session-helper/manager'
-import { heldSessionId } from '../../../src/main/session-helper/protocol'
+import { SessionHelperManager, setSessionHelper, spawnAgentPty, spawnPlainPty, type ExecResult, type HelperHookDeps, type HelperToolDeps } from '../../../src/main/session-helper/manager'
+import { setKeptLaunchBindings } from '../../../src/main/sessions/kept-launches'
+import { heldAgentSessionId, heldSessionId } from '../../../src/main/session-helper/protocol'
 import { FakeHelper } from './session-helper-fake-holder'
 
 const OPEN = 'C:\\Program Files\\AI Code Conductor\\AI Code Conductor.exe'
@@ -254,5 +262,151 @@ describe('a normal quit asks the tray to end', () => {
     await m.start({ atStartup: true, plain: true })
     await m.shutdown()
     expect(logs).toContain('[session-helper] tray: kept')
+  })
+})
+
+// 2.1.3-beta.38 (RECP3 PR 3): the tray's first notice is told once per store
+// by the tray itself (helper/src/tray.rs FIRST_TITLE, TOLD); the app names
+// `--agents` while agent sessions go through the helper, and only then.
+describe('the tray start names --agents while agent sessions go through the helper', () => {
+  it('agents on: the start ends with --agents; plain terminals alone: no --agents', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: false, agents: true })
+    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--open', OPEN, '--agents']])
+    const tray = readFileSync(resolve(__dirname, '../../../helper/src/tray.rs'), 'utf8')
+    expect(tray).toContain('"--end" || name == "--agents"')
+    expect(tray).toContain('pub const TOLD: &str = ".told";')
+  })
+
+  it('a dev run with agents on: --agents with no app to open', async () => {
+    const m = makeManager({ tray: { appPid: APP_PID, open: null } })
+    await m.start({ atStartup: true, plain: true, agents: true })
+    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--agents']])
+  })
+})
+
+describe('the running mark says when the window\'s page does not answer (freeze detection)', () => {
+  const markOf = () => JSON.parse(readFileSync(join(dirname(listing().store), 'app-running.json'), 'utf8')) as Record<string, unknown>
+
+  it('written again with "window":"unresponsive" while the page does not answer, and without it once it does; the reason as the run has it', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    expect(markOf().window).toBeUndefined()
+    m.noteWindowStall(true)
+    expect(markOf()).toMatchObject({ v: 1, pid: process.pid, window: 'unresponsive' })
+    expect(markOf().reason).toBeUndefined()
+    m.noteWindowStall(true)
+    m.noteWindowStall(false)
+    expect(markOf().window).toBeUndefined()
+    // During an update's release the mark keeps saying "update" (the tray
+    // counts neither stall signal then).
+    m.noteWindowStall(true)
+    m.releaseForUpdate(new Set())
+    expect(markOf()).toMatchObject({ reason: 'update', window: 'unresponsive' })
+    // The tray reads that field by the name written here, for this pid alone.
+    const tray = readFileSync(resolve(__dirname, '../../../helper/src/tray.rs'), 'utf8')
+    expect(tray).toContain('v.get("window").and_then(Value::as_str) == Some("unresponsive")')
+    expect(tray).toContain('v.get("pid").and_then(Value::as_u64) == Some(u64::from(app_pid))')
+  })
+
+  it('a quit\'s removal of the mark stands: a page that stops answering after it writes nothing', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    const markPath = join(dirname(listing().store), 'app-running.json')
+    await m.shutdown()
+    expect(existsSync(markPath)).toBe(false)
+    m.noteWindowStall(true)
+    expect(existsSync(markPath)).toBe(false)
+  })
+
+  it('before this run has written its own mark (a start after a crash keeps the last run\'s): nothing is written', () => {
+    const m = makeManager()
+    mkdirSync(root, { recursive: true })
+    const markPath = join(root, 'app-running.json')
+    writeFileSync(markPath, JSON.stringify({ v: 1, pid: 1, at: 1 }))
+    m.noteWindowStall(true)
+    expect(JSON.parse(readFileSync(markPath, 'utf8'))).toEqual({ v: 1, pid: 1, at: 1 })
+  })
+
+  it('none on Linux and macOS: no tray reads it there', async () => {
+    const linux = makeManager({ platform: 'linux', checkEndpointFolder: () => null })
+    await linux.start({ atStartup: true, plain: true })
+    await until(() => linux.serviceState().state === 'ready', 'the helper to be ready')
+    const markPath = join(root, 'app-running.json')
+    const before = existsSync(markPath) ? readFileSync(markPath, 'utf8') : null
+    linux.noteWindowStall(true)
+    expect(existsSync(markPath) ? readFileSync(markPath, 'utf8') : null).toBe(before)
+  })
+})
+
+// The lifecycle the first notice promises ("If ... crashes or updates, your
+// sessions keep running for 30 minutes. Quitting ends them."), on the app's
+// side: a held agent session and the tray through a normal quit, an update
+// and a crash. The tray's own side (it stays while a counted session is
+// held, ends once none is, and ends when asked with none held) is in
+// helper/tests/tray.rs and helper/tests/tray_process.rs.
+describe('the lifecycle of a held agent session and the tray: a quit ends both, an update and a crash keep both', () => {
+  const TAB = 'abcdef0123456789abcdee51'
+  const sid = heldAgentSessionId(TAB, 'claude')
+  const tools: HelperToolDeps = { serve: () => true, serving: () => true, useRelayConfig: () => 'switched' }
+  const hooks: HelperHookDeps = { taking: () => true, useHelperHooks: () => 'switched', event: () => {}, ended: () => {} }
+  const markPath = () => join(dirname(listing().store), 'app-running.json')
+
+  beforeEach(() => {
+    setKeptLaunchBindings({ describe: () => ({ conversation: '019dd000-0005-7000-8000-00000000000e', account: 'profile-e2e-life', hookFolder: null }), remove: () => {} })
+  })
+  afterEach(() => {
+    setKeptLaunchBindings(null)
+  })
+
+  async function heldTab(): Promise<SessionHelperManager> {
+    const m = makeManager({ hooks: { claude: hooks }, tools: { claude: tools } })
+    await m.start({ atStartup: true, plain: false, agents: true })
+    await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
+    setSessionHelper(m)
+    spawnAgentPty({ sessionId: TAB, kind: 'claude' }, SHELL, [], ptyOpts())
+    await until(() => !!helper.holders.get(sid)?.attached, 'the agent session to attach')
+    m.noteSavedTabs([{ id: TAB, label: 'Claude' }])
+    return m
+  }
+
+  it('a normal quit ends the held session, removes the mark, and then asks the tray to end', async () => {
+    const m = await heldTab()
+    const done = m.shutdown()
+    expect(done).not.toBeNull()
+    await done
+    expect(helper.holders.get(sid)!.ended).toBe(true)
+    expect(existsSync(markPath())).toBe(false)
+    const end = trayCalls.find((c) => c.args.includes('--end'))
+    expect(end, 'the quit asked the tray to end').toBeDefined()
+    expect(end!.ended, 'only once the session had ended').toBe(true)
+  })
+
+  it('an update keeps the held session running and asks no tray to end; the mark says "update"', async () => {
+    const m = await heldTab()
+    expect(m.releaseForUpdate(new Set([TAB]))).toBe(1)
+    expect(JSON.parse(readFileSync(markPath(), 'utf8')).reason).toBe('update')
+    // The app exits for the installer: no quit.
+    managers.splice(managers.indexOf(m), 1)
+    setSessionHelper(null)
+    await tick(20)
+    expect(helper.holders.get(sid)!.ended).toBe(false)
+    expect(trayCalls.some((c) => c.args.includes('--end')), 'no end asked of the tray').toBe(false)
+  })
+
+  it('a crash keeps the held session running and the tray up: the mark is left as the run wrote it, and nothing asks either to end', async () => {
+    const m = await heldTab()
+    // The process goes: no quit, no update.
+    managers.splice(managers.indexOf(m), 1)
+    setSessionHelper(null)
+    await tick(20)
+    const mark = JSON.parse(readFileSync(markPath(), 'utf8')) as Record<string, unknown>
+    expect(mark.pid).toBe(process.pid)
+    expect(mark.reason).toBeUndefined()
+    expect(helper.holders.get(sid)!.ended).toBe(false)
+    expect(trayCalls.some((c) => c.args.includes('--end'))).toBe(false)
+    // The holder waits 30 minutes for the app (manager.ts AGENT_AWAY_SECS).
+    const hold = helper.calls.find((c) => c.args[0] === 'hold' && c.args.includes(sid))
+    expect(hold?.args.join(' ')).toContain('--away 1800')
   })
 })
