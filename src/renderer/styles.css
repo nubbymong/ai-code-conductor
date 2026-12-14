@@ -127,7 +127,8 @@
      harness pill's last word, in its level's colour so it reads apart from
      the model. Quiet levels are grey, then teal, then blue; everything above
      high is one hot pink, told apart by form (max in capitals, ultracode and
-     ultra with a spark). None is amber, red, green or the purple of sleep. */
+     ultra with a spark; persistent, the level listed after ultra, by
+     its word). None is amber, red, green or the purple of sleep. */
   --effort-none: #919ba9;
   --effort-minimal: #9ca6b5;
   --effort-low: #a9b4c3;
@@ -137,6 +138,7 @@
   --effort-max: #ff7fc2;
   --effort-ultracode: #ff7fc2;
   --effort-ultra: #ff7fc2;
+  --effort-persistent: #ff7fc2;
 
   /* The sidebar's cards, tabs and pills (planning #567, mockup v7). Needs
      you: the mark's fill, the ink on it, and the amber that comes in from a
@@ -306,6 +308,7 @@
   --effort-max: #8f1a5e;
   --effort-ultracode: #8f1a5e;
   --effort-ultra: #8f1a5e;
+  --effort-persistent: #8f1a5e;
 
   /* The sidebar's cards, tabs and pills: the light values (mockup v7). */
   --need-fill: #96600a;
@@ -794,6 +797,7 @@ input[type="range"] {
 .hp-effort[data-level="max"] { --e: var(--effort-max); }
 .hp-effort[data-level="ultracode"] { --e: var(--effort-ultracode); }
 .hp-effort[data-level="ultra"] { --e: var(--effort-ultra); }
+.hp-effort[data-level="persistent"] { --e: var(--effort-persistent); }
 /* Above high the levels share one colour and differ by form. */
 .hp-effort[data-level="max"] .hp-ew { text-transform: uppercase; font-weight: 800; letter-spacing: .05em; }
 .hp-spark { display: inline-block; width: 8px; height: 8px; margin-right: 3px; vertical-align: -.5px; }

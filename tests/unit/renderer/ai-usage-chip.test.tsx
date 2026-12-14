@@ -112,6 +112,19 @@ describe('AI-usage chip gating', () => {
     expect(chip.getAttribute('title')).toContain("Couldn't reach GitHub")
   })
 
+  // CXF38 (2.1.3-beta.38): every placeholder names the meter GitHub Copilot, in
+  // its text and in its spoken label.
+  it('every placeholder reads GitHub Copilot, shown and spoken', async () => {
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, githubAiUsageEnabled: true } }))
+    for (const status of ['scope-missing', 'no-auth', 'error', 'pending'] as const) {
+      useGitHubStore.setState({ aiUsage: null, aiUsageStatus: status })
+      await render()
+      const chip = container.querySelector('[data-ai-usage-chip]') as HTMLElement
+      expect(chip.textContent!.startsWith('GitHub Copilot'), status).toBe(true)
+      expect(chip.getAttribute('aria-label')!.startsWith('GitHub Copilot usage: '), status).toBe(true)
+    }
+  })
+
   it('pending (loading) is a muted placeholder, not "Fix auth"', async () => {
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, githubAiUsageEnabled: true } }))
     useGitHubStore.setState({ aiUsage: null, aiUsageStatus: 'pending' })
@@ -132,7 +145,7 @@ describe('AI-usage chip content', () => {
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]')
     expect(chip).not.toBeNull()
-    expect(chip!.textContent).toBe('Copilot 8.1k credits')
+    expect(chip!.textContent).toBe('GitHub Copilot 8.1k credits')
   })
 
   it('shows used / cap when the cap is set', async () => {
@@ -142,7 +155,7 @@ describe('AI-usage chip content', () => {
     useGitHubStore.setState({ aiUsage: makeReport() })
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]')
-    expect(chip!.textContent).toBe('Copilot 8.1k/20k')
+    expect(chip!.textContent).toBe('GitHub Copilot 8.1k/20k')
   })
 
   it('renders an inline progress bar when the cap is set (like the other status-line meters)', async () => {
@@ -177,7 +190,7 @@ describe('AI-usage chip content', () => {
     })
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]')
-    expect(chip!.textContent).toBe('Copilot 8.1k/20k')
+    expect(chip!.textContent).toBe('GitHub Copilot 8.1k/20k')
     expect(chip!.textContent).not.toContain('$')
   })
 
@@ -193,7 +206,7 @@ describe('AI-usage chip content', () => {
     })
     await render()
     const chip = container.querySelector('[data-ai-usage-chip]') as HTMLElement
-    expect(chip.textContent).toBe('Copilot 891/20k')
+    expect(chip.textContent).toBe('GitHub Copilot 891/20k')
     // The stale prior-plan overage must NOT leak into the strip.
     expect(chip.textContent).not.toContain('$')
   })

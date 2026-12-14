@@ -3,6 +3,13 @@
 - Status: Accepted (part of the approved beta.38 scope plan: the Codex `-c`
   lane). Built by that lane: the read, the scan and the conformance case.
 - Date: 2026-12-13
+- Corrected: 2026-12-14. The legacy list and the refusal of any other `-c`
+  key begin at rust-v0.175.0, not 0.177.0: `utils/cli/src/legacy_fields.rs`
+  is absent at rust-v0.174.0 (commit 2d42293d) and present at rust-v0.175.0
+  (commit e238de1b), whose `utils/cli/src/config_override.rs` is byte for byte
+  the 0.177.x file. The decision is unchanged; the line it names moved, with
+  the conformance control, Sentinel's words and the record
+  (`tests/fixtures/cli-config-routes.json` legacyFrom).
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
@@ -12,7 +19,7 @@
 The app sets 19 config keys on a Codex launch with `-c key=value`: effort,
 the Windows sandbox, the deny profile, the tool server and its approvals,
 hooks, the Ask bounds, the headless runs' switches and the daemon key. Codex
-deprecated `-c` in 0.177.0. From then on it takes a key only if the key is on
+deprecated `-c` in 0.175.0 (corrected 2026-12-14, above). From then on it takes a key only if the key is on
 its frozen list of legacy fields, and it refuses an unknown key even without
 `--strict-config`.
 
@@ -58,7 +65,7 @@ profile. Every key is on the legacy list at 0.177.4. The record is
 - No launch line changes with this decision; it records why each stays.
 - A Codex release that shrinks the legacy list breaks a launch. Two things
   catch it: the real-CLI conformance case loads every kept key on each leg
-  the dispatch runs, with a control key that must be refused from 0.177.0,
+  the dispatch runs, with a control key that must be refused from 0.175.0,
   and Sentinel's Codex launch surface names the list.
 - Raising the supported floor, or writing an account's `config.toml`, are
   the other readings of the question; each needs its own decision.

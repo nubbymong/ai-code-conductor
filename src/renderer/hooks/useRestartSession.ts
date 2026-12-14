@@ -101,6 +101,10 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
     costUsd: undefined,
     needsAttention: false,
     modelName: undefined,
+    // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
+    // reading were that run's; the Model pill and the card read them.
+    reasoningEffort: undefined,
+    codexFooter: undefined,
     // P3.8 round 4 (L1): the preset the last Codex run launched with was
     // that run's; the new run's spawn reports its own.
     launchedCodexPreset: undefined,

@@ -174,3 +174,22 @@ describe('SessionRow session-type badge (canvas review 2026-08-19)', () => {
     expect(type.compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
+// CXF38 (2.1.3-beta.38): a Codex tab's card names its model by its registry
+// name, and shows a level only from a live reading (Codex's footer, or the
+// level its run reported), never from its config alone (with the strip's
+// pill: commandbar-codex-toolbar.test.ts).
+describe('SessionRow: a Codex tab', () => {
+  const codex = (over: Partial<Session> = {}) => makeSession({ provider: 'codex', model: undefined, ...over } as Partial<Session>)
+  const shown = () => ({
+    model: container.querySelector('[data-testid="harness-model"]')?.textContent ?? null,
+    level: container.querySelector('[data-testid="effort-pill"]')?.textContent ?? null,
+  })
+  it("names the footer's model by its registry name, with the footer's level", () => {
+    act(() => { root.render(createElement(SessionRow, { session: codex({ modelName: 'gpt-6-astra', reasoningEffort: 'low', codexFooter: { model: 'GPT-6.3 Astra', level: 'persistent', planMode: false } }), ...baseProps })) })
+    expect(shown()).toEqual({ model: 'GPT-6.3-Astra', level: 'persistent' })
+  })
+  it('with no footer read, the reported model and level', () => {
+    act(() => { root.render(createElement(SessionRow, { session: codex({ modelName: 'gpt-6-astra', reasoningEffort: 'low' }), ...baseProps })) })
+    expect(shown()).toEqual({ model: 'GPT-6-Astra', level: 'low' })
+  })
+})

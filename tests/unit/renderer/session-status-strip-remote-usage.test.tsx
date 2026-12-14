@@ -28,7 +28,7 @@ const profilesState: any = { profiles: [] }
 const restartState = vi.hoisted(() => ({ restart: vi.fn() }))
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel(sessionState),
+  useSessionStore: Object.assign((sel: any) => sel(sessionState), { getState: () => sessionState }),
 }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const useSettingsStore: any = (sel: any) => sel(settingsState)

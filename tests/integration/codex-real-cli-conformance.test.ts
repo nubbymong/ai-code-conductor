@@ -10,7 +10,8 @@
 // and sets CCC_CODEX_CONFORMANCE_BIN; without it every case is skipped. Never
 // on the owner's workstation. Every run gets a fresh, empty CODEX_HOME of its
 // own: nothing reads or writes a user's ~/.codex, no sign-in, no network
-// request is needed (help, `debug models --bundled`, `features list`). The job
+// request is needed (help, `debug models --bundled`, `features list`; CXF38:
+// `debug models` signed out answers with the list the CLI carries). The job
 // holds no secrets.
 //
 // What it checks, P3.1's no-sign-in checks run against the real CLI:
@@ -100,7 +101,7 @@ import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/provi
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
-  parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
+  parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
@@ -205,7 +206,7 @@ const argvOf = (op: CodexCliOperation): string[] => {
 }
 
 /** The command lines the app runs, with no sign-in needed to read their help. */
-const OPERATIONS: readonly CodexCliOperation[] = ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'review', 'app-server', 'models', 'analysis']
+const OPERATIONS: readonly CodexCliOperation[] = ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'review', 'app-server', 'models', 'account-models', 'analysis']
 
 /** The background runs, whose settings check 6 loads. */
 const BACKGROUND: readonly CodexCliOperation[] = ['review', 'analysis', 'insights']
@@ -313,6 +314,32 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     if (recorded) expect.soft(cat.models.map((m) => m.id), `model list, the recorded list for ${VERSION}${PROVE_RED ? `: ${WRONG}` : ''}`).toEqual(PROVE_RED ? [...recorded, 'gpt-wrong'] : recorded)
   }, CASE_MS)
 
+  // CXF38 (2.1.3-beta.38, ADR-052): the account's own list is read with
+  // `debug models` and no --bundled, in a closed signed-in account's folder.
+  // Here, with no sign-in and a fresh empty home, the CLI answers with the
+  // list it carries and needs no network: the check is that it prints the
+  // JSON the app's strict reader takes (the same reader the bundled read
+  // uses), and whether that is the bundled list is noted.
+  it('the account list read (`codex debug models`, no --bundled) prints what the app\'s reader takes; signed out, the list the CLI carries', async () => {
+    // As the app runs it (auth-operations.ts readModels): the catalogue is
+    // about half a megabyte, so the read keeps up to the reader's own cap,
+    // not the runner's 64 KiB default.
+    const read = (op: CodexCliOperation, ms: number) => {
+      const cmd = cliCommandLine(BIN, argvOf(op), process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+      if ('refused' in cmd) throw new Error(`the app refuses to run ${op}: ${cmd.refused}`)
+      return withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
+    }
+    const live = await read('account-models', CODEX_ACCOUNT_MODELS_TIMEOUT_MS)
+    note(`account list read, signed out: exit ${live.exitCode}, ${live.stdout.length} characters${live.truncated ? ', cut' : ''}`)
+    expect(live.exitCode, `debug models: ${live.stderr.trim().slice(0, 300)}`).toBe(0)
+    expect(live.truncated, 'debug models without --bundled, within the reader\'s cap').toBe(false)
+    const models = parseCodexModelCatalogue(live.stdout)
+    note(`account list read, signed out: ${models ? models.map((m) => m.id).join(', ') : 'not read'}`)
+    expect(models, 'debug models without --bundled, through the app\'s reader').not.toBeNull()
+    const bundled = parseCodexModelCatalogue((await read('models', RUN_MS)).stdout)
+    note(`account list read, signed out, against the bundled read: ${JSON.stringify(models) === JSON.stringify(bundled) ? 'equal' : 'differs'}`)
+  }, CASE_MS)
+
   it('every flag of the command lines the app runs is in the real help of the subcommand it names', async () => {
     const missing: string[] = []
     for (const op of OPERATIONS) {
@@ -409,7 +436,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   }, CASE_MS)
 
   // 2.1.3-beta.38 (the -c lane): every key the app keeps on -c loads on this
-  // CLI. From 0.177.0 Codex takes a -c key only when its frozen list of
+  // CLI. From 0.175.0 Codex takes a -c key only when its frozen list of
   // legacy fields has it (an unknown key fails even without
   // --strict-config); the read in tests/fixtures/cli-config-routes.json
   // found each of the app's keys there, and this is the run that proves it,
@@ -425,7 +452,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // the app's runner takes only plain words, and a hook command is not one.
   // The control (verify the verifier, in this run, not a separate one): a key
   // on no version's legacy list, `-c ccc_not_a_legacy_field=1`, must be
-  // refused from 0.177.0 with the CLI's words for an unknown configuration
+  // refused from 0.175.0 with the CLI's words for an unknown configuration
   // field and taken before it, so a green run of the app's keys means the
   // list was checked. Prove-red: a value of the wrong type, which every
   // version refuses, and the control expecting the other class's behaviour.

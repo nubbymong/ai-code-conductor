@@ -99,8 +99,8 @@ export {
 export type { CodexLoginStatus, CodexLoginVia, CodexSignInIdentity } from './cli-contract'
 export { codexInstallRecipes, codexInstallKind, CODEX_INSTALL_SOURCE_URL, CODEX_README_COMMIT } from './install-recipes'
 export type { CodexInstallKind } from './install-recipes'
-export { createCodexAuthOperations, createCodexOutputRedactor } from './auth-operations'
-export type { CodexAuthDeps, CodexRealmLookup, CodexRealmIdentity, CodexOutputRedactor, CodexUsageRead, CodexUsageReadOptions } from './auth-operations'
+export { createCodexAuthOperations, createCodexOutputRedactor, CODEX_ACCOUNT_MODELS_TIMEOUT_MS } from './auth-operations'
+export type { CodexAuthDeps, CodexRealmLookup, CodexRealmIdentity, CodexOutputRedactor, CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
 // Usage track MP7 (ADR-022): the app-server usage read's client.
 export {
   createAppServerUsageClient, appServerMessages, APP_SERVER_MAX_LINE, APP_SERVER_READ_DEADLINE_MS, APP_SERVER_INITIALIZE_TIMEOUT_MS, APP_SERVER_EXIT_GRACE_MS, APP_SERVER_CLIENT_NAME,
@@ -839,6 +839,8 @@ function withRealms(ops: CodexAuthOperations, usageFs: CodexUsageFsPort, liveUsa
       sessionsDir: (realm) => ops.usageSessionsDir(realm), fs: usageFs, live: liveUsage, marks,
       // MP8: the one helper read, and the executable it would run.
       readUsage: (realm, opts) => ops.readUsage(realm, opts),
+      // CXF38 (ADR-052): the account's own model list, under the same bounds.
+      readModels: (realm, opts) => ops.readModels(realm, opts),
       executable: () => codexExecutableKey(proven()),
     }),
   }

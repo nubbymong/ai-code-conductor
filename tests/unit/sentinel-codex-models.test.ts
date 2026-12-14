@@ -26,7 +26,7 @@ const listOf = (ids: string[], fetchedAt = '2026-09-29'): ExpectedModelSet & { c
   source: 'the model catalogue bundled with the Codex CLI', cliVersions: ['0.153.4'], fetchedAt,
   models: ids.map((id) => ({ id, label: id.toUpperCase() })),
 })
-const CODEX_IDS = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2']
+const CODEX_IDS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2']
 
 describe('Sentinel Codex model coverage (row 39)', () => {
   it('is silent when the shipped registry covers the shipped Codex list', () => {
@@ -119,8 +119,25 @@ describe('Sentinel Codex model coverage against the installed CLI (row 39, P3.9)
   it('a live list with no model the picker can offer leaves the registry as the picker, and what it offers that the list does not name is said, for that version', () => {
     const f = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, live('0.155.1', ['-bad']))
     expect(f.map((x) => x.id)).toEqual(CODEX_IDS.map((id) => `models:codex-retired:${id}`))
-    expect(f[0].title).toBe('GPT-6.2-Sol is still selectable but Codex 0.155.1 no longer lists it')
-    expect(f[0].evidence).toContain('the model list read from the installed Codex 0.155.1 itself')
+    expect(f[0].title).toBe('GPT-6.3-Astra is still selectable but Codex 0.155.1 no longer lists it')
+    // CXF38: the evidence names its source as it is: the list the installed
+    // Codex carries in its own binary (codex debug models --bundled), not a
+    // list read from the account.
+    expect(f[0].evidence).toContain('the model list bundled in the installed Codex 0.155.1 (its own catalogue, read with debug models --bundled)')
+    expect(f[0].evidence).not.toContain('read from the installed')
+  })
+
+  // CXF38 (2.1.3-beta.38, ADR-052): when a signed-in account's own list was
+  // laid over the bundled one, the evidence says so, with the day it was read.
+  it('a live list an account\'s own read added to is named as such, with its day, over the bundled list', () => {
+    const at = Date.parse('2026-12-14T08:00:00Z')
+    const f = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, { ...live('0.177.4', ['-bad']), accountReadAt: at })
+    expect(f.length).toBeGreaterThan(0)
+    expect(f[0].evidence).toContain('the model list of a signed-in Codex account (read 2026-12-14, with debug models), over the model list bundled in the installed Codex 0.177.4 (its own catalogue, read with debug models --bundled)')
+    for (const none of [null, undefined]) {
+      const g = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, { ...live('0.177.4', ['-bad']), accountReadAt: none })
+      expect(g[0].evidence).not.toContain('signed-in')
+    }
   })
 
   it('a live read has just answered first-hand: a stale shipped list is not said', () => {

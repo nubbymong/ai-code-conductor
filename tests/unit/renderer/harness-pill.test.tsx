@@ -82,4 +82,24 @@ describe('the one harness pill', () => {
     expect(html.indexOf('hp-logo')).toBeLessThan(html.indexOf('hp-model'))
     expect(html.indexOf('hp-model')).toBeLessThan(html.indexOf('hp-effort'))
   })
+
+  // CXF38 fix round 1: each level the card colours "each its own" has its own
+  // rule and its own token in both themes; a level with no rule fell back to
+  // the low level's grey ("persistent", the newest level, did).
+  it('every level the card colours has its own colour in both themes, persistent included', () => {
+    const theme = (sel: string): string => {
+      const at = CSS.indexOf(`\n${sel} {\n`)
+      if (at < 0) throw new Error(`no block "${sel}"`)
+      return CSS.slice(at, CSS.indexOf('\n}', at))
+    }
+    const dark = theme(':root')
+    const light = theme('[data-theme="light"]')
+    for (const level of ['none', 'minimal', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultra', 'persistent']) {
+      const html = renderToStaticMarkup(<CardHarnessPill harness="claude" model="Opus 5.5" effort={level} />)
+      expect(html, level).toContain(`data-level="${level}"`)
+      expect(rule(`.hp-effort[data-level="${level}"]`).trim(), level).toBe(`--e: var(--effort-${level});`)
+      expect(dark, `${level}: dark`).toMatch(new RegExp(`\\n  --effort-${level}: #[0-9a-f]{6};`))
+      expect(light, `${level}: light`).toMatch(new RegExp(`\\n  --effort-${level}: #[0-9a-f]{6};`))
+    }
+  })
 })

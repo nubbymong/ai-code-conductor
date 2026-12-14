@@ -625,7 +625,8 @@ export function harnessFit(i: HarnessFitInput): { fit: HarnessFit; room: number 
 }
 
 /** The effort levels the pill colours, each its own. */
-const EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultra'])
+// CXF38 (2.1.3-beta.38): and "persistent", a level Codex 0.177.4 draws.
+const EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultra', 'persistent'])
 
 /**
  * The card's bottom-right pill: the harness's logo, the model, the effort.

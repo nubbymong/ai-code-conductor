@@ -190,6 +190,22 @@ export interface CodexLiveModelList {
   /** The version that printed the list. */
   version: string
   models: ReadonlyArray<{ id: string; label: string }>
+  /** CXF38 (2.1.3-beta.38, ADR-052): when the list is the bundled one
+   *  overlaid with a signed-in account's own list, the time of the newest
+   *  account read that added or changed a model; absent or null, the bundled
+   *  list alone. */
+  accountReadAt?: number | null
+}
+
+/** CXF38: where a live list came from, as a finding names it: the account's
+ *  own list (and when it was read) over the installed CLI's bundled one, or
+ *  the bundled one alone. */
+function liveListSource(live: CodexLiveModelList, long: boolean): string {
+  const at = typeof live.accountReadAt === 'number' && Number.isFinite(live.accountReadAt) ? new Date(live.accountReadAt).toISOString().slice(0, 10) : null
+  const bundled = long
+    ? `the model list bundled in the installed Codex ${live.version} (its own catalogue, read with debug models --bundled)`
+    : `the list bundled in the installed Codex ${live.version}`
+  return at ? `the model list of a signed-in Codex account (read ${at}, with debug models), over ${bundled}` : bundled
 }
 
 /** A live list the check may use: a version and at least one model. */
@@ -219,7 +235,7 @@ export function codexModelCoverageFindings(
   // An empty live list is no list: the snapshot answers instead (fail closed).
   const liveList = usableCodexLiveList(live)
   const reference: ExpectedModelSet | null | undefined = liveList
-    ? { source: `the installed Codex ${liveList.version}`, models: liveList.models.map((m) => ({ id: m.id, label: m.label })) }
+    ? { source: liveListSource(liveList, false), models: liveList.models.map((m) => ({ id: m.id, label: m.label })) }
     : expected
   const result = evaluateCodexModelCoverage(pickerRegistry(registry, liveList), reference)
   const duplicated = new Set(result.duplicates ?? [])
@@ -242,7 +258,7 @@ export function codexModelCoverageFindings(
   }
   const versions = Array.isArray(expected?.cliVersions) && expected!.cliVersions.length ? `Codex ${versionList(expected!.cliVersions)}, ` : ''
   const shipped = liveList
-    ? `the model list read from the installed Codex ${liveList.version} itself`
+    ? liveListSource(liveList, true)
     : `the Codex model list shipped with this build (${versions}${expected?.fetchedAt ?? 'undated'})`
   // P3.8 round 2 (GS): an id the registry lists more than once covers
   // nothing (the pickers would disagree about it); said as such.

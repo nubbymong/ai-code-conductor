@@ -132,6 +132,18 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(stored!.launchedCodexPreset).toBeUndefined()
   })
 
+  // CXF38 (2.1.3-beta.38): the last run's footer reading and reported level
+  // were that run's; the Model pill and the card read them.
+  it("restart() drops the last run's Codex footer reading and reported level", () => {
+    const session = makeSession({ sessionType: 'local', shellOnly: false, provider: 'codex', reasoningEffort: 'xhigh', codexFooter: { model: 'GPT-6.3-Astra', level: 'xhigh', planMode: true } } as Partial<Session>)
+    useSessionStore.getState().addSession(session)
+    renderHarness(session)
+    act(() => { capturedActions!.restart() })
+    const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
+    expect(stored!.codexFooter).toBeUndefined()
+    expect(stored!.reasoningEffort).toBeUndefined()
+  })
+
   it('restart() calls markSessionForResumePicker and re-adds session with status idle', () => {
     const session = makeSession({ sessionType: 'local', shellOnly: false })
     useSessionStore.getState().addSession(session)

@@ -26,9 +26,9 @@
  *  - `/model <slug>` and `/model <slug> <effort>` are sent as a message, and
  *    there is no `/effort`: only a bare `/model` opens the picker.
  */
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useRegistryStore } from '../stores/registryStore'
-import { buildModelPickerRows } from '../../shared/model-registry'
+import { codexModelNames, type CodexModelSources } from '../../shared/model-registry'
 import { currentSpawnToken } from '../ptyTracker'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
@@ -48,14 +48,29 @@ export const CODEX_PLAN_MODE_WAIT_MS = 120_000
 // with the Watchdog's Codex send gate in main; re-exported here unchanged.
 import {
   readCodexScreen, codexComposerState, codexComposerText, codexCommandTyped, codexTextTyped, codexPlanModeOnScreen,
-  codexTitleBusy, type CodexScreenKind,
+  codexTitleBusy, codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading, type CodexScreenKind,
 } from '../../shared/codex-screen'
 export { readCodexScreen, codexComposerState, codexComposerText, codexCommandTyped, codexTextTyped, codexPlanModeOnScreen }
-export type { CodexComposerState, CodexScreenKind } from '../../shared/codex-screen'
+export type { CodexComposerState, CodexFooterModels, CodexFooterReading, CodexScreenKind } from '../../shared/codex-screen'
 
-/** The session's Plan mode reading, from its live screen and its models. */
-export function codexPlanModeShown(sessionId: string, deps: CodexComposerDeps = defaultCodexComposerDeps): boolean | null {
-  return codexPlanModeOnScreen(deps.readScreen(sessionId), deps.footerModels?.(sessionId) ?? null)
+/** CXF38: what a Codex session knows of its model, for codexModelShown (the
+ *  strip's Model pill and the sidebar card): the footer reading on its record,
+ *  its run's report and its config's. */
+export function codexModelSources(s: Pick<Session, 'codexFooter' | 'modelName' | 'reasoningEffort' | 'codexOptions'> | null | undefined): CodexModelSources {
+  return {
+    footer: s?.codexFooter ?? null,
+    reported: s?.modelName ?? null,
+    reportedLevel: s?.reasoningEffort ?? null,
+    configured: s?.codexOptions?.model ?? null,
+    configuredLevel: s?.codexOptions?.reasoningEffort ?? null,
+  }
+}
+
+/** CXF38: the session's footer reading (its model, its level, its Plan mode),
+ *  from its live screen by the same footer rule as the typing gate: the
+ *  strip's one footer read, its Plan mode reading included. */
+export function codexFooterShown(sessionId: string, deps: CodexComposerDeps = defaultCodexComposerDeps): CodexFooterReading | null {
+  return codexFooterReading(deps.readScreen(sessionId), deps.footerModels?.(sessionId) ?? null)
 }
 
 export const NOT_AT_PROMPT = 'Codex is not at its prompt, so nothing was sent.'
@@ -81,7 +96,7 @@ export interface CodexComposerDeps {
   clearTimeout: (handle: unknown) => void
   /** The models the session's footer may name (round 2, FT); none given: any
    *  model id, still followed by one of Codex's levels. */
-  footerModels?: (sessionId: string) => readonly string[] | null
+  footerModels?: (sessionId: string) => CodexFooterModels | null
   /** Sessions with a command typed and its Enter pending (round 2, DP); the
    *  app's one set when not given. */
   pending?: Set<string>
@@ -129,17 +144,24 @@ function liveRun(sessionId: string): CodexRun | null {
 }
 
 /** The models the session's footer may name: the one Codex reported, the
- *  one it was started on, and the registry's Codex list (a Default launch
- *  shows Codex's own choice, a /model pick a listed one). The footer is
- *  matched against them in either case (Codex 0.157.1 shows gpt-5.5 as
- *  "GPT-5.5": shared/codex-screen.ts, footerRe). */
-function sessionFooterModels(sessionId: string): readonly string[] | null {
+ *  one it was started on, and every name of the registry's Codex models (each
+ *  row's id and display name: codexModelNames). The footer is matched against
+ *  them in either case, a hyphen or a space alike (Codex 0.157.1 shows gpt-5.5
+ *  as "GPT-5.5": shared/codex-screen.ts, footerRe). CXF38: a run on this
+ *  computer also takes a name on no list, in the any-model shape, the rule
+ *  main's own door types into the same terminal by (session-screen.ts,
+ *  footerModelsOf), so a model Codex added after this app's list ("GPT-6.3-
+ *  Astra") is typed into. A tab on another machine (whose screen this window
+ *  only reads, for Plan mode: main types there) takes it only until Codex
+ *  there has reported a model, as main's stricter check does (remote-helper
+ *  tabModels). */
+function sessionFooterModels(sessionId: string): CodexFooterModels {
   const s = useSessionStore.getState().sessions.find((x) => x.id === sessionId)
-  const own = [s?.modelName, s?.codexOptions?.model].filter((m): m is string => typeof m === 'string' && m.length > 0)
+  const own = [s?.modelName, s?.codexOptions?.model]
   let listed: string[] = []
-  try { listed = buildModelPickerRows(useRegistryStore.getState().registry, 'codex').map((r) => r.value) } catch { /* no registry: the session's own */ }
-  const all = [...new Set([...own, ...listed])]
-  return all.length > 0 ? all : null
+  try { listed = codexModelNames(useRegistryStore.getState().registry) } catch { /* no registry: the session's own */ }
+  const reported = typeof s?.modelName === 'string' && s.modelName.length > 0
+  return codexFooterModels([...own, ...listed], { unlisted: !codexOnAnotherMachine(s) || !reported })
 }
 
 /** The sessions with a command's Enter pending, app-wide (the strip, the pill
@@ -169,7 +191,7 @@ const sameRun = (a: CodexRun | null, b: CodexRun | null): boolean =>
  *  for a moment as it starts (1 to 27 ms in the corpus), so the title alone
  *  never marks a run past its start-up, and the Plan mode wait waits through
  *  it as through Codex's start-up row. */
-function readRun(sessionId: string, deps: CodexComposerDeps, models: readonly string[] | null, startup: boolean): { screen: CodexScreenKind; text: string; lines: ScreenLine[] | null; title: string | null; turn: boolean } {
+function readRun(sessionId: string, deps: CodexComposerDeps, models: CodexFooterModels | null, startup: boolean): { screen: CodexScreenKind; text: string; lines: ScreenLine[] | null; title: string | null; turn: boolean } {
   const lines = deps.readScreen(sessionId)
   let title: string | null = null
   try { title = deps.readTitle?.(sessionId) ?? null } catch { title = null }
@@ -261,7 +283,7 @@ export function typeIntoCodexComposer(
   /** Round 4 (E1): the erase, after reading the screen again one poll later:
    *  only when the composer still holds exactly the command, in the same
    *  run, with no prompt up. */
-  const eraseAfterSecondRead = (reason: CodexWithheld, models: readonly string[] | null): void => {
+  const eraseAfterSecondRead = (reason: CodexWithheld, models: CodexFooterModels | null): void => {
     handle = deps.setTimeout(() => {
       handle = null
       let how: CodexSettled = { reason: 'run-changed', erased: false }

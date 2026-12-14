@@ -100,7 +100,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
 }))
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, isClaudeCodeTab: () => false }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 // Stub child components that would need full Electron context
@@ -131,6 +131,7 @@ const { default: CommandBar } = await import('../../../src/renderer/components/C
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
+const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 
 // --- Session factories ---
 
@@ -170,7 +171,7 @@ beforeEach(() => {
   root = createRoot(container)
   mockUpdate.mockClear()
   COMMANDS = [{ id: 'g1', label: 'Review', prompt: 'review the diff', scope: 'global', kind: 'prompt', target: 'claude' }]
-  settingsState.settings = { statusLine: { font: 'sans', fontSize: 11, showModel: true }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
+  settingsState.settings = { statusLine: { font: 'sans', fontSize: 11, showModel: true, showEffort: true }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
 })
 
 afterEach(() => {
@@ -292,8 +293,11 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
   it("Codex sessions: the model is shown once, in the strip's Model pill, not in the telemetry too", () => {
     mockSessions = [{ ...mkCodex(), createdAt: 1000, modelName: 'gpt-6-astra', reasoningEffort: 'low' }]
     strip()
-    expect(container.querySelector('[data-testid="codex-model-pill"]')!.textContent).toBe('gpt-6-astra low')
-    expect(container.textContent!.split('gpt-6-astra')).toHaveLength(2)
+    // CXF38: by its registry name, the level after it as on Claude's pill.
+    const pill = container.querySelector('[data-testid="codex-model-pill"]')!
+    expect(pill.firstChild!.textContent).toBe('GPT-6-Astra')
+    expect(pill.querySelector('span')!.textContent).toBe('low')
+    expect(container.textContent!.split('GPT-6-Astra')).toHaveLength(2)
   })
 
   it('Claude sessions: the strip draws no Codex pill, and the bar no Mode button (moved to BottomBar in P4b)', () => {
@@ -320,7 +324,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     mockActiveSessionId = 's-1'
     strip()
     const sel = modelSelect()!
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
+    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
     expect(sel.value).toBe('gpt-5.5')
     expect(Array.from(sel.options).map((o) => o.value)).not.toContain('gpt-5.3-codex')
   })
@@ -403,7 +407,7 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
     ;(globalThis as any).window.electronAPI = { pty: { write } }
     mockSessions = [liveCodex()]
     show()
-    expect(pill()!.textContent).toContain('gpt-6-astra')
+    expect(pill()!.textContent).toContain('GPT-6-Astra')
     expect(container.querySelectorAll('select option[value="gpt-5.2"]')).toHaveLength(0)
     act(() => { pill()!.click() })
     expect(write.mock.calls.map((c) => c[1])).toEqual(['/model'])
@@ -518,6 +522,87 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
     mockSessions = [{ ...mkStopped(), createdAt: 1000, sessionGeneration: 1 }]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
+  })
+
+  // CXF38 (2.1.3-beta.38): the pill names the model and the level Codex's own
+  // footer shows, read once a second, with the Claude pill's parts; with no
+  // footer to go by, the reported model by its registry name and the reported
+  // level; then the config's; then Default. The status line's showEffort
+  // hides the level, as on Claude's. The reading goes to the tab's record
+  // once, while it does not change.
+  it("names the model and level Codex's footer shows, with the Claude pill's parts, and writes the reading once", async () => {
+    vi.useFakeTimers()
+    const S = await import('./codex-composer-screens')
+    screen = S.READY.map((l) => (l.text.includes('gpt-6-astra low') ? { text: l.text.replace('gpt-6-astra low', 'GPT-6.3-Astra xhigh'), typed: l.text.replace('gpt-6-astra low', 'GPT-6.3-Astra xhigh') } : l))
+    off = registerScreenReader('s-1', () => screen as never)
+    markSpawned('s-1')
+    // The store's own updateSession: the reading lands on the record.
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
+    mockSessions = [liveCodex()]
+    show()
+    expect(pill()!.firstChild!.textContent).toBe('GPT-6.3-Astra')
+    const level = pill()!.querySelector('span') as HTMLElement
+    expect(level.textContent).toBe('xhigh')
+    expect(level.className).toBe('ml-1 font-normal')
+    expect(level.style.color).toBe('var(--text-muted)')
+    act(() => { vi.advanceTimersByTime(3000) })
+    expect(mockUpdate.mock.calls.filter((c) => 'codexFooter' in c[1])).toEqual([['s-1', { codexFooter: { model: 'GPT-6.3-Astra', level: 'xhigh', planMode: false } }]])
+    settingsState.settings.statusLine.showEffort = false
+    show()
+    expect(pill()!.textContent).toBe('GPT-6.3-Astra')
+    expect(pill()!.querySelector('span')).toBeNull()
+    mockUpdate.mockReset()
+  })
+
+  it("with no footer to go by: the reported model by its registry name and its level, then the config's, then Default", async () => {
+    vi.useFakeTimers()
+    const S = await import('./codex-composer-screens')
+    screen = S.TRUST
+    off = registerScreenReader('s-1', () => screen as never)
+    markSpawned('s-1')
+    mockSessions = [liveCodex({ modelName: 'gpt-6.2-sol', reasoningEffort: 'max' })]
+    show()
+    expect(pill()!.firstChild!.textContent).toBe('GPT-6.2-Sol')
+    expect(pill()!.querySelector('span')!.textContent).toBe('max')
+    mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: undefined, codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'standard' } })]
+    show()
+    expect(pill()!.firstChild!.textContent).toBe('GPT-5.5')
+    expect(pill()!.querySelector('span')!.textContent).toBe('high')
+    mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: undefined, codexOptions: { permissionsPreset: 'standard' } })]
+    show()
+    expect(pill()!.textContent).toBe('Default')
+    // As Claude's pill (hasModelLabel): no model named, no level after
+    // "Default", even with the config's level or a reported one.
+    mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: undefined, codexOptions: { reasoningEffort: 'high', permissionsPreset: 'standard' } })]
+    show()
+    expect(pill()!.textContent).toBe('Default')
+    expect(pill()!.querySelector('span')).toBeNull()
+    mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: 'max', codexOptions: { permissionsPreset: 'standard' } })]
+    show()
+    expect(pill()!.textContent).toBe('Default')
+  })
+
+  // CXF38: the card reads the pill's rule, but shows a level only from a live
+  // reading: with only the config's model and level, the pill shows both and
+  // the card the model alone.
+  it("the card names the config's model as the pill does, and never shows the config's level alone", async () => {
+    const S = await import('./codex-composer-screens')
+    screen = S.TRUST
+    off = registerScreenReader('s-1', () => screen as never)
+    markSpawned('s-1')
+    const tab = liveCodex({ modelName: undefined, reasoningEffort: undefined, codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'standard' } })
+    mockSessions = [tab]
+    show()
+    expect([pill()!.firstChild!.textContent, pill()!.querySelector('span')!.textContent]).toEqual(['GPT-5.5', 'high'])
+    const card = document.createElement('div')
+    document.body.appendChild(card)
+    const cardRoot = createRoot(card)
+    const noop = () => {}
+    act(() => { cardRoot.render(React.createElement(SessionRow, { session: tab, isActive: false, needsAttention: false, isRenaming: false, renameValue: '', renameRef: { current: null }, onRenameChange: noop, onRenameFinish: noop, onRenameCancel: noop, onClick: noop, onContextMenu: noop } as never)) })
+    expect(card.querySelector('[data-testid="harness-model"]')!.textContent).toBe('GPT-5.5')
+    expect(card.querySelector('[data-testid="effort-pill"]')).toBeNull()
+    act(() => { cardRoot.unmount() })
+    card.remove()
   })
 
   // P3.8 round 2 (PM1): the pill says what is true. A live Plan mode session

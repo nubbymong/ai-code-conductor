@@ -18,6 +18,8 @@ import { machineLabel, sessionMachine } from '../../utils/hostAccounts'
 import { useTabLinkStore } from '../../stores/tabLinkStore'
 import { useRegistryStore } from '../../stores/registryStore'
 import { shortModelName } from '../../lib/claude-cli-options'
+import { codexModelShown } from '../../../shared/model-registry'
+import { codexModelSources } from '../../lib/codexComposer'
 
 interface SessionRowProps {
   session: Session
@@ -130,7 +132,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // window expires without any other store change.
   const provider = session.provider ?? 'claude'
   const isClaude = provider === 'claude'
-  const isAgentSession = !session.shellOnly && (isClaude || provider === 'codex')
+  const isCodex = provider === 'codex'
+  const isAgentSession = !session.shellOnly && (isClaude || isCodex)
   const silentSince = useSleepStore((s) => s.silentSince[session.id])
   const dismissedAt = useSleepStore((s) => s.attentionDismissedAt[session.id])
   useSleepStore((s) => s.graceTick)
@@ -221,8 +224,15 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const registry = useRegistryStore((s) => s.registry)
   const reading = session.modelName ?? session.model ?? undefined
   const named = reading && isClaude && !session.shellOnly ? shortModelName(reading, registry) : reading
-  const model = named && named !== 'default' ? named : undefined
-  const effort = session.effortLive && session.effortLevel ? session.effortLevel : undefined
+  // CXF38 (2.1.3-beta.38): a Codex session's model is named by its registry name
+  // (codexModelShown, the rule the strip's Model pill reads: the footer's, the
+  // reported, the config's), and its level shows only from a live reading
+  // (the footer's or the reported one), never from its config alone.
+  const codexCard = isCodex && !session.shellOnly
+    ? codexModelShown(registry, codexModelSources(session), { configuredLevel: false })
+    : null
+  const model = codexCard ? (codexCard.name ?? undefined) : (named && named !== 'default' ? named : undefined)
+  const effort = codexCard ? (codexCard.level ?? undefined) : (session.effortLive && session.effortLevel ? session.effortLevel : undefined)
   const fast = session.fastMode === true
   const rowRef = useRef<HTMLSpanElement>(null)
   const pillRef = useRef<HTMLSpanElement>(null)

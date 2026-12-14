@@ -58,7 +58,7 @@ import { resolve } from 'node:path'
 import {
   codexImagePlaceholderShown, codexScreenPastPlaceholder,
 } from '../../../src/shared/codex-image-screen'
-import { readCodexScreen, codexTextTyped, codexComposerDraft, codexScreenLessCountAlone, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readCodexScreen, codexTextTyped, codexComposerDraft, codexScreenLessCountAlone, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const FIX = resolve(__dirname, '..', '..', '..', 'helper', 'fixtures', 'screens')
 const lastScreen = (name: string): ScreenLine[] => {
@@ -133,13 +133,13 @@ describe('codexScreenPastPlaceholder', () => {
   })
 
   it('the session\'s models go third, as the caller passes them: the placeholder is still cut, and an emptied composer is still no reading (nothing is taken back, so there is no clear to read)', () => {
-    const models = ['p19-probe']
+    const models = codexFooterModels(['p19-probe'], { unlisted: false })
     expect(readCodexScreen(codexScreenPastPlaceholder(PLACEHOLDER, '[Image #1]', models), models)).toEqual({ screen: 'ready', text: '' })
     expect(codexScreenPastPlaceholder(READY, '[Image #1]', models)).toBeNull()
   })
 
   it('the picture gone, the composer row the glyph alone and the whole sentence on the row under it (not recorded): no reading with the session\'s models, so the sentence is never confirmed', () => {
-    const models = ['p19-probe']
+    const models = codexFooterModels(['p19-probe'], { unlisted: false })
     const i = READY.findIndex((l) => l.text.startsWith(P))
     const under = withComposer(`${P} `).map((l, k) => (k === i + 1 ? row(`  ${SENTENCE}`) : l))
     // The screen as it is would confirm it: the reader joins the empty composer row and the row under it.
@@ -273,7 +273,7 @@ describe('on the screens C6\'s reading recorded from Codex 0.157.1', () => {
   it('after Ctrl+U (recorded for the deleted path rule): ready and empty as Codex shows it, and past the placeholder no reading, with the session\'s models or without', () => {
     expect(readCodexScreen(REC_CLEARED, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
     expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]')).toBeNull()
-    expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', ['gpt-5.5'])).toBeNull()
+    expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', codexFooterModels(['gpt-5.5'], { unlisted: false }))).toBeNull()
   })
 })
 

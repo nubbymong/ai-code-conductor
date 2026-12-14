@@ -21,7 +21,7 @@
 // through the runner's openStdin and onChunk seams. No process starts.
 import { describe, it, expect, vi } from 'vitest'
 import { harness, addCodexAccount, managedHome, EXT_HOME } from '../../wp1/accounts-harness'
-import type { Harness, CliRun } from '../../wp1/accounts-harness'
+import type { Harness, CliRun, CliScript } from '../../wp1/accounts-harness'
 import { createCodexLiveUsage, createCodexUsageOperations, codexExecutableKey, CODEX_DEFAULT_LIMIT_ID } from '../../../src/main/providers/codex'
 import type { CodexUsageFsPort, CodexRunResult, CodexUsageRead, CodexUsageReadOptions } from '../../../src/main/providers/codex'
 import { USAGE_READ_TRANSIENT_LIMIT } from '../../../src/main/providers/core'
@@ -293,7 +293,7 @@ function rolloutFs() {
   }
 }
 
-async function setup(o: { gapMs?: number; settleMaxMs?: number; now?: () => number; retryFloorMs?: number } = {}) {
+async function setup(o: { gapMs?: number; settleMaxMs?: number; now?: () => number; retryFloorMs?: number; script?: CliScript } = {}) {
   let helper = appServer()
   let pref: ProviderPreference = 'on'
   const fs = rolloutFs()
@@ -302,7 +302,7 @@ async function setup(o: { gapMs?: number; settleMaxMs?: number; now?: () => numb
     usageFs: fs.port,
     liveUsage: live,
     preference: { codex: () => pref },
-    script: { [HELPER_ARGS]: (r) => helper.fn(r) },
+    script: { ...o.script, [HELPER_ARGS]: (r) => helper.fn(r) },
     // The Retry floor (MP8 round 2) is off unless a case asks for it.
     usageReads: { gapMs: o.gapMs ?? 0, retryFloorMs: o.retryFloorMs ?? 0, ...(o.settleMaxMs !== undefined ? { settleMaxMs: o.settleMaxMs } : {}), ...(o.now ? { now: o.now } : {}) },
   })
@@ -1267,5 +1267,145 @@ describe('#509: the background check reads idle Codex accounts; the page does no
     const r = await t.h.service.backgroundUsageRead(a, 0)
     expect(['transient', 'failed']).toContain(r)
     expect(await t.h.service.readAccountUsage({ accountId: a })).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
+  })
+})
+
+// CXF38 (2.1.3-beta.38, ADR-052): an account's own model list (`debug models`
+// without --bundled) is read with a closed account's usage read, by its rule,
+// lease, turn and last word, at most once per account in six hours, and on
+// Sentinel's Re-run and Check again; only when someone keeps the lists.
+describe('the account\'s own model list (ADR-052)', () => {
+  const HOUR = 3_600_000
+  const LIST_ARGS = 'debug models'
+  const LIST = JSON.stringify({ models: [{ slug: 'gpt-test-live', display_name: 'GPT Test Live', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }] }] })
+  /** A scripted `debug models`: each run recorded with whether the account
+   *  held an operation lease (the usage read's) when it ran. */
+  function lists(h: () => Harness, out: () => Partial<CodexRunResult> = () => ({ exitCode: 0, stdout: LIST })) {
+    const seen: Array<{ home: string; leased: number }> = []
+    const script: CliScript = {
+      [LIST_ARGS]: (r) => {
+        const a = h().doc().accounts.find((x) => managedHome(x.authRealmId) === r.home)
+        seen.push({ home: r.home, leased: a ? h().leases.countKind(a.id, 'operation') : -1 })
+        return out()
+      },
+    }
+    return { seen, script }
+  }
+  async function listSetup(o: { now?: () => number; out?: () => Partial<CodexRunResult>; keep?: boolean } = {}) {
+    let t: T | null = null
+    const l = lists(() => t!.h, o.out)
+    t = await setup({ script: l.script, ...(o.now ? { now: o.now } : {}) })
+    const kept: unknown[] = []
+    if (o.keep !== false) t.h.service.onAccountModelList('codex', (list) => { kept.push(list) })
+    return { t, seen: l.seen, kept }
+  }
+  const listRuns = (h: Harness) => h.runs.filter((r) => r.args === LIST_ARGS)
+
+  it('a closed account\'s usage read is followed by one list read in its own folder, under the read\'s own lease; the list is handed on with nothing of the account', async () => {
+    const { t, seen, kept } = await listSetup()
+    const a = await addCodexAccount(t.h, 'A')
+    expect((await t.h.service.readAccountUsage({ accountId: a }, READ)).ok).toBe(true)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(helperRuns(t.h)).toHaveLength(1)
+    expect(seen).toEqual([{ home: managedHome(realmOf(t.h, a)), leased: 1 }])
+    // The usage read's own allowlisted environment, key for key (the
+    // auth operations' cases pin that no ambient authority is in it).
+    expect(Object.keys(listRuns(t.h)[0].env).sort()).toEqual(Object.keys(helperRuns(t.h)[0].env).sort())
+    expect(kept).toEqual([{ ok: true, version: '0.155.1', models: [{ id: 'gpt-test-live', label: 'GPT Test Live', efforts: ['low', 'high'] }] }])
+    const text = JSON.stringify(kept)
+    expect(text).not.toContain(a)
+    expect(text).not.toContain(realmOf(t.h, a))
+  })
+
+  it('at most once per account in six hours; past them, again', async () => {
+    let now = 9_000_000
+    const { t, seen } = await listSetup({ now: () => now })
+    const a = await addCodexAccount(t.h, 'A')
+    await t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    now += 5 * HOUR
+    await t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(helperRuns(t.h)).toHaveLength(2)
+    expect(seen).toHaveLength(1)
+    now += 2 * HOUR
+    await t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(seen).toHaveLength(2)
+  })
+
+  it('no one keeping the lists, no list read', async () => {
+    const { t, seen } = await listSetup({ keep: false })
+    const a = await addCodexAccount(t.h, 'A')
+    await t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(helperRuns(t.h)).toHaveLength(1)
+    expect(seen).toEqual([])
+  })
+
+  // M10: an account opened while its usage read ran is never read for its list.
+  it('an account opened while its usage read ran gets no list read: the last word is asked again; a list read refused so spends none of the six hours', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const { t, seen, kept } = await listSetup()
+    t.use(appServer({ exitGate: gate }))
+    const a = await addCodexAccount(t.h, 'A')
+    const read = t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => helperRuns(t.h).length === 1, 'the usage helper')
+    const session = t.h.leases.add(a, 'codex', { kind: 'session', ownerId: 'sess-1' })
+    expect(session.ok).toBe(true)
+    release()
+    await read
+    await until(() => t.h.leases.countKind(a, 'operation') === 0, 'the read lease to go')
+    expect(seen).toEqual([])
+    expect(kept).toEqual([])
+    if (session.ok) session.lease.release()
+    // Closed again, within the six hours: its next usage read reads the list.
+    t.use(appServer())
+    await t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(seen).toHaveLength(1)
+    expect(kept).toHaveLength(1)
+  })
+
+  it('a failed or unreadable list read hands nothing on', async () => {
+    let out: Partial<CodexRunResult> = { exitCode: 1 }
+    const { t, seen, kept } = await listSetup({ out: () => out })
+    const a = await addCodexAccount(t.h, 'A')
+    await t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    out = { exitCode: 0, stdout: '{"models":"junk"}' }
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(true)
+    expect(seen).toHaveLength(2)
+    expect(kept).toEqual([])
+  })
+
+  it('Sentinel\'s Re-run and Check again: an idle account\'s list now, whatever the six hours, with no usage read; never an account in use', async () => {
+    const { t, seen, kept } = await listSetup()
+    const a = await addCodexAccount(t.h, 'A')
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(true)
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(true)
+    expect(seen).toHaveLength(2)
+    expect(helperRuns(t.h)).toEqual([])
+    expect(kept).toHaveLength(2)
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    const session = t.h.leases.add(a, 'codex', { kind: 'session', ownerId: 'sess-1' })
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(false)
+    expect(seen).toHaveLength(2)
+    if (session.ok) session.lease.release()
+    // Check again reads one too, in the background.
+    await t.h.service.checkAgain('codex')
+    await until(() => seen.length === 3, 'Check again\'s list read')
+  })
+
+  it('an API-key account, or the provider off, is never read for its list', async () => {
+    const { t, seen } = await listSetup()
+    await addCodexAccount(t.h, 'Key', 'apiKey')
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(false)
+    const a = await addCodexAccount(t.h, 'A')
+    t.setCodex('off')
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(false)
+    expect(seen).toEqual([])
+    expect(a).toBeTruthy()
   })
 })

@@ -7,6 +7,11 @@ has; otherwise the key stays on `-c` on a closed list. Codex deprecated `-c` in
 0.177.0. From then on it takes a key only if the key is on its frozen list of
 legacy fields, and it refuses an unknown key even without `--strict-config`.
 
+> Correction, 2026-12-14 (beta.38, the Codex parity lane): the list and the
+> refusal begin at 0.175.0, not 0.177.0 (rust-v0.174.0 has no
+> `utils/cli/src/legacy_fields.rs`; rust-v0.175.0 has it). Every 0.177.0
+> below reads 0.175.0; the control, Sentinel's words and ADR-049 moved with it.
+
 **Outcome: no key moved. The honest claim is "no -c left but these 19 keys".**
 All 19 keys the app sets stay on `-c`, each listed by name below. The launch
 line is the same, word for word, on every route: here, through the helper

@@ -28,12 +28,12 @@ import {
   isModelActive,
   isWritablePickerValue,
 } from '../lib/claude-cli-options'
-import { resolvePickedModelId } from '../../shared/model-registry'
+import { resolvePickedModelId, codexModelShown } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
+import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexFooterShown, codexModelSources, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
@@ -127,8 +127,14 @@ type CodexPreset = typeof CODEX_PRESETS[number]
  * typed, only at Codex's ready prompt (lib/codexComposer.ts); the choice is
  * made in Codex's picker, keeping the conversation, and the strip then shows
  * what Codex reports.
+ *
+ * CXF38 (2.1.3-beta.38): the name and the level are codexModelShown's (the
+ * footer's, else the reported, else the config's), drawn with the Claude
+ * pill's parts: the name, then the level muted after it; `level` is null when
+ * the status line's showEffort is off, or when no model is named (the pill
+ * reads "Default"), as on Claude's (hasModelLabel).
  */
-function CodexModelPill({ sessionId, label, onMachine }: { sessionId: string; label: string; onMachine: boolean }) {
+function CodexModelPill({ sessionId, name, level, onMachine }: { sessionId: string; name: string; level: string | null; onMachine: boolean }) {
   const [note, setNote] = React.useState<string | null>(null)
   const pending = React.useRef<CodexTyping | null>(null)
   // 2.1.3-beta.25 plan phase 3: the tab the pill is for now, for main's answer
@@ -164,7 +170,12 @@ function CodexModelPill({ sessionId, label, onMachine }: { sessionId: string; la
         title={note ? `${title}. ${note}` : title}
         data-testid="codex-model-pill"
       >
-        {label}
+        {name}
+        {level && (
+          <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>
+            {level}
+          </span>
+        )}
       </button>
       {note && <PillNote text={note} testId="codex-model-note" />}
     </>
@@ -196,32 +207,46 @@ function CodexModelDropdown({ value, onChange }: { value: string; onChange: (nex
   )
 }
 
-/** How often a live Plan mode session's pill reads Codex's footer. */
-const PLAN_MODE_READ_MS = 1000
+/** How often the shown live Codex session's footer is read. */
+const FOOTER_READ_MS = 1000
+
+const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterReading | null | undefined): boolean =>
+  !!a && !!b && a.model === b.model && a.level === b.level && a.planMode === b.planMode
 
 /**
- * P3.8 rounds 2 and 3 (PM1, T19): whether Codex's own footer shows its Plan
- * mode, read from the session's live screen (the footer row under its
- * composer, the session's models) while `active`; the last reading holds
- * while no footer shows (a popup or a prompt is up). null until one is read.
+ * P3.8 rounds 2 and 3 (PM1, T19), CXF38 (2.1.3-beta.38): Codex's own footer
+ * on the shown tab's live run, read once a second while `active` (the footer
+ * row under its composer, by the typing gate's rule and the session's
+ * models): its model, its level and its Plan mode, for the Model pill and the
+ * Permissions pill alike. The last reading holds while no footer shows (a
+ * popup or a prompt is up) and goes with the run; it is written to the tab's
+ * record only when it changed (for the sidebar card; runtime only). null
+ * until one is read on this run.
  */
-function useCodexPlanModeShown(sessionId: string, active: boolean): boolean | null {
-  const [shown, setShown] = React.useState<boolean | null>(null)
+function useCodexFooterReading(session: Session | null, active: boolean): CodexFooterReading | null {
+  const sessionId = session?.id ?? null
+  const run = active && session ? session.createdAt : null
+  const [held, setHeld] = React.useState<{ sessionId: string; run: number; reading: CodexFooterReading } | null>(null)
   React.useEffect(() => {
-    setShown(null)
-    if (!active) return
+    if (sessionId === null || run === null) return
     const read = () => {
-      const now = codexPlanModeShown(sessionId)
-      if (now !== null) setShown(now)
+      const now = codexFooterShown(sessionId)
+      if (now === null) return
+      setHeld((prev) => (prev && prev.sessionId === sessionId && prev.run === run && sameFooter(prev.reading, now) ? prev : { sessionId, run, reading: now }))
+      const store = useSessionStore.getState()
+      const record = store.sessions.find((x) => x.id === sessionId)
+      if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: now })
     }
     read()
-    const t = setInterval(read, PLAN_MODE_READ_MS)
+    const t = setInterval(read, FOOTER_READ_MS)
     return () => clearInterval(t)
-  }, [sessionId, active])
-  return shown
+  }, [sessionId, run])
+  if (sessionId === null || run === null) return null
+  if (held && held.sessionId === sessionId && held.run === run) return held.reading
+  return session?.codexFooter ?? null
 }
 
-function PermissionsPresetDropdown({ sessionId, live, launched, value, onChange }: { sessionId: string; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
+function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
   const [dirty, setDirty] = React.useState(false)
   // P3.8 round 3 (PB1): a live run is compared with the preset it launched
   // with (main's record, per run), so the hint and the label survive a
@@ -234,7 +259,7 @@ function PermissionsPresetDropdown({ sessionId, live, launched, value, onChange 
   // for a run launched in Plan mode and still set to it. Any other choice
   // reads as chosen.
   const truthful = known && launched === 'plan' && value === 'plan'
-  const planShown = useCodexPlanModeShown(sessionId, truthful)
+  const planShown = truthful && footer ? footer.planMode : null
   const label = (p: CodexPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
   const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
   return (
@@ -353,6 +378,10 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const emailColourKey = useEmailChipColourKey(session?.accountEmail, { profiles, overrides: accountColourOverrides }, session?.accountColour)
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
   const registry = useRegistryStore((s) => s.registry)
+  // CXF38: the shown tab's Codex footer, read once a second while its run is
+  // live (useCodexFooterReading).
+  const isCodexSession = !!session && session.provider === 'codex'
+  const codexFooter = useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.
@@ -513,11 +542,16 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // (Compact and Restart; its Model pill is not built yet), so with the master
   // off it keeps them, as a Claude session's does. A provider with no controls
   // and nothing at the far left collapses the band.
-  const hasControls = isClaude || session.provider === 'codex'
+  const hasControls = isClaude || isCodexSession
   if (!statusLineEnabled && !hasControls && !(canSwitchAccount || (sl.showAccount && providerChip))) return null
   // 2.1.3-beta.31 (aicc_planning#538 change 8): a Codex session's Permissions
   // and Model pills, in the controls (the only other provider with them).
   const codexOptions = hasControls && !isClaude ? session.codexOptions : undefined
+  // CXF38: the Codex session's model and level for its Model pill, by the rule
+  // the sidebar card reads too (shared/model-registry.ts codexModelShown).
+  const codexShown = codexOptions
+    ? codexModelShown(registry, { ...codexModelSources(session), footer: codexFooter }, { configuredLevel: true })
+    : { name: null, level: null }
 
   // "The meters should appear, but nothing has arrived yet." Shimmering forever
   // on a session that has nothing to say is worse than the blank it replaces, so
@@ -956,7 +990,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                   session's own view alone again included (sessionViewKey). */}
               <PermissionsPresetDropdown
                 key={'preset-' + sessionViewKey(session)}
-                sessionId={session.id}
+                footer={codexFooter}
                 live={!session.ptyExited && !session.neverStarted}
                 launched={session.launchedCodexPreset}
                 value={codexOptions.permissionsPreset ?? 'standard'}
@@ -967,9 +1001,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                   key={`model-${session.id}`}
                   sessionId={session.id}
                   onMachine={codexOnAnotherMachine(session)}
-                  label={session.modelName
-                    ? `${session.modelName}${session.reasoningEffort ? ` ${session.reasoningEffort}` : ''}`
-                    : (codexOptions.model || 'Default')}
+                  name={codexShown.name ?? 'Default'}
+                  level={sl.showEffort && codexShown.name ? codexShown.level : null}
                 />
               ) : (
                 <CodexModelDropdown

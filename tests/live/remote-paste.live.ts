@@ -96,7 +96,7 @@ import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipbo
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
 import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
-import { readCodexScreen } from '../../src/shared/codex-screen'
+import { readCodexScreen, codexFooterModels } from '../../src/shared/codex-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
 import { checkTarget } from './never-hosts'
@@ -525,7 +525,7 @@ describe('a picture into a Codex tab through the session helper, read from the s
       write: (data) => { codexTyped.push(data); tab.write(data) },
       current: () => !codexExited,
       clamp: (data) => data,
-      remote: { read: () => { const read = tab.screenRead; return read ? read() : Promise.reject(new Error('the tab reads no screen now')) }, models: () => [CODEX_MODEL] },
+      remote: { read: () => { const read = tab.screenRead; return read ? read() : Promise.reject(new Error('the tab reads no screen now')) }, models: () => codexFooterModels([CODEX_MODEL], { unlisted: false }) },
     })
     // The run's CODEX_HOME is a new account to Codex, so this is that
     // account's first session there, and Codex shows what it shows a user
@@ -541,7 +541,7 @@ describe('a picture into a Codex tab through the session helper, read from the s
         if (!read) return false
         let rows: Awaited<ReturnType<NonNullable<typeof tab.screenRead>>>
         try { rows = await read() } catch { return false }
-        const seen = readCodexScreen(rows.lines as never, [CODEX_MODEL], { title: rows.title }).screen
+        const seen = readCodexScreen(rows.lines as never, codexFooterModels([CODEX_MODEL], { unlisted: false }), { title: rows.title }).screen
         if (seen === 'ready') return true
         const text = rows.lines.map((l) => l.text)
         const answered = (label: string) => firstScreens.some((f) => f.kind === label && f.keys.includes('\r'))

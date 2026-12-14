@@ -902,6 +902,81 @@ export function codexEffortRuns(registry: ModelRegistry, model: string | null | 
   return buildEffortRows(registry, model || null, 'codex').some((e) => e.value === effort && e.supported)
 }
 
+/** A row of the Codex family with an id (one name check, shared by the
+ *  readers below and withInstalledCodexModels). */
+function isCodexRow(m: ModelEntry | null | undefined): boolean {
+  return !!m && typeof m.id === 'string' && familyProvider(m.family) === 'codex'
+}
+
+/**
+ * CXF38: every name a Codex model of the registry goes by: each Codex row's
+ * id and its label (the live list's, the installed Codex's and the shipped
+ * rows'), as a Codex footer may name it (shared/codex-screen.ts,
+ * CodexFooterModels). A row that is a matcher and not a model (not offered,
+ * with patterns of its own: the family's catch-all) is none, nor is an id a
+ * launch would refuse (isCodexModelId). Each name once, ids first.
+ */
+export function codexModelNames(registry: ModelRegistry): string[] {
+  const ids: string[] = []
+  const labels: string[] = []
+  for (const m of Array.isArray(registry?.models) ? registry.models : []) {
+    if (!m || !isCodexRow(m) || !isCodexModelId(m.id)) continue
+    if (m.pickable === false && Array.isArray(m.patterns) && m.patterns.length > 0) continue
+    if (!ids.includes(m.id)) ids.push(m.id)
+    if (typeof m.label === 'string' && m.label && !labels.includes(m.label)) labels.push(m.label)
+  }
+  return [...ids, ...labels.filter((l) => !ids.includes(l))]
+}
+
+/** CXF38: the registry's name for a Codex model named as Codex's footer, a
+ *  report or a config names it (its id or its display name, in either case,
+ *  a hyphen or a space alike, as the footer gate matches them), from the rows
+ *  codexModelNames reads. null when no row is that model. */
+export function codexModelLabel(registry: ModelRegistry, name: string | null | undefined): string | null {
+  if (typeof name !== 'string' || name.length === 0) return null
+  const key = (v: string): string => v.toLowerCase().replace(/ /g, '-')
+  const want = key(name)
+  for (const m of Array.isArray(registry?.models) ? registry.models : []) {
+    if (!m || !isCodexRow(m) || !isCodexModelId(m.id)) continue
+    if (m.pickable === false && Array.isArray(m.patterns) && m.patterns.length > 0) continue
+    const label = typeof m.label === 'string' && m.label ? m.label : null
+    if (key(m.id) === want || (label !== null && key(label) === want)) return label ?? m.id
+  }
+  return null
+}
+
+/** What a Codex session knows of its model: its live footer reading (Codex's own
+ *  footer, shared/codex-screen.ts codexFooterReading), the model and level
+ *  its run reported, and its config's. */
+export interface CodexModelSources {
+  footer?: { readonly model: string | null; readonly level: string | null } | null
+  reported?: string | null
+  reportedLevel?: string | null
+  configured?: string | null
+  configuredLevel?: string | null
+}
+
+/**
+ * CXF38 (2.1.3-beta.38): the model and level a Codex session shows, the one rule
+ * the strip's Model pill and the sidebar card read (and the Model and Effort
+ * picker reads). The name: the footer's model, else the reported one, else
+ * the config's, each by its registry name (codexModelLabel) when a row is
+ * that model, else as given; null when none is known. The level: the
+ * footer's when a footer was read (null: "default", the model's own), else
+ * the reported one, else, only with `configuredLevel` (the pill; never the
+ * card, which shows a level only from a live reading), the config's.
+ */
+export function codexModelShown(registry: ModelRegistry, sources: CodexModelSources, opts: { configuredLevel: boolean }): { name: string | null; level: string | null } {
+  const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null)
+  const footer = sources.footer ?? null
+  const raw = str(footer?.model) ?? str(sources.reported) ?? str(sources.configured)
+  const name = raw === null ? null : (codexModelLabel(registry, raw) ?? raw)
+  const level = footer
+    ? str(footer.level)
+    : (str(sources.reportedLevel) ?? (opts.configuredLevel ? str(sources.configuredLevel) : null))
+  return { name, level }
+}
+
 // ── The Codex models from the installed Codex's own list (aicc_planning#362) ──
 
 /** The models the installed Codex lists in its own picker, read from it
@@ -915,9 +990,9 @@ export interface InstalledCodexModels {
 /**
  * The registry as the Codex pickers and the Codex launch see it once the
  * installed Codex's own list has been read: the Codex models are that list's,
- * in its order, each with the levels it lists. A registry row of the same id
- * only adds what the list does not carry (its price, its colour) or corrects
- * it (its label); a list-only model gets a row of its own. A Codex row the
+ * in its order, each with the levels and the name it lists. A registry row of the same id
+ * only adds what the list does not carry (its price, its colour); an overlay
+ * row keeps its own name (CXF38). A list-only model gets a row of its own. A Codex row the
  * list does not name stays, not offered (`pickable: false`), so a session
  * already on it is still placed and priced. A listed id that a Claude model
  * of the registry has as its id or an alias is never offered (the Claude
@@ -931,8 +1006,6 @@ export function withInstalledCodexModels(registry: ModelRegistry, list: Installe
   void _was
   const listed = Array.isArray(list?.models) && typeof list?.version === 'string' ? list!.models : []
   const models: ModelEntry[] = Array.isArray(registry?.models) ? registry.models : []
-  const isCodexRow = (m: ModelEntry | null | undefined): boolean =>
-    !!m && typeof m.id === 'string' && familyProvider(m.family) === 'codex'
   // The names Claude's entries answer to: never a Codex row's.
   const claudeNames = new Set<string>()
   for (const m of models) {
@@ -959,7 +1032,11 @@ export function withInstalledCodexModels(registry: ModelRegistry, list: Installe
     }
     const { pickable: _p, ...kept } = row
     void _p
-    return { ...kept, ...(efforts ? { efforts } : {}) }
+    // CXF38 (2.1.3-beta.38): the name Codex lists wins over a shipped row's
+    // (the picker, the pill and the card then name a model as Codex's own
+    // footer does); a row the overlay added keeps its own.
+    const named = typeof m.label === 'string' && m.label && !isOverlaySourced(row) ? { label: m.label } : {}
+    return { ...kept, ...named, ...(efforts ? { efforts } : {}) }
   })
   // The listed rows stand together where the first Codex row stood; every
   // other Codex row stays in place, not offered.

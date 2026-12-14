@@ -56,7 +56,7 @@
 //    rows share it (two spaces, as in every recording).
 import { describe, it, expect } from 'vitest'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, type ScreenLine,
+  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -152,7 +152,7 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
   it('each recorded screen with one of the rows reads ready, the composer empty', () => {
     for (const [name, screen] of Object.entries(READY)) {
       expect(readCodexScreen(screen), name).toEqual({ screen: 'ready', text: '' })
-      expect(readCodexScreen(screen, ['p19-probe']), name).toEqual({ screen: 'ready', text: '' })
+      expect(readCodexScreen(screen, codexFooterModels(['p19-probe'], { unlisted: false })), name).toEqual({ screen: 'ready', text: '' })
       expect(codexComposerState(screen), name).toBe('ready')
     }
   })
@@ -160,7 +160,7 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
   it('the queue hint reads busy, with the draft, and never ready', () => {
     for (const [name, screen] of Object.entries(QUEUE)) {
       expect(readCodexScreen(screen), name).toEqual({ screen: 'busy', text: 'p19 queued draft' })
-      expect(readCodexScreen(screen, ['p19-probe']), name).toEqual({ screen: 'busy', text: 'p19 queued draft' })
+      expect(readCodexScreen(screen, codexFooterModels(['p19-probe'], { unlisted: false })), name).toEqual({ screen: 'busy', text: 'p19 queued draft' })
       expect(codexComposerState(screen), name).toBe('busy')
     }
   })
@@ -237,7 +237,7 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
   it('C7 (#371): the recorded screens with a warning count at the right of the row read ready, the composer empty', () => {
     for (const [name, screen] of Object.entries(WARNING_SCREENS)) {
       expect(readCodexScreen(screen), name).toEqual({ screen: 'ready', text: '' })
-      expect(readCodexScreen(screen, ['p19-probe']), name).toEqual({ screen: 'ready', text: '' })
+      expect(readCodexScreen(screen, codexFooterModels(['p19-probe'], { unlisted: false })), name).toEqual({ screen: 'ready', text: '' })
       expect(codexComposerState(screen), name).toBe('ready')
       expect(codexComposerDraft(screen), name).toBe('')
     }

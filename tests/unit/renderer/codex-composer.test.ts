@@ -25,6 +25,10 @@ import {
   type CodexComposerDeps,
 } from '../../../src/renderer/lib/codexComposer'
 import * as S from './codex-composer-screens'
+import { codexFooterModels, type CodexFooterModels } from '../../../src/shared/codex-screen'
+
+/** CXF38: the stricter check's models: only these names pass. */
+const strict = (names: readonly string[]): CodexFooterModels => codexFooterModels(names, { unlisted: false })
 
 describe('codexComposerState', () => {
   it('is ready on the recorded ready screens, and the composer is empty', () => {
@@ -92,11 +96,11 @@ describe('the ready marker is anchored (round 2)', () => {
   })
 
   it("with the session's models known, the footer must name one of them", () => {
-    expect(codexComposerState(S.READY, ['gpt-6-astra', 'gpt-5.5'])).toBe('ready')
-    expect(codexComposerState(S.READY, ['gpt-5.5'])).toBe('not-ready')
+    expect(codexComposerState(S.READY, strict(['gpt-6-astra', 'gpt-5.5']))).toBe('ready')
+    expect(codexComposerState(S.READY, strict(['gpt-5.5']))).toBe('not-ready')
     // A model's dot is a dot, not any character.
-    expect(codexComposerState(withRow(emptyRow, `  gpt-5x5 high ${DOT} C:/p`), ['gpt-5.5'])).toBe('not-ready')
-    expect(codexComposerState(withRow(emptyRow, `  gpt-5.5 high ${DOT} C:/p`), ['gpt-5.5'])).toBe('ready')
+    expect(codexComposerState(withRow(emptyRow, `  gpt-5x5 high ${DOT} C:/p`), strict(['gpt-5.5']))).toBe('not-ready')
+    expect(codexComposerState(withRow(emptyRow, `  gpt-5.5 high ${DOT} C:/p`), strict(['gpt-5.5']))).toBe('ready')
   })
 
   it("only Codex's two dim placeholders read as empty: a dim paste marker is content", () => {
@@ -161,8 +165,8 @@ describe('the ready marker is anchored (round 2)', () => {
   })
 
   it("with the session's models known, a footer naming another model reads nothing", () => {
-    expect(codexPlanModeOnScreen(S.READY_PLAN, ['gpt-6-astra'])).toBe(true)
-    expect(codexPlanModeOnScreen(S.READY_PLAN, ['gpt-5.5'])).toBeNull()
+    expect(codexPlanModeOnScreen(S.READY_PLAN, strict(['gpt-6-astra']))).toBe(true)
+    expect(codexPlanModeOnScreen(S.READY_PLAN, strict(['gpt-5.5']))).toBeNull()
   })
 })
 
