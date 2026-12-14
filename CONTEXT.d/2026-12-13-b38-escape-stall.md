@@ -166,6 +166,9 @@ every natural sighting carries the probes (no stress run is needed for them to b
   keydown +4 ms, F24 keyup +5 ms, press still unanswered at 16000 ms; devtools key: send no
   answer in 2000 ms, page none, press still unanswered at 19000 ms`.
 - A start that finishes sends neither probe; a stall takes at most about 10 s longer to throw.
+  Its readings are kept as soon as they are taken, before either probe is sent, and kept again
+  with both probes in the same file (the recheck's fix, at the beta.38 merge): a start in a hook
+  under Playwright's 30 s default that runs out during the probes still leaves its readings.
 - The stress spec runs the same two probes on every start that answered, after its baseline
   readings, and counts per arm the starts whose page saw the native key, and whose DevTools key
   was acknowledged and seen: the baseline a stall's probes are read against. It is measured the
@@ -191,8 +194,13 @@ every natural sighting carries the probes (no stress run is needed for them to b
   sendInputEvent needs its window focused, every e2e window is shown inactive, and Playwright
   emulates focus only in the page; the stress job's healthy baseline says whether the native key
   reaches a healthy page at all.
-- `press answered at N ms` in a probe, with pressLate still unanswered: that probe freed the
-  held key.
+- `press answered at N ms` in a probe, with pressLate still unanswered. After the native probe:
+  that probe released the held key (its key is not marked as sent by DevTools). After the
+  DevTools probe: the same only when the page's keys since that probe name an Escape keydown.
+  Without one, only the press's acknowledgement completed, possibly matched to the probe's own
+  key: as recalled of Chromium and not verified here, DevTools' input handler completes its
+  pending key callbacks in order for any acknowledged key it sent, so the fresh session's F24
+  could complete Playwright's pending Escape though the Escape never reached the page.
 - The stress run's stress-results.json is scrubbed whole, and the scrub redacts some long
   feature names in the switch's text; the counts were taken before the scrub.
 
@@ -205,7 +213,9 @@ every natural sighting carries the probes (no stress run is needed for them to b
   Review round: main called with no argument and no comment naming a main key reading (2 of 49
   red, then 49 green); the two key probes, their order after the readings, the press's state
   after each, their limits, words and scrub, sendNativeKey, sendDevtoolsKey and their wiring in
-  electron-app.ts (15 of 58 red, then 58 green).
+  electron-app.ts (15 of 58 red, then 58 green). Recheck's fix, at the beta.38 merge: the
+  readings kept before the probes and again with them, and a failed last keep still naming the
+  first keep's file (5 of 60 red, then 60 green).
 - tests/unit/scripts/escape-stall-stress-job.test.ts: the job's condition evaluated for every
   pull_request action, a push and dispatches with and without the input (it runs on a dispatch
   that names it, never otherwise); no required check, no Test job; read-only, no secret, pinned
@@ -256,13 +266,15 @@ the one pre-stable ADR-009 round:
 - The stall is rare in this harness: 1 in 240 as-is starts (0 in 240 with occlusion off). An
   A/B that could show a fix needs many more starts per arm, or a provocation that makes the
   stall common.
-- Run 49181856253 is red on one job: Snap e2e (windows-2025), tests/e2e/hang-record.spec.ts:353,
-  `and within 5 s`: a control quit with every drive answering took 6060 ms (the three were 6060,
-  2347 and 438). The same reading was 150 to 400 ms, and once 2084 ms, in six earlier runs, and
-  165, 186 and 186 ms in this lane's final run before the review (49185336364, job
-  151307569108), on the tip without main's key watch. The measured run (fc865fdc3) still
-  installed main's before-input-event watch in every start, since removed: a listener with no
-  timer, but one sample cannot exclude it. Not re-run. The 5 s bound has read 2084 ms before
+- The quit-all-answering budget miss, its own item: not a start stall, cause unknown, not
+  re-run. Run 49181856253 (the stress run) is red on one job, Snap e2e (windows-2025), job
+  151296399513: tests/e2e/hang-record.spec.ts:353, `and within 5 s`, a control quit with every
+  drive answering took 6060 ms (quitMs 6060, 2347 and 438). The same reading was 2084 ms once,
+  in run 49175469847 (under the bound, so that run passed), and about 200 ms otherwise: 150 to
+  400 ms in the other earlier runs, and 165, 186 and 186 ms in this lane's final run before the
+  review (49185336364, job 151307569108), on the tip without main's key watch. The measured run
+  (fc865fdc3) still installed main's before-input-event watch in every start, since removed: a
+  listener with no timer, but one sample cannot exclude it. The 5 s bound read 2084 ms before
   this lane, so it looks like a flake that predates it, in a file outside this lane; the owner's
   rule is that it gets fixed, so it is handed to the orchestrator to route to an owning lane or
   issue. This lane does not touch hang-record.spec.ts.
