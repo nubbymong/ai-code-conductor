@@ -52,7 +52,8 @@ import type { AccountMachines } from '../../../src/renderer/components/accounts/
 import type { CanvasVersion } from '../../../src/shared/canvas'
 import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../../src/shared/service-health'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
-import { NOW as SEED_NOW, ownerSeed, profileKey, registryKey, REGISTRY } from './fixtures/accounts-page-seeds'
+import { NOW as SEED_NOW, ownerSeed, profileKey, registryKey, rid, REGISTRY, type Seed } from './fixtures/accounts-page-seeds'
+import type { AccountView } from '../../../src/shared/providers'
 import * as M from './machines-harness'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 
@@ -199,11 +200,16 @@ function accountActions(): AccountsPageActions {
     resolveConflict: f(), signInOnMachine: vi.fn(() => null), adoptOnMachine: vi.fn(), openMachine: vi.fn(),
   } as unknown as AccountsPageActions
 }
-async function accounts(open?: string): Promise<void> {
+/** The owner's seed with one registry account changed. */
+function withRegistry(n: number, over: Partial<AccountView>): Seed {
+  const base = ownerSeed()
+  return { ...base, accounts: { ...base.accounts!, accounts: base.accounts!.accounts.map((a) => (a.id === rid(n) ? { ...a, ...over } : a)) } }
+}
+async function accounts(open?: string, seed: Seed = ownerSeed()): Promise<void> {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(SEED_NOW)
   resetAccountsPageMemory()
-  const { initialOpen: _o, reloadProfiles: _r, ...data } = ownerSeed()
+  const { initialOpen: _o, reloadProfiles: _r, ...data } = seed
   await draw(<TabOnScreen shown><AccountsPage data={data as Omit<AccountsPageData, 'now'>} actions={accountActions()} initialOpen={open} /></TabOnScreen>)
 }
 const accountLine = (key: string) => one(`[data-testid="accounts-row"][data-account-key="${key}"]`)
@@ -371,22 +377,38 @@ const PINS: Pin[] = [
   },
   {
     n: 28, menu: 'Account card',
-    states: ([['the primary profile', profileKey('w0rk')], ['a registry account', registryKey(1)]] as const).map(([state, key]) => ({
+    states: ([['the primary profile', profileKey('w0rk')], ['a registry account', registryKey(1)], ['a throwaway', registryKey(1)]] as const).map(([state, key]) => ({
       state,
-      open: async () => { await accounts(); await rightClick(accountLine(key)); return byTest('accounts-line-menu') },
+      open: async () => { await accounts(undefined, state === 'a throwaway' ? withRegistry(1, { throwaway: true, throwawayUntil: '2026-12-20' } as Partial<AccountView>) : ownerSeed()); await rightClick(accountLine(key)); return byTest('accounts-line-menu') },
       read: (m: Element) => items(m),
-      lines: state === 'the primary profile' ? ['Open details', 'Rename…', 'Mark as throwaway'] : ['Open details', 'Rename…', 'Make inactive', 'Mark as throwaway'],
+      lines: state === 'the primary profile' ? ['Open details', 'Rename…', 'Mark as throwaway']
+        : state === 'a registry account' ? ['Open details', 'Rename…', 'Make inactive', 'Mark as throwaway']
+          : ['Open details', 'Rename…', 'Make inactive', 'Unmark throwaway'],
     })),
   },
   {
     n: 29, menu: 'Account details',
-    states: ([['the primary profile', profileKey('w0rk')], ['another profile', profileKey('stud10')], ['a registry account', registryKey(1)]] as const).map(([state, key]) => ({
+    states: ([
+      ['the primary profile', profileKey('w0rk')], ['another profile', profileKey('stud10')], ['a registry account', registryKey(1)],
+      ['a registry account signed in outside the app', registryKey(1)], ['one of them, inactive', registryKey(1)],
+    ] as const).map(([state, key]) => ({
       state,
-      open: async () => { await accounts(key); await press(byTest('accounts-bar-menu')); return byTest('accounts-bar-menu-menu') },
+      open: async () => {
+        // Signed in outside the app (the CLI's own sign-in): signing it out asks first, and so does archiving it.
+        const outside = { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only', isProviderDefault: false } as Partial<AccountView>
+        const seed = state === 'a registry account signed in outside the app' ? withRegistry(1, outside)
+          : state === 'one of them, inactive' ? withRegistry(1, { ...outside, lifecycle: 'inactive' })
+            : ownerSeed()
+        await accounts(key, seed)
+        await press(byTest('accounts-bar-menu'))
+        return byTest('accounts-bar-menu-menu')
+      },
       read: (m: Element) => itemsAndRules(m),
       lines: state === 'the primary profile' ? ['Sign in again…']
         : state === 'another profile' ? ['Sign in again…', 'Make reviewer', '---', 'Remove…']
-          : ['Make reviewer', `Sign out of ${PROVIDER_NAMES[REGISTRY]}`],
+          : state === 'a registry account' ? ['Make reviewer', `Sign out of ${PROVIDER_NAMES[REGISTRY]}`]
+            : state === 'a registry account signed in outside the app' ? ['Make default', '---', `Sign ${PROVIDER_NAMES[REGISTRY]} out on this computer…`]
+              : ['Archive…', '---', `Sign ${PROVIDER_NAMES[REGISTRY]} out on this computer…`],
     })),
   },
   {
@@ -455,10 +477,10 @@ const PINS: Pin[] = [
   },
   {
     n: 34, menu: 'Account row',
-    states: (['signed in there', 'in use', 'busy', 'this computer'] as const).map((state) => ({
+    states: (['signed in there', 'in use', 'busy', 'this computer', "the machine's own sign-in"] as const).map((state) => ({
       state,
       open: async () => {
-        const row = { key: 'claude:p1', provider: 'claude', id: 'p1', name: 'Work', state: 'signed-in-here', role: null, inUse: state === 'in use' ? 1 : 0, signOut: state !== 'this computer', signedIn: true }
+        const row = { key: 'claude:p1', provider: 'claude', id: 'p1', name: 'Work', state: state === "the machine's own sign-in" ? 'machine-own' : 'signed-in-here', role: null, inUse: state === 'in use' ? 1 : 0, signOut: state !== 'this computer', signedIn: true }
         await draw(<AccountsSection machine="build-box" rows={[row as never]} open onToggle={() => {}} onOpenAccounts={() => {}} onOpenAccount={() => {}} onSignOut={async () => 'done' as const} busy={state === 'busy'} testId="pin-accounts" />)
         await press(byTest('pin-accounts-row-menu'))
         return byTest('pin-accounts-row-menu-menu')
@@ -466,7 +488,8 @@ const PINS: Pin[] = [
       read: (m: Element) => items(m, firstText),
       lines: state === 'signed in there' ? ['Open in Accounts', 'Sign out']
         : state === 'this computer' ? ['Open in Accounts']
-          : ['Open in Accounts', 'Sign out · off'],
+          : state === "the machine's own sign-in" ? ['Open in Accounts', 'Sign out…']
+            : ['Open in Accounts', 'Sign out · off'],
     })),
   },
   {
