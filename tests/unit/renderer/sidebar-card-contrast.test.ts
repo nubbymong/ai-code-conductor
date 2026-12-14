@@ -534,7 +534,7 @@ describe('the shared harness pill clears 3:1 on every surface a page draws it on
   })
 })
 
-describe('a closed heading\'s flags clear 4.5:1 (review finding 6)', () => {
+describe('a closed heading\'s flags clear 4.5:1', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   it('the amber count that needs you, and an alert\'s count in red or lime, on their own fills over the panel', () => {
     const rows: string[] = []

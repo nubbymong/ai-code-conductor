@@ -82,7 +82,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('a session terminal that starts again on its own while its partner runs on (the recheck)', () => {
+describe('a session terminal that starts again on its own while its partner runs on', () => {
   it('mounts only its own view again: the partner\'s view, with its output, is not mounted again, and the tab in front stays in front', () => {
     markSpawned('tab-a')
     markSpawned('tab-a-partner')

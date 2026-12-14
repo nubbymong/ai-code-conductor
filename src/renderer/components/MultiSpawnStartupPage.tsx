@@ -264,7 +264,7 @@ export function MultiSpawnStartupPage({ autoEnabledIds = [], tally, onDone }: Mu
       {/* The page covers the title bar, and App makes the app behind it inert
           (appCovered), so its drag regions are gone too: this bar drags the
           window and carries its minimize, maximize and close on Windows and
-          Linux (follow-up). */}
+          Linux. */}
       <WindowDragStrip />
       <div className="w-[560px] max-w-[94vw] max-h-full flex flex-col">
         {/* Hero — SetupDialog's first-run pattern: the `>_` brand mark, a real

@@ -1192,7 +1192,7 @@ describe('starting and ending', () => {
     expect(Object.keys(none.h.launch ?? {})).not.toContain('appPid')
   })
 
-  it('the review round: every attach names the app\'s process too when the driver gives one for that connection, the attach again after a drop and a take-over included, so a terminal this process did not launch is kept by it', async () => {
+  it('every attach names the app\'s process too when the driver gives one for that connection, the attach again after a drop and a take-over included, so a terminal this process did not launch is kept by it', async () => {
     const attachesOf = (r: Rig) => r.h.requests.filter((m) => m.t === 'term.attach')
     const asked: HolderConnection[] = []
     const r = rig({ appPid: (conn) => { asked.push(conn); return 4242 } })

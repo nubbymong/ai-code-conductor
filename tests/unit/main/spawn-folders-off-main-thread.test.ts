@@ -1836,7 +1836,7 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
   })
 })
 
-describe.runIf(process.platform === 'win32')('tabs started together each get every token file their start writes (review round 2)', () => {
+describe.runIf(process.platform === 'win32')('tabs started together each get every token file their start writes', () => {
   /** The helper's copy and store, as a holder's launch names them (session-helper/manager.ts beforeLaunch). */
   const helperTarget = () => ({ helperPath: path.join(root, 'helper', 'aicc-helper.exe'), store: path.join(root, 'helper', 'store'), sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' as const })
   const relayFor = () => ({ helperPath: path.join(root, 'helper', 'aicc-helper.exe'), store: path.join(root, 'helper', 'store'), sid: 'ag0123456789abcdef0123456789abcd' })
@@ -2176,7 +2176,7 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
   })
 })
 
-describe.runIf(process.platform === 'win32')('the other steps of a session start run no icacls on the main thread once armed (the review)', () => {
+describe.runIf(process.platform === 'win32')('the other steps of a session start run no icacls on the main thread once armed', () => {
   /** The source with its comments removed. */
   const code = (rel: string): string => fs.readFileSync(path.join(__dirname, '../../../src/main', rel), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')

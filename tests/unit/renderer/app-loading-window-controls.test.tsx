@@ -67,7 +67,7 @@ async function render() {
   await act(async () => { root.render(h(AppLoadingScreen)) })
 }
 
-describe('App\'s loading screen has the window controls and a drag bar (follow-up 2)', () => {
+describe('App\'s loading screen has the window controls and a drag bar', () => {
   for (const platform of ['win32', 'linux']) {
     it(`${platform}: minimize, maximize and close are in its top bar, each wired to the window`, async () => {
       ;(window as any).electronPlatform = platform

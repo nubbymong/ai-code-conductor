@@ -576,7 +576,7 @@ describe('an account used only over SSH: every count agrees', () => {
 
 // Review F8: one stream that never ends must not hold back every line's
 // place for ever.
-describe('a stream that never ends (review F8)', () => {
+describe('a stream that never ends', () => {
   it('places by what arrived once nothing more has come for the cap, and not before', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     list.mockResolvedValue([profile('a'), profile('b')])

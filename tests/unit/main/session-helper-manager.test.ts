@@ -594,7 +594,7 @@ describe('a crash: held terminals come back', () => {
     expect(Object.keys(helper.holders.get(osid)!.launch ?? {})).not.toContain('appPid')
   })
 
-  it('the review round: after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
+  it('after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
     const first = await started(makeManager())
     setSessionHelper(first)

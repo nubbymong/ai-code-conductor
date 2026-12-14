@@ -76,7 +76,7 @@ function listen(host: HTMLElement): string[] {
 const wheel = (on: HTMLElement, deltaY: number, deltaMode = 0) =>
   on.dispatchEvent(new WheelEvent('wheel', { deltaY, deltaMode, bubbles: true, cancelable: true }))
 
-describe('xterm 6 and a wheel over its screen (the measurement)', () => {
+describe('xterm 6 and a wheel over its screen', () => {
   // One row's height (the VM line's step), a mouse notch on Windows (100 px)
   // and a touchpad's small fractional steps, all deltaMode 0 (pixels); a
   // line-mode wheel (deltaMode 1) too. jsdom's WheelEvent has no wheelDeltaY,

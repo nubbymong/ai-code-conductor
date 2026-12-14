@@ -146,7 +146,7 @@ function rig() {
   return { binder, d: core, save, failWrites, file, log, rows, loseRecords, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
 }
 
-describe('a move to another conversation is saved at once (part 1)', () => {
+describe('a move to another conversation is saved at once', () => {
   it('a /clear that no save of the tab list sees: the saved file now holds the new conversation', () => {
     const r = rig()
     r.binder.registerRun('T', A.cwd, 1)
@@ -348,7 +348,7 @@ describe('a move to another conversation is saved at once (part 1)', () => {
   })
 })
 
-describe('the next start takes the newer record (parts 2 and 3)', () => {
+describe('the next start takes the newer record', () => {
   it('the hard stop after a /clear: the tab resumes the conversation from after the /clear', async () => {
     const r = rig()
     r.binder.registerRun('T', A.cwd, 1)

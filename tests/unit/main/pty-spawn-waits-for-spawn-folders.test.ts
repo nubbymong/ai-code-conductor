@@ -294,7 +294,7 @@ describe('a local Claude Code start with its folders still to make owner-only', 
   })
 })
 
-describe('a local Claude Code start\'s token files (review round 2)', () => {
+describe('a local Claude Code start\'s token files', () => {
   /** Its token files not to hand: set aside only once the test opens the gate. */
   function holdTheTokens(): void {
     tokens.reserved = false

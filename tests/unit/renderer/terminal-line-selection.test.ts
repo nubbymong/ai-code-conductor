@@ -107,7 +107,7 @@ async function paintThroughAligner(term: Terminal): Promise<void> {
   await new Promise<void>((done) => aligner.write(paint, done))
 }
 
-describe('a triple-click line selection and a narrowing of the columns only, on xterm itself (the measurement)', () => {
+describe('a triple-click line selection and a narrowing of the columns only, on xterm itself', () => {
   it('xterm keeps it as a start and a length: the end runs on into the next row, and a copy ends with a line break and that row\'s text', async () => {
     const term = await programTerminal(12)
     // The view starts on row 9 (12 shell lines, 10 rows: 9 above the screen).
@@ -160,7 +160,7 @@ const UNDER_LONG = ['$ shell 1', 'x'.repeat(25), '$ shell 3', '$ shell 4', '$ sh
 /** A 45-cell line of five runs, each told apart: A to D ten cells, E five. */
 const RUNS_45 = 'A'.repeat(10) + 'B'.repeat(10) + 'C'.repeat(10) + 'D'.repeat(10) + 'E'.repeat(5)
 
-describe('a drag over part of a line and a change of the columns only, on xterm itself (the measurement)', () => {
+describe('a drag over part of a line and a change of the columns only, on xterm itself', () => {
   it('a drag inside a row below a longer line the narrowing re-wraps: xterm leaves it on its row, which now holds the longer line\'s last part', async () => {
     const term = await linesTerminal(30, UNDER_LONG)
     dragCells(term, 2, 0, 4)

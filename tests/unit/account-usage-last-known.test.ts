@@ -58,7 +58,7 @@ beforeEach(() => {
   h.loadSnapshots.mockClear(); h.getProfileConfigDir.mockClear(); h.readProfileAccountEmail.mockClear(); h.request.mockClear()
 })
 
-describe('lastKnownUsage (review F1)', () => {
+describe('lastKnownUsage', () => {
   it('gives each profile\'s last fetched figure, marked stale, with its own time and credits', () => {
     h.profiles = [profile('a', { isPrimary: true }), profile('b')]
     h.snapshots = { a: { buckets: [bucket(30)], credits: CREDITS, fetchedAt: 1_000 }, b: { buckets: [bucket(70)], fetchedAt: 2_000 } }

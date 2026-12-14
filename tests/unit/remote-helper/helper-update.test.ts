@@ -309,7 +309,7 @@ describe('a tab on a machine with another helper: updated with no user step, the
   })
 
   // 2.1.3-beta.38 (the remote cutover): the tab's Restart took the usual path once, saying why, until then.
-  it('an update that could not reach the machine holds nothing: the tab says so, and its next start and the next tab to start there run the update again (item 5)', async () => {
+  it('an update that could not reach the machine holds nothing: the tab says so, and its next start and the next tab to start there run the update again', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
     plugIn(machines)
     const plain = { ssh: { ...SSH_TAB, detachable: false } }

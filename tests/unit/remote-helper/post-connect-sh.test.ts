@@ -272,7 +272,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
       })
 
       // bash run as /bin/sh (macOS) reads no BASH_ENV in its POSIX mode: bash by its own name only.
-      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` no function of the wrapper\'s reaches the CLI, or the shell after the command (found with #486)', () => {
+      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` no function of the wrapper\'s reaches the CLI, or the shell after the command', () => {
         const rc = path.join(home, 'rc-set-a')
         fs.writeFileSync(rc, 'set -a\n')
         const started = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/usr/bin/env'], 'true', '', { BASH_ENV: rc })

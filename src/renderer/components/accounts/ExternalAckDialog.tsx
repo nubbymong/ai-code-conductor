@@ -31,7 +31,7 @@ export function ExternalAckDialog({ kind, provider, snapshot, onConfirm, onCance
     <AccountsModal labelledBy="external-ack-title" role="alertdialog" testId="external-ack-dialog" overlayTestId="external-ack-overlay">
       <DialogHeader title={title} titleId="external-ack-title" onClose={onCancel} />
       <DialogBody>
-        {/* One line (review F3); the whole reason is its hover. */}
+        {/* One line; the whole reason is its hover. */}
         <p
           className="text-[12.5px] leading-relaxed"
           style={{ color: 'var(--text-secondary)' }}
