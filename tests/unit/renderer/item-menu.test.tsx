@@ -967,16 +967,23 @@ describe('a layer to the side (an item\'s sub)', () => {
     expect(parseFloat(layer()!.style.left)).toBeGreaterThanOrEqual(8)
   })
 
-  it('a layer that grows after it is drawn (the picker\'s "+29 more…") is placed again, lifted into the window; the observer goes with the layer', async () => {
-    // What a ResizeObserver watches, and the calls it has not had disconnected.
-    const live = new Map<object, { el: Element; call: () => void }>()
+  /** A ResizeObserver stand-in: every element an observer watches, with its
+   *  call, until that observer is disconnected. */
+  const watchSizes = () => {
+    const live = new Map<object, { el: Element; call: () => void; by: object }>()
     ;(globalThis as any).ResizeObserver = class {
       private me = {}
       constructor(private call: () => void) {}
-      observe(el: Element) { live.set(this.me, { el, call: this.call }) }
+      observe(el: Element) { live.set({}, { el, call: this.call, by: this.me }) }
       unobserve() {}
-      disconnect() { live.delete(this.me) }
+      disconnect() { for (const [k, w] of [...live]) if (w.by === this.me) live.delete(k) }
     }
+    return live
+  }
+
+  it('a layer that grows after it is drawn (the picker\'s "+29 more…") is placed again, lifted into the window; the observer goes with the layer', async () => {
+    // What a ResizeObserver watches, and the calls it has not had disconnected.
+    const live = watchSizes()
     try {
       await show(layered())
       boxes.set($('trigger')!, () => box(560, 760, 24, 24))
@@ -1002,6 +1009,43 @@ describe('a layer to the side (an item\'s sub)', () => {
       expect([...live.values()].some((w) => w.el === l)).toBe(false)
     } finally {
       delete (globalThis as any).ResizeObserver
+    }
+  })
+
+  it('a layer lifted flush to the window\'s foot, its box at its cap, whose content then grows is placed again: its content is watched as well as its box', async () => {
+    const live = watchSizes()
+    // As a browser measures: a box with no scrollbar has its client height
+    // its own height, so the height read is the content's.
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList?.contains('svc-menu') ? this.getBoundingClientRect().height : 0 } })
+    try {
+      await show(layered())
+      boxes.set($('trigger')!, () => box(560, 760, 24, 24))
+      const size = { width: 180, height: 500 }
+      layOut(size)
+      await openLayer()
+      const l = layer()!
+      const before = parseFloat(l.style.top)
+      // Lifted to end at the window's foot: its cap is its height, so its box
+      // can grow no more.
+      expect(before + size.height).toBe(792)
+      expect(parseFloat(l.style.maxHeight)).toBe(size.height)
+      expect([...live.values()].some((w) => w.el !== l && l.contains(w.el)), 'the layer\'s content is watched').toBe(true)
+      // Its content grows; its box, at its cap, keeps its size, so only what
+      // watches the content hears it.
+      size.height = 600
+      await act(async () => { for (const w of [...live.values()]) if (w.el !== l && l.contains(w.el)) w.call() })
+      await settle()
+      expect(parseFloat(l.style.top) + size.height).toBeLessThanOrEqual(792)
+      expect(parseFloat(l.style.top)).toBeLessThan(before)
+      expect(parseFloat(l.style.maxHeight)).toBeGreaterThanOrEqual(size.height)
+      // Shut, neither it nor its content is watched.
+      await act(async () => { $('pick')!.click() })
+      await settle()
+      expect(layer()).toBeNull()
+      expect([...live.values()].some((w) => w.el === l || l.contains(w.el))).toBe(false)
+    } finally {
+      delete (globalThis as any).ResizeObserver
+      delete (HTMLElement.prototype as any).clientHeight
     }
   })
 

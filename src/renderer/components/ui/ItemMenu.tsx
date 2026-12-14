@@ -256,14 +256,18 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     return () => ro.disconnect()
   }, [placeAll])
   // The layer's own size can change after it is drawn (an icon picker that
-  // shows more): it is placed again, lifted into the window.
+  // shows more): it is placed again, lifted into the window. Its content is
+  // watched as well as its box: a layer lifted flush to the window's foot is
+  // at its cap, so its box keeps its size while what is in it grows. Watched
+  // again when its entries change, so a new row is watched too.
   useEffect(() => {
     const el = layer.current
     if (!subOf || !el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => placeSub())
     ro.observe(el)
+    for (const c of Array.from(el.children)) ro.observe(c)
     return () => ro.disconnect()
-  }, [subOf, placeSub])
+  }, [subOf, placeSub, items])
   useMenuFollowsAnchor(true, ref, {
     anchor: () => { const a = latest.current.at; return a instanceof Element ? a : a.from },
     place: placeAll,
