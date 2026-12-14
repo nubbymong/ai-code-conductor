@@ -136,6 +136,12 @@ properties this lane keeps:
    the last known usage, the sessions held here), never a usage fetch per
    account, a sign-in or a switch. A press in the menu only selects.
 
-Paths touched of the ADR-009 kinds: none (no IPC, preload, MCP server, PTY
-argv, credential, updater or webPreferences change). SSH status line blast
-radius: none.
+SSH status line blast radius: none.
+
+Paths touched of the ADR-009 kinds: the renderer account choice (account-profile selection, no secret handling), covered by properties 1-3 above; no IPC, preload, MCP server, PTY argv, credential store, updater or webPreferences change.
+
+### Owed
+
+- Open point 1: Test matrix.os runs only at the aggregate PR's ci-run (a
+  dispatch cannot give the label), so it has not run on this dialog's
+  change yet; owed to that PR.
