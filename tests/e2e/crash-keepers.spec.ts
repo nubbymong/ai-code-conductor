@@ -264,16 +264,16 @@ async function keepersBy(dataDir: string, ms: number): Promise<Keeper[]> {
   })
 }
 
-/** RECP3 PR 3, on macOS and Linux: each tab's session in a holder of the
- *  helper's store. The kept records are Windows-only (manager.ts recordable:
- *  a start after a crash takes a session back on Windows alone), so here a
- *  keeper is its holder. */
-async function holdersOf(dataDir: string, ms: number): Promise<Array<{ tab: string; session: string; holderPid: number }>> {
+/** RECP3 PR 3, on macOS and Linux: the session of each of `tabs` in a holder
+ *  of the helper's store. The kept records are Windows-only (manager.ts
+ *  recordable: a start after a crash takes a session back on Windows alone),
+ *  so here a keeper is its holder. */
+async function holdersOf(dataDir: string, tabs: readonly string[], ms: number): Promise<Array<{ tab: string; session: string; holderPid: number }>> {
   try {
-    return await until('both tabs\' sessions in a holder', ms, () => {
+    return await until(`the sessions of ${tabs.join(' and ')} in a holder`, ms, () => {
       const store = storeRecords(dataDir)
       const out: Array<{ tab: string; session: string; holderPid: number }> = []
-      for (const tab of [TAB_A, TAB_B]) {
+      for (const tab of tabs) {
         const h = store.find((s) => s.label === tab)
         if (!h || typeof h.pid !== 'number' || typeof h.session !== 'string') return null
         out.push({ tab, session: h.session, holderPid: h.pid })
@@ -502,12 +502,20 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         current.ctx = ctx
         await resumeAndShow(ctx.page)
         if (route === 'default') {
-          // Nothing saved: the session helper holds each tab's session (the
-          // job put the helper beside out/main); each tab's account is
-          // checked after the resume, below.
-          const holders = await holdersOf(ctx.dataDir, 60_000)
+          // Nothing saved: the session helper holds each tab's session that
+          // starts (the job put the helper beside out/main); each tab's
+          // account is checked after the resume, below. On a Mac only the
+          // primary account starts a Claude session (account-profiles.ts
+          // MAC_NON_PRIMARY_REFUSAL), so tab B, on the second account, starts
+          // none there in any route, and so has no holder.
+          const startable = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]
+          const holders = await holdersOf(ctx.dataDir, startable, 60_000)
           record(`default-holders-${process.platform}`, holders.map((h) => ({ tab: h.tab, held: alive(h.holderPid) })))
-          expect(holders.map((h) => [h.tab, alive(h.holderPid)])).toEqual([[TAB_A, true], [TAB_B, true]])
+          expect(holders.map((h) => [h.tab, alive(h.holderPid)])).toEqual(startable.map((t) => [t, true]))
+          if (process.platform === 'darwin') {
+            expect(storeRecords(ctx.dataDir).some((r) => r.label === TAB_B), 'a holder for the tab the Mac refuses').toBe(false)
+            expect(appLog(ctx.dataDir).split('\n').some((l) => l.includes(TAB_B) && l.includes('On a Mac, only your normal Claude sign-in')), 'the Mac refused tab B\'s start by its own rule').toBe(true)
+          }
         }
         const stateFile = path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json')
         const savedSet = () => {

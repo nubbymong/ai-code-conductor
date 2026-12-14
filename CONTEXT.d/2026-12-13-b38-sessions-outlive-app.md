@@ -551,8 +551,11 @@ through the session helper by default, for new installs and upgraders.
   runs with nothing saved: on Windows the first test (Snap e2e) now seeds
   nothing and checks each session is in a keeper; on macOS and Linux the
   Paste e2e loop runs off, on and nothing saved, and with nothing saved it
-  checks each tab's session is in a holder of the helper's store. Kept
-  records are Windows-only (manager.ts recordable). The Paste e2e job builds
+  checks each tab's session that starts is in a holder of the helper's
+  store. Kept records are Windows-only (manager.ts recordable). On a Mac
+  only the primary account starts a Claude session (account-profiles.ts
+  MAC_NON_PRIMARY_REFUSAL), so there tab A is held and tab B is refused by
+  that rule, as in every route. The Paste e2e job builds
   the helper (three steps after the paste runs, limited to its two runners;
   timeouts 80 and 70).
 
@@ -697,6 +700,20 @@ Run 49228354000. Rust compiled on every runner. Four jobs were red:
   helper off (seedCleanConfig names it off), no tray was up, and the same
   step passed on three other branches' runs today. The crash keepers step,
   with the nothing-saved Windows test, passed.
+
+### PR 3 CI round 2
+
+Run 49231427467: 39 jobs green, one red. Snap e2e passed, window motion
+included, which supports the round 1 reading of that stall as unrelated.
+All six Helper jobs passed, the told-mark process test and the notice
+retry included. Paste e2e on Ubuntu passed with both tabs held.
+
+Paste e2e on macOS was red, and the round 1 dump now named the cause. Tab
+B's start was refused by the Mac's own rule: "On a Mac, only your normal
+Claude sign-in can be used, so this account cannot start it". Tab B runs
+on the second account, so it starts no session on a Mac in any route, and
+no route can hold it. On a Mac the check now asks for tab A's holder,
+checks tab B has none, and checks the refusal by that rule.
 
 ### ADR-009 note (PR 3)
 
