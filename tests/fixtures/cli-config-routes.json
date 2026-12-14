@@ -1,5 +1,5 @@
 {
-  "about": "Every config key the app puts on a launch of the second provider's CLI with -c, read against the CLI's own source at four release tags (rust-v<version>): the minimum supported, the pinned, the newest tested and the newest published on the day of the read. Per key and version: whether -c still takes it (from 0.177.0 only a frozen legacy list), whether a dedicated flag sets it, and whether a per-launch config layer could carry it. Then the rule's answer: a dedicated flag every supported version has, else a per-launch layer every supported version has, else the key stays on -c on the closed list the scan holds the launches to. Source paths are relative to the upstream Rust workspace; the test that reads this file names the repository, the workspace and the few quoted lines that name the CLI (NAMED_LINES). Re-read on every change of the minimum, pinned or newest tested version.",
+  "about": "Every config key the app puts on a launch of the second provider's CLI with -c, read against the CLI's own source at four release tags (rust-v<version>): the minimum supported, the pinned, the newest tested and the newest published on the day of the read. Per key and version: whether -c still takes it (from 0.175.0 only a frozen legacy list), whether a dedicated flag sets it, and whether a per-launch config layer could carry it. Then the rule's answer: a dedicated flag every supported version has, else a per-launch layer every supported version has, else the key stays on -c on the closed list the scan holds the launches to. Source paths are relative to the upstream Rust workspace; the test that reads this file names the repository, the workspace and the few quoted lines that name the CLI (NAMED_LINES). Re-read on every change of the minimum, pinned or newest tested version.",
   "license": "Apache-2.0 (excerpts quoted with their source named)",
   "fetchedVia": "GitHub API: refs/tags and git/tags for each tag and its commit; contents/<path>?ref=<commitSha> (raw) for each file; git/trees/<commitSha>?recursive=1 for a file a tag does not have",
   "readAt": "2026-12-13",
@@ -95,7 +95,7 @@
           "role": "override-flag",
           "path": "utils/cli/src/config_override.rs",
           "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
-          "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
+          "what": "The -c/--config option and, from 0.175.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
             {
               "line": 21,
@@ -135,7 +135,7 @@
           "role": "legacy-fields",
           "path": "utils/cli/src/legacy_fields.rs",
           "sha256": "261861594c591cb81354764859de42c3fc29395f9e6581e44496bafb1b29f5cb",
-          "what": "The frozen list -c accepts from 0.177.0: every field path the app's keys take is on it.",
+          "what": "The frozen list -c accepts from 0.175.0: every field path the app's keys take is on it.",
           "excerpt": [
             {
               "line": 1,
@@ -302,7 +302,7 @@
           "role": "override-flag",
           "path": "utils/cli/src/config_override.rs",
           "sha256": "7edda8533dd3395b22214f140eb2c93a45b7dad2595635f57691099d408ce071",
-          "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
+          "what": "The -c/--config option and, from 0.175.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
             {
               "line": 20,
@@ -557,7 +557,7 @@
           "role": "override-flag",
           "path": "utils/cli/src/config_override.rs",
           "sha256": "7edda8533dd3395b22214f140eb2c93a45b7dad2595635f57691099d408ce071",
-          "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
+          "what": "The -c/--config option and, from 0.175.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
             {
               "line": 20,
@@ -814,7 +814,7 @@
           "role": "override-flag",
           "path": "utils/cli/src/config_override.rs",
           "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
-          "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
+          "what": "The -c/--config option and, from 0.175.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
             {
               "line": 21,
@@ -1014,7 +1014,7 @@
           "role": "legacy-fields",
           "path": "utils/cli/src/legacy_fields.rs",
           "sha256": "b0f93d8141528b8b3052dad5f8389a6678cbd98cb9ae364d4c2dbe11561589f8",
-          "what": "The frozen list -c accepts from 0.177.0: every field path the app's keys take is on it.",
+          "what": "The frozen list -c accepts from 0.175.0: every field path the app's keys take is on it.",
           "excerpt": [
             {
               "line": 1,
@@ -1379,7 +1379,7 @@
           "role": "override-flag",
           "path": "utils/cli/src/config_override.rs",
           "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
-          "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
+          "what": "The -c/--config option and, from 0.175.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
             {
               "line": 21,
@@ -1579,7 +1579,7 @@
           "role": "legacy-fields",
           "path": "utils/cli/src/legacy_fields.rs",
           "sha256": "b0f93d8141528b8b3052dad5f8389a6678cbd98cb9ae364d4c2dbe11561589f8",
-          "what": "The frozen list -c accepts from 0.177.0: every field path the app's keys take is on it.",
+          "what": "The frozen list -c accepts from 0.175.0: every field path the app's keys take is on it.",
           "excerpt": [
             {
               "line": 1,

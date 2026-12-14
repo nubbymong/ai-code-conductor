@@ -631,6 +631,23 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     for (const v of ROUTES.versions) expect(v.sources.some((s) => s.role === 'legacy-fields'), v.version).toBe(codexVersionAtLeast(v.version, LEGACY_FROM))
   })
 
+  // CXF38 fix round 1: the record's own words say where the list begins as
+  // the record does. Nine of them still said 0.177.0 after the line moved.
+  it('every text of the record that says where the legacy list begins names 0.175.0', () => {
+    const texts: string[] = []
+    const walk = (v: unknown): void => {
+      if (typeof v === 'string') texts.push(v)
+      else if (Array.isArray(v)) v.forEach(walk)
+      else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+    }
+    walk(ROUTES)
+    const said = texts.filter((t) => /legacy list|frozen list/.test(t) && /\bfrom \d+\.\d+\.\d+/.test(t))
+    expect(said.length).toBeGreaterThanOrEqual(9)
+    for (const t of said) {
+      for (const m of t.matchAll(/\bfrom (\d+\.\d+\.\d+)/g)) expect(m[1], t).toBe(LEGACY_FROM)
+    }
+  })
+
   it('-c takes every key on every version: any key before 0.175.0, the legacy list from it', () => {
     for (const v of ROUTES.versions) {
       const legacy = codexVersionAtLeast(v.version, LEGACY_FROM)
