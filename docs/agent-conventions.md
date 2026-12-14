@@ -58,7 +58,7 @@ npm run test:e2e     # Playwright
   only when its release is more than a let-go or must run at every walk, and
   then its `fixed` says why. The teardown ledger checks every held row (stored
   means held; after the row's walk, not held). A test locks this contract
-  (`tests/unit/architecture/session-contract-lock.test.ts`, ADR-049): a new
+  (`tests/unit/architecture/session-contract-lock.test.ts`, ADR-050): a new
   map or set keyed by a tab's id anywhere in main fails it unless it is held,
   and so does a new call in the pty:kill handler after the close, in
   `endRun` or in `finishSession`, or a new fixed row. What cannot move yet is

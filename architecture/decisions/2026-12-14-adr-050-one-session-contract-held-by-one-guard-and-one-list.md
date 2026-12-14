@@ -1,12 +1,13 @@
-# ADR-049: One session contract, held by one guard and one list
+# ADR-050: One session contract, held by one guard and one list
 
 - Status: Accepted (part of the approved beta.38 scope plan: the unified
   session's last step, S2.10). Built by the S2.10 lane.
 - Date: 2026-12-14
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
   ADR-030 (the pty-manager.ts line cap), ADR-045 (the harness contract),
-  ADR-046 (one remote path), ADR-048 (a held agent session outlives the app).
-  ADR-048 is the last ADR before this one.
+  ADR-046 (one remote path), ADR-048 (a held agent session outlives the app),
+  ADR-049 (the second provider's own launch keys stay on `-c`, on a closed
+  list that only shrinks). ADR-049 is the last ADR before this one.
 
 ## Context
 
