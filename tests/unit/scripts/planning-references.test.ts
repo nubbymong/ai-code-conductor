@@ -226,6 +226,8 @@ describe('the rules, on made-up lines held in memory', () => {
     // A // inside a URL starts no comment; a reference before a real // is still code.
     expect(judge([hit('src/a.ts', `const u = 'https://example.test/${ref}'`)], rules).notComment).toHaveLength(1)
     expect(judge([hit('src/a.ts', `log('${ref}') // a note`)], rules).notComment).toHaveLength(1)
+    // Nor does the // of a URL outside any quote, as in JSX text: a comment's // stands first or after a space.
+    expect(judge([hit('src/a.tsx', `<a>https://example.test/${ref}</a>`)], rules).notComment).toHaveLength(1)
     // A // inside a quoted string starts no comment either, whatever its quote.
     for (const text of [`const m = "x // ${ref}"`, `const m = 'x // ${ref}'`, `const m = ${'`'}x // ${ref}${'`'}`, `it('reads the row // (${ref})', () => {`]) {
       expect(judge([hit('tests/unit/a.test.ts', text)], rules).notComment, text).toHaveLength(1)
