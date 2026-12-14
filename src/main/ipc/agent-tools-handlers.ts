@@ -10,12 +10,13 @@
 // answered null.
 import { ipcMain, type BrowserWindow } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
+import type { AgentToolsInUse } from '../../shared/agent-tools'
 import { agentToolSessionsInUse } from '../conductor-mcp-server'
 import { appWindowSender } from './trusted-sender'
 
 export function registerAgentToolsHandlers(getWindow: () => BrowserWindow | null): void {
   const fromApp = appWindowSender(getWindow)
-  ipcMain.handle(IPC.AGENT_TOOLS_IN_USE, (e, ...args: unknown[]): Record<'vision' | 'canvas' | 'review', string[]> | null => {
+  ipcMain.handle(IPC.AGENT_TOOLS_IN_USE, (e, ...args: unknown[]): AgentToolsInUse | null => {
     if (!fromApp(e) || args.length > 0) return null
     return agentToolSessionsInUse()
   })

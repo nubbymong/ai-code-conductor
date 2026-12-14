@@ -61,6 +61,7 @@ import type {
   ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
+import type { AgentToolsInUse } from '../../shared/agent-tools'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -157,7 +158,7 @@ export interface ElectronAPI {
    *  the sessions using it now (the page groups them by machine); null when
    *  main does not answer. */
   agentTools: {
-    inUse: () => Promise<{ vision: string[]; canvas: string[]; review: string[] } | null>
+    inUse: () => Promise<AgentToolsInUse | null>
   }
   config: {
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>

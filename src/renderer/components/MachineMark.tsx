@@ -194,7 +194,7 @@ function relief(kind: MachineKind, p: MarkPart, key: number): React.ReactNode {
 }
 
 /** How strong a plate part (lv 1) shows under its figure in a flat glyph. */
-export const GLYPH_PLATE_OPACITY = 0.4
+const GLYPH_PLATE_OPACITY = 0.4
 
 /**
  * 2.1.3-beta.38 (the Agent tools page's machine chips, the approved mockup

@@ -36,14 +36,12 @@ import { machineLabel, sessionMachine, sshTarget } from '../utils/hostAccounts'
 import { thisComputerKind, type MachineKind, type ThisComputerSystem } from '../../shared/machine-kinds'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import type { SshConfig } from '../../shared/types'
+import { AGENT_TOOL_ROW_KEYS, type AgentToolRow, type AgentToolsInUse } from '../../shared/agent-tools'
 
 /** How often the page reads the channel while it is the page shown. */
 export const AGENT_TOOLS_READ_MS = 10_000
 
-export type AgentToolRow = 'vision' | 'canvas' | 'review'
-export type AgentToolsInUse = Record<AgentToolRow, string[]>
-
-const ROWS: readonly AgentToolRow[] = ['vision', 'canvas', 'review']
+const ROWS: readonly AgentToolRow[] = AGENT_TOOL_ROW_KEYS
 const NAMES: Readonly<Record<AgentToolRow, string>> = { vision: 'Vision', canvas: 'Agent Canvas', review: 'Code review' }
 
 const icon = (children: React.ReactNode) => (
@@ -56,7 +54,7 @@ const ICONS: Readonly<Record<AgentToolRow, React.ReactNode>> = {
 }
 
 /** A machine using a tool: its name, its mark, its sessions there. */
-export interface AgentToolMachine { key: string; name: string; kind: MachineKind; sessions: number }
+interface AgentToolMachine { key: string; name: string; kind: MachineKind; sessions: number }
 
 type TabRef = { id: string; remoteDid?: string; sshConfig?: Pick<SshConfig, 'host' | 'port' | 'username'> }
 
@@ -66,7 +64,7 @@ type TabRef = { id: string; remoteDid?: string; sshConfig?: Pick<SshConfig, 'hos
  * A tab on a machine that is not among the added machines is named by its
  * SSH target.
  */
-export function machinesUsing(ids: readonly string[], tabs: readonly TabRef[], machines: readonly RemoteMachineView[], thisKind: MachineKind): AgentToolMachine[] {
+function machinesUsing(ids: readonly string[], tabs: readonly TabRef[], machines: readonly RemoteMachineView[], thisKind: MachineKind): AgentToolMachine[] {
   const byId = new Map(tabs.map((t) => [t.id, t]))
   const out = new Map<string, AgentToolMachine>()
   for (const id of new Set(ids)) {

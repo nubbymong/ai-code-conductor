@@ -7,6 +7,7 @@
 // this computer (conductor-tools-switch.ts) and a launch on another machine
 // (providers/codex/remote-launch.ts, which core asks under plain Node too)
 // both read the switches by it.
+import type { AgentToolRow } from '../shared/agent-tools'
 
 /** The saved group switches in `raw` (the settings' `conductorTools`). */
 export function conductorToolGroupSwitches(raw: unknown): Record<string, boolean> {
@@ -21,9 +22,9 @@ export function conductorToolGroupSwitches(raw: unknown): Record<string, boolean
   return out
 }
 
-/** The Agent tools page's three rows (2.1.3-beta.38), each a switch of
- *  Settings, General, Built-in Tools. */
-export type AgentToolRow = 'vision' | 'canvas' | 'review'
+/** The Agent tools page's three rows (2.1.3-beta.38), defined once in
+ *  shared/agent-tools.ts. */
+export type { AgentToolRow }
 
 /**
  * Which row each tool belongs to, by the switch it is registered under

@@ -16,6 +16,7 @@ import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
+import type { AgentToolsInUse } from '../shared/agent-tools'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -132,7 +133,7 @@ export interface ElectronAPI {
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now; null when main does not answer. */
   agentTools: {
-    inUse: () => Promise<{ vision: string[]; canvas: string[]; review: string[] } | null>
+    inUse: () => Promise<AgentToolsInUse | null>
   }
   config: {
     /** `readFailed` = the CONFIG dir could not be reached (nothing read);
