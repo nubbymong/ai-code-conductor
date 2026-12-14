@@ -434,6 +434,8 @@ async function switchMenu(): Promise<Element | null> {
 const PILL_REGISTRY = {
   models: [
     { id: 'claude-opus-4-8', patterns: ['claude-opus-4-8'], aliases: ['opus'], family: 'opus', label: 'Opus 4.8', efforts: ['low', 'medium', 'high', 'max'] },
+    // Opus 4.5's levels as resources/model-registry.json gives them (low, medium, high). The fixture said medium and high before (the old pill's
+    // two-level pin); the Effort pin (42) now shows the three the registry's own row runs, so it does not rest on a made-up row.
     { id: 'claude-opus-4-5', patterns: ['claude-opus-4-5'], family: 'opus', label: 'Opus 4.5', efforts: ['low', 'medium', 'high'] },
     { id: 'claude-haiku-4-5', patterns: ['claude-haiku-4-5'], aliases: ['haiku'], family: 'haiku', label: 'Haiku 4.5', efforts: ['low'] },
   ],

@@ -201,7 +201,7 @@ describe('the Model menu on its own, its props unchanged across the tab switch (
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('on screen: Ctrl+2 (a jump to tab 2), Alt+2, Cmd+2 and a plain 2 pick nothing (no digit keys); Enter on the second row picks it and closes it', () => {
+  it('on screen: Ctrl+2 (a jump to tab 2), Alt+2, Cmd+2 and a plain 2 pick nothing (no digit keys); ArrowDown to the second row and a press on it (what Enter does on a button) picks it and closes it', () => {
     const onPick = vi.fn()
     const onClose = vi.fn()
     act(() => { root.render(<TabOnScreen shown><ItemMenu label="Model" items={modelMenu(rows, now, onPick)} at={document.body} onClose={onClose} /></TabOnScreen>) })
