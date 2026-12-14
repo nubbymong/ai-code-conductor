@@ -31,7 +31,6 @@ vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () =
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { default: ConfigContextMenu } = await import('../../../src/renderer/components/sidebar/ConfigContextMenu')
 const { default: GroupContextMenu } = await import('../../../src/renderer/components/sidebar/GroupContextMenu')
-const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
 const { Toggle } = await import('../../../src/renderer/components/SettingsPage')
 const { DENSITY_SWAP_MS } = await import('../../../src/renderer/components/sidebar/CompactView')
 const { useHarnessFit } = await import('../../../src/renderer/components/sidebar/Badges')
@@ -153,12 +152,10 @@ describe('Compact view is the last item of every sidebar menu', () => {
   const last = () => { const items = [...container.querySelectorAll('button')]; return items[items.length - 1] }
   const noop = () => {}
 
-  it('a config row\'s, a group\'s and a foot card\'s', () => {
+  it('a config row\'s and a group\'s', () => {
     act(() => root.render(React.createElement(ConfigContextMenu as any, { x: 0, y: 0, groups: [], sections: [], onMoveToGroup: noop, onCreateGroup: noop, onMoveToSection: noop, onCreateSection: noop, onEdit: noop, onDelete: noop, onPin: noop, onDuplicate: noop, onClose: noop })))
     expect(last().textContent).toBe('Compact view')
     act(() => root.render(React.createElement(GroupContextMenu as any, { x: 0, y: 0, sections: [], onMoveToSection: noop, onCreateSection: noop, onClose: noop })))
-    expect(last().textContent).toBe('Compact view')
-    act(() => root.render(React.createElement(DockRowMenu as any, { x: 0, y: 0, label: 'Tips', onHide: noop, onClose: noop })))
     expect(last().textContent).toBe('Compact view')
   })
 

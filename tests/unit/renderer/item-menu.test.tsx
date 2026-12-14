@@ -173,6 +173,15 @@ describe('what it draws', () => {
     expect(menu()).toBeNull()
   })
 
+  it('the menu and an item carry the data attributes their surface names (data-ux-id)', async () => {
+    await act(async () => {
+      root.render(<ItemMenu label="Row" items={[{ id: 'hide', label: 'Hide tips…', run: run('hide'), attrs: { 'ux-id': 'row-hide' } }]} at={{ x: 10, y: 10, from: container }} onClose={() => {}} attrs={{ 'ux-id': 'row-menu' }} />)
+    })
+    await settle()
+    expect(document.querySelector('[data-ux-id="row-menu"]')).toBe(menu())
+    expect(document.querySelector('[data-ux-id="row-hide"]')?.getAttribute('role')).toBe('menuitem')
+  })
+
   it('a menu with nothing to tick has no gutter', async () => {
     await show(three())
     await openByTrigger()

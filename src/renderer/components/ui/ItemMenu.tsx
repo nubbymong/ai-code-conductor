@@ -138,13 +138,17 @@ function swallowRestOfPress(first: Event): void {
   endPress = end
 }
 
-export function ItemMenu({ label, items, at, onClose, testId }: {
+const dataAttrs = (attrs: Readonly<Record<string, string>> | undefined) => Object.fromEntries(Object.entries(attrs ?? {}).map(([k, v]) => [`data-${k}`, v]))
+
+export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
   /** Names the menu for assistive technology. */
   label: string
   items: readonly MenuEntry[]
   at: MenuAt
   onClose: () => void
   testId?: string
+  /** data-* attributes the tests read beside the test id (data-ux-id), as an item's. */
+  attrs?: Readonly<Record<string, string>>
 }) {
   useMenuOccludesNativePanes()
   const onScreen = useSurfaceOnScreen()
@@ -320,6 +324,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
         data-item-menu=""
         data-ticks={ticks ? '' : undefined}
         data-testid={testId}
+        {...dataAttrs(attrs)}
         style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, maxHeight: pos?.maxHeight, visibility: pos ? undefined : 'hidden' }}
         onKeyDown={onKeyDown}
         onPointerDown={stopHere}
@@ -340,7 +345,6 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
           if (e.kind === 'block') return <div key={e.id} className="svc-mb">{e.render()}</div>
           const off = !!e.why
           const last = off ? runEnd(i) : i
-          const attrs = Object.fromEntries(Object.entries(e.attrs ?? {}).map(([k, v]) => [`data-${k}`, v]))
           const ticked = e.check ?? e.tick
           return (
             <React.Fragment key={e.id}>
@@ -356,7 +360,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
                 data-content={e.content ? '' : undefined}
                 title={e.hover}
                 data-testid={e.testId}
-                {...attrs}
+                {...dataAttrs(e.attrs)}
                 onClick={() => press(e)}
               >
                 {ticks && <MenuTick on={!!ticked} className="svc-mi-tick" />}

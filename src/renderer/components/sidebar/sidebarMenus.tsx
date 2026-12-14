@@ -32,3 +32,8 @@ export const runningHeadMenu = (v: { onRename: () => void; onCloseAll: () => voi
   { id: 'rename', label: asks(MENU_WORDS.rename), run: v.onRename, testId: 'head-menu-rename' },
   { id: 'close', label: 'Close all', red: true, run: v.onCloseAll, testId: 'head-menu-close' },
 ]
+
+/** 7 A dock row's (Ask Conductor's, the tip's): Hide …, which asks first. */
+export const dockRowMenu = (v: { name: string; onHide: () => void }): MenuEntry[] => [
+  { id: 'hide', label: asks(`Hide ${v.name}`), run: v.onHide, attrs: { 'ux-id': 'dock-row-menu-hide' } },
+]

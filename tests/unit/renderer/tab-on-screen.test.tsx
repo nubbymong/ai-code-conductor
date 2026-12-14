@@ -55,7 +55,7 @@ import { resolve } from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const { usePaneOcclusionStore, nativePaneCover, TabOnScreen, PortalOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
-const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
+const { dockRowMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
 const { DialogOverlay, useDialogEscape } = await import('../../../src/renderer/components/ui/Dialog')
 const { DotsButton, ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { AccountsModal } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
@@ -106,7 +106,7 @@ const mount = (el: React.ReactElement) => act(() => { root.render(el) })
 /** Let a turn of the event loop pass, with React's queue flushed. */
 const drain = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
-const aMenu = () => <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />
+const aMenu = () => <ItemMenu label="Tips" items={dockRowMenu({ name: 'tips', onHide: noop })} at={{ x: 0, y: 0, from: document.body }} onClose={noop} />
 const aDialog = () => <DialogOverlay testId="a-dialog"><div>Rename</div></DialogOverlay>
 
 describe('a registration counts only while its tab is on screen', () => {

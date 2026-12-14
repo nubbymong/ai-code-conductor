@@ -80,12 +80,13 @@ export const Row = () => <button type="button">Dismiss</button>
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [4, 5, 6, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [4, 5, 6, 7, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
   'src/renderer/components/Sidebar.tsx': { mounts: 2, menus: [5, 6], what: "a Running group's heading, and the sidebar's own (its empty space, icon rail and top strip)" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
+  'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },
@@ -132,7 +133,7 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/command-bar/chips.tsx': { count: 3, what: "the command bar's chips (owed with the command bar)" },
   'src/renderer/components/command-bar/menus.tsx': { count: 1, what: "the command bar's menu (owed with the command bar)" },
   'src/renderer/components/settings/CustomCommandsTab.tsx': { count: 1, what: "Settings' custom commands list (owed)" },
-  'src/renderer/components/sidebar/AskConductorDock.tsx': { count: 4, what: "the sidebar dock's row menu (owed)" },
+  'src/renderer/components/sidebar/AskConductorDock.tsx': { count: 4, what: "the dock's two rows, collapsed and open, open their menu at the pointer (7)" },
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice (owed with the sidebar)" },
   'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a sidebar config row's right-click menu (owed)" },
   'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a sidebar entry row's right-click menu (owed)" },
@@ -153,7 +154,6 @@ const OWED: Record<string, { roles: number; popups: number; what: string }> = {
   'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, what: "the command bar's menu triggers" },
   'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, what: "the command bar's menu and its submenus" },
   'src/renderer/components/sidebar/CompactView.tsx': { roles: 1, popups: 0, what: "Compact view as the last item of a sidebar row's menu" },
-  'src/renderer/components/sidebar/DockRowMenu.tsx': { roles: 2, popups: 0, what: "the sidebar dock's row menu" },
   'src/renderer/components/sidebar/SessionContextMenu.tsx': { roles: 13, popups: 0, what: "a sidebar session's right-click menu" },
   'src/renderer/components/sidebar/EntryRow.tsx': { roles: 0, popups: 1, what: "a sidebar entry row's \"...\"" },
 }
@@ -389,6 +389,6 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
       if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
     }
     expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.keys(OWED).length).toBeLessThanOrEqual(8)
+    expect(Object.keys(OWED).length).toBeLessThanOrEqual(7)
   })
 })

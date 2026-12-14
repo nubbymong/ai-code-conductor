@@ -22,7 +22,7 @@ const { usePaneOcclusionStore, nativePaneCover } = await import('../../../src/re
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { default: ConfigContextMenu } = await import('../../../src/renderer/components/sidebar/ConfigContextMenu')
 const { default: GroupContextMenu } = await import('../../../src/renderer/components/sidebar/GroupContextMenu')
-const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
+const { dockRowMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
 const { default: MultiSpawnPopover } = await import('../../../src/renderer/components/sidebar/MultiSpawnPopover')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { default: ArgsPopover } = await import('../../../src/renderer/components/command-bar/ArgsPopover')
@@ -61,6 +61,8 @@ const mount = (el: React.ReactElement) => act(() => { root.render(el) })
 const unmount = () => act(() => { root.render(<></>) })
 
 const session: any = { id: 's1', label: 'App Dev', sessionType: 'local', provider: 'claude' }
+/** A dock row's menu as the dock mounts it, on the one menu part. */
+const DockMenu = () => <ItemMenu label="Tips" items={dockRowMenu({ name: 'tips', onHide: noop })} at={{ x: 0, y: 0, from: document.body }} onClose={noop} />
 
 /** Each menu as its owner mounts it: present while open, gone when closed. */
 const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
@@ -81,7 +83,7 @@ const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
   ['the sidebar group menu', () => (
     <GroupContextMenu x={0} y={0} sections={[]} onMoveToSection={noop} onCreateSection={noop} onClose={noop} />
   )],
-  ['the dock row menu', () => <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />],
+  ['the dock row menu, on the one menu part', () => <DockMenu />],
   ['the needs-Multi-Spawn popover', () => (
     <MultiSpawnPopover anchor={{ top: 10, right: 100, bottom: 30 }} headline="h" body="b" actionLabel="Enable" onAction={noop} onClose={noop} />
   )],
@@ -132,12 +134,12 @@ describe('a menu holds the flag for exactly as long as it is open', () => {
   it('two menus at once nest: the pane stays aside until the last one closes', () => {
     mount(
       <>
-        <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />
+        <DockMenu />
         <TerminalContextMenu x={5} y={5} hasSelection={false} onCopy={noop} onPaste={noop} onRepaint={noop} onClose={noop} />
       </>,
     )
     expect(menus()).toBe(2)
-    mount(<DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />)
+    mount(<DockMenu />)
     expect(menus()).toBe(1)
     expect(nativePaneCover(store.getState())).toBe('menu')
     unmount()

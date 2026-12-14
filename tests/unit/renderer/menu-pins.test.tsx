@@ -903,7 +903,6 @@ const PINS: Pin[] = [
   },
   {
     n: 7, menu: 'Dock rows',
-    hand: true,
     states: (['ask', 'tips'] as const).map((row) => ({
       state: row === 'ask' ? 'the Ask Conductor row' : 'the tip row',
       open: async () => {
@@ -916,7 +915,7 @@ const PINS: Pin[] = [
         return one('[data-ux-id="dock-row-menu"]')
       },
       read: menuLines,
-      lines: [row === 'ask' ? 'Hide Ask Conductor' : 'Hide tips', '---', 'Compact view'],
+      lines: [row === 'ask' ? 'Hide Ask Conductor\u2026' : 'Hide tips\u2026'],
     })),
   },
   {
