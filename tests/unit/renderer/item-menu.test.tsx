@@ -404,6 +404,21 @@ describe('a press on an item', () => {
     expect(document.activeElement).toBe(item('Alpha'))
   })
 
+  it('a keep-open item whose press swaps it for a field (New group…) has the focus back when the field goes, not the first item', async () => {
+    const field = (): MenuEntry[] => [{ id: 'a', label: 'Alpha', run: run('a') }, menuBlock('new', () => <input data-testid="field" />)]
+    const asking = (): MenuEntry[] => [{ id: 'a', label: 'Alpha', run: run('a') }, { id: 'new', label: 'New group…', keepOpen: true, run: () => root.render(<Surface entries={field()} />) }]
+    await show(asking())
+    await openByTrigger()
+    await act(async () => { item('New group…').click() })
+    await settle()
+    $('field')!.focus()
+    // Escape in the field: its surface takes the field away, and the item is back.
+    await act(async () => { root.render(<Surface entries={asking()} />) })
+    await settle()
+    expect(menu()).not.toBeNull()
+    expect(document.activeElement).toBe(item('New group…'))
+  })
+
   it('an item that moves the focus keeps it where it put it', async () => {
     const field = document.createElement('input')
     document.body.appendChild(field)

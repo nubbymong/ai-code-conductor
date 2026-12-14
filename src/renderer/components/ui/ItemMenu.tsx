@@ -70,7 +70,8 @@ export interface MenuItem {
   /** The row's own drawing in place of the label's text (a tab row, a
    *  config row, a canvas row). The label still names it to the pins. */
   content?: React.ReactNode
-  /** A press runs it and the menu stays open (the notice's Copy line). */
+  /** A press runs it and the menu stays open (the notice's Copy line). What
+   *  it puts in its place (New group…'s field) hands the focus back to it. */
   keepOpen?: boolean
   /** The one of a set that is chosen now (the canvas history's current
    *  version): ticked at the row's start, in a gutter the menu has only
@@ -274,11 +275,16 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     if (first) first.focus({ preventScroll: true })
     else ref.current?.focus({ preventScroll: true })
   }, [placed])
-  // A press that keeps it open can take its own item away (Show withdrawn):
-  // the focus, left on nothing, comes back to its first item.
+  // A press that keeps it open can put a field in its item's place (New
+  // group…), or take its item away (Show withdrawn): the focus, left on
+  // nothing when that goes, comes back to the item that asked where it is
+  // there again, else to the first item.
+  const asked = useRef<string | null>(null)
+  const itemEls = useRef(new Map<string, HTMLElement>())
   useLayoutEffect(() => {
     if (!placed || (document.activeElement && document.activeElement !== document.body)) return
-    const first = stops()[0]
+    const back = asked.current !== null ? itemEls.current.get(asked.current) : undefined
+    const first = back?.isConnected ? back : stops()[0]
     if (first) first.focus({ preventScroll: true })
     else ref.current?.focus({ preventScroll: true })
   })
@@ -352,7 +358,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     if (it.why || closed.current) return
     if (it.sub) { if (subOf === it.id) setSubOf(null); else openSub(it.id); return }
     const go = () => (it.runFrom ? it.runFrom(el) : it.run?.())
-    if (it.keepOpen) { go(); return }
+    if (it.keepOpen) { asked.current = it.id; go(); return }
     close()
     go()
   }
@@ -392,6 +398,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
       return (
         <React.Fragment key={e.id}>
           <button
+            ref={(b) => { if (b) itemEls.current.set(e.id, b) }}
             type="button"
             role={e.check !== undefined ? 'menuitemcheckbox' : e.tick !== undefined ? 'menuitemradio' : 'menuitem'}
             aria-checked={ticked}

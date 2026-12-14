@@ -126,6 +126,9 @@ describe("2 a config row's menu: each press runs its one handler", () => {
     await key(field, 'Escape')
     expect(s.onStopNaming).toHaveBeenCalledTimes(1)
     expect(onClose).not.toHaveBeenCalled()
+    // The surface takes the field away: the focus is back on the item that asked, not the first.
+    await mount(config(s), true)
+    expect(document.activeElement).toBe(item('New group…'))
   })
 
   it('New section… the same, and its OK makes it', async () => {
