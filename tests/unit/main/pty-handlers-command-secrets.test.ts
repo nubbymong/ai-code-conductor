@@ -160,6 +160,18 @@ describe('pty:spawn and command secrets', () => {
     expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
   })
 
+  it('a list an older build left behind (its first entry is not configId) is not read from the file on disk: configId decides', async () => {
+    // Dragged by a build that does not know the list into cfg3's band: configId
+    // cfg3, the list it was given still naming cfg1 and cfg2.
+    commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'config', configId: 'cfg3', configIds: ['cfg1', 'cfg2'] }]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1' })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
+    spawnPty.mockClear()
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg3' })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
+  })
+
   it('gives a CLAUDE spawn none, even with secrets on disk', async () => {
     commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
     vault['aaa111_cmdsecret'] = 'tok-a'

@@ -12,11 +12,21 @@
  * does not know the list shows such a button in its first config only, and
  * its main gives the secret to that config's shells only: it fails closed.
  *
+ * That build also writes: it spreads a record on every move and edit, so it
+ * can leave a list behind while it sets configId to the user's new pick (a
+ * drag into another config's band). A list therefore counts only while its
+ * first entry is configId, as every record this build writes has it; any
+ * other list is stale, and configId alone says where the button shows. The
+ * one case no marker can tell is a stale list whose first entry the older
+ * build happened to set again; the list is then read as the user's pick.
+ *
  * Nothing here trusts the record. In main it is the commands file as read
  * from disk, any shape. A list is read only on a 'config' button, only when
- * it is a non-empty array, only its string entries count and only its first
- * SHOWS_IN_LIST_MAX entries are read. It can only name configs, so it never
- * reaches wider than All configs, which a record could already say.
+ * it is an array of two or more strings starting at configId, only its
+ * string entries count and only its first SHOWS_IN_LIST_MAX entries are
+ * read. It can only name configs, so it never reaches wider than the
+ * configs a record already names, and never wider than All configs, which a
+ * record could already say.
  */
 
 /** The most entries of a list that are read. */
@@ -30,18 +40,21 @@ export interface ShowsInFields {
 }
 
 /** A button's list as read: its string entries among the first
- *  SHOWS_IN_LIST_MAX, when it is a non-empty array; otherwise null (the
- *  button has no list, and its configId says where it shows). */
+ *  SHOWS_IN_LIST_MAX, when it is an array of two or more of them whose
+ *  first is the button's configId; otherwise null (the button has no list,
+ *  and its configId says where it shows). A list of one is its configId, a
+ *  list that starts anywhere else is stale (see the header), and a record
+ *  with no string configId has none. */
 export function configListOf(cmd: ShowsInFields): string[] | null {
   const list = cmd.configIds
-  if (!Array.isArray(list) || list.length === 0) return null
+  if (!Array.isArray(list) || typeof cmd.configId !== 'string') return null
   const out: string[] = []
   const n = Math.min(list.length, SHOWS_IN_LIST_MAX)
   for (let i = 0; i < n; i++) {
     const id: unknown = list[i]
     if (typeof id === 'string') out.push(id)
   }
-  return out
+  return out.length >= 2 && out[0] === cmd.configId ? out : null
 }
 
 /** Whether a button shows on a tab of saved config `configId` (undefined: a

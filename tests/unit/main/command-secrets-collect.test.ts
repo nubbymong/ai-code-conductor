@@ -84,8 +84,25 @@ describe('collectCommandSecrets: Selected configs (2.1.3-beta.38), by the one sh
     expect(collectCommandSecrets([listed()], undefined, load)).toEqual({})
   })
 
-  it('the list decides, not configId: a configId the list leaves out gets nothing', () => {
-    expect(collectCommandSecrets([listed({ configIds: ['cfg2', 'cfg3'] })], 'cfg1', load)).toEqual({})
+  it('a list that does not start at configId is stale: configId decides, and the list gives nothing', () => {
+    // An older build that does not know the list spreads the record on every
+    // move and edit, so it can leave a list behind and set configId to the
+    // user's new pick. The pick is read; the stale list is not.
+    const stale = listed({ configIds: ['cfg2', 'cfg3'] })
+    expect(collectCommandSecrets([stale], 'cfg1', load)).toEqual({ aaa111: 'tok-a' })
+    expect(collectCommandSecrets([stale], 'cfg2', load)).toEqual({})
+    expect(collectCommandSecrets([stale], 'cfg3', load)).toEqual({})
+    // Dragged by that build from cfg1's band into cfg3's: cfg3 only.
+    const moved = listed({ configId: 'cfg3' })
+    expect(collectCommandSecrets([moved], 'cfg3', load)).toEqual({ aaa111: 'tok-a' })
+    expect(collectCommandSecrets([moved], 'cfg1', load)).toEqual({})
+    expect(collectCommandSecrets([moved], 'cfg2', load)).toEqual({})
+  })
+
+  it('a list with no configId gives nothing, to the configs it names included', () => {
+    const noId = { id: 'aaa111', hasSecretArg: true, scope: 'config', configIds: ['cfg1', 'cfg2'] }
+    expect(collectCommandSecrets([noId], 'cfg1', load)).toEqual({})
+    expect(collectCommandSecrets([noId], 'cfg2', load)).toEqual({})
   })
 
   it('a list entry that is not a string names no config', () => {
@@ -104,7 +121,8 @@ describe('collectCommandSecrets: Selected configs (2.1.3-beta.38), by the one sh
 
   it('only the first 256 entries are read', () => {
     const filler = Array.from({ length: 256 }, (_, i) => `cfgX${i}`)
-    expect(collectCommandSecrets([listed({ configIds: [...filler, 'cfg9'] })], 'cfg9', load)).toEqual({})
-    expect(collectCommandSecrets([listed({ configIds: [...filler.slice(1), 'cfg9'] })], 'cfg9', load)).toEqual({ aaa111: 'tok-a' })
+    // configId is the first entry; `cfg9` is the 257th, then the 256th.
+    expect(collectCommandSecrets([listed({ configIds: ['cfg1', ...filler.slice(1), 'cfg9'] })], 'cfg9', load)).toEqual({})
+    expect(collectCommandSecrets([listed({ configIds: ['cfg1', ...filler.slice(2), 'cfg9'] })], 'cfg9', load)).toEqual({ aaa111: 'tok-a' })
   })
 })
