@@ -41,7 +41,8 @@ Where this differs from the plan's reading of 13 Dec (66 open): two alerts opene
 (GHSA-343g-5v7x-x325) and 279 (GHSA-5qxq-cgm8-6j7r), both tar, development, high, range below
 8.0.0; the base has tar 8.1.7, so both are group 1 (development high 24 -> 26). The plan counted
 katex with the patches and minors (37); it is listed apart here (36 + 1). The base lockfile has
-885 entries besides the root (380 of them shipped).
+885 entries besides the root (380 of them neither development nor devOptional; what the packager
+collects into the app is read under "undici, settled").
 
 ### Every open alert
 
@@ -199,9 +200,12 @@ The case, each line checked (dismissal reason: vulnerable code not used, the API
 > callers are @electron/asar 3.4.1 (pinned exactly by app-builder-lib 26.18.0) and rimraf 2.6.3
 > (under temp 0.9.4, under electron-winstaller 5.4.0). Neither passes the ignore option. asar's
 > one glob call (lib/crawlfs.js:51, glob promisified at :35) takes the options given to
-> createPackageWithOptions (lib/asar.js:67-71: options.globOptions, plus dot), and the only
-> caller of that function in the tree, @electron/universal 2.0.3's mergeASARs
-> (dist/cjs/asar-utils.js:166), passes { unpack } only. rimraf's two glob calls (rimraf.js:69
+> createPackageWithOptions (lib/asar.js:67-71: options.globOptions, plus dot). That function has
+> these callers in the tree, and none passes globOptions or an ignore option: @electron/universal
+> 2.0.3's mergeASARs (dist/cjs/asar-utils.js:166, { unpack } only); the same package's
+> makeUniversalApp, through asar's createPackage (dist/cjs/index.js:175 and :224; lib/asar.js:64-66
+> passes {}); and asar's own pack command (bin/asar.js:38, which passes unpack, unpackDir,
+> ordering, version, arch, builddir and dot only), which no build runs. rimraf's two glob calls (rimraf.js:69
 > and :280) take options.glob, which defaults to { nosort: true, silent: true } (rimraf.js:10-13
 > and :41), and temp passes { maxBusyTries: 6 } only (lib/temp.js:126, :168, :180, :222).
 > Neither call is reached by this app's builds: app-builder-lib 26.18.0 writes app.asar with
@@ -209,7 +213,10 @@ The case, each line checked (dismissal reason: vulnerable code not used, the API
 > is loaded only by doUniversalPack (out/macPackager.js:145, :188), for a universal macOS build,
 > and the app's macOS target is arm64; electron-winstaller is loaded only for the Squirrel.Windows
 > target (out/winPackager.js:78-80, and electron-builder-squirrel-windows
-> out/SquirrelWindowsTarget.js:12), and the app's Windows target is nsis. Were they reached, the
+> out/SquirrelWindowsTarget.js:12), and the app's Windows targets are nsis (package.json
+> build.win) and appx (the Store package step of release.yml), neither of which loads
+> electron-winstaller (out/winPackager.js:70-92 picks the target class; out/targets/AppxTarget.js
+> requires none of it). Were they reached, the
 > paths they are given are the build's own output and temp folders on the build machine, never a
 > user's or another party's. Every fixed release (14.0.6 and later) returns a promise, which asar
 > 3's promisified call and rimraf 2.6.3's callback call cannot use. Revisit when a stable
@@ -220,6 +227,11 @@ electron-winstaller 5.4.0 and @electron/universal 2.0.3 in the shared install, t
 as the base lockfile; app-builder-lib 26.18.0 and electron-builder-squirrel-windows 26.18.0 from
 the published packages, because the shared install still holds app-builder-lib 26.15.3. Neither
 caller passes the option, so the wording stays "vulnerable code not used", not "risk accepted".
+Read a second time after review: every caller of asar's createPackage functions in the
+tree (the three above; app-builder-lib 26.18.0 calls createPackageFromStreams only, and
+electron-winstaller 5.4.0 calls extractFile only, lib/index.js:171), the appx target's requires
+(out/targets/AppxTarget.js in 26.18.0), and the lockfile's dependents of glob (asar and rimraf
+only) and of rimraf (temp only).
 Changed from the plan's draft: the archive step is named as it is (createPackageFromStreams, no
 glob), and the sentence that neither call is reached by this app's builds is added.
 
@@ -234,26 +246,30 @@ The dismissal is not made by this lane: dismissing an alert goes through the adv
 
 ### Runtime majors that reached beta since 2.1.2 (from the two lockfiles)
 
-Every shipped entry (not dev, not devOptional) of main's lockfile against the base's, by package
-name, for a new major line (a new minor line for 0.x):
+Two readings agree. First, every lockfile entry that is neither development nor devOptional, main
+against the base, by package name, for a new major line (a new minor line for 0.x). Second, the
+packager's own selection (undici, settled, below) over each lockfile: 318 packages by name in
+each, none added or removed, and the same two new lines (katex and commander) plus electron, which
+the packager never collects (the Electron binary is the host runtime, not a package in the app):
 - electron 44.5.1 -> 45.6.1
 - katex 0.16.45 -> 0.18.10, with the commander under it (node_modules/katex/node_modules/commander)
   8.3.0 -> 15.1.0
-No other shipped package gained a major line, and none was added or removed by name (380 shipped
+No other package gained a major line, and none was added or removed by name (380 such lockfile
 entries in each). Both are already on beta and are for the pre-stable round; this lane takes no
 runtime major.
 
 ### What's New
 
 One line in the 2.1.3-beta.38 entry (src/renderer/changelog.ts:68), CHANGELOG.md regenerated: the
-five runtime advisories above that no line named, by CVE id or GHSA id: @hono/node-server
-CVE-2026-118663; cross-spawn CVE-2026-137197 (alert 276, opened after the beta.36 line was
-written) and CVE-2026-137199; dompurify GHSA-cg2g-xh64-v4q7; qs CVE-2026-110816; zod
-CVE-2023-54404. AGENTS.md's release sweep asks the notes to name every publicly known runtime
+six runtime advisories that no line named, by CVE id or GHSA id: the five above that have no
+alert (@hono/node-server CVE-2026-118663; cross-spawn CVE-2026-137199; dompurify
+GHSA-cg2g-xh64-v4q7; qs CVE-2026-110816; zod CVE-2023-54404) and cross-spawn CVE-2026-137197
+(alert 276, opened after the beta.36 line was written). AGENTS.md's release sweep asks the notes to name every publicly known runtime
 vulnerability the release fixes; the beta.36 line (changelog.ts:142) named the 31 runtime alerts
 open on 12 Dec. No package moved in this lane: the line closes that sweep's gap, it is not a new
-fix. For the next release, the beta.36 method gains one step: also read npm audit --omit=dev on
-main's lockfile, since GitHub raised no alert for these five.
+fix. undici's advisories are not in the line: the packaged app does not carry undici (undici,
+settled, below). For the next release, the beta.36 method gains one step: also read npm audit
+--omit=dev on main's lockfile, since GitHub raised no alert for five of these.
 
 ### For the day after the promotion
 
@@ -270,16 +286,37 @@ still open then is a finding: main's lockfile would not hold what the base did.
   overrides.undici ^7.30.0 holding jsdom on undici 7, and the @tootallnate/once floor that
   matches nothing.
 
+### undici, settled
+
+undici 7.30.x is devOptional in both lockfiles: an optional dependency of @electron/get 5.0.0,
+which electron asks for; electron is a production entry of the lockfile only because
+electron-screenshots lists it as a peer. Dependabot calls its alerts development; GitHub's
+comparison and npm audit --omit=dev count it with the runtime tree. The question was whether the
+packaged app carries it. It does not, by the packager's own selection:
+- app-builder-lib asks npm for the list of the production tree with
+  `npm list -a --include prod --include optional --omit dev --json --long`
+  (out/node-module-collector/npmNodeModulesCollector.js:16). That output does list undici
+  (devOptional is dropped only when optional is omitted as well), under electron-screenshots >
+  electron > @electron/get.
+- Then the collector keeps a child only if the parent's own `_dependencies` names it
+  (nodeModulesCollector.js, isProdDependency; npmNodeModulesCollector.js, extractProductionDependencyGraph).
+  electron-screenshots' `_dependencies` are debug, fs-extra, node-screenshots and react-screenshots:
+  electron is only its peer, so the walk never enters electron, @electron/get or undici.
+- Run over the base lockfile (npm 11.16.0, --package-lock-only, on a scratch copy; the walk is a
+  small script kept in the lane's scratch folder, not committed): a graph of 350 nodes, 318
+  packages by name, with undici, electron, @electron/get, jsdom, node-gyp, csstype, @types/react
+  and @types/react-dom all absent and electron-screenshots present. Over main's lockfile: 348
+  nodes, the same 318 names, the same absences, so 2.1.2 did not carry undici either. No file
+  under src/ imports undici.
+- The same two collector files were read at app-builder-lib 26.15.3 (the shared install) and
+  26.18.0 (published): the npm command and isProdDependency are identical; the two versions differ
+  in error handling and in cycle guards only.
+So the release-notes line needs no undici id, and the 8 undici advisory ids need no mention.
+A listing of a built installer's app.asar would confirm this reading directly; it is a
+confirmation, not an open question, and the cut can take it from the aggregate's installer build.
+
 ### Open, new
 
-- undici 7.30.x is devOptional in both lockfiles: an optional dependency of @electron/get 5.0.0,
-  which electron asks for, and electron is a production entry of the lockfile only because
-  electron-screenshots asks for it. Dependabot calls its alerts development; GitHub's comparison
-  and npm audit --omit=dev count it with the runtime tree. Whether the packaged app carries it is
-  not settled here. If it does, its advisories fixed since 2.1.2 (7.30.0 -> 7.30.2:
-  CVE-2026-109869, CVE-2026-87018, CVE-2026-109383, CVE-2026-109829, CVE-2026-109932, and the
-  auto-dismissed CVE-2026-109841, CVE-2026-109924 and CVE-2026-87029) belong in the release notes
-  too. One look at a built app's node_modules settles it.
 - The installer branding guard (tests/unit/main/installer-branding-guard.test.ts) fails on this
   PC only: it reads node_modules/app-builder-lib, and the shared install holds 26.15.3 where the
   lockfile pins 26.18.0. CI installs from the lockfile.
