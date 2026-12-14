@@ -92,7 +92,8 @@ import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
-import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { codexHookConfigArgs } from '../../src/main/providers/codex/hooks'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
@@ -108,6 +109,7 @@ import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
+  OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
@@ -403,6 +405,74 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       if (r.exitCode !== 0) problems.push(`${op} (Windows settings): exited ${r.exitCode}: ${r.stderr.trim().slice(0, 400)}`)
     }
     note(`Windows sandbox entries: ${problems.length === 0 ? `${words.join(', ')} each load; ${BACKGROUND.join(', ')} load with the non-admin entry` : problems.join('; ')}`)
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // 2.1.3-beta.38 (the -c lane): every key the app keeps on -c loads on this
+  // CLI. From 0.177.0 Codex takes a -c key only when its frozen list of
+  // legacy fields has it (an unknown key fails even without
+  // --strict-config); the read in tests/fixtures/cli-config-routes.json
+  // found each of the app's keys there, and this is the run that proves it,
+  // on the minimum, the pinned and the dispatched Codex alike. The entries are
+  // the builders' own: a session here (the tool server on loopback), a held
+  // session's or another machine's (the helper's relay in its place), and a
+  // background run's on Windows. Each set loads with `codex features list`;
+  // every key on the closed list that a launch gives is in a set that loaded.
+  // The permission profile keys (the MXC check and the deny profile no launch
+  // gives) are read by the two cases around this one. What Codex prints on
+  // stderr about -c is reported. The words are run as a launch runs them, the
+  // program itself or on Windows the install's launcher script by this Node:
+  // the app's runner takes only plain words, and a hook command is not one.
+  // The control (verify the verifier, in this run, not a separate one): a key
+  // on no version's legacy list, `-c ccc_not_a_legacy_field=1`, must be
+  // refused from 0.177.0 with the CLI's words for an unknown configuration
+  // field and taken before it, so a green run of the app's keys means the
+  // list was checked. Prove-red: a value of the wrong type, which every
+  // version refuses, and the control expecting the other class's behaviour.
+  it('every key the app keeps on -c loads: `codex features list` with each launch\'s entries exits 0', async () => {
+    const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
+    const sid = 'cf0123456789abcdef0123456789abcd'
+    const head = codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' })
+    const tools = codexConductorToolFlags('unrestricted', {})
+    const hooks = codexHookConfigArgs(process.platform === 'win32' ? '"C:\\Program Files\\nodejs\\node.exe" "C:\\aicc\\scripts\\ccc-codex-hook.js"' : "node '/opt/aicc/scripts/ccc-codex-hook.js'")
+    const withDaemonKey = (flags: string[]): string[] => [...flags, ...codexDaemonAutoStartOffArgs(flags, undefined)]
+    const helperPath = process.platform === 'win32' ? 'C:\\aicc\\helper\\aicc-helper.exe' : '/opt/aicc/helper/aicc-helper'
+    const background = codexCommandLine('C:\\ci\\codex.exe', 'analysis', 'win32', { SystemRoot: 'C:\\Windows' })
+    if ('refused' in background) throw new Error(background.refused)
+    const sets: Array<[string, string[]]> = [
+      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools.fixed, ...tools.presetKeys, ...hooks])],
+      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools.fixed, ...tools.presetKeys, ...hooks])],
+      ['a background run on Windows', settingsOf(background.args)],
+    ]
+    if (PROVE_RED) sets[0][1].push('-c', 'mcp_servers.conductor.enabled=notabool')
+    const runSet = (args: string[]) => {
+      const file = process.platform === 'win32' ? process.execPath : BIN
+      const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
+      return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
+    }
+    const problems: string[] = []
+    const loaded: string[] = []
+    for (const [label, flags] of sets) {
+      const r = await runSet([...flags, 'features', 'list'])
+      const said = stderrSaid(r.stderr)
+      note(`-c entries of ${label}: exit ${r.exitCode}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
+      if (r.exitCode !== 0) { problems.push(`${label}: exited ${r.exitCode}: ${said}`); continue }
+      loaded.push(...flags.flatMap((a, i) => (flags[i - 1] === '-c' ? [a.slice(0, a.indexOf('='))] : [])))
+    }
+    const control = await runSet(['-c', `${OFF_LIST_KEY}=1`, 'features', 'list'])
+    const controlSaid = stderrSaid(control.stderr)
+    note(`-c ${OFF_LIST_KEY}=1 (on no legacy list): exit ${control.exitCode}${controlSaid ? `; stderr: ${controlSaid}` : '; nothing on stderr'}`)
+    const asVersion = PROVE_RED ? (codexVersionAtLeast(VERSION, LEGACY_LIST_FROM_VERSION) ? '0.0.1' : LEGACY_LIST_FROM_VERSION) : VERSION
+    const controlProblem = offListKeyProblem(asVersion, control)
+    if (controlProblem) problems.push(`the control: ${controlProblem}`)
+    const matches = (pattern: string, key: string) => {
+      const p = pattern.split('.')
+      const k = key.split('.')
+      return p.length === k.length && p.every((seg, i) => seg === '*' || seg === k[i])
+    }
+    const launched = routes.keys.filter((k) => k.route === '-c' && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
+    const unloaded = launched.filter((k) => !loaded.some((key) => matches(k.key, key))).map((k) => k.key)
+    if (problems.length === 0 && unloaded.length > 0) problems.push(`keys a launch gives that no set loaded: ${unloaded.join(', ')}`)
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
   }, CASE_MS)
 

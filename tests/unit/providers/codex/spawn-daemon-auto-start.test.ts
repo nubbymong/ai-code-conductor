@@ -13,11 +13,17 @@
  *
  * No process is started. The exact-resume and picker cases make one folder
  * each in the run's temp folder and remove it.
+ *
+ * 2.1.3-beta.38 (the Codex -c lane): the file also holds the read of every
+ * `-c` key the app sets against Codex's own source (Codex 0.177.0 deprecated
+ * -c and takes only a frozen legacy list there), and the scan of every launch
+ * kind's line against the closed list that read leaves (both at the end).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import type { CodexOptions } from '../../../../src/shared/types'
 
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => (globalThis as { __dasResDir?: string }).__dasResDir ?? '',
@@ -409,5 +415,532 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     expect(cValues(unrestricted.args).some((v) => v.startsWith('windows.'))).toBe(false)
     const off = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN, codexSandbox: { windows: false } })
     expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The read (2.1.3-beta.38, the Codex -c lane): every config key the app puts
+// on a Codex launch with -c, read against Codex's own source at four release
+// tags (tests/fixtures/cli-config-routes.json: tag, commit, path, file
+// sha256 and the verbatim lines, as the keyring pin in
+// tests/wp1/codex-pinned-source-contract.test.ts records them). Codex 0.177.0
+// deprecated -c and takes only a frozen legacy list of keys there. For each
+// key and version the record says whether -c still takes it, whether a
+// dedicated flag sets it and whether a per-launch config layer could carry
+// it, then the rule's answer (a flag every supported version has, else a
+// layer every supported version has, else -c on the closed list). A change
+// of the minimum, pinned or newest tested version without a re-read fails
+// here. Pure: it reads the record and two recorded help files.
+// ---------------------------------------------------------------------------
+const { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION, codexVersionAtLeast } = await import('../../../../src/main/providers/codex/cli-contract')
+
+interface RouteExcerpt { line: number; text: string; named?: true }
+interface RouteSource { role: string; path: string; sha256: string; what: string; excerpt: RouteExcerpt[] }
+interface RouteVersion {
+  version: string; role: string; tag: string; tagObjectSha: string; commitSha: string; fetchedAt: string; published?: string
+  sources: RouteSource[]; absent?: string[]
+  help: { from: string; flags: { top: string[]; exec: string[] }; sha256?: { top: string; exec: string }; excerpt?: RouteExcerpt[]; sameAs?: { version: string; roles: string[] } }
+}
+interface RouteAnswer { legacy: 'listed' | 'no-list'; field?: string; flag: string | null; layer: string | null }
+interface RouteKey { key: string; family: string; securityBearing: boolean; emittedBy: string[]; versions: Record<string, RouteAnswer>; route: string; reason: string; liftedBy: string }
+interface RouteRecord {
+  readAt: string; launchKinds: Record<string, string>
+  layer: { flag: string; file: string; inVersions: string[]; usable: boolean; findings: Array<{ id: string; what: string; evidence: string[] }> }
+  embedded: { byVersion: Record<string, string>; keptBy: string }
+  versions: RouteVersion[]; keys: RouteKey[]
+}
+/** Where the record's sources are: the upstream repository and its Rust
+ *  workspace, which each source path is relative to. The record names Codex
+ *  nowhere (no new file of this lane carries the name: the WP1 legacy gate
+ *  tracks every file that does), so its few quoted lines that name it are
+ *  here, by version, source and line, and put back on load. */
+const UPSTREAM = { repo: 'https://github.com/openai/codex', workspace: 'codex-rs' }
+const NAMED_LINES: Record<string, string> = {
+  "0.153.4 profile-flag 34": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.153.4 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.153.4 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
+  "0.153.4 user-config-ignored 117": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.155.1 profile-flag 34": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.155.1 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.155.1 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
+  "0.155.1 user-config-ignored 120": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.177.1 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.177.1 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.177.1 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
+  "0.177.1 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.177.1 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+  "0.177.1 help 89": "          Layer $CODEX_HOME/<name>.config.toml on top of the base user config",
+  "0.177.4 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.177.4 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.177.4 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
+  "0.177.4 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.177.4 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+}
+const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../fixtures/cli-config-routes.json'), 'utf8')) as RouteRecord
+const namedUsed = new Set<string>()
+const putBack = (at: string, e: RouteExcerpt): RouteExcerpt => {
+  if (!e.named) return e
+  const key = `${at} ${e.line}`
+  if (!(key in NAMED_LINES)) throw new Error(`no quoted line for ${key}`)
+  namedUsed.add(key)
+  return { line: e.line, text: NAMED_LINES[key] }
+}
+for (const v of ROUTES.versions) {
+  for (const src of v.sources) src.excerpt = src.excerpt.map((e) => putBack(`${v.version} ${src.role}`, e))
+  if (v.help.excerpt) v.help.excerpt = v.help.excerpt.map((e) => putBack(`${v.version} help`, e))
+}
+/** Not the read's subject (named here, where the gate tracks the name). */
+const NOT_SUBJECT = [
+  { what: 'a -c the user types into a config\'s extra arguments', why: 'the user\'s own words; shared/extra-args.ts codexExtraArgsProblem refuses -c, --config, --enable, --disable and -p/--profile there before the launch, so none reaches a line' },
+  { what: 'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)', why: 'an option of git, not of Codex' },
+  { what: 'the shell\'s -c in src/main/providers/codex/process-env.ts', why: 'an option of the login shell that reads PATH, not of Codex' },
+]
+const READ_ROLES = ['override-flag', 'profile-flag', 'profile-name', 'layer-order', 'user-file-writes', 'hook-trust-key', 'user-config-ignored']
+const LEGACY_ROLES = ['legacy-fields', 'embedded-exclusion', 'embedded-warning', 'hook-trust-write', 'settings-write-target', 'no-daemon-flag']
+const routeText = (v: RouteVersion, role: string): string => {
+  const s = v.sources.find((x) => x.role === role)
+  expect(s, `${v.version}: no ${role} excerpt`).toBeDefined()
+  return s!.excerpt.map((e) => e.text).join('\n')
+}
+/** The long options a recorded help capture lists. */
+const helpLongFlags = (capture: string): string[] => {
+  const stdout = capture.split('--- stdout')[1]?.split('--- stderr')[0] ?? ''
+  const out = new Set<string>()
+  for (const l of stdout.split(/\r?\n/)) { const m = /^\s{2,6}(?:-[A-Za-z], )?(--[a-z][a-z0-9-]*)/.exec(l); if (m) out.add(m[1]) }
+  return [...out].sort()
+}
+/** The rule, in its order: a dedicated flag every supported version has, else
+ *  a per-launch layer every supported version has (and that carries the key
+ *  without changing what the launch does), else -c on the closed list. */
+function ruleAnswer(k: RouteKey): string {
+  const answers = ROUTES.versions.map((v) => k.versions[v.version])
+  const flag = answers[0]?.flag
+  if (flag && answers.every((a) => a.flag === flag)) return 'flag'
+  if (ROUTES.layer.usable && answers.every((a) => a.layer === 'profile')) return 'layer'
+  return '-c'
+}
+
+describe('the read: the route of each -c key the app sets, at four Codex versions', () => {
+  it('covers exactly the minimum, the pinned, the newest tested and the newest published Codex, each at its release tag', () => {
+    const byRole = Object.fromEntries(ROUTES.versions.map((v) => [v.role, v.version]))
+    expect(Object.keys(byRole).sort()).toEqual(['max-tested', 'minimum', 'newest-published', 'pinned'])
+    expect(ROUTES.versions).toHaveLength(4)
+    // A version bump without a re-read fails here, as the keyring pin does.
+    expect(byRole.minimum, 're-read the -c routes for the new minimum').toBe(CODEX_MIN_SUPPORTED_VERSION)
+    expect(byRole.pinned, 're-read the -c routes for the new pin').toBe(CODEX_PINNED_CLI_VERSION)
+    expect(byRole['max-tested'], 're-read the -c routes for the new newest tested').toBe(CODEX_MAX_TESTED_VERSION)
+    expect(codexVersionAtLeast(byRole['newest-published'], CODEX_MAX_TESTED_VERSION)).toBe(true)
+    const newest = ROUTES.versions.find((v) => v.role === 'newest-published')!
+    expect(newest.published).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(Date.parse(newest.published!)).toBeLessThanOrEqual(Date.parse(ROUTES.readAt))
+    for (const v of ROUTES.versions) {
+      expect(v.tag, `${UPSTREAM.repo} tag for ${v.version}`).toBe(`rust-v${v.version}`)
+      expect(v.commitSha, v.version).toMatch(/^[0-9a-f]{40}$/)
+      expect(v.tagObjectSha, v.version).toMatch(/^[0-9a-f]{40}$/)
+      expect(v.fetchedAt, v.version).toBe(ROUTES.readAt)
+      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      expect(v.sources.map((s) => s.role).sort(), v.version).toEqual([...READ_ROLES, ...(legacy ? LEGACY_ROLES : [])].sort())
+      if (!legacy) expect(v.absent, v.version).toEqual(['tui/src/daemon_startup.rs', 'utils/cli/src/legacy_fields.rs'])
+      for (const s of v.sources) {
+        expect(s.path, `${v.version} ${s.role}: relative to ${UPSTREAM.workspace}/`).toMatch(/^[a-z][\w/.-]*\.(rs|md)$/)
+        expect(s.sha256, `${v.version} ${s.role}`).toMatch(/^[0-9a-f]{64}$/)
+        expect(s.what.length, `${v.version} ${s.role}`).toBeGreaterThan(0)
+        expect(s.excerpt.length, `${v.version} ${s.role}`).toBeGreaterThan(0)
+        s.excerpt.forEach((e, i) => {
+          expect(Number.isInteger(e.line) && e.line > 0, `${v.version} ${s.role} line ${e.line}`).toBe(true)
+          if (i > 0) expect(e.line, `${v.version} ${s.role}: lines out of order`).toBeGreaterThan(s.excerpt[i - 1].line)
+          expect(/^[\x20-\x7e]*$/.test(e.text), `${v.version} ${s.role} line ${e.line}`).toBe(true)
+        })
+      }
+    }
+    // Each quoted line held here is one the record leaves out, and each names Codex.
+    expect([...namedUsed].sort()).toEqual(Object.keys(NAMED_LINES).sort())
+    for (const [at, t] of Object.entries(NAMED_LINES)) expect(t, at).toMatch(/codex/i)
+  })
+
+  it('reads each version\'s own options: the two recorded help captures here, the newest tested from its CI capture, the newest published by its identical option sources', () => {
+    for (const v of ROUTES.versions) {
+      if (v.version === CODEX_MIN_SUPPORTED_VERSION || v.version === CODEX_PINNED_CLI_VERSION) {
+        const dir = path.resolve(__dirname, `../../../fixtures/codex/cli/${v.version}/help`)
+        expect(v.help.flags.top, v.version).toEqual(helpLongFlags(fs.readFileSync(path.join(dir, 'help.txt'), 'utf8')))
+        expect(v.help.flags.exec, v.version).toEqual(helpLongFlags(fs.readFileSync(path.join(dir, 'exec-help.txt'), 'utf8')))
+      } else if (v.help.sameAs) {
+        const twin = ROUTES.versions.find((x) => x.version === v.help.sameAs!.version)!
+        for (const role of v.help.sameAs.roles) expect(v.sources.find((s) => s.role === role)!.sha256, `${v.version} ${role}`).toBe(twin.sources.find((s) => s.role === role)!.sha256)
+        expect(v.help.flags).toEqual(twin.help.flags)
+      } else {
+        expect(v.help.sha256!.top, v.version).toMatch(/^[0-9a-f]{64}$/)
+        const text = v.help.excerpt!.map((e) => e.text).join('\n')
+        expect(text, v.version).toMatch(/-c, --config <key=value>\n\s+Deprecated\. Override a legacy configuration key\./)
+        expect(text, v.version).toMatch(/-p, --profile <CONFIG_PROFILE_V2>\n\s+Layer \$CODEX_HOME\/<name>\.config\.toml/)
+      }
+      expect(v.help.flags.top, v.version).toContain('--config')
+      expect(v.help.flags.top, v.version).toContain('--profile')
+      expect(v.help.flags.exec, v.version).toContain('--ignore-user-config')
+      // The dedicated flag for embedded mode exists from 0.156.0 only.
+      expect(v.help.flags.top.includes('--no-daemon'), v.version).toBe(codexVersionAtLeast(v.version, '0.156.0'))
+    }
+  })
+
+  it('-c takes every key on every version: any key before 0.177.0, the legacy list from it', () => {
+    for (const v of ROUTES.versions) {
+      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      const override = routeText(v, 'override-flag')
+      expect(override, v.version).toMatch(/short = 'c',\n\s+long = "config",/)
+      if (legacy) {
+        expect(override, v.version).toMatch(/Deprecated\. Override a legacy configuration key\./)
+        expect(override, v.version).toMatch(/unknown configuration field .* Use a dedicated flag or set the key in config\.toml\./)
+      } else {
+        expect(override, v.version).not.toMatch(/legacy/)
+      }
+      const fields = legacy ? routeText(v, 'legacy-fields') : ''
+      for (const k of ROUTES.keys) {
+        const a = k.versions[v.version]
+        expect(a, `${k.key} has no answer for ${v.version}`).toBeDefined()
+        expect(a.legacy, `${k.key} ${v.version}`).toBe(legacy ? 'listed' : 'no-list')
+        if (!legacy) continue
+        // Each segment the key takes through the list is a word of it.
+        const segments = a.field!.replace(/\{([^}]*)\}/, '$1').split(/[.,]/).filter((s) => s !== '*')
+        for (const seg of segments) expect(fields, `${k.key} ${v.version}: ${seg}`).toMatch(new RegExp(`(^|[\\s"])${seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s"]|$)`))
+      }
+    }
+  })
+
+  it('every answer is backed: a flag is one the version lists, the layer is the version\'s --profile', () => {
+    for (const k of ROUTES.keys) {
+      expect(Object.keys(k.versions).sort(), k.key).toEqual(ROUTES.versions.map((v) => v.version).sort())
+      for (const v of ROUTES.versions) {
+        const a = k.versions[v.version]
+        if (a.flag !== null) expect([...v.help.flags.top, ...v.help.flags.exec], `${k.key} ${v.version}`).toContain(a.flag)
+        expect(a.layer, `${k.key} ${v.version}`).toBe('profile')
+        expect(routeText(v, 'profile-flag'), v.version).toMatch(/Layer \$CODEX_HOME\/<name>\.config\.toml on top of the base user config\.\n\s+#\[arg\(long = "profile", short = 'p'\)\]/)
+      }
+    }
+    expect(ROUTES.layer.inVersions).toEqual(ROUTES.versions.map((v) => v.version))
+  })
+
+  it('the per-launch layer is not usable, each finding read at every tag it names', () => {
+    expect(ROUTES.layer.usable).toBe(false)
+    expect(ROUTES.layer.findings.map((f) => f.id)).toEqual(['F1', 'F2', 'F3', 'F4', 'F5'])
+    const f1 = ROUTES.layer.findings[0]
+    expect(f1.evidence, 'F1 reads the layer order for the layers other than the profile').toContain('layer-order')
+    expect(f1.what).toMatch(/No other layer is per launch: .*reads no environment variable that names a config file\./)
+    for (const v of ROUTES.versions) {
+      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      // F1: a plain name, so the file is in CODEX_HOME, the account's folder.
+      expect(routeText(v, 'profile-name'), v.version).toMatch(/is_ascii_alphanumeric\(\) \|\| matches!\(byte, b'_' \| b'-'\)/)
+      // F1, the other layers: the managed files (1, 2), the cloud bundle (7)
+      // and the system file (8) are not per launch either (the managed file
+      // is a fixed system path on Unix, the CLI's home folder elsewhere).
+      expect(routeText(v, 'layer-order'), v.version).toMatch(/1\. `LegacyManagedConfigTomlFromMdm`[^\n]*\n2\. `LegacyManagedConfigTomlFromFile`[^\n]*\n3\. `SessionFlags`/)
+      expect(routeText(v, 'layer-order'), v.version).toMatch(/6\. `User` config[^\n]*\n7\. `EnterpriseManaged` cloud-managed config bundle layers\n8\. `System` config \(`\/etc\/codex\/config\.toml` or the Windows system config path\)/)
+      // F2: -c (the session flags) above a trusted project's file, the profile below it.
+      expect(routeText(v, 'layer-order'), v.version).toMatch(/3\. `SessionFlags`[^\n]*\n4\. `Project` config[^\n]*\n5\. `User` profile config/)
+      // F3: Codex's own writes go to the top user layer.
+      expect(routeText(v, 'user-file-writes'), v.version).toMatch(/get_active_user_layer[\s\S]*\.rev\(\)[\s\S]*ConfigLayerSource::User/)
+      if (legacy) {
+        expect(routeText(v, 'hook-trust-write'), v.version).toMatch(/key_path: "hooks\.state"[\s\S]*file_path: None,/)
+        expect(routeText(v, 'settings-write-target'), v.version).toMatch(/None => allowed_path\.clone\(\),/)
+      }
+      // F4: a hook's trust is keyed by its layer's path; -c's is one fixed name.
+      expect(routeText(v, 'hook-trust-key'), v.version).toMatch(/key_source: source_path\.display\(\)\.to_string\(\),[\s\S]*SessionFlags => synthetic_layer_path\("<session-flags>\/config\.toml"\)/)
+      // F5: the headless runs read no user layer.
+      expect(routeText(v, 'user-config-ignored'), v.version).toMatch(/let ignore_user_config = overrides\.ignore_user_config;/)
+      for (const f of ROUTES.layer.findings) for (const role of f.evidence) {
+        if (!legacy && LEGACY_ROLES.includes(role)) continue
+        expect(v.sources.some((s) => s.role === role), `${f.id} ${v.version}: ${role}`).toBe(true)
+      }
+    }
+  })
+
+  it('embedded mode: none to keep before 0.156.0; on 0.177.x the app\'s -c keys run Codex embedded and the daemon key keeps the warning off', () => {
+    for (const v of ROUTES.versions) {
+      expect(ROUTES.embedded.byVersion[v.version], v.version).toBeTruthy()
+      if (!codexVersionAtLeast(v.version, '0.177.0')) continue
+      const ex = routeText(v, 'embedded-exclusion')
+      expect(ex, v.version).toMatch(/if cli\.no_daemon \{\n\s+Some\("--no-daemon"\)/)
+      expect(ex, v.version).toMatch(/config_profile_v2\.is_some\(\) \{\n\s+Some\("--profile"\)/)
+      expect(ex, v.version).toMatch(/Some\(CONFIG_OVERRIDE_EXCLUSION\)/)
+      const warn = routeText(v, 'embedded-warning')
+      expect(warn, v.version).toMatch(/config\.features\.enabled\(Feature::DaemonAutoStart\)/)
+      expect(warn, v.version).toMatch(/\.filter\(\|_\| auto_start_daemon\)/)
+    }
+    expect(ROUTES.keys.find((k) => k.key === 'features.daemon_auto_start'), 'the daemon key has its row').toBeDefined()
+    expect(CODEX_DAEMON_AUTO_START_OFF).toBe('features.daemon_auto_start=false')
+  })
+
+  it('the rule\'s answer per key: no supported Codex has a flag or a usable layer for any of them, so each stays on -c with its reason and what would lift it', () => {
+    expect(new Set(ROUTES.keys.map((k) => k.key)).size).toBe(ROUTES.keys.length)
+    for (const k of ROUTES.keys) {
+      expect(k.route, k.key).toBe(ruleAnswer(k))
+      expect(k.reason.length, k.key).toBeGreaterThan(40)
+      expect(k.liftedBy.length, k.key).toBeGreaterThan(10)
+      expect(k.emittedBy.length, k.key).toBeGreaterThan(0)
+      for (const kind of k.emittedBy) expect(Object.keys(ROUTES.launchKinds), `${k.key}: ${kind}`).toContain(kind)
+    }
+    // The one key a newer floor would lift: --no-daemon from 0.156.0.
+    const daemon = ROUTES.keys.find((k) => k.key === 'features.daemon_auto_start')!
+    expect(daemon.versions[CODEX_MIN_SUPPORTED_VERSION].flag).toBeNull()
+    expect(daemon.versions[CODEX_MAX_TESTED_VERSION].flag).toBe('--no-daemon')
+    expect(daemon.liftedBy).toMatch(/^0\.156\.0/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The scan (2.1.3-beta.38, the Codex -c lane): each launch kind's line, built
+// by the real builders, carries a -c entry only for a key on the closed list
+// the read leaves (its keys whose route is -c), never --config, and each key
+// on exactly the launch kinds the read's matrix names: a new key, a key that
+// comes back after a move, a key a launch kind gains or loses, or a row no
+// launch gives any more each fail here. The list only shrinks: a key that
+// moves leaves it in the same commit. Not its subject (the read's
+// notSubject): the user's own words, which stay last and untouched; git's
+// -c (scripts/lib/codex-resume-picker-lib.js); the shell's -c
+// (process-env.ts). A second, small check fails a new quoted '-c' or
+// '--config' anywhere else in the provider's source, and holds each file's
+// count of them exactly as recorded.
+// ---------------------------------------------------------------------------
+const { codexRemoteArgs } = await import('../../../../src/main/providers/codex/remote-launch')
+const { codexCommandLine, codexReviewArgs, codexReviewCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
+const { codexRemoteReview } = await import('../../../../src/main/providers/codex/remote-review')
+const { codexAgentArgs } = await import('../../../../src/main/providers/codex/agent-run')
+const { codexDenyProfileArgs, codexLoopbackToolEntries, codexRelayEntries } = await import('../../../../src/main/providers/codex/session-flags')
+const { codexExtraArgWords } = await import('../../../../src/shared/extra-args')
+
+/** The user's own extra arguments on the scanned session lines: words the
+ *  app passes on as typed, last (a -c or -p there is refused before any
+ *  launch: shared/extra-args.ts codexExtraArgsProblem). */
+const USER_ARGS = '--search --add-dir /srv/shared'
+const USER_WORDS = codexExtraArgWords(USER_ARGS)
+/** A made-up Windows account folder with a space, an accent and an apostrophe. */
+const ODD_HOME = 'C:\\Users\\Zo\u00eb O\'Brien Lee'
+const WIN_EXE = 'C:\\codex\\codex.exe'
+const SHELL_ENV = { SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\System32\\cmd.exe' }
+const MXC_FACTS = { windows: true, version: CODEX_MAX_TESTED_VERSION, mxc: { available: true, denyRead: true } }
+
+/** The closed list: the read's keys that stay on -c. */
+const CLOSED = ROUTES.keys.filter((k) => k.route === '-c')
+/** Whether a dotted key matches a closed-list pattern ('*' is one segment). */
+const keyMatches = (pattern: string, key: string): boolean => {
+  const p = pattern.split('.')
+  const k = key.split('.')
+  return p.length === k.length && p.every((s, i) => s === '*' || s === k[i])
+}
+/** The words a cmd.exe line codexCmdExeTarget built hands the shim. */
+function cmdLineWords(line: string): string[] {
+  const head = '/d /v:off /s /c ""'
+  expect(line.startsWith(head) && line.endsWith('"'), line).toBe(true)
+  const body = line.slice(head.length, -1)
+  return body.slice(body.indexOf('"') + 2).split(' ')
+}
+/** The app's -c entries of one line: the user's words (when given) checked
+ *  last and as typed, then left out; no --config and no glued -c anywhere. */
+function appEntries(words: readonly string[], user: readonly string[] = []): string[] {
+  if (user.length > 0) expect(words.slice(-user.length), 'the user\'s words, last and untouched').toEqual([...user])
+  const app = words.slice(0, words.length - user.length)
+  for (const w of app) {
+    expect(w === '--config' || w.startsWith('--config='), `--config on an app line: ${w}`).toBe(false)
+    expect(/^-c./.test(w), `a glued -c on an app line: ${w}`).toBe(false)
+  }
+  const out = app.flatMap((w, i) => (app[i - 1] === '-c' ? [w] : []))
+  expect(app[app.length - 1] === '-c', 'a -c with no entry').toBe(false)
+  for (const e of out) expect(e.indexOf('='), `a -c entry with no key: ${e}`).toBeGreaterThan(0)
+  return out
+}
+
+/** Every launch kind's lines, by the real builders, with everything the app
+ *  can put on them turned on. */
+function launchKindEntries(): Record<string, string[]> {
+  ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+  // A resources folder holding the app's hook forwarder and the resume list's
+  // script, so a session line here carries the hook entries as a real launch
+  // does (hooks are pushed before anything a held launch rewrites) and the
+  // resume list exists; a made-up Codex home holding one conversation for an
+  // exact resume. Everything is removed below.
+  const res = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-das-scan-')))
+  let pickDir: string | null = null
+  try {
+    fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+    for (const name of ['ccc-codex-hook.js', 'ccc-codex-hook.cmd', 'codex-resume-picker.js']) fs.writeFileSync(path.join(res, 'scripts', name), '// staged for the test\n', { mode: 0o600 })
+    __markScriptFoldersCheckedForTests(res)
+    ;(globalThis as { __dasResDir?: string }).__dasResDir = res
+    const codexHooks = { hookFile: path.join(res, 'hook.json') }
+    const home = path.join(res, 'home')
+    const uuid = '019dd000-0001-7000-8000-0000000000b5'
+    const cwdHere = fs.realpathSync.native(os.tmpdir())
+    const at = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+    const day = path.join(home, 'sessions', String(at.getUTCFullYear()), String(at.getUTCMonth() + 1).padStart(2, '0'), String(at.getUTCDate()).padStart(2, '0'))
+    fs.mkdirSync(day, { recursive: true })
+    fs.writeFileSync(path.join(day, `rollout-2026-11-21T10-00-00-${uuid}.jsonl`), JSON.stringify({ timestamp: at.toISOString(), type: 'session_meta', payload: { id: uuid, cwd: cwdHere, cli_version: '0.155.1' } }) + '\n')
+    const hereLaunch = { ...linuxLaunch, sessionsDir: path.join(home, 'sessions'), env: { ...linuxLaunch.env, CODEX_HOME: home, PATH: process.platform === 'win32' ? 'C:\\ccc-test-only\\nodejs' : '/usr/bin' } }
+    // A session here: the direct route (Ask's bounds, an effort, the tool
+    // server, the hooks, the Unrestricted approvals, the user's words), an
+    // exact resume and the resume list (both with the hooks and the tool
+    // server), and the npm launcher's cmd.exe line on Windows (MXC chosen).
+    const here: CodexOptions = { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'unrestricted', extraArgs: USER_ARGS }
+    const direct = buildCodexSpawn({ sessionId: SID, realmLaunch: hereLaunch, cwd: process.platform === 'win32' ? 'C:\\res\\help' : '/res/help', askProjectDocMaxBytes: 65536, codexOptions: here, codexHooks })
+    // The hooks are on the line: were they ever dropped here, the matrix below would quietly lose them.
+    expect(direct.hooksInstalled, 'the scan\'s session line carries the app\'s hooks').toBe(true)
+    const exactResume = buildCodexSpawn({ sessionId: SID, realmLaunch: hereLaunch, cwd: cwdHere, codexOptions: here, codexHooks, resume: { uuid, cwd: cwdHere } })
+    expect(exactResume.args.slice(0, 2)).toEqual(['resume', uuid])
+    const resumeList = buildCodexSpawn({ sessionId: SID, realmLaunch: hereLaunch, codexOptions: here, codexHooks, useResumePicker: true })
+    pickDir = resumeList.pickFile ? path.dirname(resumeList.pickFile) : null
+    expect(resumeList.args[0], 'the resume list: its script first').toBe(path.join(res, 'scripts', 'codex-resume-picker.js'))
+    const viaCmd = withWin32(() => buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexSandbox: MXC_FACTS, codexOptions: { ...EFFORT, extraArgs: USER_ARGS } }))
+    const winDirect = withWin32(() => buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: WIN_EXE, env: winEnv }, codexSandbox: MXC_FACTS, codexOptions: { ...EFFORT, extraArgs: USER_ARGS } }))
+    const session = [...appEntries(direct.args, USER_WORDS), ...appEntries(exactResume.args, USER_WORDS), ...appEntries(resumeList.args, USER_WORDS), ...appEntries(cmdLineWords(viaCmd.commandLine!), USER_WORDS), ...appEntries(winDirect.args, USER_WORDS)]
+    // A held session's relay form: the same lines with the tool server as the
+    // helper's relay and everything else where it was (the hooks included:
+    // spawn.ts pushes them before the holder's rewrite, which replaces the
+    // three loopback entries only), one from a made-up account folder with a
+    // space, an accent and an apostrophe (a multi-line TOML literal carries it).
+    const sid = 'ag0123456789abcdef0123456789abcd'
+    const posixRelay = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid }
+    const winRelay = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid }
+    const oddRelay = { helperPath: `${ODD_HOME}\\AppData\\Local\\aicc\\helper\\aicc-helper.exe`, store: `${ODD_HOME}\\AppData\\Local\\aicc\\store`, sid }
+    const r1 = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, posixRelay, 'linux') as { args: string[] }
+    const r2 = codexHeldToolLaunch(SID, { file: viaCmd.cmd, args: viaCmd.commandLine!, env: viaCmd.env }, winRelay, 'win32') as { args: string }
+    const r3 = codexHeldToolLaunch(SID, { file: winDirect.cmd, args: winDirect.args, env: winDirect.env }, oddRelay, 'win32') as { args: string[] }
+    expect(r3.args).toContain(`mcp_servers.conductor.command='''${oddRelay.helperPath}'''`)
+    // The resume list, held: node runs its script, which hands the flags on.
+    const r4 = codexHeldToolLaunch(SID, { file: resumeList.cmd, args: resumeList.args, env: resumeList.env }, posixRelay, 'linux') as { args: string[] }
+    expect(r1.args.some((a) => a.startsWith('hooks.')), 'a held session\'s relay line keeps the hooks').toBe(true)
+    const relay = [...appEntries(r1.args, USER_WORDS), ...appEntries(cmdLineWords(r2.args), USER_WORDS), ...appEntries(r3.args, USER_WORDS), ...appEntries(r4.args, USER_WORDS)]
+    // A session on another machine: a Linux one, and a Windows one whose
+    // account folder has a space, an accent and an apostrophe.
+    const remoteOpts = (co: CodexOptions) => ({ codexOptions: co, reconnect: false, cwd: '/home/dev/proj', settings: null, tools: true })
+    const linuxHelper = { helperPath: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/store', sid, folder: `/home/dev/.aicc/0123456789abcdef0123456789abcdef/sessions/${sid}` }
+    const winHelper = { helperPath: `${ODD_HOME}\\.aicc\\0123456789abcdef0123456789abcdef\\helper\\0.1.0-0123456789ab\\aicc-helper.exe`, store: `${ODD_HOME}\\.aicc\\0123456789abcdef0123456789abcdef\\store`, sid, folder: `${ODD_HOME}\\.aicc\\0123456789abcdef0123456789abcdef\\sessions\\${sid}` }
+    const remote = [
+      ...appEntries(codexRemoteArgs(remoteOpts({ model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'unrestricted', extraArgs: USER_ARGS }), linuxHelper, { codex: { path: '/home/dev/.local/bin/codex', version: CODEX_MAX_TESTED_VERSION } }), USER_WORDS),
+      ...appEntries(codexRemoteArgs(remoteOpts({ ...EFFORT, extraArgs: USER_ARGS }), winHelper, { flavour: 'windows', codex: { path: `${ODD_HOME}\\AppData\\Roaming\\npm\\codex.cmd`, version: CODEX_MAX_TESTED_VERSION } }), USER_WORDS),
+    ]
+    // A review here and on another machine; the analysis and Insights runs;
+    // an agent run; the two MXC checks; and the deny profile no launch gives.
+    const asList = (c: { args: string[] } | { refused: string }): string[] => {
+      expect('args' in c, JSON.stringify(c)).toBe(true)
+      return (c as { args: string[] }).args
+    }
+    const review = [
+      ...appEntries(codexReviewArgs({ model: 'gpt-5.5', effort: 'high' }) as string[]),
+      ...appEntries(asList(codexReviewCommandLine(WIN_EXE, {}, 'win32', SHELL_ENV))),
+      ...appEntries(codexRemoteReview.args({ effort: 'low' }, { flavour: 'windows' }) as string[]),
+    ]
+    const analysis = [
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV))),
+      ...appEntries(asList(codexCommandLine('/opt/codex/bin/codex', 'insights', 'linux', {}))),
+    ]
+    const agent = appEntries(codexAgentArgs({ model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: 'mxc' }) as string[])
+    const probe = [
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'sandbox-mxc', 'win32', SHELL_ENV))),
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'sandbox-mxc-deny', 'win32', SHELL_ENV))),
+    ]
+    // The CLI's other runs carry no -c at all.
+    for (const op of ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'app-server', 'models'] as const) {
+      expect(appEntries(asList(codexCommandLine(WIN_EXE, op, 'win32', SHELL_ENV))), op).toEqual([])
+    }
+    const denyProfile = appEntries(codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }, { path: '~/.claude/projects', access: 'read' }] }))
+    // The line a holder runs for a session here is the builder's own.
+    return { session, helper: [...session], remote, relay, review, analysis, agent, probe, 'deny-profile': denyProfile }
+  } finally {
+    delete (globalThis as { __dasPort?: number }).__dasPort
+    delete (globalThis as { __dasResDir?: string }).__dasResDir
+    if (pickDir) {
+      try { fs.rmSync(path.join(pickDir, 'pick.json'), { force: true }); fs.rmdirSync(pickDir) } catch { /* left for the OS */ }
+    }
+    fs.rmSync(res, { recursive: true, force: true })
+  }
+}
+
+describe('the scan: every launch kind\'s -c entries against the closed list the read leaves', () => {
+  let kinds: Record<string, string[]> = {}
+  beforeAll(() => { kinds = launchKindEntries() })
+
+  it('scans every launch kind the read names, and only those', () => {
+    expect(Object.keys(kinds).sort()).toEqual(Object.keys(ROUTES.launchKinds).sort())
+  })
+
+  it('every -c entry the app puts on any line is a key on the closed list', () => {
+    for (const [kind, entries] of Object.entries(kinds)) {
+      expect(entries.length, `${kind}: no -c entry scanned`).toBeGreaterThan(0)
+      for (const e of entries) {
+        const key = e.slice(0, e.indexOf('='))
+        expect(CLOSED.some((k) => keyMatches(k.key, key)), `${kind}: -c ${key} is not on the closed list`).toBe(true)
+      }
+    }
+  })
+
+  it('each closed-list key is on exactly the launch kinds the read\'s matrix names (no stale row, no key gained or lost)', () => {
+    for (const k of CLOSED) {
+      const on = Object.entries(kinds).filter(([, entries]) => entries.some((e) => keyMatches(k.key, e.slice(0, e.indexOf('='))))).map(([kind]) => kind)
+      expect(on.sort(), k.key).toEqual([...k.emittedBy].sort())
+    }
+  })
+
+  it('a session line keeps Codex embedded and quiet: the daemon key, once, last of the app\'s entries, wherever the app has a key of its own', () => {
+    for (const kind of ['remote', 'relay'] as const) {
+      expect(kinds[kind].filter((e) => e === CODEX_DAEMON_AUTO_START_OFF).length, kind).toBeGreaterThan(0)
+    }
+    const line = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...EFFORT, extraArgs: USER_ARGS } }).args
+    const entries = appEntries(line, USER_WORDS)
+    expect(entries[entries.length - 1]).toBe(CODEX_DAEMON_AUTO_START_OFF)
+    expect(entries.filter((e) => e === CODEX_DAEMON_AUTO_START_OFF)).toHaveLength(1)
+  })
+
+  it('the deny profile carries every entry it is given, as one inline table of literal strings, and refuses a path no literal string holds', () => {
+    const spaced = 'C:/Users/Zo\u00eb Lee/.ssh'
+    expect(codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':read-only', entries: [{ path: '~/.claude', access: 'deny' }, { path: spaced, access: 'deny' }, { path: '~/.claude/projects', access: 'read' }] })).toEqual([
+      '-c', "default_permissions='aicc_0123abcd'",
+      '-c', "permissions.aicc_0123abcd.extends=':read-only'",
+      '-c', `permissions.aicc_0123abcd.filesystem={'~/.claude'='deny','${spaced}'='deny','~/.claude/projects'='read'}`,
+    ])
+    // An apostrophe in the folder: refused with its reason, never cut or quoted another way.
+    expect(() => codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: `${ODD_HOME}\\.ssh`, access: 'deny' }] })).toThrow('a permission profile entry cannot be given safely')
+    expect(() => codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [] })).toThrow('a permission profile entry cannot be given safely')
+    expect(() => codexDenyProfileArgs({ name: 'project', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }] })).toThrow('not a permission profile name this app makes')
+  })
+
+  it('a held launch finds the loopback entries by the builder\'s own words: held-tool-launch.ts spells none of them, and the builder\'s entries are found for any port and id', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../../src/main/providers/codex/held-tool-launch.ts'), 'utf8')
+    expect(src, 'a loopback entry spelled in the matcher').not.toMatch(/mcp_servers\.conductor\.(url|enabled|bearer_token_env_var)|cccSessionId|CONDUCTOR_MCP_TOKEN/)
+    const relay = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid: 'ag0123456789abcdef0123456789abcd' }
+    for (const [port, id] of [[19333, SID], [1, 'a b/c?d=e&f'], [65535, 'café']] as const) {
+      const entries = codexLoopbackToolEntries(port, id)
+      expect(entries.filter((e) => e === '-c'), String(port)).toHaveLength(3)
+      const held = codexHeldToolLaunch(id, { file: '/mock/path/codex', args: ['-m', 'gpt-5.5', ...entries, '--sandbox', 'read-only'], env: {} }, relay, 'linux') as { args: string[] }
+      expect(held.args, String(port)).toEqual(['-m', 'gpt-5.5', ...codexRelayEntries(relay), '--sandbox', 'read-only'])
+    }
+  })
+
+  it('names what is not its subject: the user\'s words, git\'s -c and the shell\'s -c', () => {
+    expect(NOT_SUBJECT.map((n) => n.what)).toEqual([
+      'a -c the user types into a config\'s extra arguments',
+      'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)',
+      'the shell\'s -c in src/main/providers/codex/process-env.ts',
+    ])
+    expect(fs.readFileSync(path.resolve(__dirname, '../../../../scripts/lib/codex-resume-picker-lib.js'), 'utf8')).toMatch(/GIT_WORKTREE_ARGS = Object\.freeze\(\['--no-pager', '-c', 'core\.fsmonitor=false'/)
+    expect(fs.readFileSync(path.resolve(__dirname, '../../../../src/main/providers/codex/process-env.ts'), 'utf8')).toMatch(/execFile\(shell, \['-l', '-c', /)
+  })
+
+  it('no new quoted \'-c\' or \'--config\' in the provider\'s source outside the files the list names, and each file\'s count is as recorded', () => {
+    // The files that build or read the app's -c entries, and the shell's -c
+    // (process-env.ts, not the scan's subject). Each count is exact: a drop
+    // shrinks this list in the same commit, so a count cannot fall and later
+    // grow back unseen.
+    const ALLOWED: Record<string, number> = {
+      'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
+      'process-env.ts': 1, 'session-flags.ts': 15, 'spawn.ts': 2,
+    }
+    const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
+    const found: Record<string, number> = {}
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      const n = (fs.readFileSync(path.join(dir, name), 'utf8').match(/'-c'|"-c"|'--config'|"--config"/g) ?? []).length
+      if (n > 0) found[name] = n
+    }
+    for (const [name, n] of Object.entries(found)) {
+      expect(name in ALLOWED, `${name}: a quoted -c or --config outside the files the list names`).toBe(true)
+      expect(n, `${name}: a different number of quoted -c or --config than the list records (a drop shrinks the list in the same commit)`).toBe(ALLOWED[name])
+    }
+    for (const name of Object.keys(ALLOWED)) expect(found[name] ?? 0, `${name}: listed but has none (shrink the list)`).toBeGreaterThan(0)
   })
 })
