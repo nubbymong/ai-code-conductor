@@ -238,6 +238,9 @@ function handLines(menu: Element): string[] {
 }
 /** A menu the one part draws, child by child, in the same words as handLines;
  *  a layer it holds open (a submenu) after "> ". */
+/** An element's text with each element in it standing apart (a word, then a
+ *  mark drawn as its own element). */
+const spaced = (n: Node): string => (n.nodeType === 3 ? n.textContent ?? '' : Array.from(n.childNodes).map((c) => (c.nodeType === 3 ? c.textContent : ` ${spaced(c)} `)).join(''))
 function partMenuLines(menu: Element, pre = ''): string[] {
   const out: string[] = []
   for (const el of Array.from(menu.children) as HTMLElement[]) {
@@ -254,7 +257,8 @@ function partMenuLines(menu: Element, pre = ''): string[] {
       // A row's second line (a model's Latest Opus) as (..) after its label.
       const sub = squash(el.querySelector('.svc-mi-2 > .svc-mi-sub')?.textContent)
       const words = el.querySelector('[data-testid="switch-row-name"]') ? accountRow(el) : squash(el.querySelector('.svc-mi-l')?.textContent) + (sub ? ` (${sub})` : '')
-      const end = squash(el.querySelector('.svc-mi-end')?.textContent)
+      const endEl = el.querySelector('.svc-mi-end')
+      const end = endEl ? squash(spaced(endEl)) : ''
       out.push(pre + fullLine(end ? `${words} ${end}` : words, {
         keys: squash(el.querySelector('.svc-mi-keys')?.textContent),
         off: el.getAttribute('aria-disabled') === 'true', on: el.getAttribute('aria-checked') === 'true', red: el.hasAttribute('data-red'),
@@ -1253,7 +1257,7 @@ const PINS: Pin[] = [
     ],
   },
   {
-    n: 18, menu: 'Partner', setup: barStores, hand: true,
+    n: 18, menu: 'Partner', setup: barStores,
     states: ([[], ['session'], ['session', 'here']] as const).map((open) => ({
       state: open.length === 0 ? 'no partner open' : open.length === 1 ? "the machine's partner open" : 'both partners open',
       open: async () => {

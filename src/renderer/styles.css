@@ -2716,6 +2716,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 @keyframes cb-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .cb-mi-mark { flex: none; display: inline-flex; --quiet: 1; }
 .cb-mi-mark .st-pill { --tone: var(--idle-ink); }
+/* The Partner menu's place: 'open' where its terminal is, then its mark. */
+.cb-mi-place { display: inline-flex; align-items: center; gap: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .cb-pcwd, .cb-pterm[data-on] { animation: none; }
 }

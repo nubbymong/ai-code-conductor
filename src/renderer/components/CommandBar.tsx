@@ -36,7 +36,7 @@ import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { commandMenu, coreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
+import { commandMenu, coreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -329,7 +329,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (onShowPartner) onShowPartner('session')
     else if (!isPartnerActive) onTogglePartner?.()
   }
-  const [partnerMenu, setPartnerMenu] = useState<{ x: number; y: number; el: HTMLElement | null } | null>(null)
+  /** The Partner tool while its menu is open (the menu opens from it). */
+  const [partnerMenuAt, setPartnerMenuAt] = useState<HTMLElement | null>(null)
 
   // #501: the Artifacts core tool opens this account's artifacts on claude.ai via
   // the existing accountWeb.openArtifacts IPC (the Sidebar's per-session action).
@@ -1352,9 +1353,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const partnerMachine = partnerRemote ? machineName : ''
   const onPartnerTool = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (partnerOn || !partnerMenuOffered) { onTogglePartner?.(); return }
-    const el = e.currentTarget
-    const r = el.getBoundingClientRect()
-    setPartnerMenu({ x: r.left, y: r.top - 6, el })
+    setPartnerMenuAt(e.currentTarget)
   }
 
   // ---- the bar --------------------------------------------------------------------
@@ -1456,7 +1455,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               }`}
               title={partnerOn ? `Back to ${agentWord}` : 'Partner terminal'}
               aria-haspopup={partnerMenuOffered ? 'menu' : undefined}
-              aria-expanded={partnerMenuOffered ? !!partnerMenu : undefined}
+              aria-expanded={partnerMenuOffered ? !!partnerMenuAt : undefined}
               data-on={partnerOn ? '' : undefined}
               data-testid="partner-toggle"
               data-ux-id="cb-tool-partner"
@@ -1557,16 +1556,22 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           })}
         />
       )}
-      {partnerMenu && partnerMenuOffered && (
-        <PartnerMenu
-          x={partnerMenu.x} y={partnerMenu.y}
-          machine={partnerMachine}
-          machineMark={<PlaceMark conn={session ? cardConnOf(session) : 'ssh'} />}
-          hereMark={<PlaceMark conn="local" />}
-          open={{ session: !!openPartners?.includes('session'), here: !!openPartners?.includes('here') }}
-          onPick={(place) => { setPartnerMenu(null); onShowPartner?.(place) }}
-          onClose={() => setPartnerMenu(null)}
-          returnFocusTo={partnerMenu.el}
+      {partnerMenuAt && partnerMenuOffered && (
+        <ItemMenu
+          label="Partner"
+          at={partnerMenuAt}
+          onClose={() => setPartnerMenuAt(null)}
+          testId="partner-menu"
+          attrs={{ 'ux-id': 'cb-partner-menu' }}
+          items={partnerMenu(
+            {
+              machine: partnerMachine,
+              machineMark: <PlaceMark conn={session ? cardConnOf(session) : 'ssh'} />,
+              hereMark: <PlaceMark conn="local" />,
+              open: { session: !!openPartners?.includes('session'), here: !!openPartners?.includes('here') },
+            },
+            (place) => onShowPartner?.(place),
+          )}
         />
       )}
       {menu?.kind === 'core' && (
