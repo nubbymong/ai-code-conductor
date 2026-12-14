@@ -206,7 +206,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
 
   it('startup loads through loadSavedStateAtStartup (load wired to session.load) and offers the prompt only when it returns cards', async () => {
     // The try/catch around the load: the `try` block and the `catch` block that follows it.
-    const marker = "      try {\n        // rc.15 review R7 (aicc_planning#53)"
+    const marker = "      try {\n        // rc.15 review R7: the left-running registry is"
     const start = APP.indexOf(marker)
     expect(start, 'the R7 startup try block').toBeGreaterThan(-1)
     expect(APP.indexOf(marker, start + 1)).toBe(-1)

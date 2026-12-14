@@ -802,7 +802,7 @@ export default function App() {
       // ResumeSessionsPrompt lets the user decline ("Don't open") instead of
       // being forced to resume every boot.
       try {
-        // rc.15 review R7 (aicc_planning#53): the left-running registry is
+        // rc.15 review R7: the left-running registry is
         // hydrated for BOTH startup shapes, before the restore prompt is decided
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
