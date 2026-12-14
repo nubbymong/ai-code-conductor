@@ -361,11 +361,12 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     const meters = `<span class="${c.meters}">${shape === 'working' || shape === 'working-level'
       ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
       : waiting('5h') + waiting('Weekly')}</span>`
-    // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set.
+    // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set
+    // (CXF38, 2.1.3-beta.38: the chip reads GitHub Copilot, as AiUsageChip now draws it).
     const copilot = parts.copilot
       ? `<span class="w-px self-stretch my-1.5 mx-0.5 shrink-0" style="background:var(--border-subtle)"></span>` +
         `<span class="relative flex items-center shrink-0" data-probe-chip><button type="button" class="flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums" style="border:1px solid var(--border-subtle)">` +
-        `<span>Copilot 8.1k/20k</span><span class="inline-block rounded-sm overflow-hidden shrink-0" style="width:40px;height:6px"></span></button></span>`
+        `<span>GitHub Copilot 8.1k/20k</span><span class="inline-block rounded-sm overflow-hidden shrink-0" style="width:40px;height:6px"></span></button></span>`
       : ''
     const tail = c.tail === null ? copilot : `<span class="${c.tail}">${copilot}</span>`
     const telemetry = c.telemetry === null
