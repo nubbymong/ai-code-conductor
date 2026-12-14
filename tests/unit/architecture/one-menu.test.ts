@@ -133,8 +133,8 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/CommandDialog.tsx': { count: 1, what: 'the command dialog keeps a right-click from reaching what is under it' },
   'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a saved group's (3), a Running group's (5), a session row's (1)" },
   'src/renderer/components/TabBar.tsx': { count: 1, what: "a session tab hands its right-click to its menu (10)" },
-  'src/renderer/components/TerminalContextMenu.tsx': { count: 1, what: "the terminal's right-click menu keeps a right-click on itself" },
-  'src/renderer/components/ToolbarPopup.tsx': { count: 1, what: 'a toolbar popup keeps a right-click on itself' },
+  'src/renderer/components/TerminalContextMenu.tsx': { count: 1, what: "the terminal's menu (13, owed): its backdrop takes a right-click outside it" },
+  'src/renderer/components/ToolbarPopup.tsx': { count: 1, what: "the Model pill's menu (15, owed): its backdrop takes a right-click outside it" },
   'src/renderer/components/command-bar/AnnounceBox.tsx': { count: 2, what: "the command bar's announce box (owed with the command bar)" },
   'src/renderer/components/command-bar/ArgsPopover.tsx': { count: 2, what: "the command bar's arguments popover (owed with the command bar)" },
   'src/renderer/components/command-bar/BandOverflow.tsx': { count: 2, what: "the command bar's band overflow (owed with the command bar)" },
@@ -155,11 +155,16 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx': { count: 1, what: 'the tokenomics drawer keeps a right-click from reaching what is under it' },
 }
 
-/** Rule 5: what still draws its own menu, by file: its menu roles and its
- *  menu triggers. A later PR of the lane moves each; the list may only shrink. */
-const OWED: Record<string, { roles: number; popups: number; what: string }> = {
-  'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, what: "the command bar's menu triggers" },
-  'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, what: "the command bar's menu and its submenus" },
+/** Rule 5: what still draws its own menu, by file: its menu roles, its
+ *  menu triggers and the menus it draws, by their number in the lane's
+ *  inventory (a menu drawn by hand need set no role: it is counted by its
+ *  number). A later PR of the lane moves each; the list may only shrink. */
+const OWED: Record<string, { roles: number; popups: number; menus: number[]; what: string }> = {
+  'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, menus: [], what: "the command bar's menu triggers (its menus are menus.tsx's)" },
+  'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, menus: [16, 17, 18, 19, 20, 21, 22], what: "the command bar's menu and its submenus" },
+  'src/renderer/components/ScreenshotButton.tsx': { roles: 0, popups: 0, menus: [23], what: "Snap's Rectangle and Window, a dropdown drawn by hand" },
+  'src/renderer/components/TerminalContextMenu.tsx': { roles: 0, popups: 0, menus: [13], what: "the terminal's right-click menu, drawn by hand" },
+  'src/renderer/components/ToolbarPopup.tsx': { roles: 0, popups: 0, menus: [15], what: "the Model pill's menu, drawn by hand" },
 }
 
 /** Files that hold a menu's words without drawing it. */
@@ -411,6 +416,13 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
+  it('every menu of the inventory, 1 to 40, is moved or owed, each once: what is owed is counted by its menus, not by the roles it happens to set', () => {
+    const owed = Object.values(OWED).flatMap((o) => o.menus)
+    const all = [...MOVED, ...owed].sort((a, b) => a - b)
+    expect(all, 'a menu moved and still owed, or one in neither list').toEqual(Array.from({ length: 40 }, (_, i) => i + 1))
+    for (const [file, o] of Object.entries(OWED)) expect(o.what.length, file).toBeGreaterThan(10)
+  })
+
   it('rule 5: what is owed may only shrink: each entry still draws exactly what it is listed at', () => {
     const stale: string[] = []
     for (const [file, owed] of Object.entries(OWED)) {
@@ -420,6 +432,6 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
       if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
     }
     expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.keys(OWED).length).toBeLessThanOrEqual(2)
+    expect(Object.values(OWED).flatMap((o) => o.menus).length, 'the menus still owed').toBeLessThanOrEqual(10)
   })
 })
