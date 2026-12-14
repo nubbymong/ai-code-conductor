@@ -135,7 +135,8 @@ export function TabOnScreen({ shown, children }: { shown: boolean; children?: Re
  * dialog opened from Settings still covers the window after Ctrl+Tab), and a
  * registration inside it keeps holding whatever its tab does, as it did
  * before tabs were taken into account. A component that registers itself and
- * portals what it draws says so with `{ onBody: true }` instead (RowMenu).
+ * portals what it draws says so with `{ onBody: true }` instead (the Restart
+ * warning, components/RestartControl.tsx).
  */
 export function PortalOnScreen({ children }: { children?: ReactNode }): ReactElement {
   return createElement(TabOnScreenContext.Provider, { value: true }, children)

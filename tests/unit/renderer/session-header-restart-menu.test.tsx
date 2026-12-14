@@ -79,7 +79,7 @@ describe('Codex Restart menu', () => {
     renderWith(makeSession())
     openMenu()
     expect(item('fresh')).toBeNull()
-    expect(item('pick')!.textContent).toBe('Pick a conversation')
+    expect(item('pick')!.querySelector('.svc-mi-l')!.textContent).toBe('Pick a conversation…')
     act(() => { item('pick')!.click() })
     expect(useRestartFlowStore.getState().warning.s1).toEqual({ pick: true })
     expect(killSessionPty).not.toHaveBeenCalled()
@@ -115,7 +115,7 @@ describe('Codex Restart menu', () => {
   it('a Codex session over SSH: a restart after "Pick a conversation" marks the resume picker, a plain one does not', async () => {
     renderWith(makeSession({ sessionType: 'ssh', sshConfig: { ...SSH, detachable: false } } as Partial<Session>))
     openMenu()
-    expect(item('pick')!.textContent).toBe('Pick a conversation')
+    expect(item('pick')!.querySelector('.svc-mi-l')!.textContent).toBe('Pick a conversation…')
     await act(async () => { await pickRun('ssh', true) })
     expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
     expect(killSessionPty).toHaveBeenCalledWith('s1', { restart: true })

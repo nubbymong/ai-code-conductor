@@ -60,8 +60,8 @@
 // fourth argument, and only such a component may. Its own surface is
 // portalled when it calls createPortal itself (AddProfileModal, AccountsModal),
 // or renders, directly, a wrapper that portals its `children` (AccountsModal's
-// callers). Rendering a component that portals only ITS OWN content (a RowMenu,
-// the usage chip's popover) does not count: that leaves the caller in its tab.
+// callers). Rendering a component that portals only ITS OWN content (an
+// ItemMenu, the usage chip's popover) does not count: that leaves the caller in its tab.
 //
 // KEYS. Every hand-written key listener (`addEventListener('keydown' | 'keyup'
 // | 'keypress', ...)`) under src/renderer, in .ts and .tsx alike, belongs to a
@@ -134,7 +134,6 @@ const ALLOWED: Record<string, string> = {
  * which layers those are and why the state is the right one. Keyed like ALLOWED.
  */
 const PINNED: Record<string, number> = {
-  'src/renderer/components/ui/RowMenu.tsx#RowMenu': 1, // the menu panel, drawn only while `open`
   'src/renderer/components/Sidebar.tsx#Sidebar': 1, // the + New menu, drawn only while showNewMenu
   'src/renderer/components/TabBar.tsx#TabBar': 1, // the tab's menu, drawn only while `menu` is set (the More tabs menu is the one menu part's, which holds for itself)
   'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
@@ -426,7 +425,7 @@ const childPortals = new Set<string>()
  * The components whose own surface is portalled onto document.body: they call
  * createPortal themselves, or render a childPortals wrapper directly (filled
  * by scan()). Not: a component that renders one that portals only its own
- * content (RowMenu, the usage chip).
+ * content (ItemMenu, the usage chip).
  */
 const portalsOwnSurface = new Set<string>()
 /**
@@ -582,7 +581,7 @@ describe('menus, popovers and backdrops register over the native panes', () => {
     expect(found.length).toBeGreaterThan(30)
     for (const k of [
       'src/renderer/components/sidebar/SessionContextMenu.tsx#SessionContextMenu',
-      'src/renderer/components/ui/RowMenu.tsx#RowMenu',
+      'src/renderer/components/RestartControl.tsx#RestartWarning',
       'src/renderer/components/GuidedTour.tsx#GuidedTour',
       'src/renderer/components/command-bar/menus.tsx#Menu',
       'src/renderer/components/TerminalContextMenu.tsx#TerminalContextMenu',
@@ -628,10 +627,10 @@ describe('a portal onto document.body keeps its hold when its tab is hidden', ()
   it('the scan finds the portals it must (a broken scan cannot pass empty)', () => {
     const keys = new Set(portals.map(siteKey))
     for (const k of [
-      'src/renderer/components/ui/RowMenu.tsx#RowMenu',
+      'src/renderer/components/RestartControl.tsx#RestartWarning',
       'src/renderer/components/settings/accounts/accounts-ui.tsx#AccountsModal',
     ]) expect(keys.has(k), k).toBe(true)
-    expect(onBodyHolds.map(siteKey)).toContain('src/renderer/components/ui/RowMenu.tsx#RowMenu')
+    expect(onBodyHolds.map(siteKey)).toContain('src/renderer/components/RestartControl.tsx#RestartWarning')
   })
 
   it('every portal wraps its content in <PortalOnScreen>, or its component registers with { onBody: true }', () => {
@@ -687,7 +686,7 @@ describe('Escape: a dialog in a hidden tab hears nothing, unless its own surface
     const stray = keyHookCalls.filter((c) => c.onBody && !portalsOwnSurface.has(c.component)).map(at)
     expect(
       stray,
-      'drop { onBody: true }: this component draws in its tab (rendering a RowMenu or another component that portals its own content does not move it out), so it must stop hearing keys when the tab is hidden',
+      'drop { onBody: true }: this component draws in its tab (rendering an ItemMenu or another component that portals its own content does not move it out), so it must stop hearing keys when the tab is hidden',
     ).toEqual([])
   })
 })
@@ -749,7 +748,7 @@ function scanKeys(): { listeners: KeyListener[]; textHits: number } {
 
 const keyScan = scanKeys()
 const keyOwner = (l: KeyListener) => `${l.file}#${l.component}`
-/** A component that portals itself and holds with { onBody: true } (RowMenu, the identity editor) stays on screen when its tab hides. */
+/** A component that portals itself and holds with { onBody: true } (the Restart warning, the identity editor) stays on screen when its tab hides. */
 const portalledHolds = new Set(onBodyHolds.map((h) => `${h.file}#${h.component}`).filter((k) => portals.some((p) => `${p.file}#${p.component}` === k)))
 /** The listeners that may hear keys from a hidden tab: no check, not on the body, not allowed. */
 const unchecked = keyScan.listeners.filter((l) => !l.checks && !portalledHolds.has(keyOwner(l)))
@@ -767,12 +766,12 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       'src/renderer/hooks/useClickOutside.ts#useClickOutside',
       'src/renderer/hooks/useKeyboardShortcuts.ts#useKeyboardShortcuts',
       'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings',
-      'src/renderer/components/ui/RowMenu.tsx#RowMenu',
+      'src/renderer/components/RestartControl.tsx#RestartWarning',
     ]) expect(owners.has(k), k).toBe(true)
     expect(keyScan.listeners.length).toBeGreaterThan(35)
     // The plain-text search a person would run finds no listener the parse misses.
     expect(keyScan.listeners.length).toBeGreaterThanOrEqual(keyScan.textHits)
-    expect(portalledHolds.has('src/renderer/components/ui/RowMenu.tsx#RowMenu')).toBe(true)
+    expect(portalledHolds.has('src/renderer/components/RestartControl.tsx#RestartWarning')).toBe(true)
   })
 
   it('every one asks useSurfaceOnScreen(), portals itself with { onBody: true }, or is listed as outside every tab or app-wide, with why', () => {

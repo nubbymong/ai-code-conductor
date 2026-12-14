@@ -311,8 +311,8 @@ const PINS: Pin[] = [
         await press(one('[aria-label="Restart this session"]'))
         return one('[role="menu"][aria-label="Restart this session"]')
       },
-      read: (m) => items(m),
-      lines: ['Pick a conversation'],
+      read: (m) => partLines(m),
+      lines: ['Pick a conversation…'],
     }],
   },
   {
@@ -587,7 +587,9 @@ describe('the menu pins', () => {
           const menu = await s.open()
           expect(menu, `${pin.n} ${pin.menu} (${s.state}): no menu opened`).not.toBeNull()
           expect(s.read(menu!)).toEqual(s.lines)
-          if (menu!.hasAttribute('data-item-menu')) expect(brokenRules(menu!)).toEqual([])
+          // Every pinned menu is the one part's, and keeps its rules.
+          expect(menu!.hasAttribute('data-item-menu'), `${pin.n} ${pin.menu}: drawn by the one menu part`).toBe(true)
+          expect(brokenRules(menu!)).toEqual([])
         })
       }
     })

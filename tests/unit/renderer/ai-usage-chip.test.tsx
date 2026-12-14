@@ -350,7 +350,7 @@ describe('AI-usage popover placement (P3.16 final-head VM finding D2)', () => {
     expect(document.activeElement).toBe(button)
   })
 
-  // Fixer 8b (review Q3): placed once, so a resize closes it (RowMenu follows its trigger and places again).
+  // Fixer 8b (review Q3): placed once, so a resize closes it (a menu on the one menu part follows its trigger and places again).
   it('a window resize closes it', async () => {
     const chip = await renderInStrip()
     await act(async () => { chip.click() })

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
 // 2.1.3-beta.37, lane MENU: the shared "..." row menu (ui/RowMenu.tsx) and the
-// Accounts page's right-click line menu (accounts/LineMenu.tsx, on the one
-// menu part since 2.1.3-beta.38: ui/ItemMenu.tsx, opened at a point on its
-// row) and what scrolls around them. Both closed on ANY scroll anywhere in the window (a
+// Accounts page's right-click line menu (accounts/LineMenu.tsx) and what
+// scrolls around them; since 2.1.3-beta.38 both are the one menu part
+// (ui/ItemMenu.tsx), opened from a "..." (DotsButton) or at a point on a
+// row. Both closed on ANY scroll anywhere in the window (a
 // capture listener on window with no look at what scrolled) and on any
 // resize: a press on "..." while something else in the window scrolled -- the
 // tab strip's smooth reveal, the sidebar bringing a row into view, a layout
@@ -11,19 +12,16 @@
 // identity editor (settings/accounts/IdentityEditor.tsx) already kept:
 //  - a user's scroll outside the menu (the wheel, a touch drag) closes it;
 //  - any other scroll, and a resize, place it again from what it opened from
-//    (RowMenu: its trigger; LineMenu: its line, by as far as the line moved),
+//    (a "...": its trigger; a row: its line, by as far as the line moved),
 //    and close it only when that is gone or out of view;
 //  - Escape, Tab, an outside mousedown and unmount close it as before;
 //  - the looking runs once an animation frame however many scrolls came in it
 //    (a terminal streaming output scrolls its viewport about once a frame).
-// The Machines page's menu (machines/MachineMenu.tsx) has the same rule; its
-// tests are in remote-machines-section.test.tsx. jsdom lays nothing out, so
-// what a menu opens from is given a box here.
+// jsdom lays nothing out, so what a menu opens from is given a box here.
 import React, { act, useMemo, useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
-import { RowMenu } from '../../../src/renderer/components/ui/RowMenu'
-import { ItemMenu } from '../../../src/renderer/components/ui/ItemMenu'
+import { DotsButton, ItemMenu } from '../../../src/renderer/components/ui/ItemMenu'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -50,18 +48,27 @@ const fire = async (el: EventTarget, e: Event) => { await act(async () => { el.d
 /** Something else in the window that scrolls, holding neither the menu nor what it opened from. */
 const elsewhere = () => document.body.appendChild(document.createElement('div'))
 
-describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
+describe('a "..." menu (the one menu part, ui/ItemMenu from a DotsButton) and scrolling', () => {
   const items = [
-    { key: 'one', label: 'One', onSelect: vi.fn() },
-    { key: 'two', label: 'Two', onSelect: vi.fn() },
-    { key: 'three', label: 'Three', onSelect: vi.fn() },
+    { id: 'one', label: 'One', run: vi.fn(), testId: 'row-one' },
+    { id: 'two', label: 'Two', run: vi.fn(), testId: 'row-two' },
+    { id: 'three', label: 'Three', run: vi.fn(), testId: 'row-three' },
   ]
-  /** A RowMenu in a scrolling list (overflow auto, 300 px tall from 50), its trigger at `top`, the menu open. */
+  function Row() {
+    const [at, setAt] = useState<HTMLElement | null>(null)
+    return (
+      <>
+        <DotsButton label="Row actions" expanded={at !== null} onOpen={(el) => setAt((x) => (x ? null : el))} testId="row" />
+        {at && <ItemMenu label="Row actions" items={items} at={at} onClose={() => setAt(null)} testId="row-menu" />}
+      </>
+    )
+  }
+  /** A row's "..." in a scrolling list (overflow auto, 300 px tall from 50), its trigger at `top`, the menu open. */
   const openMenu = async (top = 100) => {
     await act(async () => {
       root.render(
         <div data-testid="list" style={{ overflow: 'auto', height: 300 }}>
-          <RowMenu label="Row actions" testId="row" itemTestId={(k) => `row-${k}`} items={items} />
+          <Row />
         </div>,
       )
     })
@@ -100,7 +107,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
   it('a scroll of its list moves it with its trigger, and keeps the focus on the item it was on (red before lane MENU: it closed)', async () => {
     const { list, move } = await openMenu(100)
     expect(menu()!.style.top).toBe('128px')
-    expect(menu()!.style.right).toBe(`${window.innerWidth - 728}px`)
+    expect(menu()!.style.left).toBe('700px')
     await fire(menu()!, new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     expect(document.activeElement).toBe($('row-two'))
     move(180)

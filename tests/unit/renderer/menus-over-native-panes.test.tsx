@@ -28,11 +28,21 @@ const { default: TerminalContextMenu } = await import('../../../src/renderer/com
 const { default: ArgsPopover } = await import('../../../src/renderer/components/command-bar/ArgsPopover')
 const { default: SectionNameInput } = await import('../../../src/renderer/components/command-bar/SectionNameInput')
 const { Menu, MenuItem } = await import('../../../src/renderer/components/command-bar/menus')
-const { RowMenu } = await import('../../../src/renderer/components/ui/RowMenu')
+const { DotsButton, ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 
 const store = usePaneOcclusionStore
 const menus = () => store.getState().menus
 const noop = () => {}
+/** A row's "..." and its menu, on the one menu part. */
+function Row() {
+  const [at, setAt] = React.useState<HTMLElement | null>(null)
+  return (
+    <>
+      <DotsButton label="Row actions" expanded={at !== null} onOpen={(el) => setAt((x) => (x ? null : el))} testId="row" />
+      {at && <ItemMenu label="Row actions" items={[{ id: 'x', label: 'Do it', run: noop }]} at={at} onClose={() => setAt(null)} testId="row-menu" />}
+    </>
+  )
+}
 
 let container: HTMLDivElement
 let root: Root
@@ -102,8 +112,8 @@ describe('a menu holds the flag for exactly as long as it is open', () => {
     })
   }
 
-  it('the shared "..." row menu: closed holds nothing; opening holds one; Escape releases it', () => {
-    mount(<RowMenu label="Row actions" testId="row" items={[{ key: 'x', label: 'Do it', onSelect: noop }]} />)
+  it('a "..." menu on the one menu part: closed holds nothing; opening holds one; Escape releases it', () => {
+    mount(<Row />)
     expect(menus()).toBe(0)
     const trigger = container.querySelector('[data-testid="row"]') as HTMLButtonElement
     act(() => { trigger.click() })
