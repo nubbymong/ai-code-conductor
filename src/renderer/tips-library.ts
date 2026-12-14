@@ -87,7 +87,7 @@ export interface Tip {
 // The platform is Electron's name for the system the app runs on
 // (window.electronPlatform). The Windows text is shown only on Windows and the
 // Mac text only on a Mac; Linux, and a platform that is not known, read the
-// plain `body` and `focusHint`. Before aicc_planning#477 every system that was
+// plain `body` and `focusHint`. Before that split every system that was
 // not a Mac read the Windows text, so Linux was told about DPAPI and
 // %LOCALAPPDATA%.
 
@@ -585,7 +585,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.25 (aicc_planning#497): a right-click pastes on the input line only.
+    // 2.1.3-beta.25: a right-click pastes on the input line only.
     id: 'tip.right-click-paste',
     category: 'productivity',
     complexity: 'simple',
@@ -1203,7 +1203,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.25 (aicc_planning#481): a Codex session on a Linux machine.
+    // 2.1.3-beta.25: a Codex session on a Linux machine.
     id: 'tip.codex-on-machine',
     category: 'sessions',
     complexity: 'advanced',
@@ -1294,7 +1294,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
   {
-    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the other way round.
+    // 2.1.3-beta.25 plan phase 4: the other way round.
     id: 'tip.codex-claude-review-on-machine',
     category: 'agents',
     complexity: 'advanced',
@@ -1658,7 +1658,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // Lane 1.2 of nubbymong/aicc_planning#499: what Settings, Accounts' rows
+    // Lane 1.2 of the Accounts page (2.1.3-beta.27): what Settings, Accounts' rows
     // did is on an account's line.
     id: 'tip.accounts-page-line',
     category: 'sessions',
@@ -1676,7 +1676,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31 (planning #534): saved views on the Accounts dashboard.
+    // 2.1.3-beta.31: saved views on the Accounts dashboard.
     id: 'tip.accounts-saved-views',
     category: 'sessions',
     complexity: 'simple',
@@ -1693,7 +1693,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31 (planning #534): throwaway accounts.
+    // 2.1.3-beta.31: throwaway accounts.
     id: 'tip.accounts-throwaway',
     category: 'sessions',
     complexity: 'simple',
@@ -1755,7 +1755,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo).
+    // 2.1.3-beta.26 (ADR-030 parity row Containers and sudo).
     id: 'tip.remote-sudo-and-containers',
     category: 'sessions',
     complexity: 'intermediate',
@@ -1839,7 +1839,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.29 (plan section 7.6, L6.3; aicc_planning#490): adding a Mac.
+    // 2.1.3-beta.29 (plan section 7.6, L6.3): adding a Mac.
     id: 'tip.remote-add-mac',
     category: 'advanced',
     complexity: 'intermediate',
@@ -1857,7 +1857,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.30 (plan section 7, L9; planning #492, #530): adding a Windows machine.
+    // 2.1.3-beta.30 (plan section 7, L9): adding a Windows machine.
     id: 'tip.remote-add-windows',
     category: 'advanced',
     complexity: 'intermediate',
@@ -1875,7 +1875,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // planning #498: Restart Claude Code (or Codex) on its machine, from a tab through the helper.
+    // Restart Claude Code (or Codex) on its machine, from a tab through the helper.
     id: 'tip.restart-on-machine',
     category: 'sessions',
     complexity: 'intermediate',
@@ -2035,7 +2035,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31 (planning #538): Announce, the first child of the Global
+    // 2.1.3-beta.31: Announce, the first child of the Global
     // band on every command bar but Ask Conductor's.
     id: 'tip.announce',
     category: 'commands',
@@ -2069,7 +2069,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31 (planning #542): drag and Alt+Up / Alt+Down inside a list.
+    // 2.1.3-beta.31: drag and Alt+Up / Alt+Down inside a list.
     id: 'tip.sidebar-reorder',
     category: 'sessions',
     complexity: 'simple',
@@ -2137,7 +2137,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31 (planning #543): a drive path on a Windows machine.
+    // 2.1.3-beta.31: a drive path on a Windows machine.
     id: 'tip.remote-windows-drive-path',
     category: 'advanced',
     complexity: 'intermediate',
@@ -2155,7 +2155,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31 (planning #533): Switch Account on a Claude Code tab with
+    // 2.1.3-beta.31: Switch Account on a Claude Code tab with
     // a conversation open asks to carry it or start a new one.
     id: 'tip.switch-account-carry',
     category: 'sessions',
@@ -2172,7 +2172,7 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.33 (the surface sweep): Switch Account v3 (planning #550)
+    // 2.1.3-beta.33 (the surface sweep): Switch Account v3
     // and the status line's account opening it (lane V1).
     id: 'tip.switch-account-list',
     category: 'sessions',
@@ -2188,7 +2188,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // aicc_planning #544 part 1: a channel is taken in a Claude Code config's
+  // Part 1 of the channel work: a channel is taken in a Claude Code config's
   // extra CLI arguments on every launch path, on every system, so the tip
   // names no platform; only Claude Code has channels, so it carries its mark.
   {
@@ -2208,7 +2208,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16; text by lane L11b):
+  // Part 2 of the channel work (2.1.3-beta.31, lane L16; text by lane L11b):
   // seven more of Claude Code's options are taken in a config's extra CLI
   // arguments, each checked, on every launch path and every system, so the
   // tip names no platform (and no drive path); Claude Code's own, so it
@@ -2229,7 +2229,7 @@ export const TIPS_LIBRARY: Tip[] = [
       },
     },
   },
-  // 2.1.3-beta.32 (planning #551, lane L6): rename a machine in place.
+  // 2.1.3-beta.32 (lane L6): rename a machine in place.
   {
     id: 'tip.machines-rename',
     category: 'advanced',
@@ -2246,7 +2246,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // 2.1.3-beta.32 (planning #556, lane L14): smart copy, Copy one line and Copy as shown.
+  // 2.1.3-beta.32 (lane L14): smart copy, Copy one line and Copy as shown.
   {
     id: 'tip.copy-one-line',
     category: 'productivity',
@@ -2263,7 +2263,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // 2.1.3-beta.32 (planning #566, lane L15): a kept session through the helper's own update.
+  // 2.1.3-beta.32 (lane L15): a kept session through the helper's own update.
   {
     id: 'tip.helper-update-kept-session',
     category: 'advanced',
@@ -2280,7 +2280,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // 2.1.3-beta.32 (planning #555, lane L3): the direct start on Windows.
+  // 2.1.3-beta.32 (lane L3): the direct start on Windows.
   {
     id: 'tip.claude-direct-start',
     category: 'sessions',
@@ -2299,7 +2299,7 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // 2.1.3-beta.32 (planning #553, lane L19): a tab's notices are its status line toast.
+  // 2.1.3-beta.32 (lane L19): a tab's notices are its status line toast.
   {
     id: 'tip.tab-toast',
     category: 'ui-navigation',

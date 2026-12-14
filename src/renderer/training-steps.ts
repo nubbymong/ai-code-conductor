@@ -200,7 +200,7 @@ export const trainingSteps: TrainingStep[] = [
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
-    // nubbymong/aicc_planning#499 (2.1.3-beta.27): the Accounts page, one line
+    // 2.1.3-beta.27: the Accounts page, one line
     // per account. Pinned at 2.1.3 for the reason the Machines card gives:
     // nothing opens the tour by itself after an update, so the pin only sets
     // the guide's "since 2.1" chip. Every line that names Claude names Codex

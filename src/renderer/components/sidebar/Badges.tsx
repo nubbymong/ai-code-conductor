@@ -326,7 +326,7 @@ function formatWatchdogCountdown(totalSeconds: number): string {
 }
 
 /* ==========================================================================
-   The session card's two pills (planning #567; 2.1.3-beta.32, lane L16), as
+   The session card's two pills (2.1.3-beta.32, lane L16), as
    the approved "Sidebar session cards" mockup v7 draws them (v6, approved
    with note a7 on canvas 6c79d992240ffd63898464e0, review R6, plus the
    Services R1 amendment: the harness pill is one flat dark pill, its logo in
@@ -493,7 +493,7 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
           </span>
         )}
       </span>
-      {/* planning #562 (lane L13): what still runs under a session (its
+      {/* Lane L13: what still runs under a session (its
           sub-agents and workflows, as one count) is its own part here, after
           the state, when the card is given it. */}
     </span>

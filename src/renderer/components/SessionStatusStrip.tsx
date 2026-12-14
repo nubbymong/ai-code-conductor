@@ -602,7 +602,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             is no longer part of the telemetry cluster. */}
         {/* The tokens over what the share is of: "258k / 400k (1.0m)", the
             auto-compact level with the window in brackets, where the session
-            has a level below its window (planning #525); else "258k / 1.0m".
+            has a level below its window; else "258k / 1.0m".
             Beside the meter's track, the window is drawn in the meter's give
             box (below), and may drop; the title keeps the whole figure. */}
         {showTokenFigure && (
@@ -630,7 +630,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           </span>
         )}
         {/* The cost, the lines changed and the duration, in their give box
-            (planning #526): the empty first item holds the box's first line,
+            (each gives way whole): the empty first item holds the box's first line,
             so the cost can drop too; the box is a div, not a span, so a
             search for the span whose text starts "API eq" finds the cost. */}
         {figuresTitle && (
@@ -823,7 +823,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               one Restart on every kind of tab, for every harness: it restarts
               the harness where it runs, applies an update that waits, and
               opens its warning first, every time (RestartControl). The
-              Restart menu and the update offer of planning #498 are gone;
+              Restart menu and its update offer are gone;
               a tab its machine keeps has Reconnect beside it. */}
           <RestartControl session={session} viaHelper={helperTab.viaHelper} pillClass={CONTROL_PILL} />
         </div>

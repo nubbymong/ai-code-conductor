@@ -2616,7 +2616,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           {signInBannerText(session?.signInAgain === true, session?.signInProblem)}
         </div>
       )}
-      {/* Lane L19 recheck MINOR 2 (planning #553): a start's notes (the
+      {/* Lane L19 recheck MINOR 2: a start's notes (the
           P3.6 switch note's place, VM findings V1 and V4) are the tab's
           toast out of its status line (sayStartNote), never a bar here that
           moved the terminal. */}
