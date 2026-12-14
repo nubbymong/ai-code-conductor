@@ -709,6 +709,10 @@ describe('the one "..." (DotsButton)', () => {
     // A rule whose selector ends on the "..." (its hover and expanded states, its glyph), not a list that merely names it.
     expect(css).not.toMatch(/\.svc-dots(?:[:\[][^{,\n]*)?(?:\s+svg)?\s*\{/)
     expect(css).not.toMatch(/\.svc-(menu|mi|ml|mr|mb)(?![\w-])[^{\n]*\{/)
+    // The overlays' button reset leaves the "..." its colour: `.svc-panel button { color: inherit }` (0,1,1)
+    // beats styles.css's `.svc-dots` (0,1,0), and the "..." at rest would take the panel's colour, not the muted grey.
+    expect(css).not.toMatch(/\.svc-panel button\s*\{[^}]*\bcolor\s*:/)
+    expect(css).toContain('.svc-panel button:not(.svc-dots) { color: inherit; }')
   })
 
   it('its glyph has a size of its own, so a surface whose class does not size it is not left at the full button', async () => {
