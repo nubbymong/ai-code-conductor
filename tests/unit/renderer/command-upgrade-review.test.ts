@@ -253,3 +253,16 @@ describe('reviewCommandsForUpgrade -- tagged, never changed', () => {
     }
   })
 })
+
+describe('Selected configs (2.1.3-beta.38): an old record pass leaves a list button as it is', () => {
+  const listed = cmd({ id: 'l1', scope: 'config', configId: 'A', configIds: ['A', 'B'], kind: 'shell', target: 'partner', order: 0 })
+  it('assignCommandOrder: a list button with its order, among ordered bands, is not renumbered', () => {
+    const before = [listed, cmd({ id: 'a1', scope: 'config', configId: 'A', order: 1 }), cmd({ id: 'b1', scope: 'config', configId: 'B', order: 1 })]
+    expect(assignCommandOrder(before)).toBe(before)
+  })
+  it('reviewCommandsForUpgrade: a list button is tagged by the same rules, and its list is kept', () => {
+    const configs = [{ id: 'A', sessionType: 'local' as const }, { id: 'B', sessionType: 'local' as const }]
+    const before = [listed]
+    expect(reviewCommandsForUpgrade(before, { configs, dissolvedCommandIds: new Set() })).toBe(before)
+  })
+})

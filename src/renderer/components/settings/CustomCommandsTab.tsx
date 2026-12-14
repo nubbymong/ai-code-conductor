@@ -17,6 +17,7 @@ import { effectiveKind } from '../command-bar/layout'
 import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
 import { commandSecretKey } from '../../../shared/command-secret'
+import { configListOf } from '../../../shared/command-shows-in'
 import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/snap-engine'
 import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
 import { Toggle } from '../SettingsPage'
@@ -119,10 +120,17 @@ export function CustomCommandsTab() {
   const [deleting, setDeleting] = useState<CustomCommand | null>(null)
 
   const configById = useMemo(() => new Map(configs.map((c) => [c.id, c])), [configs])
+  /** The saved configs, in their order, for the dialog's Selected configs. */
+  const configRefs = useMemo(() => configs.map((c) => ({ id: c.id, label: c.label })), [configs])
   const machines = useHostAccountsStore((s) => s.machines)
-  const configOf = (cmd: CustomCommand) => (cmd.scope === 'config' && cmd.configId ? configById.get(cmd.configId) : undefined)
+  /** The configs a Selected configs button lists (2.1.3-beta.38), else null. */
+  const listOf = (cmd: CustomCommand) => (cmd.scope === 'config' ? configListOf(cmd) : null)
+  /** A button's one config: none for All configs, and none for Selected
+   *  configs, whose configs can be on different machines. */
+  const configOf = (cmd: CustomCommand) => (cmd.scope === 'config' && cmd.configId && !listOf(cmd) ? configById.get(cmd.configId) : undefined)
   /** What a button's config can do, its machine named as the sidebar names
-   *  it (Command buttons v1); a Global button's, none in particular. */
+   *  it (Command buttons v1); an All configs or Selected configs button's,
+   *  none in particular. */
   const capsFor = (cmd: CustomCommand): SessionCapabilities => {
     const cfg = configOf(cmd)
     if (!cfg) return GENERIC_CAPS
@@ -258,14 +266,20 @@ export function CustomCommandsTab() {
               // Question 7: the chip, then its kind and place in words, then
               // where it shows; no sentence.
               const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
-              const placeWord = storedPlaceWord(cmd, kind, caps)
-              const showsIn = cmd.scope === 'global' ? SHOWS_IN_WORDS.global : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
+              // A Selected configs button's place reads as an All configs
+              // button's: it follows the tab it is pressed on.
+              const list = listOf(cmd)
+              const placeWord = storedPlaceWord(list ? { ...cmd, scope: 'global' } : cmd, kind, caps)
+              const showsIn = cmd.scope === 'global' ? SHOWS_IN_WORDS.global : list ? `${list.length} configs` : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
+              const showsInNames = list ? list.map((id) => configById.get(id)?.label ?? 'Deleted config').join(', ') : undefined
               const section = sections.find((s) => s.id === cmd.sectionId)?.name
               return (
                 <div key={cmd.id} className="flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-surface0/30 transition-colors" data-testid="settings-command-row" data-command-id={cmd.id}>
                   <CommandChip cmd={cmd} caps={caps} onClick={() => setEditing(cmd)} onContextMenu={(e) => { e.preventDefault(); setEditing(cmd) }} tabIndex={-1} />
                   <span className="text-[11px] text-overlay0 flex-1 min-w-0 truncate" data-testid="settings-command-words">
-                    {[kindWord, placeWord, showsIn, section].filter(Boolean).join(' · ')}
+                    {[kindWord, placeWord].filter(Boolean).map((w) => `${w} · `).join('')}
+                    <span title={showsInNames} data-testid="settings-command-shows-in">{showsIn}</span>
+                    {section ? ` · ${section}` : ''}
                   </span>
                   <button type="button" onClick={() => setEditing(cmd)} className="text-[11px] text-blue hover:text-blue/80 shrink-0" data-testid="settings-command-edit">Edit</button>
                   <button type="button" onClick={() => setDeleting(cmd)} className="text-[11px] text-red hover:text-red/80 shrink-0" data-testid="settings-command-delete">Delete</button>
@@ -281,6 +295,7 @@ export function CustomCommandsTab() {
           initial={editing}
           configId={editing.configId}
           configName={editing.configId ? configById.get(editing.configId)?.label : undefined}
+          configs={configRefs}
           capabilities={capsFor(editing)}
           machineConn={configOf(editing) ? cardConnOf(configOf(editing) as never) : undefined}
           onConfirm={(data, argSecret) => {
@@ -300,7 +315,7 @@ export function CustomCommandsTab() {
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${deleting.label}"?`}
-          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from its config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {(listOf(deleting)?.length ?? 1) > 1 ? `its ${listOf(deleting)?.length} configs` : 'its config'}.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => deleteCommand(deleting) }]}
           onCancel={() => setDeleting(null)}
         />

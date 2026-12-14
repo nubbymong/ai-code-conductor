@@ -10,10 +10,12 @@
  * The bar's own tests mock this store wholesale, so these rules live here.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 
-const { useCommandStore } = await import('../../../src/renderer/stores/commandStore')
+const { useCommandStore, bandMembers } = await import('../../../src/renderer/stores/commandStore')
 const { saveConfigNow } = await import('../../../src/renderer/utils/config-saver')
 type CustomCommand = import('../../../src/renderer/stores/commandStore').CustomCommand
 
@@ -139,5 +141,107 @@ describe('addCommand', () => {
     expect(byId('c3').order).toBe(2)
     useCommandStore.getState().addCommand(cmd('g4'))
     expect(byId('g4').order).toBe(3)
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): the store reads the show rule', () => {
+  it('getCommandsForSession holds a Selected configs button on each config it lists, and on no other', () => {
+    useCommandStore.getState().hydrate([...useCommandStore.getState().commands, cmd('l1', { scope: 'config', configId: 'other', configIds: ['other', 'cfg'] })])
+    const ids = (c?: string) => useCommandStore.getState().getCommandsForSession(c).map((x) => x.id)
+    expect(ids('cfg')).toContain('l1')
+    expect(ids('other')).toContain('l1')
+    expect(ids('elsewhere')).not.toContain('l1')
+    expect(ids(undefined)).toEqual(['g1', 'g2', 'g3'])
+  })
+
+  it('a new Selected configs button goes to the END of every band it shows in, with one order number', () => {
+    useCommandStore.getState().addCommand(cmd('c3', { scope: 'config', configId: 'cfg' }))
+    expect(byId('c3').order).toBe(2)
+    useCommandStore.getState().addCommand(cmd('l1', { scope: 'config', configId: 'other', configIds: ['other', 'cfg'] }))
+    expect(byId('l1').order).toBe(3)
+    expect(bandMembers(useCommandStore.getState().commands, 'config', 'other').map((c) => c.id)).toEqual(['o1', 'l1'])
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): moveCommand', () => {
+  /** A button for `other` and `cfg`, last in cfg's band. */
+  const listed = () => cmd('l1', { scope: 'config', configId: 'other', configIds: ['other', 'cfg'], order: 2 })
+  beforeEach(() => { useCommandStore.getState().hydrate([...useCommandStore.getState().commands, listed()]) })
+
+  it('a move inside a band the button already shows in only reorders: a list button keeps its list and its first config', () => {
+    useCommandStore.getState().moveCommand('l1', 'c1', 'config', 'cfg')
+    expect(byId('l1')).toMatchObject({ scope: 'config', configId: 'other', configIds: ['other', 'cfg'] })
+    expect(orderOf(['l1', 'c1', 'c2'])).toEqual([['l1', 0], ['c1', 1], ['c2', 2]])
+    // One order number: the drag in cfg's band moved it in other's band too,
+    // from after o1 (2) to beside it (0, o1's own; array position breaks the tie).
+    expect(bandMembers(useCommandStore.getState().commands, 'config', 'other').map((c) => [c.id, c.order])).toEqual([['o1', 0], ['l1', 0]])
+  })
+
+  it('a move inside its own band leaves a This config only button as it was', () => {
+    useCommandStore.getState().moveCommand('c2', 'c1', 'config', 'cfg')
+    expect(byId('c2')).toMatchObject({ scope: 'config', configId: 'cfg' })
+    expect('configIds' in byId('c2')).toBe(false)
+  })
+
+  it('to All configs: both configId and the list are cleared', () => {
+    useCommandStore.getState().moveCommand('l1', null, 'global', 'cfg')
+    expect(byId('l1').scope).toBe('global')
+    expect(byId('l1').configId).toBeUndefined()
+    expect(byId('l1').configIds).toBeUndefined()
+  })
+
+  it('from All configs into a config\'s band: This config only there, any list cleared', () => {
+    useCommandStore.getState().updateCommand('g1', { configIds: ['other', 'cfg'] })
+    useCommandStore.getState().moveCommand('g1', null, 'config', 'cfg')
+    expect(byId('g1')).toMatchObject({ scope: 'config', configId: 'cfg' })
+    expect(byId('g1').configIds).toBeUndefined()
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): a config\'s delete', () => {
+  beforeEach(() => {
+    useCommandStore.getState().hydrate([
+      ...useCommandStore.getState().commands,
+      cmd('l3', { scope: 'config', configId: 'other', configIds: ['other', 'cfg', 'third'], order: 3 }),
+      cmd('l2', { scope: 'config', configId: 'cfg', configIds: ['cfg', 'third'], order: 4 }),
+    ])
+    vi.mocked(saveConfigNow).mockClear()
+  })
+
+  it('a button only in it goes, and is handed back so its secret goes too', () => {
+    const removed = useCommandStore.getState().forgetConfig('other')
+    expect(removed.map((c) => c.id)).toEqual(['o1'])
+    expect(useCommandStore.getState().commands.some((c) => c.id === 'o1')).toBe(false)
+  })
+
+  it('a list loses that id, configId moving to the next', () => {
+    useCommandStore.getState().forgetConfig('other')
+    expect(byId('l3')).toMatchObject({ scope: 'config', configId: 'cfg', configIds: ['cfg', 'third'] })
+  })
+
+  it('a list left with one is This config only for it', () => {
+    useCommandStore.getState().forgetConfig('cfg')
+    expect(byId('l2')).toMatchObject({ scope: 'config', configId: 'third' })
+    expect(byId('l2').configIds).toBeUndefined()
+    expect(byId('l3')).toMatchObject({ configId: 'other', configIds: ['other', 'third'] })
+    // cfg's own buttons went; the All configs buttons stay as they were.
+    expect(useCommandStore.getState().commands.map((c) => c.id)).toEqual(['g1', 'g2', 'g3', 'o1', 'l3', 'l2'])
+  })
+
+  it('writes once, and nothing when no button names the config', () => {
+    useCommandStore.getState().forgetConfig('cfg')
+    expect(saveConfigNow).toHaveBeenCalledTimes(1)
+    const before = useCommandStore.getState().commands
+    expect(useCommandStore.getState().forgetConfig('nowhere')).toEqual([])
+    expect(useCommandStore.getState().commands).toBe(before)
+    expect(saveConfigNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('the sidebar\'s config delete goes through it, and deletes the secrets of the buttons it hands back only', () => {
+    const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/Sidebar.tsx'), 'utf8')
+    const body = src.slice(src.indexOf('const handleDeleteConfig'), src.indexOf('/** Returns the new session\'s id'))
+    expect(body).toMatch(/forgetConfig\(configId\)/)
+    expect(body).not.toMatch(/removeCommand\(/)
+    expect(body).not.toMatch(/c\.configId === configId/)
   })
 })

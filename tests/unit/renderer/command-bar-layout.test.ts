@@ -151,3 +151,26 @@ describe('chip title = menu header, one string', () => {
     expect(pinnedFirst([cmd({ id: 'a' }), cmd({ id: 'b', pinned: true }), cmd({ id: 'c' }), cmd({ id: 'd', pinned: true })]).map((c) => c.id)).toEqual(['b', 'd', 'a', 'c'])
   })
 })
+
+describe('Selected configs (2.1.3-beta.38): a list button in the bands', () => {
+  // A button for cfgA and cfg, filed in a section of cfgA's band.
+  const listed = cmd({ id: 'l1', scope: 'config', configId: 'cfgA', configIds: ['cfgA', 'cfg'], kind: 'shell', target: 'partner', sectionId: 'secA', order: 0 })
+  const sections: CommandSection[] = [
+    { id: 'secA', name: 'Ops', scope: 'config', configId: 'cfgA' },
+    { id: 'secC', name: 'Build', scope: 'config', configId: 'cfg' },
+  ]
+
+  it('sits in the config band of each config it lists, and of no other', () => {
+    const all = [listed, cmd({ id: 'c1', scope: 'config', configId: 'cfg', kind: 'shell', target: 'partner', order: 1 })]
+    expect(planBar(all, sections, local, 'cfg')[1].chips.map((c) => c.id)).toEqual(['l1', 'c1'])
+    expect(planBar(all, sections, local, 'cfgA')[1].chips.map((c) => c.id)).toEqual(['l1'])
+    expect(planBar(all, sections, local, 'elsewhere')[1].chips).toEqual([])
+    expect(planBar(all, sections, local, 'cfg')[0].chips).toEqual([])
+  })
+
+  it('is in its section in the config that holds it, and unsectioned in a config that does not', () => {
+    const groups = (c: string) => planBar([listed], sections, local, c)[1].clusters.flatMap((k) => k.groups.map((g) => [g.section?.id ?? null, g.chips.map((x) => x.id)]))
+    expect(groups('cfgA')).toEqual([['secA', ['l1']]])
+    expect(groups('cfg')).toEqual([[null, ['l1']]])
+  })
+})

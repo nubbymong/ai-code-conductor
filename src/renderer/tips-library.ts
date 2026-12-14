@@ -235,6 +235,22 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.command-selected-configs',
+    category: 'commands',
+    complexity: 'intermediate',
+    priority: 58,
+    requires: ['commands.create-command'],
+    variants: {
+      primary: {
+        shortText: 'Show a button in some configs, not all',
+        title: 'Selected Configs',
+        body: 'A button can show in a few of your configs without showing in all of them. Edit it, open **More**, and pick **Selected configs** under **Shows in**, then tick the configs it belongs to.\n\n• It sits in each ticked config\'s part of the bar, and its secret reaches only those configs\' shells\n• It runs where an **All configs** button runs, and it cannot **Send to all**\n• Delete a config and the button only leaves that config\n\nIt needs two saved configs or more.',
+        focusHint: 'Button dialog -- More, then Shows in',
+      },
+    },
+  },
+
+  {
     id: 'tip.command-sections',
     category: 'commands',
     complexity: 'simple',

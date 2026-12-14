@@ -112,7 +112,7 @@ describe('the dialog shell', () => {
 /** The .cb-* rules styles.css adds for the row's mark and the dialog. */
 const CB_RULES = (() => {
   const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
-  return css.split(/\r?\n/).filter((l) => /^\s*\.cb-(here|dlg|preview|form|field|lab|input|text|kind|seg|more|exp|fold|tray|mrow|inset|why|err|sw|pick|select|dots|dot|arg|review|line|holds|key|sw2)\b/.test(l))
+  return css.split(/\r?\n/).filter((l) => /^\s*\.cb-(here|dlg|preview|form|field|lab|input|text|kind|seg|more|exp|fold|tray|mrow|inset|why|err|sw|pick|select|dots|dot|arg|review|line|holds|key|sw2|cfgs|cfg)\b/.test(l))
 })()
 
 describe('the kind switch, the rows and the fields take their colours from tokens', () => {
@@ -125,11 +125,13 @@ describe('the kind switch, the rows and the fields take their colours from token
     expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('false')
   })
 
-  it('Shows in is one two-way switch that follows the band', () => {
-    render({ capabilities: local, configId: 'cfg' })
+  it('Shows in is one three-way switch that follows the choice', () => {
+    render({ capabilities: local, configId: 'cfg', configs: [{ id: 'cfg', label: 'App Dev' }, { id: 'cfgB', label: 'Beta' }] })
     expect(byTest('command-scope')!.getAttribute('data-v')).toBe('session')
     act(() => { byTest('command-scope-global')!.click() })
     expect(byTest('command-scope')!.getAttribute('data-v')).toBe('global')
+    act(() => { byTest('command-scope-selected')!.click() })
+    expect(byTest('command-scope')!.getAttribute('data-v')).toBe('selected')
   })
 
   it('the rules are there, and no rule names a raw hex colour: surfaces, lines and text are tokens', () => {
@@ -137,7 +139,7 @@ describe('the kind switch, the rows and the fields take their colours from token
     // The 2.1.3-beta.38 rules (the typed line, the More line's names, the keys
     // and the three-way switch, whose class is .cb-sw2) are held too: the
     // prefix list once missed them, so a raw colour in one would have passed.
-    for (const sel of ['.cb-line ', '.cb-line-t ', '.cb-line-at ', '.cb-holds ', '.cb-key ', '.cb-sw2 ', '.cb-sw2::before ', '.cb-sw2 > button ']) {
+    for (const sel of ['.cb-line ', '.cb-line-t ', '.cb-line-at ', '.cb-holds ', '.cb-key ', '.cb-sw2 ', '.cb-sw2::before ', '.cb-sw2 > button ', '.cb-mrow--under ', '.cb-mrow-u ', '.cb-cfgs ', '.cb-cfg ', '.cb-cfg-n ']) {
       expect(CB_RULES.some((l) => l.startsWith(sel)), sel).toBe(true)
     }
     const hex = CB_RULES.filter((l) => /#[0-9a-f]{3,8}\b/i.test(l))

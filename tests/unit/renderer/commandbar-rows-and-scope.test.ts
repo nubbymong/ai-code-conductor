@@ -71,7 +71,9 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
+// The dialog draws nothing here; the props the bar hands it are kept.
+const dialogProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }))
+vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: (p: Record<string, unknown>) => { dialogProps.last = p; return null } }))
 
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn() } }
@@ -214,5 +216,44 @@ describe('scope and target are visible on the chip', () => {
     // Scope is words in the right-click menu's header, not a badge on the chip surface.
     expect(allByTestId('command-global-chip')).toHaveLength(0)
     expect(chipNamed('Prompt one')?.textContent).not.toContain('global')
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): the bar reads the one show rule', () => {
+  // A button for two configs, cfgA and cfg (this tab's), stored as the
+  // dialog writes it: configId its first, configIds the list.
+  const LISTED = { id: 'l1', label: 'Listed one', prompt: 'npm run e2e', scope: 'config' as const, configId: 'cfgA', configIds: ['cfgA', 'cfg'], target: 'partner' as const, kind: 'shell' as const, webView: { enabled: true, url: 'http://localhost:4173' } }
+
+  it('its chip sits in the config band of each config it lists, and of no other', () => {
+    COMMANDS = [...ALL, LISTED]
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(chipNamed('Listed one', byTestId('command-band-config')!)).toBeDefined()
+    expect(chipNamed('Listed one', byTestId('command-band-global')!)).toBeUndefined()
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(chipNamed('Listed one')).toBeUndefined()
+  })
+
+  it('hands the button dialog the saved configs, in their order, each its id and label, for Selected configs', async () => {
+    const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+    useConfigStore.setState({ configs: [{ id: 'cfgA', label: 'Alpha site', workingDirectory: '/a' }, { id: 'cfg', label: 'App Dev', workingDirectory: '/b' }] as never })
+    dialogProps.last = null
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    act(() => { byTestId('command-add-button')!.click() })
+    expect(dialogProps.last?.configs).toEqual([{ id: 'cfgA', label: 'Alpha site' }, { id: 'cfg', label: 'App Dev' }])
+  })
+
+  it('the bar\'s own list (the page watches it probes) holds a Selected configs button on each config it lists, and on no other', async () => {
+    const { probeWebviewUrls } = await import('../../../src/renderer/stores/webviewStore')
+    COMMANDS = [...ALL, LISTED]
+    vi.mocked(probeWebviewUrls).mockClear()
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(vi.mocked(probeWebviewUrls).mock.calls.flatMap((c) => c[1] as string[])).toContain('http://localhost:4173')
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    vi.mocked(probeWebviewUrls).mockClear()
+    render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(vi.mocked(probeWebviewUrls).mock.calls.flatMap((c) => c[1] as string[])).not.toContain('http://localhost:4173')
   })
 })

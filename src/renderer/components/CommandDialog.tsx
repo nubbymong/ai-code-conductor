@@ -16,6 +16,7 @@ import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
 import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
+import { configListOf } from '../../shared/command-shows-in'
 import type { CardConn } from './sidebar/Badges'
 
 /**
@@ -58,6 +59,32 @@ interface Props {
   /** How the session reaches its machine (the sidebar's connection mark,
    *  sidebar/cardState cardConnOf), drawn on the machine's row. */
   machineConn?: CardConn
+  /** The saved configs, in their order, for Selected configs (2.1.3-beta.38):
+   *  each its id and its label. Fewer than two: that half of Shows in is off. */
+  configs?: readonly SavedConfigRef[]
+}
+
+/** A saved config as the dialog lists it: its id and its label. */
+export interface SavedConfigRef { id: string; label: string }
+
+/** Shows in, as the switch holds it (2.1.3-beta.38): All configs (scope
+ *  'global'), This config only (scope 'config', this tab's config) or
+ *  Selected configs (scope 'config' with the configs ticked). */
+export type ShowsIn = 'global' | 'config' | 'selected'
+
+/** Where a save says the button shows. Selected configs: the configs ticked,
+ *  in the saved configs' order, configId the first; two or more are the
+ *  list, one is This config only for it. `configIds` is always there,
+ *  undefined included: the store merges a save into the record, so a button
+ *  saved as All configs or This config only loses a list it held. */
+export function storedShowsIn(
+  showsIn: ShowsIn,
+  configId: string | undefined,
+  ticked: readonly string[],
+): { scope: 'global' | 'config'; configId: string | undefined; configIds: string[] | undefined } {
+  if (showsIn === 'global') return { scope: 'global', configId: undefined, configIds: undefined }
+  if (showsIn === 'config') return { scope: 'config', configId, configIds: undefined }
+  return { scope: 'config', configId: ticked[0], configIds: ticked.length > 1 ? [...ticked] : undefined }
 }
 
 /** Where a shell command runs: the main pane (when it IS a shell) or the partner shell. */
@@ -181,6 +208,13 @@ export function storedWhere(kind: CommandKind, where: WhereKey | null): { target
   return { target: 'partner', place: where === 'here' ? 'here' : undefined }
 }
 
+/** Shows in's own states (2.1.3-beta.38): nothing ticked under Selected
+ *  configs, and why that half is off. */
+export const SHOWS_IN_STATES = Object.freeze({
+  pickOne: 'Pick a config',
+  needsTwo: 'Needs two configs',
+})
+
 /** The kind's own words, icon and colour (a new button's icon and colour
  *  follow its kind until one is picked). */
 const KIND_FACE: Readonly<Record<CommandKind, { word: string; field: string; placeholder: string; icon: string; colour: string; seg: string }>> = {
@@ -240,13 +274,15 @@ export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.
 
 const noop = () => {}
 
-/** A row of More: its name, then what it holds. */
-function MoreRow({ name, uxId, testId, disabled, children, after }: { name: string; uxId: string; testId?: string; disabled?: boolean; children: React.ReactNode; after?: React.ReactNode }) {
+/** A row of More: its name, then what it holds; `under`, a control too wide
+ *  to sit beside the name, on the row's line under it. */
+function MoreRow({ name, uxId, testId, disabled, children, under, after }: { name: string; uxId: string; testId?: string; disabled?: boolean; children: React.ReactNode; under?: React.ReactNode; after?: React.ReactNode }) {
   return (
     <>
-      <div className="cb-mrow" aria-disabled={disabled || undefined} data-ux-id={uxId} data-testid={testId}>
+      <div className={under ? 'cb-mrow cb-mrow--under' : 'cb-mrow'} aria-disabled={disabled || undefined} data-ux-id={uxId} data-testid={testId}>
         <span className="cb-mrow-n">{name}</span>
         <span className="cb-mrow-e">{children}</span>
+        {under && <span className="cb-mrow-u">{under}</span>}
       </div>
       {after}
     </>
@@ -275,7 +311,9 @@ const Caret = () => (
   <svg className="cb-caret" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
 )
 
-export default function CommandDialog({ onConfirm, onCancel, initial, configId, capabilities, mainPaneIsShell = false, presetScope, presetSectionId, configName, machineConn = 'ssh' }: Props) {
+const NO_CONFIGS: readonly SavedConfigRef[] = []
+
+export default function CommandDialog({ onConfirm, onCancel, initial, configId, capabilities, mainPaneIsShell = false, presetScope, presetSectionId, configName, machineConn = 'ssh', configs = NO_CONFIGS }: Props) {
   // Window-covering modal with its own backdrop (not DialogOverlay): hold the
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()
@@ -315,7 +353,23 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
 
   const [label, setLabel] = useState(initial?.label || '')
   const [prompt, setPrompt] = useState(initial?.prompt || '')
-  const [scope, setScope] = useState<'global' | 'config'>(configId ? (initial?.scope || presetScope || 'config') : 'global')
+  // Shows in. A button with a list (Selected configs) opens on it, its
+  // configs ticked; otherwise the stored or preset scope, All configs on a
+  // tab with no config. The list keeps its ticks while another half is
+  // chosen; a new pick starts from this tab's own config.
+  const initialList = initial?.scope === 'config' ? configListOf(initial) : null
+  const [showsIn, setShowsIn] = useState<ShowsIn>(() => initialList ? 'selected' : configId ? (initial?.scope || presetScope || 'config') : 'global')
+  const [picked, setPicked] = useState<readonly string[]>(() => initialList ?? (configId ? [configId] : []))
+  /** The scope stored: a Selected configs button is a 'config' button. */
+  const scope: 'global' | 'config' = showsIn === 'global' ? 'global' : 'config'
+  /** Where it runs reads a Selected configs button as an All configs one:
+   *  its configs can be on different machines, so its place follows the tab. */
+  const whereScope: 'global' | 'config' = showsIn === 'config' ? 'config' : 'global'
+  /** Selected configs needs two saved configs to pick from. */
+  const canSelect = configs.length >= 2
+  /** The configs ticked, in the saved configs' order (a deleted config's id
+   *  is not among them, so a save drops it). */
+  const ticked = configs.filter((c) => picked.includes(c.id)).map((c) => c.id)
   const [color, setColor] = useState(initial?.color || (initial ? DEFAULT_COMMAND_COLOR : KIND_FACE[kind].colour))
   const [icon, setIcon] = useState<string | undefined>(initial ? initial.icon : KIND_FACE[kind].icon)
   /** A new button's icon and colour follow its kind until one is picked. */
@@ -358,10 +412,13 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const sectionsFor = (s: 'global' | 'config'): CommandSection[] =>
     sections.filter((x) => (s === 'global' ? x.scope === 'global' : (x.scope === 'config' && x.configId === configId)))
   const visibleSections = sectionsFor(scope)
+  /** A section is made in the band the button sits in: none can be made for
+   *  a config's band on a tab with no config. */
+  const canMakeSection = scope === 'global' || !!configId
 
   const { target, place } = storedWhere(kind, where)
-  const rows = whereRows(kind, caps, scope, keepsTerminal)
-  const checked = checkedWhere(kind, where, caps, scope)
+  const rows = whereRows(kind, caps, whereScope, keepsTerminal)
+  const checked = checkedWhere(kind, where, caps, whereScope)
   /** The place the secret rule reads: this computer's partner, or the session's. */
   const secretPlace: CommandPlace = where === 'here' ? 'here' : 'session'
 
@@ -381,7 +438,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     const k = key as WhereKey
     // A Session command on a tab on this computer keeps its place: its one
     // row is this computer, whichever it holds.
-    if (kind === 'shell' && k !== 'terminal' && !far && scope !== 'global') { setWhere(keptPartner); return }
+    if (kind === 'shell' && k !== 'terminal' && !far && whereScope !== 'global') { setWhere(keptPartner); return }
     setWhere(k)
     // A secret reaches a shell on this computer only: choosing the machine
     // turns it off (Command buttons v1).
@@ -397,13 +454,17 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   }
   const handleRemoveArg = (idx: number) => setDefaultArgs(defaultArgs.filter((_, i) => i !== idx))
 
-  /** Flip the scope: the chosen section must exist in the NEW band, or it goes. */
-  const changeScope = (next: 'global' | 'config') => {
+  /** Pick a half of Shows in: the chosen section must exist in the NEW band,
+   *  or it goes. */
+  const changeShowsIn = (next: ShowsIn) => {
     if (next === 'config' && !configId) return
-    setScope(next)
-    if (sectionId && !sectionsFor(next).some((s) => s.id === sectionId)) setSectionId(undefined)
+    if (next === 'selected' && !canSelect) return
+    const band: 'global' | 'config' = next === 'global' ? 'global' : 'config'
+    setShowsIn(next)
+    if (sectionId && !sectionsFor(band).some((s) => s.id === sectionId)) setSectionId(undefined)
     if (showNewSection) { setShowNewSection(false); setNewSectionName('') }
   }
+  const tickConfig = (id: string, on: boolean) => setPicked((p) => (on ? (p.includes(id) ? p : [...p, id]) : p.filter((x) => x !== id)))
 
   const handleCreateSection = () => {
     const name = newSectionName.trim()
@@ -466,15 +527,15 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // remembered Ctrl+click arguments are forgotten on a save with it on.
   const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
   const broadcastOn = kind === 'prompt' && broadcast && broadcastWhyNot === null
-  const canSubmit = !!label.trim() && secretReady && (kind === 'page' ? !!pageUrl.trim() : !!prompt.trim() && (kind !== 'shell' || where !== null))
+  const pickNeeded = showsIn === 'selected' && ticked.length === 0
+  const canSubmit = !!label.trim() && secretReady && !pickNeeded && (kind === 'page' ? !!pageUrl.trim() : !!prompt.trim() && (kind !== 'shell' || where !== null))
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!canSubmit) return
     const base = {
       label: label.trim(),
-      scope,
-      configId: scope === 'config' ? configId : undefined,
+      ...storedShowsIn(showsIn, configId, ticked),
       color,
       icon,
       sectionId,
@@ -522,8 +583,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     id: initial?.id ?? '__preview',
     label: label.trim() || 'Button',
     prompt,
-    scope,
-    configId: scope === 'config' ? configId : undefined,
+    ...storedShowsIn(showsIn, configId, ticked),
     color,
     icon,
     target,
@@ -675,7 +735,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       <button type="button" onClick={makeArgSecret} className="cb-pick" title={defaultArgs[secretMove.index]} data-testid="command-review-fix-secret">Make secret</button>
                     )}
                     {r === 'prompt-inert-on-shell-configs' && configId && scope === 'global' && (
-                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">{SHOWS_IN_WORDS.config}</button>
+                      <button type="button" onClick={() => { changeShowsIn('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">{SHOWS_IN_WORDS.config}</button>
                     )}
                   </span>
                 ))}
@@ -865,17 +925,39 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       >
                         <option value="">None</option>
                         {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                        <option value="__new__">New section…</option>
+                        {canMakeSection && <option value="__new__">New section…</option>}
                       </select>
                       <Caret />
                     </span>
                   </MoreRow>
 
-                  <MoreRow name="Shows in" uxId="cb-more-shows-in" testId="command-field-scope">
-                    <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={scope === 'global' ? 'global' : 'session'} data-testid="command-scope">
-                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">{SHOWS_IN_WORDS.global}</button>
-                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">{SHOWS_IN_WORDS.config}</button>
-                    </span>
+                  {/* Shows in (2.1.3-beta.38): three halves do not fit beside
+                      the name in the 440 px dialog, so the switch takes the
+                      line under it; Selected configs opens the tick list of
+                      the saved configs under the row. */}
+                  <MoreRow
+                    name="Shows in"
+                    uxId="cb-more-shows-in"
+                    testId="command-field-scope"
+                    under={(
+                      <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={showsIn === 'config' ? 'session' : showsIn} data-testid="command-scope">
+                        <button type="button" role="radio" aria-checked={showsIn === 'global'} onClick={() => changeShowsIn('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">{SHOWS_IN_WORDS.global}</button>
+                        <button type="button" role="radio" aria-checked={showsIn === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeShowsIn('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">{SHOWS_IN_WORDS.config}</button>
+                        <button type="button" role="radio" aria-checked={showsIn === 'selected'} aria-disabled={!canSelect || undefined} disabled={!canSelect} onClick={() => changeShowsIn('selected')} title={canSelect ? undefined : SHOWS_IN_STATES.needsTwo} data-testid="command-scope-selected" data-ux-id="cb-more-shows-in-selected">{SHOWS_IN_WORDS.selected}</button>
+                      </span>
+                    )}
+                    after={showsIn === 'selected' ? (
+                      <div className="cb-cfgs" role="group" aria-label={SHOWS_IN_WORDS.selected} data-testid="command-configs" data-ux-id="cb-more-shows-in-configs">
+                        {configs.map((c) => (
+                          <label key={c.id} className="cb-cfg" data-testid="command-config" data-config-id={c.id}>
+                            <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => tickConfig(c.id, e.target.checked)} />
+                            <span className="cb-cfg-n" title={c.label}>{c.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : undefined}
+                  >
+                    {pickNeeded && <span className="cb-why" data-testid="command-configs-none" data-ux-id="cb-more-shows-in-pick">{SHOWS_IN_STATES.pickOne}</span>}
                   </MoreRow>
 
                   {typing && (
