@@ -29,6 +29,13 @@
 // C. ROWS. "fixedRows": how many rows of RELEASE_ROWS are not held. A new row is a held row, or the number changes in
 // review.
 //
+// D. DOORS NAMED AFTER THE SECOND PROVIDER (not renamed by S2.10, the owner question's default; S2.11 takes them). The
+// members of LifecycleCore and LocalLaunchCore (src/main/providers/types.ts) and of LaunchBindingPorts
+// (src/main/sessions/launch-bindings.ts), each method's parameters, and the functions and constants launch-bindings.ts
+// exports, whose name holds the second provider's id in any case. The list names them ("doors": `Interface.member`,
+// `Interface.member(parameter)`, `launch-bindings.name`). One added is red; one renamed or gone comes off the list in
+// the same change. Not counted: a type's name, a field of a type a member takes, and any other file.
+//
 // WHAT IS NOT COUNTED (the lock reads names; it stops a slip, not a deliberate way round it):
 //  - a store keyed by a tab's id under another name (session-registry.ts by `id`, ssh-line-buffer.ts by a key built
 //    from it), or through a variable that holds the store, or a class field reached other than through `this`;
@@ -73,6 +80,7 @@ interface List {
   notHeld: number
   teardown: { ptyKillAfterClose: string[]; endRun: string[]; finishSession: string[] }
   fixedRows: number
+  doors: string[]
 }
 const list = JSON.parse(readSource(LIST_FILE)) as List
 
@@ -212,5 +220,48 @@ describe('C. rows: the fixed rows only fall', () => {
     const rows = releaseRows()
     expect(rows.length, 'the table read').toBeGreaterThan(0)
     expect(rows.filter((r) => !r.held).length, 'a new row is a held row, or this number changes in review').toBe(list.fixedRows)
+  })
+})
+
+describe('D. doors named after the second provider: a closed list until S2.11', () => {
+  const named = (s: string): boolean => s.toLowerCase().includes(SECOND)
+  const exported = (top: AstNode): AstNode | null => (top.type === 'ExportNamedDeclaration' ? (top.declaration as AstNode | null) : null)
+  /** The members of interface `name` in `file` named after the second provider, and each method's parameters so named. */
+  const membersOf = (file: string, name: string): string[] => {
+    const decl = programOf(readSource(file)).map((t) => exported(t) ?? t)
+      .find((d) => d.type === 'TSInterfaceDeclaration' && (d.id as AstNode).name === name)
+    expect(decl, `${file} declares ${name}`).toBeDefined()
+    const out: string[] = []
+    for (const m of ((decl!.body as AstNode).body as AstNode[])) {
+      const member = (m.key as AstNode | undefined)?.name as string | undefined
+      if (member === undefined) continue
+      if (named(member)) out.push(`${name}.${member}`)
+      for (const p of (m.parameters as AstNode[] | undefined) ?? []) {
+        if (p.type === 'Identifier' && named(p.name as string)) out.push(`${name}.${member}(${p.name as string})`)
+      }
+    }
+    return out
+  }
+
+  it('the doors named after the second provider are the listed ones', () => {
+    const bindings = 'src/main/sessions/launch-bindings.ts'
+    const exports: string[] = []
+    for (const top of programOf(readSource(bindings))) {
+      const d = exported(top)
+      if (d?.type === 'FunctionDeclaration' && named((d.id as AstNode).name as string)) exports.push(`launch-bindings.${(d.id as AstNode).name as string}`)
+      if (d?.type === 'VariableDeclaration') {
+        for (const v of d.declarations as Array<{ id: AstNode }>) if (v.id.type === 'Identifier' && named(v.id.name as string)) exports.push(`launch-bindings.${v.id.name as string}`)
+      }
+    }
+    const doors = [
+      ...membersOf('src/main/providers/types.ts', 'LifecycleCore'),
+      ...membersOf('src/main/providers/types.ts', 'LocalLaunchCore'),
+      ...membersOf(bindings, 'LaunchBindingPorts'),
+      ...exports,
+    ].map(toList)
+    const listed = list.doors ?? []
+    expect(doors.filter((d) => !listed.includes(d)), 'a door named after the second provider was added: name it for what it does, ' +
+      'for any provider; one that must keep the name until S2.11 is added to the list, for review').toEqual([])
+    expect(listed.filter((d) => !doors.includes(d)), 'a listed door is renamed or gone: take it off the list').toEqual([])
   })
 })

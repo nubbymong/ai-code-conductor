@@ -1,6 +1,6 @@
 {
   "schema": "session-contract/1",
-  "note": "The session contract's closed list (tests/unit/architecture/session-contract-lock.test.ts, which says exactly what is counted and what is not). `stores`: per file under src/main outside the session directory, each map or set made at module level or as a class field that the same file keys by a tab's id. `held`: under each held row of the release table, the file that holds it and the listed stores it lets go of. `notHeld`: how many listed stores are under no held row. `teardown`: the calls of the three places that end things by a tab's id outside a row (the pty:kill handler after its close, endRun, finishSession), as written, in order. `fixedRows`: how many rows of the release table are not held. Only goes down: take a store off when it moves to the tab's record or goes, and lower notHeld with it; a new per-tab store is held under a held row instead, or raises notHeld in review. `<second>` stands for the second provider's id (`<Second>` capitalised). `notes`: who takes each file's stores, where it is not the store's own door (the ADR on the single session contract has the whole closed list).",
+  "note": "The session contract's closed list (tests/unit/architecture/session-contract-lock.test.ts, which says exactly what is counted and what is not). `stores`: per file under src/main outside the session directory, each map or set made at module level or as a class field that the same file keys by a tab's id. `held`: under each held row of the release table, the file that holds it and the listed stores it lets go of. `notHeld`: how many listed stores are under no held row. `teardown`: the calls of the three places that end things by a tab's id outside a row (the pty:kill handler after its close, endRun, finishSession), as written, in order. `fixedRows`: how many rows of the release table are not held. `doors`: the core's and the launch bindings' doors named after the second provider (not renamed by S2.10; S2.11 takes them): one added fails, one renamed or gone comes off. Only goes down: take a store off when it moves to the tab's record or goes, and lower notHeld with it; a new per-tab store is held under a held row instead, or raises notHeld in review. `<second>` stands for the second provider's id (`<Second>` capitalised). `notes`: who takes each file's stores, where it is not the store's own door (the ADR on the single session contract has the whole closed list).",
   "stores": {
     "src/main/account-web/account-pane.ts": [
       "panes"
@@ -345,5 +345,28 @@
       "walkSessionEnd"
     ]
   },
-  "fixedRows": 51
+  "fixedRows": 51,
+  "doors": [
+    "LifecycleCore.noteGatewayToken(<second>)",
+    "LifecycleCore.mark<Second>ConversationUncertain",
+    "LifecycleCore.<second>RunWriters",
+    "LifecycleCore.<second>RunWriters(<second>Run)",
+    "LifecycleCore.bind<Second>Lease",
+    "LifecycleCore.bind<Second>Pane",
+    "LocalLaunchCore.mint<Second>Hooks",
+    "LocalLaunchCore.keep<Second>Hooks",
+    "LocalLaunchCore.taken<Second>Leases",
+    "LocalLaunchCore.release<Second>LeaseOnExit",
+    "LaunchBindingPorts.taken<Second>Leases",
+    "LaunchBindingPorts.noteGatewayToken(<second>)",
+    "LaunchBindingPorts.mark<Second>ConversationUncertain",
+    "LaunchBindingPorts.close<Second>RunScreen",
+    "LaunchBindingPorts.<second>RunWriters",
+    "LaunchBindingPorts.<second>RunWriters(<second>Run)",
+    "launch-bindings.mint<Second>Hooks",
+    "launch-bindings.keep<Second>Hooks",
+    "launch-bindings.bind<Second>Lease",
+    "launch-bindings.bind<Second>Pane",
+    "launch-bindings.holds<Second>GatewayToken"
+  ]
 }
