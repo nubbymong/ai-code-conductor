@@ -4070,7 +4070,7 @@ jobs:
       # tab whose holder the anchor holds: alive 15 s and more later, gone
       # with the anchor's ssh once the tab is closed, and its session ended,
       # saying why, when the anchor's ssh is ended on this computer. Then
-      # (its review) a real Claude Code tab there, the one
+      # a real Claude Code tab there, the one
       # installed above, held by the anchor as an SSH Persistent tab there
       # is: its prompt still reads 15 s after its start and a turn reaches
       # probe P11's model stand-in; its next start resumes the conversation
