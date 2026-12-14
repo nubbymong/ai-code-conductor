@@ -881,6 +881,26 @@ describe('a layer to the side (an item\'s sub)', () => {
     expect(parseFloat(l.style.top)).toBeGreaterThanOrEqual(8)
   })
 
+  it('the arrows that leave its item in the menu shut the layer; Left on its item, the layer open, shuts it', async () => {
+    await show(layered())
+    await openLayer()
+    expect(layer()).not.toBeNull()
+    // The focus back in the menu with the layer open (a press on the menu's own padding puts it there).
+    $('pick')!.focus()
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe(item('Charlie'))
+    expect(layer()).toBeNull()
+    await onKey('ArrowUp')
+    await onKey('ArrowRight')
+    await settle()
+    expect(layer()).not.toBeNull()
+    $('pick')!.focus()
+    await onKey('ArrowLeft')
+    expect(layer()).toBeNull()
+    expect(document.activeElement).toBe($('pick'))
+    expect(log).not.toContain('close')
+  })
+
   it('a resize that leaves the menu where it is still places the layer again, inside the window', async () => {
     await show(layered())
     layOut()

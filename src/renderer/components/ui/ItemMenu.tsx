@@ -38,9 +38,10 @@
 //  - one layer to the side (an item's `sub`: Switch account's accounts): a
 //    press on its item, or Right, opens it beside the menu, inside the
 //    window, with the focus on its first item; Left or Escape close it, back
-//    on its item. It is drawn inside the menu, so a press or a scroll in it
-//    is the menu's own; the arrows of each list keep to that list. It is
-//    placed again whenever the menu is.
+//    on its item, as do the arrows that move the focus off its item in the
+//    menu. It is drawn inside the menu, so a press or a scroll in it is the
+//    menu's own; the arrows of each list keep to that list. It is placed
+//    again whenever the menu is.
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { PagePortal } from './PagePortal'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
@@ -339,11 +340,16 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     const i = list.indexOf(at as HTMLElement)
     const subId = at?.getAttribute('data-sub')
     if (e.key === 'ArrowRight' && !inLayer && subId) { e.preventDefault(); e.stopPropagation(); openSub(subId); return }
-    if (inLayer && (e.key === 'ArrowLeft' || e.key === 'Escape')) { e.preventDefault(); e.stopPropagation(); closeSub(); return }
+    if (e.key === 'ArrowLeft' && (inLayer || at?.hasAttribute('data-sub-open'))) { e.preventDefault(); e.stopPropagation(); closeSub(); return }
+    if (inLayer && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSub(); return }
     const go = (to: number) => {
       e.preventDefault()
       e.stopPropagation()
-      if (list.length > 0) list[(to + list.length) % list.length].focus({ preventScroll: true })
+      if (list.length === 0) return
+      const next = list[(to + list.length) % list.length]
+      // The focus leaves the item whose layer is open: the layer shuts.
+      if (!inLayer && subOf && !next.hasAttribute('data-sub-open')) setSubOf(null)
+      next.focus({ preventScroll: true })
     }
     if (e.key === 'ArrowDown') go(i < 0 ? 0 : i + 1)
     else if (e.key === 'ArrowUp') go(i < 0 ? list.length - 1 : i - 1)
