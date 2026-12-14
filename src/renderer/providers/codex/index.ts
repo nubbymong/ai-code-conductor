@@ -7,7 +7,6 @@ import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegis
 import { codexModelLine, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
-import { codexOlderModels } from '../../codex-models'
 import {
   codexModelSources, codexNextStartPatch, codexOnAnotherMachine, typeCodexCommandOnMachine, typeIntoCodexComposer,
 } from '../../lib/codexComposer'
@@ -16,7 +15,7 @@ import {
 // the member the status strip's Model and Effort read. The rows are the
 // registry's Codex models (the installed Codex's own list, in its order, once
 // main has read it), the older versions of each line folded under More
-// versions (codex-models.ts codexOlderModels); the levels are those the model
+// versions (codexOlderModels below); the levels are those the model
 // runs. On a live run of Codex 0.164.0 or later a pick types a /model line
 // that applies at once (shared/codex-screen.ts codexModelLine, typed by the
 // composer door with its gates unchanged); on an older or unknown version,
@@ -25,6 +24,57 @@ import {
 
 /** A run that is going: the strip's Permissions pill's rule. */
 const liveRun = (s: Session): boolean => !s.ptyExited && !s.neverStarted
+
+/** The number in a model id (6.3 in gpt-6.3-astra), as parts; null when it
+ *  has none. */
+function idNumber(id: string): number[] | null {
+  const m = /\d+(?:\.\d+)*/.exec(id)
+  return m ? m[0].split('.').map(Number) : null
+}
+
+/** a newer than b (a part it lacks counts as 0): > 0; the same: 0. */
+function compareNumbers(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+/**
+ * 2.1.3-beta.38 (lane PICKM38; ADR-053): the Codex models that are older
+ * versions, folded under the strip's Model menu's More versions. Codex's own
+ * rule, in its package (the brief's placement), pure and pinned
+ * (tests/unit/renderer/codex-models.test.ts). A model's line is its id's last
+ * part when that part is letters only (astra in gpt-6.3-astra), else the
+ * plain line (gpt-5.5). In each line the model with the highest number is the
+ * newest, a tie of numbers going to the first in Codex's order (`ids`, the
+ * installed Codex's own order); every other model of the line is older. A
+ * model with no number in its id is the one this rule cannot place: it is
+ * never older, and it makes no other model older (a deliberate reading of
+ * "or where no number reads": Codex's order breaks a tie of numbers only, so
+ * a model the rule cannot rank is never folded away on its place in a list).
+ */
+export function codexOlderModels(ids: readonly string[]): Set<string> {
+  const newest = new Map<string, { id: string; n: number[] }>()
+  const lineOf = (id: string): string => {
+    const last = id.split('-').at(-1) ?? ''
+    return /^[A-Za-z]+$/.test(last) && last !== id ? last.toLowerCase() : ''
+  }
+  for (const id of ids) {
+    const n = idNumber(id)
+    if (!n) continue
+    const line = lineOf(id)
+    const best = newest.get(line)
+    if (!best || compareNumbers(n, best.n) > 0) newest.set(line, { id, n })
+  }
+  const older = new Set<string>()
+  for (const id of ids) {
+    if (!idNumber(id)) continue
+    if (newest.get(lineOf(id))?.id !== id) older.add(id)
+  }
+  return older
+}
 
 /** The registry's Codex rows, each id once. */
 const rowsOf = (registry: ModelRegistry) => buildModelPickerRows(registry, 'codex')

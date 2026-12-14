@@ -2,7 +2,8 @@
 // Replaces the hand-kept six-model list (gpt-5.4, gpt-5.4-mini, gpt-5.3-codex and
 // gpt-5.3-codex-spark are not offered by the supported Codex CLI's own catalogue).
 import { describe, it, expect } from 'vitest'
-import { codexModelOptions, codexEffortOptions, codexEffortSupported, codexNewConfigModel, codexOlderModels, CODEX_DEFAULT } from '../../../src/renderer/codex-models'
+import { codexModelOptions, codexEffortOptions, codexEffortSupported, codexNewConfigModel, CODEX_DEFAULT } from '../../../src/renderer/codex-models'
+import { codexOlderModels } from '../../../src/renderer/providers/codex'
 import { mergeRegistry, type ModelRegistry } from '../../../src/shared/model-registry'
 import baselineJson from '../../../resources/model-registry.json'
 import catalogueJson from '../../../resources/codex-model-catalogue.json'

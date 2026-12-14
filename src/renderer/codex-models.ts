@@ -59,52 +59,6 @@ export function codexEffortSupported(registry: ModelRegistry, model: string | nu
   return codexEffortRuns(registry, model, effort)
 }
 
-/** The number in a model id (6.3 in gpt-6.3-astra), as parts; null when it
- *  has none. */
-function idNumber(id: string): number[] | null {
-  const m = /\d+(?:\.\d+)*/.exec(id)
-  return m ? m[0].split('.').map(Number) : null
-}
-
-/** a newer than b (a part it lacks counts as 0): > 0; the same: 0. */
-function compareNumbers(a: readonly number[], b: readonly number[]): number {
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const d = (a[i] ?? 0) - (b[i] ?? 0)
-    if (d !== 0) return d
-  }
-  return 0
-}
-
-/**
- * 2.1.3-beta.38 (lane PICKM38; ADR-053): the Codex models that are older
- * versions, folded under the strip's Model menu's More versions. A model's
- * line is its id's last part when that part is letters only (astra in
- * gpt-6.3-astra), else the plain line (gpt-5.5). In each line the model with
- * the highest number is the newest, a tie going to the first in Codex's
- * order (`ids`, the installed Codex's own order); every other model of the
- * line is older. A model with no number cannot be placed, and is never older.
- */
-export function codexOlderModels(ids: readonly string[]): Set<string> {
-  const newest = new Map<string, { id: string; n: number[] }>()
-  const lineOf = (id: string): string => {
-    const last = id.split('-').at(-1) ?? ''
-    return /^[A-Za-z]+$/.test(last) && last !== id ? last.toLowerCase() : ''
-  }
-  for (const id of ids) {
-    const n = idNumber(id)
-    if (!n) continue
-    const line = lineOf(id)
-    const best = newest.get(line)
-    if (!best || compareNumbers(n, best.n) > 0) newest.set(line, { id, n })
-  }
-  const older = new Set<string>()
-  for (const id of ids) {
-    if (!idNumber(id)) continue
-    if (newest.get(lineOf(id))?.id !== id) older.add(id)
-  }
-  return older
-}
-
 /** The part of resources/codex-model-catalogue.json this file reads: the
  *  supported versions the list was read from, and each model's own versions
  *  when not every one of them lists it. */
