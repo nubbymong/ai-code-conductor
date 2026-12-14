@@ -163,7 +163,7 @@ Nothing moved, so the base is both before and after. Main is shown for what 2.1.
   @modelcontextprotocol/sdk 1.32.2 and by express-rate-limit, itself under the SDK). git grep
   under src/ finds no import or require of express and no trust-proxy setting, at the base and at
   main.
-- The four SDK modules the app requires (src/main/conductor-mcp-server.ts:719-728: server/mcp.js,
+- The four SDK modules the app requires (src/main/conductor-mcp-server.ts:748-757: server/mcp.js,
   server/sse.js, server/streamableHttp.js, types.js) load neither express nor proxy-addr nor
   body-parser. Shown two ways. Loaded in a plain node process with a resolve hook recording every
   package (the shared install's SDK is 1.32.2, as the lockfile says), they pull in only
@@ -260,12 +260,12 @@ runtime major.
 
 ### What's New
 
-One line in the 2.1.3-beta.38 entry (src/renderer/changelog.ts:68), CHANGELOG.md regenerated: the
+One line in the 2.1.3-beta.38 entry (src/renderer/changelog.ts:72), CHANGELOG.md regenerated: the
 six runtime advisories that no line named, by CVE id or GHSA id: the five above that have no
 alert (@hono/node-server CVE-2026-118663; cross-spawn CVE-2026-137199; dompurify
 GHSA-cg2g-xh64-v4q7; qs CVE-2026-110816; zod CVE-2023-54404) and cross-spawn CVE-2026-137197
 (alert 276, opened after the beta.36 line was written). AGENTS.md's release sweep asks the notes to name every publicly known runtime
-vulnerability the release fixes; the beta.36 line (changelog.ts:142) named the 31 runtime alerts
+vulnerability the release fixes; the beta.36 line (changelog.ts:147) named the 31 runtime alerts
 open on 12 Dec. No package moved in this lane: the line closes that sweep's gap, it is not a new
 fix. undici's advisories are not in the line: the packaged app does not carry undici (undici,
 settled, below). For the next release, the beta.36 method gains one step: also read npm audit
