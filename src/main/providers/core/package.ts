@@ -633,6 +633,22 @@ export interface ProviderUsageOperations {
    *  asks for it only for an enabled, signed-in, managed account nothing
    *  uses, under an operation lease on it. Absent: the provider has none. */
   read?(realm: RealmRef, opts?: UsageReadOptions): Promise<UsageReadResult>
+  /** CXF38 (2.1.3-beta.38, ADR-052): the models the ACCOUNT's own list
+   *  offers, read by the provider's own tool in the realm of a closed
+   *  account. It starts a process in the realm as `read` does, so the
+   *  accounts service asks for it only under the same rule, lease, turn and
+   *  last word (`mayStart`), after a usage read of that account. Absent: the
+   *  provider has none. Never rejects. */
+  readModels?(realm: RealmRef, opts?: UsageReadOptions): Promise<ModelListReadResult>
+}
+
+/** A fresh model list read and the end of what it started (CXF38): `ended`
+ *  settles once every process it started has ended and its hold on the realm
+ *  is let go (at once when none started). A refusal before any start is
+ *  `not-started`. Never rejects. */
+export interface ModelListReadResult {
+  outcome: ModelCatalogueResult
+  ended: Promise<void>
 }
 
 export interface ProviderRealmOperations {

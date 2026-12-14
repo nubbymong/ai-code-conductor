@@ -902,7 +902,7 @@ function launchKindEntries(): Record<string, string[]> {
       ...appEntries(asList(codexCommandLine(WIN_EXE, 'sandbox-mxc-deny', 'win32', SHELL_ENV))),
     ]
     // The CLI's other runs carry no -c at all.
-    for (const op of ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'app-server', 'models'] as const) {
+    for (const op of ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'app-server', 'models', 'account-models'] as const) {
       expect(appEntries(asList(codexCommandLine(WIN_EXE, op, 'win32', SHELL_ENV))), op).toEqual([])
     }
     const denyProfile = appEntries(codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }, { path: '~/.claude/projects', access: 'read' }] }))

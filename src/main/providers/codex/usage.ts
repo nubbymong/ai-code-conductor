@@ -64,11 +64,11 @@ import fsp from 'node:fs/promises'
 import fs from 'node:fs'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import { planLabelFor } from '../../../shared/usage-types'
-import type { ProviderUsageOperations, RealmRef, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions } from '../core'
+import type { ProviderUsageOperations, RealmRef, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
 import { normaliseCodexRateLimits, mergeAllowanceReadings, readingToBuckets, zonedTimeMs } from './rate-limits'
 import { classifyCodexVersion } from './cli-contract'
 import { findCodexRollout } from './rollout-lookup'
-import type { CodexUsageRead, CodexUsageReadOptions } from './auth-operations'
+import type { CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
 
 /** The first tail read of a rollout. */
 export const CODEX_USAGE_TAIL_BYTES = 256 * 1024
@@ -993,6 +993,9 @@ export interface CodexUsageDeps {
   /** Usage track MP8: the auth operations' one helper read. Absent: the
    *  port has no `read`. */
   readUsage?(realm: RealmRef, opts: CodexUsageReadOptions): Promise<CodexUsageRead>
+  /** CXF38 (ADR-052): the auth operations' account model list read. Absent:
+   *  the port has no `readModels`. */
+  readModels?(realm: RealmRef, opts: CodexUsageReadOptions): Promise<CodexModelsRead>
   /** The executable discovery proved, now: a key naming its identity and
    *  version, and the version. Null when none is proved. */
   executable?(): { key: string; version: string | null } | null
@@ -1061,6 +1064,7 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
   }
   const settledNow: Promise<void> = Promise.resolve()
   const readUsage = deps.readUsage
+  const readModels = deps.readModels
   return {
     // Memory only, but locating the realm checks its home on disk: that goes
     // through the same guard.
@@ -1110,6 +1114,28 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
         return answer({ ok: false, failure: kind === 'transient' ? 'transient' : 'refused' })
       } catch {
         return answer({ ok: false, failure: 'refused' })
+      }
+    } } : {}),
+    // CXF38 (ADR-052): present only when the account's model list read is
+    // wired. The auth operations hold every bound; a refusal before any
+    // start is `not-started`, anything after it `failed` or `unreadable`.
+    // Never rejects; `ended` is the run's own end when one started.
+    ...(readModels ? { readModels: async (realm: RealmRef, opts: UsageReadOptions = {}): Promise<ModelListReadResult> => {
+      let ended: Promise<void> = settledNow
+      const answer = (outcome: ModelCatalogueResult): ModelListReadResult => ({ outcome, ended })
+      try {
+        let started = false
+        const v = await readModels(realm, {
+          ...(opts.signal ? { signal: opts.signal } : {}),
+          ...(opts.mayStart ? { mayStart: opts.mayStart } : {}),
+          onEnded: (p) => { started = true; ended = Promise.resolve(p).then(() => undefined, () => undefined) },
+        })
+        if (v && v.ok === true) return answer({ ok: true, version: v.version, models: v.models })
+        const reason = v && v.ok === false && typeof v.reason === 'string' ? v.reason : 'no answer'
+        if (!started) return answer({ ok: false, code: 'not-started', detail: `the account's model list was not read (${reason})` })
+        return answer({ ok: false, code: reason === 'unreadable' ? 'unreadable' : 'failed', detail: `the account's model list could not be read (${reason})` })
+      } catch {
+        return answer({ ok: false, code: 'not-started', detail: "the account's model list was not read" })
       }
     } } : {}),
   }

@@ -131,6 +131,8 @@ describe('each comparison fails on a deliberately wrong fixture (verify the veri
 
   it('argv shapes: the subcommand path and the flags, never the stdin marker or a value', () => {
     expect(argvShape(argvOf('models'))).toEqual({ path: ['debug', 'models'], flags: ['--bundled'] })
+    // CXF38 (ADR-052): the account's own list: the same subcommand, no flag at all.
+    expect(argvShape(argvOf('account-models'))).toEqual({ path: ['debug', 'models'], flags: [] })
     expect(argvShape(argvOf('status'))).toEqual({ path: ['login', 'status'], flags: [] })
     expect(argvShape(argvOf('login-device'))).toEqual({ path: ['login'], flags: ['--device-auth'] })
     expect(argvShape(argvOf('version'))).toEqual({ path: [], flags: ['--version'] })

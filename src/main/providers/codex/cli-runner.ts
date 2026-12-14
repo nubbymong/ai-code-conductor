@@ -51,7 +51,7 @@ import { logInfo } from '../../debug-logger'
 import { timedStart } from '../../main-thread-ops'
 import { isCodexModelId } from '../../../shared/model-registry'
 
-export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'analysis' | 'insights' | 'sandbox-mxc' | 'sandbox-mxc-deny'
+export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'account-models' | 'analysis' | 'insights' | 'sandbox-mxc' | 'sandbox-mxc-deny'
 
 const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   'version': ['--version'],
@@ -107,6 +107,17 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // account and prints the catalogue shipped in the binary; the caller runs
   // it in a fresh, empty home (model-catalogue.ts), never an account's.
   'models': ['debug', 'models', '--bundled'],
+  // CXF38 (2.1.3-beta.38, ADR-052): the same catalogue without `--bundled`:
+  // the CLI builds its models manager with the folder's own sign-in and prints
+  // the catalogue that account is offered (online when not cached, Codex's
+  // own models_cache.json in the folder; signed out, the bundled one), in the
+  // same JSON the `models` read parses. Run ONLY by the auth operations'
+  // readModels, in a closed managed account's own folder under ADR-022's
+  // bounds 2 to 4 (its lease and realm lock, the executable re-verified, the
+  // allowlisted environment, the caller's last word, one helper at a time):
+  // never an account in use, never this computer's own Codex folder, never
+  // another machine. No -c, --enable or --disable.
+  'account-models': ['debug', 'models'],
   // P3.9 round 1: a text-only analysis whose prompt (on stdin) carries all its
   // material: Sentinel's check of an update's notes. As the reviewer, and
   // besides: no user config (its MCP servers, hooks and profiles) and no

@@ -10,7 +10,8 @@
 // and sets CCC_CODEX_CONFORMANCE_BIN; without it every case is skipped. Never
 // on the owner's workstation. Every run gets a fresh, empty CODEX_HOME of its
 // own: nothing reads or writes a user's ~/.codex, no sign-in, no network
-// request is needed (help, `debug models --bundled`, `features list`). The job
+// request is needed (help, `debug models --bundled`, `features list`; CXF38:
+// `debug models` signed out answers with the list the CLI carries). The job
 // holds no secrets.
 //
 // What it checks, P3.1's no-sign-in checks run against the real CLI:
@@ -205,7 +206,7 @@ const argvOf = (op: CodexCliOperation): string[] => {
 }
 
 /** The command lines the app runs, with no sign-in needed to read their help. */
-const OPERATIONS: readonly CodexCliOperation[] = ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'review', 'app-server', 'models', 'analysis']
+const OPERATIONS: readonly CodexCliOperation[] = ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'review', 'app-server', 'models', 'account-models', 'analysis']
 
 /** The background runs, whose settings check 6 loads. */
 const BACKGROUND: readonly CodexCliOperation[] = ['review', 'analysis', 'insights']
@@ -311,6 +312,22 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const recorded = recordedModelIds(VERSION)
     note(`recorded list: ${recorded ? (recorded.join(',') === cat.models.map((m) => m.id).join(',') ? 'equal' : 'differs') : `none recorded for ${VERSION}`}`)
     if (recorded) expect.soft(cat.models.map((m) => m.id), `model list, the recorded list for ${VERSION}${PROVE_RED ? `: ${WRONG}` : ''}`).toEqual(PROVE_RED ? [...recorded, 'gpt-wrong'] : recorded)
+  }, CASE_MS)
+
+  // CXF38 (2.1.3-beta.38, ADR-052): the account's own list is read with
+  // `debug models` and no --bundled, in a closed signed-in account's folder.
+  // Here, with no sign-in and a fresh empty home, the CLI answers with the
+  // list it carries and needs no network: the check is that it prints the
+  // JSON the app's strict reader takes (the same reader the bundled read
+  // uses), and whether that is the bundled list is noted.
+  it('the account list read (`codex debug models`, no --bundled) prints what the app\'s reader takes; signed out, the list the CLI carries', async () => {
+    const live = await run(argvOf('account-models'))
+    expect(live.exitCode, `debug models: ${live.stderr.trim().slice(0, 300)}`).toBe(0)
+    const models = parseCodexModelCatalogue(live.stdout)
+    note(`account list read, signed out: ${models ? models.map((m) => m.id).join(', ') : 'not read'}`)
+    expect(models, 'debug models without --bundled, through the app\'s reader').not.toBeNull()
+    const bundled = parseCodexModelCatalogue((await run(argvOf('models'))).stdout)
+    note(`account list read, signed out, against the bundled read: ${JSON.stringify(models) === JSON.stringify(bundled) ? 'equal' : 'differs'}`)
   }, CASE_MS)
 
   it('every flag of the command lines the app runs is in the real help of the subcommand it names', async () => {

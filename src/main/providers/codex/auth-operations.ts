@@ -61,7 +61,9 @@ import type { AuthMethod, AuthRealm, KnownAuthState, RealmOwnership, RealmUse } 
 import { REGISTRY_LABEL_MAX } from '../../../shared/providers'
 import type {
   ProviderAuthOperations, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind, LaunchPreparation,
+  ModelCatalogueEntry,
 } from '../core'
+import { parseCodexModelCatalogue, CODEX_CATALOGUE_MAX_CHARS } from './model-catalogue'
 import { redactSecrets } from '../../hooks/hook-payload-redactor'
 import { redactTokens } from '../../github/security/token-redactor'
 import { isOwnRealPath, realFolderCheckFs } from '../../utils/path-validator'
@@ -251,6 +253,17 @@ export interface CodexUsageReadOptions {
   onEnded?: (ended: Promise<void>) => void
 }
 
+/** CXF38 (2.1.3-beta.38, ADR-052): the account's own model list read's answer:
+ *  the models the CLI printed for the account (in its priority order, each
+ *  with its levels) and the version that printed them; or why there is none.
+ *  Every non-ok answer means: keep what is kept. */
+export type CodexModelsRead =
+  | { ok: true; version: string; models: ModelCatalogueEntry[] }
+  | { ok: false; reason: string }
+
+/** How long the account's model list read may take (the brief's 20 s). */
+export const CODEX_ACCOUNT_MODELS_TIMEOUT_MS = 20_000
+
 /** The auth operations plus the launch preparation that shares their realm
  *  and executable checks. */
 export type CodexAuthOperations = ProviderAuthOperations & {
@@ -258,6 +271,7 @@ export type CodexAuthOperations = ProviderAuthOperations & {
   usageSessionsDir(realm: RealmRef): Promise<string | null>
   accountFolders(realm: RealmRef): Promise<{ logDir: string; memoriesDir: string; configFile: string } | null>
   readUsage(realm: RealmRef, opts?: CodexUsageReadOptions): Promise<CodexUsageRead>
+  readModels(realm: RealmRef, opts?: CodexUsageReadOptions): Promise<CodexModelsRead>
 }
 
 export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperations {
@@ -515,6 +529,29 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
     }
   }
 
+  /** CXF38 (ADR-052): one `codex debug models` run for readModels, in a realm
+   *  prepared and held. `exe` is the executable check readModels made before
+   *  its last words. The list is that version's only if, once the CLI has
+   *  answered, discovery still names the file it captured: a file replaced
+   *  meanwhile gives no list, as in the bundled read (model-catalogue.ts). */
+  async function runModelsRead(r: Ready, exe: CheckedExecutable, pinned: CodexDiscovery, version: string, signal: AbortSignal | undefined): Promise<CodexModelsRead> {
+    const no = (reason: string): CodexModelsRead => ({ ok: false, reason })
+    if (signal?.aborted) return no('cancelled')
+    const out = await run(r, exe, 'account-models', { timeoutMs: CODEX_ACCOUNT_MODELS_TIMEOUT_MS, maxOutput: CODEX_CATALOGUE_MAX_CHARS, ...(signal ? { signal } : {}) })
+    if (isRefusal(out)) return no(out.code)
+    if (out.timedOut) return no('timed-out')
+    if (out.stopped || signal?.aborted) return no('cancelled')
+    if (out.spawnError) return no('not-started')
+    if (out.exitCode !== 0) return no('exit')
+    if (out.truncated) return no('unreadable')
+    const after = await currentExecutable()
+    let same = false
+    try { same = after.ok && sameExecutable(pinned, deps.proven()) } catch { same = false }
+    if (!same) return no('executable-changed')
+    const models = parseCodexModelCatalogue(out.stdout)
+    return models ? { ok: true, version, models } : no('unreadable')
+  }
+
   /** Nothing escapes as a rejection: an unexpected throw is a refusal. */
   async function guard<T extends AuthOperationResult>(body: () => Promise<T>, extra: Partial<T> = {}): Promise<T | (Refusal & Partial<T>)> {
     try { return await body() } catch { return { ...extra, ...refuse('not-started') } }
@@ -664,6 +701,82 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
           try { opts.onEnded?.(settled) } catch { /* the caller's hook never stops the read */ }
           try {
             return await runUsageRead(r, exe, version, signal)
+          } finally {
+            handedOff = true
+            releaseAfterKills(r, () => { release(); free(); ended() })
+          }
+        } catch {
+          if (!handedOff) free()
+          return refused('not-started')
+        }
+      } catch {
+        return refused('not-started')
+      }
+    },
+
+    /**
+     * CXF38 (2.1.3-beta.38, ADR-052): one `codex debug models` run (the
+     * runner's constant `account-models`: no --bundled, no -c, --enable or
+     * --disable) in a managed realm, for the models the account's own list
+     * offers. It widens ADR-022 by this one read kind under its bounds 2 to 4,
+     * exactly as readUsage holds them: only a managed realm (this computer's
+     * own Codex folder is never read); the realm's checks are a status run's
+     * (canonical home, the executable re-verified, no `.env`), the realm is
+     * the run's home and the environment the allowlisted one; the realm is
+     * held with its sign-in lock (the CLI builds its models manager with the
+     * folder's sign-in, which it may refresh, and writes its own model cache
+     * there); the executable discovery proved is captured once and the CLI
+     * starts only if discovery still names it at the same version, asked
+     * once the run's own executable check has answered; the caller's last
+     * word (`mayStart`, required) is asked with nothing awaited between it
+     * and the spawn; ONE helper at a time, shared with readUsage; bounded by
+     * CODEX_ACCOUNT_MODELS_TIMEOUT_MS; the realm hold is let go only once the
+     * process chain has ended. Unlike readUsage it may run on a too-new CLI,
+     * as the bundled read does (codexCompatibilityAllowsUse): its output is
+     * the bundled read's JSON, parsed by the same strict reader, and a shape
+     * it does not read is no list. The output is untrusted. Never rejects.
+     */
+    async readModels(realm: RealmRef, opts: CodexUsageReadOptions = {}): Promise<CodexModelsRead> {
+      const refused = (reason: string): CodexModelsRead => ({ ok: false, reason })
+      try {
+        const signal = opts?.signal
+        if (signal?.aborted) return refused('cancelled')
+        let p: CodexDiscovery | null
+        try { p = deps.proven() } catch { p = null }
+        const version = p && p.state === 'found' && typeof p.version === 'string' ? p.version : null
+        if (!p || !version || !codexCompatibilityAllowsUse(p.compatibility)) return refused('version')
+        const pinned = p
+        if (usageReadRunning) return refused('busy')
+        usageReadRunning = true
+        let freed = false
+        const free = () => { if (!freed) { freed = true; usageReadRunning = false } }
+        let handedOff = false
+        try {
+          const r = await prepare(realm, 'usage')
+          if (isRefusal(r)) { free(); return refused(r.code) }
+          if (r.ownership !== 'conductor-managed') { free(); return refused('external-realm') }
+          const release = holdRealm(r, 'exclusive')
+          if (isRefusal(release)) { free(); return refused(release.code) }
+          const exe = await currentExecutable()
+          // The last words, with nothing awaited between them and the spawn
+          // in runModelsRead: the same executable at the same version, still
+          // one this app may use; then the caller's (required).
+          let same = false
+          try {
+            const now = deps.proven()
+            same = sameExecutable(pinned, now) && codexCompatibilityAllowsUse(now.compatibility)
+          } catch {
+            same = false
+          }
+          if (!same) { release(); free(); return refused('version') }
+          let allowed = false
+          try { allowed = typeof opts.mayStart === 'function' && opts.mayStart() === true } catch { allowed = false }
+          if (!allowed) { release(); free(); return refused('may-not-start') }
+          let ended: () => void = () => {}
+          const settled = new Promise<void>((resolve) => { ended = resolve })
+          try { opts.onEnded?.(settled) } catch { /* the caller's hook never stops the read */ }
+          try {
+            return await runModelsRead(r, exe, pinned, version, signal)
           } finally {
             handedOff = true
             releaseAfterKills(r, () => { release(); free(); ended() })

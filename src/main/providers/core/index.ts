@@ -7,7 +7,7 @@ export type {
   ProviderInsightsOperations, InsightsRunInput, InsightsRunResult,
   DiscoveryResult, InstallRecipe, InstalledCli, ProviderLocalUpdate, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind,
   ModelCatalogueEntry, ModelCatalogueFailureCode, ModelCatalogueResult,
-  ProviderUsageOperations, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions,
+  ProviderUsageOperations, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions, ModelListReadResult,
   ProviderPricingOperations, ModelPrice,
 } from './package'
 export {
