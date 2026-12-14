@@ -210,6 +210,24 @@ describe('the switches', () => {
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
   })
 
+  // One writer for the four tool keys (settingsStore writeConductorToolSwitch),
+  // merging over the store's settings as they are now: a press never writes
+  // back what the page last drew over a press the page has not drawn yet.
+  it('switches pressed before the page draws again all stay written', async () => {
+    const applying = vi.fn((u: Record<string, unknown>) => {
+      useSettingsStore.setState((s) => ({ settings: { ...s.settings, ...u } }) as never)
+      return Promise.resolve()
+    })
+    useSettingsStore.setState({ updateSettings: applying } as never)
+    await render()
+    const vision = row('vision').querySelector('[role="switch"]') as HTMLButtonElement
+    const canvas = row('canvas').querySelector('[role="switch"]') as HTMLButtonElement
+    const claude = row('review').querySelector('[role="switch"][aria-label="Claude review"]') as HTMLButtonElement
+    act(() => { vision.click(); canvas.click(); claude.click() })
+    expect(applying).toHaveBeenCalledTimes(3)
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, canvas: false, claudeReview: false })
+  })
+
   it('Code review ends in two switches, each led by its harness mark, the Claude one second', async () => {
     await render()
     const pairs = [...row('review').querySelectorAll('[data-testid^="review-switch-"]')] as HTMLElement[]

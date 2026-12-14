@@ -552,6 +552,24 @@ describe('Built-in Tools section', () => {
     expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual(['canvas', 'claudeReview', 'codexReview', 'vision'])
   })
 
+  // One writer for the four tool keys (settingsStore writeConductorToolSwitch),
+  // as on the Agent tools page: each merges over the store's settings as
+  // they are now, never over the settings this section was drawn with.
+  it('switches pressed before the section draws again all stay written', () => {
+    setup()
+    const applying = vi.fn((u: Record<string, unknown>) => {
+      useSettingsStore.setState((s) => ({ settings: { ...s.settings, ...u } }) as never)
+      return Promise.resolve()
+    })
+    useSettingsStore.setState({ updateSettings: applying } as never)
+    const drawn = useSettingsStore.getState().settings
+    render(React.createElement(BuiltinToolsSection, { settings: drawn, save: (u: Record<string, unknown>) => useSettingsStore.getState().updateSettings(u as never), onOpenAccounts }))
+    const [vision, canvas] = [...q('builtin-tools-list')!.querySelectorAll('label > input[type="checkbox"]')] as HTMLInputElement[]
+    act(() => { vision.click(); canvas.click(); sw('claudeReview').click() })
+    expect(applying).toHaveBeenCalledTimes(3)
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, canvas: false, claudeReview: false })
+  })
+
   it('hosts the Code review group instead of a single "Code review" checkbox, and the master disables it', () => {
     setup()
     const save = vi.fn()
