@@ -418,6 +418,56 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
     expect(pillOf('Dee').querySelector('[data-testid="rate-limit-pending"]')).toBeNull()
   })
 
+  // CXF38 part 2's open point, fixed at the beta.38 merge: the strip's rule on
+  // the bottom bar. A Codex account whose report came with no window is not
+  // waiting: its credits, or "Limits: not reported" once, never a waiting
+  // meter (ADR-042: never a zero bar); its credits follow its meters, as on
+  // the strip. Only the provider whose report it is: a Claude Code session's
+  // fields are never read.
+  const FIGURE = { hasCredits: true, unlimited: false, balance: 1250 }
+  const count = (n: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n)
+  const creditsOf = (el: Element) => el.querySelector('[data-testid="multi-account-credits"]')?.textContent ?? null
+  const notReported = (el: Element) => Array.from(el.querySelectorAll('[data-testid="rate-limit-not-reported"]')).map((n) => n.textContent)
+  it('a Codex group whose report came with no window: its credits, or Limits: not reported once, never a waiting meter', () => {
+    show([codex({ providerAccountId: 'cx-3', allowanceReported: true, allowanceCredits: FIGURE } as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    let dee = pillOf('Dee')
+    expect(dee.querySelector('[data-testid="rate-limit-pending"]')).toBeNull()
+    expect(creditsOf(dee)).toBe(`credits: ${count(1250)}`)
+    expect(notReported(dee)).toEqual([])
+    expect(dee.title).toContain(`credits: ${count(1250)}`)
+    expect(dee.title).not.toContain('No reading yet')
+    show([codex({ providerAccountId: 'cx-3', allowanceReported: true } as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    dee = pillOf('Dee')
+    expect(dee.querySelector('[data-testid="rate-limit-pending"]')).toBeNull()
+    expect(creditsOf(dee)).toBeNull()
+    expect(notReported(dee)).toEqual(['Limits:not reported'])
+    expect(dee.title).toContain('Codex reported no 5-hour or weekly window for this account')
+    // Dots: no waiting dot either; the credits, or a no-reading dot that says why.
+    settings({ footerAccountDisplay: 'dots' })
+    show([codex({ providerAccountId: 'cx-3', allowanceReported: true, allowanceCredits: FIGURE } as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    dee = pillOf('Dee')
+    expect(dee.querySelector('[data-testid="account-usage-dot-pending"]')).toBeNull()
+    expect(creditsOf(dee)).toBe(`credits: ${count(1250)}`)
+    show([codex({ providerAccountId: 'cx-3', allowanceReported: true } as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    dee = pillOf('Dee')
+    expect(dee.querySelector('[data-testid="account-usage-dot-pending"]')).toBeNull()
+    expect((dee.querySelector('[data-testid="account-usage-dot-no-reading"]') as HTMLElement | null)?.title).toBe('Codex reported no 5-hour or weekly window for this account')
+  })
+
+  it('a Codex group\'s credits follow its meters; a value of the wrong shape and a Claude Code session\'s fields are never read', () => {
+    show([codex({ providerAccountId: 'cx-3', usageBuckets: cxBuckets(18, 47), allowanceReported: true, allowanceCredits: { hasCredits: false, unlimited: true, balance: null } } as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    const dee = pillOf('Dee')
+    expect(Array.from(dee.querySelectorAll('[role="progressbar"]')).map((b) => b.getAttribute('aria-valuenow'))).toEqual(['18', '47'])
+    expect(creditsOf(dee)).toBe('credits: Unlimited')
+    show([codex({ providerAccountId: 'cx-3', allowanceReported: true, allowanceCredits: { hasCredits: 'yes', unlimited: false, balance: 5 } } as unknown as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    expect(creditsOf(pillOf('Dee'))).toBeNull()
+    expect(notReported(pillOf('Dee'))).toEqual(['Limits:not reported'])
+    settings({}, false)
+    show([claude('a@x.com', { allowanceReported: true, allowanceCredits: FIGURE } as Partial<Session>), claude('b@x.com', { rateLimitCurrent: 1 })])
+    expect(pillOf('a@x.com').querySelectorAll('[data-testid="rate-limit-pending"]')).toHaveLength(2)
+    expect(creditsOf(pillOf('a@x.com'))).toBeNull()
+  })
+
   it('D2: a window past its reset shows a static no-reading meter, and the others keep their figures', () => {
     const past = new Date(Date.now() - 60_000).toISOString()
     show([codex({ providerAccountId: 'cx-3', usageBuckets: [bucket('5h', 70, { key: 'codex/300:', resetsAt: past }), bucket('Weekly', 40, { key: 'codex/10080:' })] }), claude('b@x.com', { rateLimitCurrent: 1 })])
