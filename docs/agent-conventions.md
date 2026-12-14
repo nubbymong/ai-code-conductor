@@ -66,6 +66,21 @@ npm run test:e2e     # Playwright
   it for what it does, for any provider). What cannot move yet is
   on its one list, `tests/wp1/session-contract.json`, whose numbers only go
   down: raising one is a change a reviewer sees.
+- **One menu.** Every right-click and `...` menu is drawn by one part,
+  `src/renderer/components/ui/ItemMenu.tsx`, and a `...` trigger is its
+  `DotsButton`. A menu is one pure function of its items beside its surface
+  (entries: item, rule, label, block), mounted by the surface only while open;
+  the part places it, owns its keys, closes it and keeps a press outside it
+  from reaching anything. Words follow `ui/menuWords.ts`: sentence case, the
+  ellipsis only on an item that asks before it acts, one name per action, no
+  sentences, red for end, delete and remove; a refused item says why in one to
+  four words. Do not build a menu by hand (`role="menu"`, `menuitem`), and
+  give `aria-haspopup="menu"` only to `DotsButton` or to a trigger pinned
+  where its part is mounted: the scan
+  (`tests/unit/architecture/one-menu.test.ts`) fails it, pins every
+  `onContextMenu` and every mount of the part, and keeps an OWED list of the
+  menus not moved yet, which may only shrink. The pins of what each menu says
+  are in `tests/unit/renderer/menu-pins.test.tsx`.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.

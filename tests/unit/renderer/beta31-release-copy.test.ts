@@ -277,7 +277,7 @@ describe('the Feature Guide says what beta.31 changed', () => {
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(a).toContain('The Accounts page (Accounts on the left rail, after Machines) shows every Claude Code and ')
     expect(a).toContain(' account as a card, two to a row, or one to a row when the list is narrow')
-    expect(a).toContain('Right-click a card, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Not a throwaway.')
+    expect(a).toContain('Right-click a card, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Unmark throwaway.')
     expect(a).toContain('A throwaway account is one that drops to the free plan on a day you set')
     expect(a).toContain('Press a view that is showing again to change it')
     for (const gone of ['Click a line to open it', 'Sort the lines', 'Not in use (', 'The line above them names the free account', 'Each line\'s menu', 'with Edit, which opens its editor']) {
