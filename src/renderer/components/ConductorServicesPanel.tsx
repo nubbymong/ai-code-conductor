@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
 import type { AppUsage, DiagnosticsSnapshot, HelperHealthSnapshot, MachineUsage } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
@@ -71,6 +72,8 @@ const SERVICES_KEEP = ['[data-conductor-pill]', '[data-item-menu]'] as const
 /** What a Restart says after the press, and what the MCP server's Relaunch says. */
 const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const
 const RELAUNCH_SAY = { ok: 'Relaunching', failed: 'Not relaunched' } as const
+/** What the MCP server row's Start browser and Stop browser say after the press. */
+const BROWSER_SAY = { start: { ok: 'Started', failed: 'Not started' }, stop: { ok: 'Stopped', failed: 'Not stopped' } } as const
 
 interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
 
@@ -410,6 +413,16 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? words.ok : words.failed, !!r?.ok)).catch(() => say(words.failed, false))
   }
 
+  // Vision's browser, from the MCP server row's menu (2.1.3-beta.38): the
+  // store's own Start and Stop, which the page that is now Agent tools called.
+  // Start resolves whether it started; Stop rejects when main could not stop it.
+  const browser = (which: 'start' | 'stop') => {
+    const words = BROWSER_SAY[which]
+    const store = useConductorMcpStore.getState()
+    const run: Promise<boolean> = which === 'start' ? store.launchBrowser() : store.stopBrowser().then(() => true)
+    void run.then((ok) => say(ok ? words.ok : words.failed, ok)).catch(() => say(words.failed, false))
+  }
+
   // Check now, Start and Reconnect: This computer's self-test (it brings a
   // failed helper back), a machine's Check (it reaches the machine again).
   const check = (c: HelperCardModel, asAction: boolean) => {
@@ -514,7 +527,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               {services.map((s) => {
                 const key = serviceKey(s.id)
                 const r = restartOf(s)
-                const items = serviceRowMenu(r, { restart: () => restart(s.id), showLog: () => showLog(key), copyReport: () => { void copy(s) } })
+                const items = serviceRowMenu(r, {
+                  restart: () => restart(s.id),
+                  showLog: () => showLog(key),
+                  copyReport: () => { void copy(s) },
+                  ...(s.id === SERVICE_ID.mcp ? { browser: { start: () => browser('start'), stop: () => browser('stop') } } : {}),
+                })
                 return (
                   <ServiceRow
                     key={s.id}
