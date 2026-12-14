@@ -33,9 +33,9 @@ Issues + Planning Project) — NOT in this repository's issue tracker, which is
 reserved for public error reporting (external/user-filed bugs) and public
 interfacing. Implementation still lands here (code, PRs, releases), and this
 repository is public: a commit, a PR and a tracked file say the work in plain
-words and name no ticket of the private repository (held by the guard test
-`tests/unit/scripts/planning-references.test.ts`). Where tickets live is durable,
-mirrored in the planning repo's `AGENTS.md`; the premise review below applies wherever the ticket is filed.
+words and name no ticket of the private repository (checked by
+`planning-references.test.ts`). Where tickets live is mirrored in the planning
+repo's `AGENTS.md`; the premise review below applies wherever a ticket is filed.
 
 **Every repo change starts from a GitHub issue, and every issue carries a premise
 review.** Two standing gates bracket a change: a *premise* review at creation, and
