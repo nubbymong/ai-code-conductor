@@ -63,6 +63,13 @@ export interface McpServerState {
   startError?: { message: string; ts: number } | null
   /** Its row's Relaunch is starting it again (services/mcp-relaunch.ts). */
   relaunching?: boolean
+  /** 2.1.3-beta.38: when its last start that worked settled (the row's Up,
+   *  while it runs); null before one has. */
+  startedAt?: number | null
+  /** 2.1.3-beta.38: the relaunches that worked (the row's Restarts). */
+  restarts?: number
+  /** 2.1.3-beta.38: the keeper's own log, oldest first. */
+  log?: ServiceLogEntry[]
 }
 
 /** What the session helper says of itself (src/main/session-helper/manager.ts). */
@@ -71,6 +78,8 @@ export interface SessionHelperRowState {
   /** The terminals it holds now. */
   held: number
   lastError: { message: string; ts: number } | null
+  /** 2.1.3-beta.38: one line each time `state` changed, oldest first. */
+  log?: ServiceLogEntry[]
 }
 
 export interface ServiceRegistrySources {
@@ -162,6 +171,10 @@ export function mcpServerRow(m: McpServerState): ServiceHealth {
   } else {
     row.state = 'stopped'
   }
+  // Up only while it listens; Restarts the keeper's own count (a zero there
+  // is a real one: the keeper counts every relaunch that worked).
+  row.startedAt = row.state === 'listening' ? (m.startedAt ?? null) : null
+  row.restartCount = m.restarts ?? 0
   return row
 }
 
@@ -218,7 +231,10 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       id: SERVICE_ID.mcp,
       label: SERVICE_LABEL.mcp,
       host: 'in-process',
-      read: () => ({ row: mcpServerRow(sources.mcp()), log: [] }),
+      read: () => {
+        const m = sources.mcp()
+        return { row: mcpServerRow(m), log: m.log ?? [] }
+      },
       // The server lives inside the main process and the open sessions hold
       // connections to it, so a running one is never restarted from here.
       // While it is down, its row's Relaunch starts it again (2.1.3-beta.34):
@@ -232,7 +248,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       host: 'helper',
       read: () => {
         const h = sources.helper?.() ?? null
-        return h ? { row: sessionHelperRow(h), log: [] } : null
+        return h ? { row: sessionHelperRow(h), log: h.log ?? [] } : null
       },
       // No restart: each held terminal is a holder of its own, and ending
       // them would end the terminals. The app starts the helper.

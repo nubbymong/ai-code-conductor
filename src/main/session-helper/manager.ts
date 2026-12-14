@@ -187,6 +187,7 @@ import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, 
 import { sayLaunch } from '../sessions/session-directory'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import type { LocalHandover } from '../../shared/update-handover'
+import { SERVICE_ID, type ServiceLogEntry } from '../../shared/service-health'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
 import { recordedAccountId } from '../session-accounts'
 
@@ -557,6 +558,21 @@ export interface SessionHelperServiceState {
   state: HelperState
   held: number
   lastError: { message: string; ts: number } | null
+  /** 2.1.3-beta.38: one line each time `state` changed, oldest first. */
+  log: ServiceLogEntry[]
+}
+
+/** The Services row's log keeps the newest this many lines: the supervised
+ *  rows' cap (service-supervisor.ts, log-supervisor.ts). */
+const ROW_LOG_CAP = 200
+
+/** Each state as the row's log says it. */
+const ROW_STATE_WORD: Readonly<Record<HelperState, string>> = {
+  off: 'off',
+  'not-installed': 'not installed',
+  starting: 'starting',
+  ready: 'ready',
+  failed: 'failed',
 }
 
 /**
@@ -1133,6 +1149,10 @@ export class SessionHelperManager implements MachinesSource {
   private version: string | undefined
   private selfTest: SelfTestResult | undefined
   private lastError: { message: string; ts: number } | null = null
+  /** 2.1.3-beta.38: the Services row's log (sayRowState), and the state its
+   *  last line said. The helper starts off, so one that stays off says nothing. */
+  private readonly rowLog: ServiceLogEntry[] = []
+  private rowStateSaid: HelperState = 'off'
   private info: InstalledHelper | null = null
   private installing: Promise<InstalledHelper | null> | null = null
   /** When a copy that could not be put in place may be tried again; null: not that failure. */
@@ -1204,7 +1224,27 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   private changed(): void {
+    this.sayRowState(this.rowState(this.heldIds().size))
     try { this.changeListener?.() } catch { /* the listener's own */ }
+  }
+
+  /** The state the Services row is read from: switched off with terminals
+   *  still held, the helper is still at work for them. */
+  private rowState(held: number): HelperState {
+    return this.enabled || held > 0 ? this.state : 'off'
+  }
+
+  /** One line in the row's log when its state is not the one the last line
+   *  said, at a change (changed) or at a read (serviceState), whichever sees
+   *  it first; a failure carries its reason. The terminals held are a figure
+   *  of the row, never a line. */
+  private sayRowState(state: HelperState): void {
+    if (state === this.rowStateSaid) return
+    this.rowStateSaid = state
+    const failed = state === 'failed' || state === 'not-installed'
+    const reason = failed && this.lastError ? `: ${this.lastError.message}` : ''
+    this.rowLog.push({ ts: this.deps.now(), serviceId: SERVICE_ID.helper, level: failed ? 'error' : 'info', code: 'helper-state', message: `${ROW_STATE_WORD[state]}${reason}` })
+    if (this.rowLog.length > ROW_LOG_CAP) this.rowLog.splice(0, this.rowLog.length - ROW_LOG_CAP)
   }
 
   /** True while either setting is on. */
@@ -3865,8 +3905,11 @@ export class SessionHelperManager implements MachinesSource {
 
   serviceState(): SessionHelperServiceState {
     const held = this.heldIds().size
-    // Switched off with terminals still held: the helper is still at work for them.
-    return { state: this.enabled || held > 0 ? this.state : 'off', held, lastError: this.lastError }
+    const state = this.rowState(held)
+    // A change no notice came with (the held count reaching 0 while switched
+    // off) is seen here, at the row's read.
+    this.sayRowState(state)
+    return { state, held, lastError: this.lastError, log: [...this.rowLog] }
   }
 
   // ── the Machines page ──────────────────────────────────────────────────────
