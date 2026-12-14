@@ -298,8 +298,9 @@ stable:
   commands file it reads from disk, never on what the renderer sends.
 - The list is read as strings only (any other entry names no config), at
   most the first 256, and only when it is an array; it names only configs,
-  so a list button is never wider than All configs. A list of no strings
-  shows in no config.
+  so a list button is never wider than All configs. A list that is not two
+  or more strings starting at `configId` is not read, and `configId` alone
+  decides: junk entries never widen the button past its `configId`.
 - An older build reads `configId` alone and so gives a list button's secret
   to its first config only: it fails closed on read.
 - On write an older build does not: it spreads the record on every move
@@ -334,14 +335,28 @@ first (logs kept outside the repo).
   review offered two ways: say it, or harden it. Hardened: `configListOf`
   reads a list only when it holds two or more strings and the first is
   `configId`, as the dialog and a config's delete always write it, so no
-  record this build writes reads differently; any other list is stale and
-  `configId` alone decides. This changes one row of the table the brief
-  gave (a list whose `configId` is not in it: the list decided; now its
-  `configId` decides) and so is flagged for the orchestrator. Rows added
-  for it: the stale list, an older build's drag, a list that names its
-  `configId` second, a list with no `configId`, a list of one. The
-  collect and handler tests hold main to it on the file as read from disk
-  (with the table, 15 red under the earlier rule).
+  record this build writes reads differently; any other list is not read
+  and `configId` alone decides. Against the brief's rule text ("C is in the
+  list when the list is a non-empty array") three record shapes read
+  differently, and all three are flagged for the orchestrator:
+  - A stale list, or one that does not start at `configId`: the list
+    decided; now `configId` does. This includes a stale list of one string
+    (`configIds` ['cfgB'], `configId` cfgA), which now shows in cfgA, not
+    cfgB.
+  - A non-empty list with no string entries, or with only one: it showed
+    nowhere, or in its one string; now in its `configId`. For a junk list
+    this is wider than the brief's rule and than PR 2's first rule (the
+    table's "a list of no strings" row, `command-shows-in.test.ts:61`, was
+    flipped to match), and no wider than base `d957937c6` or an older
+    build, which read `configId` alone.
+  - A list with no `configId`: it showed in the configs it lists; now it
+    shows nowhere (narrower).
+
+  No shape reaches past the configs its record names, and none is wider
+  than base. Rows added for it: the stale list, an older build's drag, a
+  list that names its `configId` second, a list with no `configId`, a list
+  of one. The collect and handler tests hold main to it on the file as read
+  from disk (with the table, 15 red under the earlier rule).
 - NIT, the order in a config's delete: `forgetConfig` removes the buttons
   first, so a rejected secret delete ended the loop and skipped the secrets
   after it, with no button left to delete them. Each delete has its own try
