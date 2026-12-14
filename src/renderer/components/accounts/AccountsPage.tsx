@@ -347,7 +347,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         ? {
           title: shownItem.name,
           accent: resolveIdentityColor(shownItem.colourKey as IdentityColorKey, theme),
-          actions: detailsMenu.length === 0 ? <span className="w-7 shrink-0" aria-hidden /> : (
+          // No rare action to offer: the "..." stays drawn, greyed, as it was.
+          actions: (
             <>
               <DotsButton
                 label={`More actions for ${shownItem.name}`}
@@ -355,7 +356,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 onOpen={(b) => setBarMenu((m) => (m?.key === shownItem.key ? null : { key: shownItem.key, at: b }))}
                 testId="accounts-bar-menu"
               />
-              {barMenu?.key === shownItem.key && barMenu.at.isConnected && (
+                disabled={detailsMenu.length === 0}
+              {barMenu?.key === shownItem.key && barMenu.at.isConnected && detailsMenu.length > 0 && (
                 <ItemMenu
                   label={`More actions for ${shownItem.name}`}
                   // Its words; a press runs the details' latest action of that id.

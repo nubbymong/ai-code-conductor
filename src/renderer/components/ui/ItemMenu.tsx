@@ -284,7 +284,8 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
   }
 
   const press = (it: MenuItem) => {
-    if (it.why) return
+    // Refused, or the menu is already closing (a second press before its caller took it away): nothing runs.
+    if (it.why || closed.current) return
     if (it.keepOpen) { it.run?.(); return }
     close()
     it.run?.()
@@ -367,9 +368,12 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
   )
 }
 
-/** The one "..." (an item's, a head's): opens its menu. One glyph; its size
- *  is its surface's class (default svc-dots, styles.css). */
-export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-dots', title }: {
+/** The one "..." (an item's, a head's): opens its menu. One glyph, drawn at
+ *  14 px, so a surface whose class does not size it is not left at the full
+ *  button; a surface's class may still resize it (default svc-dots,
+ *  styles.css). `disabled` is the one disabled way: aria-disabled, dimmed,
+ *  a press does nothing. */
+export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-dots', title, disabled, ref }: {
   label: string
   expanded: boolean
   onOpen: (button: HTMLElement) => void
@@ -377,19 +381,26 @@ export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-d
   className?: string
   /** Its hover, where it is not its label. */
   title?: string
+  /** Nothing to open now: it stays drawn, greyed. */
+  disabled?: boolean
+  /** Its button, for a surface that gives the focus back to it. */
+  ref?: React.Ref<HTMLButtonElement>
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       className={className}
       aria-haspopup="menu"
       aria-expanded={expanded}
+      aria-disabled={disabled ? 'true' : undefined}
       aria-label={label}
       title={title ?? label}
       data-testid={testId}
-      onClick={(e) => { e.stopPropagation(); onOpen(e.currentTarget) }}
+      style={disabled ? { opacity: 0.4, cursor: 'default' } : undefined}
+      onClick={(e) => { e.stopPropagation(); if (!disabled) onOpen(e.currentTarget) }}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></svg>
     </button>
   )
 }

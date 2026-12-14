@@ -317,6 +317,18 @@ describe('a press on an item', () => {
     expect(menu()).toBeNull()
   })
 
+  it('a second press that lands before the menu is gone runs the item once, not twice', async () => {
+    const del = vi.fn()
+    const onClose = vi.fn()
+    // A caller that has not taken the menu away yet: two activations land on the same item.
+    await act(async () => { root.render(<ItemMenu label="Things" items={[{ id: 'del', label: 'Delete', run: del, red: true }]} at={document.body} onClose={onClose} />) })
+    await settle()
+    const b = item('Delete')
+    await act(async () => { b.click(); b.click() })
+    expect(del).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('a refused item does nothing, and the menu stays', async () => {
     await show(three())
     await openByTrigger()
@@ -689,6 +701,38 @@ describe('the one "..." (DotsButton)', () => {
     expect(b.getAttribute('aria-label')).toBe('Lab host actions')
     await act(async () => { b.click() })
     expect(onOpen).toHaveBeenCalledWith(b)
+    expect(row).not.toHaveBeenCalled()
+  })
+
+  it('its look has one source: the overlays\' own sheet restyles neither the "..." nor the menu', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/components/services/servicesCss.ts'), 'utf8')
+    // A rule whose selector ends on the "..." (its hover and expanded states, its glyph), not a list that merely names it.
+    expect(css).not.toMatch(/\.svc-dots(?:[:\[][^{,\n]*)?(?:\s+svg)?\s*\{/)
+    expect(css).not.toMatch(/\.svc-(menu|mi|ml|mr|mb)(?![\w-])[^{\n]*\{/)
+  })
+
+  it('its glyph has a size of its own, so a surface whose class does not size it is not left at the full button', async () => {
+    await act(async () => { root.render(<DotsButton label="Tip options" expanded={false} onOpen={() => {}} testId="dots" className="plain-class" />) })
+    const g = $('dots')!.querySelector('svg')!
+    expect(g.getAttribute('width')).toBe('14')
+    expect(g.getAttribute('height')).toBe('14')
+  })
+
+  it('hands its button to a ref, for a surface that gives the focus back to it', async () => {
+    const ref = React.createRef<HTMLButtonElement>()
+    await act(async () => { root.render(<DotsButton ref={ref} label="More" expanded={false} onOpen={() => {}} testId="dots" />) })
+    expect(ref.current).toBe($('dots'))
+  })
+
+  it('off, it says so (aria-disabled) and a press does nothing', async () => {
+    const onOpen = vi.fn()
+    const row = vi.fn()
+    await act(async () => { root.render(<div onClick={row}><DotsButton label="More actions" expanded={false} onOpen={onOpen} testId="dots" disabled /></div>) })
+    const b = $('dots')!
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    expect(b.hasAttribute('disabled')).toBe(false)
+    await act(async () => { b.click() })
+    expect(onOpen).not.toHaveBeenCalled()
     expect(row).not.toHaveBeenCalled()
   })
 })

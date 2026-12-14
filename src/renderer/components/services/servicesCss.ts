@@ -64,9 +64,6 @@ export const SERVICES_CSS = `
 .svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
 .svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }
 .svc-panel .svc-note-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.svc-panel .svc-dots { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }
-.svc-panel .svc-dots svg { display: block; width: 14px; height: 14px; }
-.svc-panel .svc-dots:hover, .svc-panel .svc-dots[aria-expanded="true"] { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
 
 .svc-panel .svc-label { display: flex; align-items: baseline; gap: 6px; height: 16px; margin: 0 2px 6px; white-space: nowrap; }
 .svc-panel .svc-label-t { font-size: 10px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
