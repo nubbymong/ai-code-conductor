@@ -978,6 +978,30 @@ describe('allowance from the rollout (usage track MP2)', () => {
       expect(b.allowanceReported).toBe(true)
     })
 
+    // A later report that says "no credits now" with no window and no plan is
+    // no reading (normaliseCodexRateLimits), yet it ends the figure an earlier
+    // report gave: the strip must not keep the last figure for the run.
+    for (const [what, none] of [['null', null], ['has_credits false, no balance', { has_credits: false, unlimited: false, balance: null }]] as const) {
+      it(`credits and no window, then a later report of none (${what}) with no window and no plan: the figure is cleared to null`, async () => {
+        const spawn = startClock()
+        const t = (n: number) => new Date(spawn + 100 * n).toISOString()
+        const only = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: null, secondary: null, credits, plan_type: null })
+        const updates = await watchRollout(spawn, [meta(t(1), '/mp2/cwd'), tokenCount(t(1), usage(10), only(FIGURE)), tokenCount(t(2), usage(11), only(none))])
+        const u = updates[updates.length - 1]
+        expect(u.allowanceCredits).toBeNull()
+        expect(u.allowanceReported).toBe(true)
+        expect(u.usageBuckets).toBeUndefined()
+      })
+    }
+
+    it('a later report that makes no statement on credits leaves the figure; a later figure replaces it', async () => {
+      const spawn = startClock()
+      const t = (n: number) => new Date(spawn + 100 * n).toISOString()
+      const only = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: null, secondary: null, ...(credits === undefined ? {} : { credits }), plan_type: null })
+      const updates = await watchRollout(spawn, [meta(t(1), '/mp2/cwd'), tokenCount(t(1), usage(10), only(FIGURE)), tokenCount(t(2), usage(11), only(undefined))])
+      expect(updates[updates.length - 1].allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    })
+
     it('no report yet (the session has started, no token count): no mark and no credits', async () => {
       const spawn = startClock()
       const ts = new Date(spawn + 100).toISOString()

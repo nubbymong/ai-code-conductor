@@ -10,6 +10,7 @@ import {
   normaliseCodexRateLimits,
   mergeAllowanceReadings,
   readingToBuckets,
+  codexCreditsStatement,
   CODEX_DEFAULT_LIMIT_ID,
 } from '../../../../src/main/providers/codex/rate-limits'
 import { planLabelFor } from '../../../../src/shared/usage-types'
@@ -533,6 +534,21 @@ describe('credits (P3.14, ADR-023)', () => {
     expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: null } }, 'app-server', NOW, NOW)).toBeNull()
     // The per-limit map's credits never stand in for the answer's own.
     expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID }, rateLimitsByLimitId: { codex_spark: { limitId: 'codex_spark', credits: REAL_SERVER } } }, 'app-server', NOW, NOW)).toBeNull()
+  })
+
+  // CXF38 part 2: a report that says none with no window and no plan is no
+  // reading, yet it is a statement; the telemetry merge reads it to end an
+  // earlier figure (what a rollout's rate_limits says of the credits, whatever
+  // else it holds).
+  it('codexCreditsStatement: a figure, none, or no statement, the default limit\'s own only; never throws', () => {
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: REAL })).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(codexCreditsStatement({ credits: REAL })).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: null })).toBeNull()
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: 'junk' })).toBeNull()
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: { has_credits: false, unlimited: false, balance: null } })).toEqual({ hasCredits: false, unlimited: false, balance: null })
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID })).toBeUndefined()
+    expect(codexCreditsStatement({ limit_id: 'codex_spark', credits: REAL })).toBeUndefined()
+    for (const junk of [null, undefined, 'x', 5, [], { limit_id: { x: 1 }, credits: REAL }]) expect(codexCreditsStatement(junk), JSON.stringify(junk)).toBeUndefined()
   })
 
   describe('(c) untrusted input', () => {

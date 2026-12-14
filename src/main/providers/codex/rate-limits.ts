@@ -154,6 +154,20 @@ export function creditsShowAFigure(c: AllowanceCredits | null | undefined): bool
   return !!c && (c.unlimited || (c.hasCredits && typeof c.balance === 'number' && Number.isFinite(c.balance)))
 }
 
+/** What a rollout's `rate_limits` says of the account's credits, whatever else
+ *  it holds: a figure (or the flags with no figure to show), null for "none
+ *  now", undefined when it makes no statement (no credits key, or not the
+ *  default limit's snapshot). CXF38 part 2 (2.1.3-beta.38): a report that says
+ *  "none now" with no window and no plan is no reading, yet it ends the
+ *  figure an earlier report gave (the telemetry merge). Never throws. */
+export function codexCreditsStatement(raw: unknown): AllowanceCredits | null | undefined {
+  try {
+    return readSnapshot(raw, NAMES.rollout, 0, null, CODEX_DEFAULT_LIMIT_ID)?.credits
+  } catch {
+    return undefined
+  }
+}
+
 /** `credits`: see the header (a figure, null for "none now", undefined for no
  *  statement). */
 interface Snapshot { limit: AllowanceLimit | null; planType: string | null; credits: AllowanceCredits | null | undefined }
