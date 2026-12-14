@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
-import { ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
-import { MENU_WHY } from './ui/menuWords'
+import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WHY, MENU_WORDS } from './ui/menuWords'
 import { useCanvasDecisionNoticeStore, useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { DECISION_WORDS, TOAST_MS, TOAST_WORDS, decisionSent, decisionToastWords, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
@@ -191,10 +191,6 @@ function Hint({ hint }: { hint: readonly ToastHintPart[] }) {
   )
 }
 
-const DOTS = (
-  <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden><circle cx="3.2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.8" cy="8" r="1.4" /></svg>
-)
-
 /** The notice's More menu (12): its own items first (2.1.3-beta.34,
  *  Restart session v2), Copy line (Copied once it is copied; the menu stays
  *  open), then Dismiss, red, refused until the line is copied for a notice
@@ -208,7 +204,7 @@ export function noticeMenu(
     ...(notice.menu ?? []).map((m, i) => ({ id: `own-${i}`, label: m.label, run: () => act.own(i), testId: 'tab-toast-menu-item' })),
     { id: 'copy', label: copied ? TOAST_WORDS.copied : TOAST_WORDS.copyLine, run: act.copy, keepOpen: true, testId: 'tab-toast-copy' },
     menuRule('rule'),
-    { id: 'dismiss', label: TOAST_WORDS.dismiss, run: act.dismiss, red: true, ...(notice.dismissAfterCopy === true && !copied ? { why: MENU_WHY.copyFirst } : {}), testId: 'tab-toast-dismiss' },
+    { id: 'dismiss', label: MENU_WORDS.dismiss, run: act.dismiss, red: true, ...(notice.dismissAfterCopy === true && !copied ? { why: MENU_WHY.copyFirst } : {}), testId: 'tab-toast-dismiss' },
   ]
 }
 
@@ -458,8 +454,7 @@ export function TabToast({ sessionId }: { sessionId: string }) {
     later(() => setPressed(false), PRESS_MS)
     drawn.action.run()
   }
-  const onMore = (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const onMore = () => {
     if (menuOpen) { closeMenu(false); return }
     usePasteHintStore.getState().hold(sessionId)
     setMenuOpen(true)
@@ -503,19 +498,14 @@ export function TabToast({ sessionId }: { sessionId: string }) {
                       </button>
                     )}
                     {drawn.copy !== undefined && (
-                      <button
+                      <DotsButton
                         ref={moreRef}
-                        type="button"
                         className="tab-toast-more"
-                        aria-label={TOAST_WORDS.more}
-                        title={TOAST_WORDS.more}
-                        aria-haspopup="menu"
-                        aria-expanded={menuOpen}
-                        onClick={onMore}
-                        data-testid="tab-toast-more"
-                      >
-                        {DOTS}
-                      </button>
+                        label={TOAST_WORDS.more}
+                        expanded={menuOpen}
+                        onOpen={onMore}
+                        testId="tab-toast-more"
+                      />
                     )}
                   </span>
                 )}

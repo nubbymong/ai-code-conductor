@@ -10,6 +10,12 @@ export const MENU_WORDS = {
   copyReport: 'Copy report',
   openLogs: 'Open logs',
   showLog: 'Show log',
+  openAccounts: 'Open Accounts',
+  /** Ask first (R2): `asks(MENU_WORDS.rename)`. */
+  rename: 'Rename',
+  remove: 'Remove',
+  archive: 'Archive',
+  dismiss: 'Dismiss',
 } as const
 
 /** The reasons an item is refused that more than one menu gives (1 to 4

@@ -92,7 +92,6 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
  *  in its file, and the file that mounts the part it opens. */
 const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string }> = {
   'src/renderer/components/TabBar.tsx': { count: 1, mountedIn: 'src/renderer/components/TabBar.tsx', what: 'the More tabs count, which carries the worst state of the tabs it lists' },
-  'src/renderer/components/TabToast.tsx': { count: 1, mountedIn: 'src/renderer/components/TabToast.tsx', what: "a notice's three dots, drawn in the notice's own look" },
   'src/renderer/components/SessionHeader.tsx': { count: 1, mountedIn: 'src/renderer/components/SessionHeader.tsx', what: 'the conversation caret, a labelled part of the header (cap-mini)' },
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },

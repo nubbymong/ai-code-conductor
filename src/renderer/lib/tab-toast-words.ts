@@ -41,7 +41,6 @@ export const TOAST_WORDS = {
   more: 'More',
   copyLine: 'Copy line',
   copied: 'Copied',
-  dismiss: 'Dismiss',
   noSession: 'No open agent session',
   menuLabel: 'Notice',
   /** A prompt button's prompt that Send again got through. */
