@@ -36,7 +36,7 @@ import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { commandMenu, coreToolMenu, sectionMenu, barMenu, BandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
+import { commandMenu, coreToolMenu, sectionMenu, barMenu, bandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -1648,13 +1648,19 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
       {menu?.kind === 'band' && (
-        <BandMenu
-          x={menu.x} y={menu.y} band={menu.band} configName={configName}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: menu.band }) }}
-          onAddSection={() => { setSectionInput({ x: menu.x, y: menu.y, band: menu.band }); setMenu(null) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
+        <ItemMenu
+          label={`${menu.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config} band menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="band-menu"
+          items={bandMenu(
+            { band: menu.band, configName },
+            {
+              onAddCommand: () => setShowDialog({ scope: menu.band }),
+              onAddSection: () => setSectionInput({ x: menu.x, y: menu.y, band: menu.band }),
+              onManage: () => openSettingsTab('commands'),
+            },
+          )}
         />
       )}
       {menu?.kind === 'add' && (

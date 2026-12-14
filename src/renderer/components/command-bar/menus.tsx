@@ -530,21 +530,22 @@ export function barMenu(v: BarMenuView, a: BarMenuActions): MenuEntry[] {
   ]
 }
 
-export function BandMenu(p: {
-  x: number; y: number; band: CommandBand; configName?: string
+/**
+ * A band's menu (21), on the one menu part: its name, where it shows in the
+ * dialog's words (with the config's name as data on This config only); Add
+ * command…, Add section…; Manage commands….
+ */
+export function bandMenu(v: { band: CommandBand; configName?: string }, a: {
   onAddCommand: () => void; onAddSection: () => void; onManage: () => void
-  onClose: () => void; returnFocusTo?: HTMLElement | null
-}) {
-  const isGlobal = p.band === 'global'
-  return (
-    <Menu x={p.x} y={p.y} onClose={p.onClose} ariaLabel={`${isGlobal ? 'Global' : 'Session'} band menu`} returnFocusTo={p.returnFocusTo} testId="band-menu">
-      <MenuHeader title={isGlobal ? 'Global' : 'Session'} sub={isGlobal ? 'shows in every config' : `this config only${p.configName ? ` — ${p.configName}` : ''}`} />
-      <MenuItem onClick={p.onAddCommand} icon={I.plus} testId="band-add-command">Add command here…</MenuItem>
-      <MenuItem onClick={p.onAddSection} icon={I.lines} testId="band-add-section">Add section here…</MenuItem>
-      <MenuRule />
-      <MenuItem onClick={p.onManage} icon={I.gear}>Manage commands…</MenuItem>
-    </Menu>
-  )
+}): MenuEntry[] {
+  const isGlobal = v.band === 'global'
+  return [
+    menuLabel('head', isGlobal ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config, isGlobal ? undefined : v.configName),
+    { id: 'add-command', label: asks(MENU_WORDS.addCommand), run: a.onAddCommand, testId: 'band-add-command' },
+    { id: 'add-section', label: asks(MENU_WORDS.addSection), run: a.onAddSection, testId: 'band-add-section' },
+    menuRule('r1'),
+    { id: 'manage', label: asks(MENU_WORDS.manageCommands), run: a.onManage },
+  ]
 }
 
 export function AddMenu(p: {

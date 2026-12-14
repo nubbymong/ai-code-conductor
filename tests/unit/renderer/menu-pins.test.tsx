@@ -1310,12 +1310,12 @@ const PINS: Pin[] = [
     ],
   },
   {
-    n: 21, menu: 'Band', setup: barStores, hand: true,
+    n: 21, menu: 'Band', setup: barStores,
     states: (['global', 'config'] as const).map((band) => ({
       state: band === 'global' ? 'the Global band' : 'the Session band',
       open: async () => { await commandBar(); await rightClick(byTest(`command-band-${band}`)); return byTest('band-menu') },
       read: menuLines,
-      lines: [band === 'global' ? '[Global · shows in every config]' : '[Session · this config only — web-app]', 'Add command here…', 'Add section here…', '---', 'Manage commands…'],
+      lines: [band === 'global' ? '[All configs]' : '[This config only · web-app]', 'Add command…', 'Add section…', '---', 'Manage commands…'],
     })),
   },
   {

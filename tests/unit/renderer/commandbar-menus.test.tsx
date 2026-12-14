@@ -649,16 +649,17 @@ describe('right-click the bar background: the bar menu', () => {
 })
 
 describe('right-click a band: the band menu', () => {
-  it('is headed by the band it was opened on and offers add command / add section here', async () => {
+  it('is headed by where the band shows (the dialog\'s words, the config\'s name as data, no phrase) and offers Add command… / Add section…', async () => {
     await mount()
     rightClick(mustGet('command-band-global'))
     expect(menus()).toHaveLength(1)
-    expect(headerOf(mustGet('band-menu')).title).toBe('Global')
-    expect(byTestId('band-add-section')).not.toBeNull()
+    expect(headerOf(mustGet('band-menu'))).toEqual({ title: 'All configs', sub: '' })
+    expect(byTestId('band-add-command')?.textContent).toBe('Add command…')
+    expect(byTestId('band-add-section')?.textContent).toBe('Add section…')
     click(byTestId('band-add-command'))
     expect(byTestId('dialog-mock')?.getAttribute('data-scope')).toBe('global')
     rightClick(mustGet('command-band-config'))
-    expect(headerOf(mustGet('band-menu')).title).toBe('Session')
+    expect(headerOf(mustGet('band-menu')).title).toBe('This config only')
     click(byTestId('band-add-command'))
     expect(byTestId('dialog-mock')?.getAttribute('data-scope')).toBe('config')
   })
@@ -671,7 +672,7 @@ describe('right-click a band: the band menu', () => {
     for (const l of labels) expect(l, l).not.toMatch(/^(Rename|Move|Delete)/)
   })
 
-  it('Add section here… on the Global band creates a GLOBAL section (D9: a section belongs to the band it was created in)', async () => {
+  it('Add section… on the Global band creates a GLOBAL section (D9: a section belongs to the band it was created in)', async () => {
     await mount()
     rightClick(mustGet('command-band-global'))
     click(byTestId('band-add-section'))
@@ -685,7 +686,7 @@ describe('right-click a band: the band menu', () => {
     expect(byTestId('section-name-input')).toBeNull()
   })
 
-  it('Add section here… on the Session band creates a section of THIS config, carrying the colour picked in the box', async () => {
+  it('Add section… on the Session band creates a section of THIS config, carrying the colour picked in the box', async () => {
     await mount()
     rightClick(mustGet('command-band-config'))
     click(byTestId('band-add-section'))
