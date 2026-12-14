@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
-import type { MachineKind } from '../../shared/machine-kinds'
+import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
 import { MACHINE_ACTIONS, MACHINE_WORDS } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
@@ -64,10 +64,6 @@ const headerIcon = (
     <line x1="12" y1="17" x2="12" y2="21" />
   </svg>
 )
-
-/** This computer's mark and its system's plain name while main has not said
- *  its system (before its first answer, or a read that failed). */
-const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 
 /** The provider whose accounts are this app's profiles (Claude Code's). */
 const PROFILE_PROVIDER: ProviderId = 'claude'
@@ -247,7 +243,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const thisTone: DotTone = local.readFailed ? 'red' : (helperState && HELPER_STATE_TONES[helperState]) || 'none'
   const thisWord = local.readFailed ? MACHINE_WORDS.notRead : helperStateWord(helperState)
   const system = status?.system
-  const kind: MachineKind = system?.kind ?? PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown'
+  // This computer's mark and its system's plain name while main has not said
+  // its system (before its first answer, or a read that failed): its platform's.
+  const kind: MachineKind = thisComputerKind(system, window.electronPlatform)
   const systemName = system?.name ?? (kind === 'unknown' ? '' : MARK_LABELS[kind])
   // Section 3.4: Failed has one reason line; Off has Open Settings and no
   // line; Not installed and Starting say it in their word; a read that

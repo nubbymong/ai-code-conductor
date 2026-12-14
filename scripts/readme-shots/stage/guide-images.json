@@ -67,7 +67,7 @@
       "steps": [
         { "click": "[data-tour=\"nav-vision\"]", "wait": 1500 },
         { "move": [1230, 793] },
-        { "waitVisionConnected": 45000, "wait": 900 },
+        { "waitFor": "[data-testid=\"agent-tool-vision\"]", "wait": 900 },
         { "scan": "step-vision" }
       ],
       "settle": 800

@@ -16,6 +16,7 @@ import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
+import type { AgentToolsInUse } from '../shared/agent-tools'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -129,6 +130,11 @@ export interface ElectronAPI {
   appIsDev: () => Promise<boolean>
   /** Command buttons v1 (ADR-040): this computer's home folder, or null. */
   appHomeDir: () => Promise<string | null>
+  /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
+   *  the sessions using it now; null when main does not answer. */
+  agentTools: {
+    inUse: () => Promise<AgentToolsInUse | null>
+  }
   config: {
     /** `readFailed` = the CONFIG dir could not be reached (nothing read);
      *  `failedKeys` = files that exist but could not be read or parsed. Either
@@ -1212,6 +1218,9 @@ interface GitHubBridge {
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
   appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
+  agentTools: {
+    inUse: () => ipcRenderer.invoke(IPC.AGENT_TOOLS_IN_USE),
+  },
   config: {
     loadAll: () => ipcRenderer.invoke(IPC.CONFIG_LOAD_ALL),
     save: (key, data) => ipcRenderer.invoke(IPC.CONFIG_SAVE, key, data),

@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { computeAccessibleDescription, computeAccessibleName } from 'dom-accessibility-api'
 import type { AccountsSnapshot, AccountView, ProviderInstallationView } from '../../../src/shared/providers'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { useSettingsStore, DEFAULT_SETTINGS, DEFAULT_CONDUCTOR_TOOLS } from '../../../src/renderer/stores/settingsStore'
@@ -542,6 +543,34 @@ describe('reviewToolView', () => {
 })
 
 describe('Built-in Tools section', () => {
+  // 2.1.3-beta.38 (the Agent tools page): Host screenshots has no switch
+  // any more (the tool follows the master alone until it goes in beta.39),
+  // and no saved key of its own.
+  it('has no Host screenshots row, and the defaults no hostTransfer key', () => {
+    setup()
+    render(React.createElement(BuiltinToolsSection, { settings: useSettingsStore.getState().settings, save: vi.fn(), onOpenAccounts }))
+    expect(q('builtin-tools-list')!.textContent).not.toMatch(/Host screenshots/)
+    expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual(['canvas', 'claudeReview', 'codexReview', 'vision'])
+  })
+
+  // One writer for the four tool keys (settingsStore writeConductorToolSwitch),
+  // as on the Agent tools page: each merges over the store's settings as
+  // they are now, never over the settings this section was drawn with.
+  it('switches pressed before the section draws again all stay written', () => {
+    setup()
+    const applying = vi.fn((u: Record<string, unknown>) => {
+      useSettingsStore.setState((s) => ({ settings: { ...s.settings, ...u } }) as never)
+      return Promise.resolve()
+    })
+    useSettingsStore.setState({ updateSettings: applying } as never)
+    const drawn = useSettingsStore.getState().settings
+    render(React.createElement(BuiltinToolsSection, { settings: drawn, save: (u: Record<string, unknown>) => useSettingsStore.getState().updateSettings(u as never), onOpenAccounts }))
+    const [vision, canvas] = [...q('builtin-tools-list')!.querySelectorAll('label > input[type="checkbox"]')] as HTMLInputElement[]
+    act(() => { vision.click(); canvas.click(); sw('claudeReview').click() })
+    expect(applying).toHaveBeenCalledTimes(3)
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, canvas: false, claudeReview: false })
+  })
+
   it('hosts the Code review group instead of a single "Code review" checkbox, and the master disables it', () => {
     setup()
     const save = vi.fn()
@@ -556,5 +585,124 @@ describe('Built-in Tools section', () => {
     expect(q('builtin-tools-list')!.hasAttribute('inert')).toBe(true)
     expect(sw('codexReview').disabled).toBe(true)
     expect(sw('claudeReview').disabled).toBe(true)
+  })
+})
+
+// The Agent tools page's Code review row (2.1.3-beta.38) ends in these two
+// switches: the same saved keys, the same rule (reviewToolView) as the
+// Settings switches above, each led by its harness mark. A switch that cannot
+// be on is disabled, and its reason is its hover title only: no sentence on
+// the page. The live-rule cases of the old Conductor MCP page's review cards
+// (reviewSubToolState) moved here.
+describe('the Agent tools page\'s review switches', () => {
+  const pair = (key: string) => q(`review-switch-${key}`)!
+  const pairSw = (key: string) => pair(key).querySelector('[role="switch"]') as HTMLButtonElement
+  const renderSwitches = async () => {
+    const { ReviewSwitches } = await import('../../../src/renderer/components/settings/CodeReviewTools')
+    render(React.createElement(ReviewSwitches))
+  }
+
+  it('Codex review then Claude review, each led by its harness mark, live while a review could run', async () => {
+    setup()
+    await renderSwitches()
+    const pairs = [...container.querySelectorAll('[data-testid^="review-switch-"]')]
+    expect(pairs.map((p) => p.getAttribute('data-testid'))).toEqual(['review-switch-codexReview', 'review-switch-claudeReview'])
+    expect(pairs.map((p) => p.querySelector('.hpill--mark')!.getAttribute('data-harness'))).toEqual(['codex', 'claude'])
+    for (const key of ['codexReview', 'claudeReview']) {
+      expect(pairSw(key).disabled, key).toBe(false)
+      expect(pairSw(key).getAttribute('aria-checked'), key).toBe('true')
+    }
+    expect(pairSw('codexReview').getAttribute('aria-label')).toBe('Codex review')
+    expect(pair('codexReview').title).toBe('Codex review')
+    expect(container.textContent).toBe('')
+  })
+
+  it('each writes its own key over the defaults, as its Settings switch does', async () => {
+    setup()
+    await renderSwitches()
+    act(() => { pairSw('codexReview').click() })
+    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, codexReview: false } })
+    act(() => { pairSw('claudeReview').click() })
+    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
+  })
+
+  it('a switch saved off is off and still live', async () => {
+    setup({ settings: { conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, codexReview: false } } })
+    await renderSwitches()
+    expect(pairSw('codexReview').getAttribute('aria-checked')).toBe('false')
+    expect(pairSw('codexReview').disabled).toBe(false)
+  })
+
+  it('the reviewing provider off, by its saved setting or the live snapshot: inert, the way back its title', async () => {
+    setup({ settings: { codexEnabled: false } })
+    await renderSwitches()
+    expect(pairSw('codexReview').disabled).toBe(true)
+    expect(pair('codexReview').title).toBe('Codex is off. Turn it on in Settings, Accounts.')
+    for (const m of mounted.splice(0)) { act(() => { m.root.unmount() }); m.container.remove() }
+    setup({ snap: snapshot({}, { codex: { enabled: false } }) })
+    await renderSwitches()
+    expect(pair('codexReview').title).toBe('Codex is off. Turn it on in Settings, Accounts.')
+    for (const m of mounted.splice(0)) { act(() => { m.root.unmount() }); m.container.remove() }
+    setup({ settings: { claudeEnabled: false } })
+    await renderSwitches()
+    expect(pairSw('claudeReview').disabled).toBe(true)
+    expect(pair('claudeReview').title).toBe('Claude Code is off. Turn it on in Settings, Accounts.')
+    act(() => { pairSw('claudeReview').click() })
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  // The reason is the switch's own title too, so a screen reader hears it as
+  // the switch's description beside its name, still with no text on the page.
+  it('a switch that cannot be on is described by its reason; a live one by nothing more', async () => {
+    setup({ settings: { claudeEnabled: false } })
+    await renderSwitches()
+    expect(computeAccessibleName(pairSw('claudeReview'))).toBe('Claude review')
+    expect(computeAccessibleDescription(pairSw('claudeReview'))).toBe('Claude Code is off. Turn it on in Settings, Accounts.')
+    expect(container.textContent).toBe('')
+    for (const m of mounted.splice(0)) { act(() => { m.root.unmount() }); m.container.remove() }
+    setup()
+    await renderSwitches()
+    expect(computeAccessibleName(pairSw('claudeReview'))).toBe('Claude review')
+    expect(computeAccessibleDescription(pairSw('claudeReview'))).toBe('')
+  })
+
+  it('no account that can review: inert, saying why in its title', async () => {
+    setup({ snap: snapshot({ accounts: [local, claudeMain] }, { codex: { review: { ready: false, accountId: local.id, source: 'provider-default' } } }) })
+    await renderSwitches()
+    expect(pairSw('codexReview').disabled).toBe(true)
+    expect(pair('codexReview').title).toBe('No Codex account can run reviews. Add a Codex account (a sign-in from ~/.codex cannot review).')
+  })
+
+  it('the reviewing provider never answered for: Not set up, the way to set it up its title; Claude review stays live', async () => {
+    setup({ snap: snapshot({}, { codex: { preference: 'undecided', review: { ready: false, accountId: personal.id, source: 'provider-default' } } }) })
+    await renderSwitches()
+    expect(pairSw('codexReview').disabled).toBe(true)
+    expect(pair('codexReview').title).toBe('Codex is not set up yet. Set it up in Settings, Accounts.')
+    expect(pairSw('claudeReview').disabled).toBe(false)
+  })
+
+  it('Claude review while Codex is off stays live, and the note is no sentence on the page', async () => {
+    setup({ settings: { codexEnabled: false } })
+    await renderSwitches()
+    expect(pairSw('claudeReview').disabled).toBe(false)
+    expect(pair('claudeReview').title).toBe('Claude review')
+    expect(container.textContent).toBe('')
+  })
+
+  it('a Claude Code preference main could not read is never Not set up: the switch follows its review', async () => {
+    setup({ snap: snapshot({}, { claude: { preference: 'undecided' } }) })
+    await renderSwitches()
+    expect(pairSw('claudeReview').disabled).toBe(false)
+  })
+
+  it('before the first account list, and with none to be had: inert, each its title', async () => {
+    setup({ snap: null, loaded: false })
+    await renderSwitches()
+    expect(pair('codexReview').title).toBe('Checking accounts...')
+    for (const m of mounted.splice(0)) { act(() => { m.root.unmount() }); m.container.remove() }
+    setup({ snap: null, loaded: true })
+    await renderSwitches()
+    expect(pair('codexReview').title).toBe('The account list is not available right now.')
+    expect(pairSw('codexReview').disabled).toBe(true)
   })
 })

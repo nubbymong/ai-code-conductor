@@ -9,8 +9,9 @@ import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
  * `mcp__conductor__fetch_host_screenshot` tool (sendFetchRequestFor), never
  * its path. The remote machine has no access to this computer's files, so the
  * MCP fetch (over the auto-injected reverse tunnel) is the only way the
- * picture lands in the session. It stays until the remote deletion (planned
- * 2.1.3-beta.30).
+ * picture lands in the session. It stays until the old SSH path is deleted
+ * (planned 2.1.3-beta.39). Since 2.1.3-beta.38 the fetch tool has no switch
+ * of its own: it is offered under the built-in tools master alone.
  *
  * The path route 2.1.3-beta.21 kept behind a test switch (the bracketed path
  * paste of both CLIs, their typed "sentence path" lines and the plain

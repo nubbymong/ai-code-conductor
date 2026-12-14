@@ -33,7 +33,7 @@ import InsightsPage from './components/InsightsPage'
 import CloudAgentsPage from './components/CloudAgentsPage'
 import TokenomicsPage from './components/TokenomicsPage'
 import MachinesPage from './components/MachinesPage'
-import ConductorMcpPage from './components/ConductorMcpPage'
+import AgentToolsPage from './components/AgentToolsPage'
 import MemoryPage from './components/MemoryPage'
 import SetupDialog from './components/SetupDialog'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
@@ -1105,7 +1105,7 @@ export default function App() {
     if (v === 'tokenomics') return <TokenomicsPage />
     // The page stays mounted while another tab shows; `active` tells it to read again on its return.
     if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} onClose={() => setView('sessions')} />
-    if (v === 'vision') return <ConductorMcpPage />
+    if (v === 'vision') return <AgentToolsPage active={view === 'vision'} onClose={() => setView('sessions')} />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}

@@ -89,7 +89,6 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     ['Vision', settings.conductorTools?.vision !== false],
     ['Codex review', settings.conductorTools?.codexReview !== false && codex === 'on'],
     ['Claude review', settings.conductorTools?.claudeReview !== false && claudeOn],
-    ['Host screenshots', settings.conductorTools?.hostTransfer !== false],
     ['Agent Canvas', settings.conductorTools?.canvas !== false],
   ]
   const toolsOn = toolGates.filter(([, on]) => on).map(([name]) => name)

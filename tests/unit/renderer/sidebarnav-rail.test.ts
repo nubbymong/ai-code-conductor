@@ -24,11 +24,13 @@ describe('SidebarNav rail', () => {
     }
   })
 
-  it('labels the Conductor-MCP server dot when serverRunning is defined', () => {
+  // 2.1.3-beta.38 (the Agent tools page, owner default Q3): the rail's
+  // server dot is gone; the Services pill and row say the server's state.
+  it('the Agent tools button carries no server dot, whatever a caller passes', () => {
     act(() => root.render(React.createElement(SidebarNav, { ...props, serverRunning: true } as any)))
-    const dot = container.querySelector('[data-testid="conductor-mcp-dot"]') as HTMLElement
-    expect(dot).toBeTruthy()
-    expect(dot.getAttribute('title') || dot.getAttribute('aria-label')).toMatch(/conductor|mcp|server/i)
+    expect(container.querySelector('[data-testid="conductor-mcp-dot"]')).toBeNull()
+    const button = container.querySelector('button[aria-label="Agent tools"]')!
+    expect(button.querySelector('[role="img"]')).toBeNull()
   })
 
   it('shows the tokenomics index dot when tokenomicsIndexComplete is true', () => {

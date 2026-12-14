@@ -17,7 +17,7 @@ import type {
 } from '../../../shared/service-health'
 import type { HelperState, MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
-import type { MachineKind } from '../../../shared/machine-kinds'
+import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
 import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../../shared/multi-spawn-rule'
@@ -258,8 +258,6 @@ export const HELPER_ACTION: Readonly<Record<HelperAction, { label: string; done:
   reconnect: { label: 'Reconnect', done: 'Reconnected', failed: 'Not reconnected' },
 }
 
-/** The platform's kind, where This computer's system was not read. */
-const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 const KIND_NAME: Readonly<Record<MachineKind, string>> = {
   windows: 'Windows', macos: 'macOS', ubuntu: 'Ubuntu', rocky: 'Rocky Linux', debian: 'Debian', fedora: 'Fedora', pi: 'Raspberry Pi', linux: 'Linux', unknown: '',
 }
@@ -378,7 +376,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   // This computer.
   const local = byId.get(HELPER_HEALTH_THIS_COMPUTER)
   const status = input.status
-  const kind: MachineKind = status?.system?.kind ?? PLATFORM_KIND[input.platform ?? ''] ?? 'unknown'
+  const kind: MachineKind = thisComputerKind(status?.system, input.platform)
   const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
   const live = liveHelperState(input.helperRow, status)
   let localState: ItemState

@@ -542,7 +542,9 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(k).toMatch(/Two copies run from source at once/)
     expect(k).toMatch(/starting vision in one copy can close the browser the other copy opened/)
     expect(k).toMatch(/The installed app is not affected/)
-    expect(k).toMatch(/press Start browser on the Conductor MCP page/)
+    // 2.1.3-beta.38: Start browser went with the Conductor MCP page.
+    expect(k).toMatch(/quit the other copy and restart this one/)
+    expect(k).not.toMatch(/Start browser/)
     expect(k).not.toMatch(/another build beside the installed one/)
   })
 
@@ -2246,7 +2248,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const models = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'codex-models.ts'), 'utf8')
     expect(models).toContain("label: 'Default: follows Codex'")
     const vision = paraStarting('After an in-app update on Windows (from 2.1.0, or from 2.1.1-beta.1 to beta.3),')
-    expect(vision).toContain('Start browser then says its debug port 9222 is in use.')
+    expect(vision).toContain("Vision's browser may not start, and the app's log says its debug port 9222 is in use.")
     expect(vision).toContain('Workaround: sign out of Windows and back in, or restart the computer; Vision then starts as usual.')
     expect(k.indexOf('After an in-app update on Windows (from 2.1.0')).toBeGreaterThan(k.indexOf('Vision works in one copy of the app at a time'))
   })
@@ -4806,5 +4808,44 @@ describe('the Services overlay menus are named as they are drawn (MENU38)', () =
     expect(all).not.toContain('Copy diagnostics')
     expect(all).not.toContain('Copy details')
     expect(all).toContain("The overlay's own menu has Copy report and Open logs.")
+  })
+})
+
+// 2.1.3-beta.38: the Conductor MCP page became Agent tools. The Feature
+// Guide's tools card names the page and what it shows; the Start and Stop
+// browser buttons went with the old page, so a known issue says what the app
+// does on its own and the workaround, and nothing points at a button that is
+// gone.
+describe('2.1.3-beta.38: the Agent tools page', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+
+  it('the tools card names the page, its rows and its switches, and Host screenshots has none', () => {
+    const t = body('tools')
+    expect(t).toContain('The Agent tools page (the spanner on the rail) has one row each for Vision, the Agent Canvas and Code review')
+    expect(t).toContain('The switch in its header turns all of them on or off.')
+    expect(t).toContain('Host screenshots has no switch of its own: it is on while the built-in tools are.')
+    expect(t).not.toContain('Toggle them in Settings')
+  })
+
+  it('a known issue says Vision\'s browser has no Start or Stop, and the workaround', () => {
+    const k = body('known-issues')
+    expect(k).toContain("Vision's browser has no Start or Stop button in 2.1.3-beta.38")
+    expect(k).toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on|press Start browser/)
+  })
+
+  // Only the page was renamed: where the guide says Conductor MCP it means
+  // the server, in every section, its title included.
+  it('Conductor MCP is only ever the server, never a page, in any section', () => {
+    const asPage = APP_KNOWLEDGE_SECTIONS.flatMap((s) =>
+      [...`${s.title}\n${s.body}`.matchAll(/conductor mcp(?! server)/gi)].map((m) => `${s.id}: ${`${s.title}\n${s.body}`.slice(m.index!, m.index! + 60)}`),
+    )
+    expect(asPage, 'Conductor MCP used as a page name').toEqual([])
+  })
+
+  it('the rail pages list names Agent tools and what it shows', () => {
+    const p = body('pages')
+    expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch.')
+    expect(p).not.toContain('browser connection')
   })
 })

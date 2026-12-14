@@ -149,6 +149,12 @@
  *      for the capture in the same task that closed the menu. The fix
  *      (ScreenshotButton.tsx afterTwoFrames) asks only after the page has
  *      drawn the close.
+ *   D13 AGENT TOOLS IN USE (2.1.3-beta.38, the Agent tools page): the
+ *      stand-in tab's own credential (the tool server's URL and token in the
+ *      file its --mcp-config names) calls one canvas tool, canvas_inbox; the
+ *      Agent tools page then shows the Agent Canvas row with one chip, This
+ *      computer, 1, and no chip on the Vision and Code review rows. Run last
+ *      in this part, so no press before it shares the page.
  * READINGS (recorded): R1, what main has loaded once the app has started and
  *   its tab runs (before any press): the native add-ons (.node files, from
  *   main's module cache and from the process report) and the files of the
@@ -1673,6 +1679,50 @@ test.describe('Snap on Windows', () => {
     expect(reads.filter((r) => !r.app).map((r) => r.label), 'every box shows the app, not another window').toEqual([])
     expect(reads.filter((r) => r.copy && !r.seen).map((r) => r.label), 'the control: the copy of the menu is seen').toEqual([])
     expect(reads.filter((r) => !r.copy && r.seen).map((r) => r.label), 'the menu is in no picture of the slowed page').toEqual([])
+  })
+
+  test('D13 AGENT TOOLS IN USE: the tab calls one canvas tool with its own credential, and the Agent tools page shows This computer, 1, on Agent Canvas alone', async () => {
+    test.setTimeout(TAB_MS + 30_000)
+    const page = ctx!.page
+    // The stand-in's start on a terminal, and the file its --mcp-config names.
+    const start = [...launches()].reverse().find((l) => l.stdinTty === true && Array.isArray(l.argv))
+    const argv = (start?.argv ?? []) as string[]
+    const at = argv.indexOf('--mcp-config')
+    expect(at, `the tab's start names an --mcp-config: ${JSON.stringify(argv.filter((a) => !/token=/i.test(a)))}`).toBeGreaterThanOrEqual(0)
+    const config = JSON.parse(fs.readFileSync(argv[at + 1], 'utf8')) as { mcpServers?: { conductor?: { type?: string; url?: string } } }
+    const url = config.mcpServers?.conductor?.url
+    expect(typeof url === 'string' && /\/sse\?cccSessionId=[^&]+&token=/.test(url), 'the conductor entry is the tool server\'s SSE URL with the tab\'s credential').toBe(true)
+    const tabId = decodeURIComponent(new URL(url as string).searchParams.get('cccSessionId') ?? '')
+    // The MCP SDK's own client, loaded here so its load can fail this test alone.
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const { SSEClientTransport } = await import('@modelcontextprotocol/sdk/client/sse.js')
+    const client = new Client({ name: 'snap-e2e-agent-tools', version: '0.0.0' })
+    let called = false
+    try {
+      // The server listens on 127.0.0.1 alone (startMcpServer); the file names localhost.
+      const target = new URL(url as string)
+      if (target.hostname === 'localhost') target.hostname = '127.0.0.1'
+      await client.connect(new SSEClientTransport(target))
+      await client.callTool({ name: 'canvas_inbox', arguments: {} })
+      called = true
+    } finally {
+      await client.close().catch(() => undefined)
+      readings.agentTools = { tabIdLength: tabId.length, called }
+    }
+    // The page, opened from the rail: it reads the sessions using each tool when it opens.
+    await page.locator('aside [data-tour="nav-vision"]').click()
+    await expect(page.locator('[data-testid="page-tab"][data-page="vision"][aria-current="page"]')).toBeVisible({ timeout: TAB_MS })
+    const chips = (row: string) => page.locator(`[data-testid="agent-tool-${row}"] [data-testid="agent-tool-machine"]`)
+    await expect(chips('canvas')).toHaveCount(1, { timeout: 15_000 })
+    await expect(chips('canvas').first()).toHaveText('This computer1')
+    await expect(chips('canvas').first()).toHaveAttribute('title', 'This computer, 1 session')
+    await expect(chips('vision')).toHaveCount(0)
+    await expect(chips('review')).toHaveCount(0)
+    readings.agentToolsChips = {
+      canvas: await chips('canvas').allTextContents(),
+      vision: await chips('vision').count(),
+      review: await chips('review').count(),
+    }
   })
 })
 

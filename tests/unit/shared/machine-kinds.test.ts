@@ -10,7 +10,7 @@
  * PURE: the shared functions, no store, no bridge.
  */
 import { describe, it, expect } from 'vitest'
-import { MACHINE_KINDS, archName, boardName, machineKind, systemName, type HostRelease } from '../../../src/shared/machine-kinds'
+import { MACHINE_KINDS, archName, boardName, machineKind, systemName, thisComputerKind, type HostRelease } from '../../../src/shared/machine-kinds'
 
 const release = (over: Partial<HostRelease> = {}): HostRelease => ({ id: '', version: '', name: '', pretty: '', rpi: false, board: '', ...over })
 
@@ -135,5 +135,24 @@ describe('the architecture chip', () => {
   it('32-bit ARM for armv7l and armv8l', () => {
     for (const a of ['armv7l', 'armv8l']) expect(archName(a), a).toBe('32-bit ARM')
     expect(archName('armv6l')).toBe('armv6l')
+  })
+})
+
+// 2.1.3-beta.38: one rule for This computer's mark on every page that draws
+// it (Machines, Services, Memory, the Agent tools page's chips): the system
+// main read for it first, then its platform's kind, then not known.
+describe('This computer\'s mark', () => {
+  it('the system main read wins over the platform', () => {
+    expect(thisComputerKind({ kind: 'ubuntu' }, 'linux')).toBe('ubuntu')
+    expect(thisComputerKind({ kind: 'macos' }, 'darwin')).toBe('macos')
+  })
+
+  it('with no system read, the platform\'s kind; an unknown platform is not known', () => {
+    expect(thisComputerKind(undefined, 'win32')).toBe('windows')
+    expect(thisComputerKind(null, 'darwin')).toBe('macos')
+    expect(thisComputerKind(undefined, 'linux')).toBe('linux')
+    expect(thisComputerKind(undefined, 'freebsd')).toBe('unknown')
+    expect(thisComputerKind(undefined, undefined)).toBe('unknown')
+    expect(thisComputerKind(undefined, 'constructor')).toBe('unknown')
   })
 })

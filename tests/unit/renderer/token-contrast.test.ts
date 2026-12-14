@@ -15,7 +15,6 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { SUB_TOOL_PILL_TOKEN, SUB_TOOL_PILL_WASH } from '../../../src/renderer/components/conductor-mcp/sub-tool-tones'
 import { ATTENTION_PULSE_PEAK, ATTENTION_PULSE_REST } from '../../../src/renderer/utils/injectAttentionStyles'
 import { IDENTITY_PALETTE } from '../../../src/shared/identity-colors'
 
@@ -566,25 +565,6 @@ function backgroundColours(decl: string | undefined, surface: string, mode: 0 | 
 function pageAndGlow(m: 0 | 1): string[] {
   return backgroundColours(background(ruleOf(OB_CSS_TEXT, '.ob-root .glow')), token('surface-base', m), m)
 }
-
-describe('contrast: the Conductor MCP status pills', () => {
-  // 12px text in a token over a wash of itself, on the card's --surface-raised.
-  // The capture measured "Unavailable" (--color-yellow) at 4.07:1 in light and
-  // "Off" (--color-overlay1) at 4.09:1 in dark.
-
-  it('every pill tone clears 4.5:1 over its own wash on --surface-raised, both themes', () => {
-    expect(Object.keys(SUB_TOOL_PILL_TOKEN).sort()).toEqual(['green', 'overlay1', 'red', 'yellow'])
-    for (const [name, mode] of BOTH) {
-      const card = token('surface-raised', mode)
-      for (const [tone, t] of Object.entries(SUB_TOOL_PILL_TOKEN)) {
-        const fg = token(t, mode)
-        const bg = wash(fg, SUB_TOOL_PILL_WASH / 100, card)
-        const r = contrast(fg, bg)
-        expect(r, `${name}: ${tone} = --${t} (${fg}) over its ${SUB_TOOL_PILL_WASH}% wash on --surface-raised = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-      }
-    }
-  })
-})
 
 describe('contrast: the strong keyboard focus ring (switches, Settings selects)', () => {
   // A 2px ring at full strength, set off by a 2px gap: the ring meets the

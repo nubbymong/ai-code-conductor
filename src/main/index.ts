@@ -22,6 +22,7 @@ import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
+import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
 import { initIndexingGaps, flushIndexingGaps } from './logging/indexing-gaps'
@@ -347,6 +348,8 @@ function registerMainWindowIpc(): void {
   // reads a session as remote by the same reading the paste uses.
   setToolSessionWhere(sessionWhere)
   registerAppHomeHandlers(() => mainWindow)
+  // 2.1.3-beta.38: the Agent tools page's one reading (the sessions using each tool).
+  registerAgentToolsHandlers(() => mainWindow)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
