@@ -53,9 +53,8 @@ export function modelMenu(sections: readonly ModelMenuSection[], pick: (section:
         tick: !!r.active,
         why: r.disabled ? NOT_ON_THIS_MODEL : null,
         run: () => pick(si, r.value),
+        // Shown at its end: the number beside a row is the digit that picks it.
         ...(digits[si][ri] !== undefined ? { digit: digits[si][ri] } : {}),
-        // As the pill's menu has numbered its rows: each section from 1.
-        ...(r.disabled ? {} : { keys: String(ri + 1) }),
         ...(r.hint
           ? {
               content: (

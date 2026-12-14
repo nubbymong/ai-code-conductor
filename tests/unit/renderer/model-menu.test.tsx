@@ -98,6 +98,28 @@ describe('the Model menu (15)', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  // The popup numbered each section from 1, while a digit picked in the
+  // first section with that many rows: Opus 4.8 showed 1, and 1 picked the
+  // Latest Opus. The number beside a row is now the digit that picks it.
+  it('the number shown beside a row is the digit that picks it, and a row no digit picks shows none', () => {
+    const every: ModelMenuSection[] = [SECTIONS[0], SECTIONS[1], SECTIONS[2], { title: 'Effort', items: SECTIONS[3].items.map((r) => ({ ...r, disabled: false })) }]
+    for (const sections of [SECTIONS, every]) {
+      const where = sections.flatMap((s, si) => s.items.map((r) => [si, r.value] as const))
+      open(sections)
+      const shown = rows().map((b, i) => ({ at: where[i], n: b.querySelector('.svc-mi-keys')?.textContent ?? null }))
+      act(() => root!.unmount()); root = null
+      // Each digit 1 to 9, pressed on a fresh menu: what it picks shows it.
+      for (let d = 1; d <= 9; d++) {
+        const { pick } = open(sections)
+        key(String(d))
+        act(() => root!.unmount()); root = null
+        const picked = pick.mock.calls[0] as [number, string] | undefined
+        const beside = shown.filter((s) => s.n === String(d)).map((s) => s.at)
+        expect(beside, `the rows that show ${d}`).toEqual(picked ? [picked] : [])
+      }
+    }
+  })
+
   it('its digits are today\'s rule: per digit, the first section with that many rows it can pick', () => {
     expect(modelMenuDigits(SECTIONS)).toEqual([[1, 2], [undefined, undefined], [undefined], [undefined, undefined, undefined, undefined]])
     const all: ModelMenuSection[] = [SECTIONS[0], SECTIONS[1], SECTIONS[2], { title: 'Effort', items: SECTIONS[3].items.map((r) => ({ ...r, disabled: false })) }]

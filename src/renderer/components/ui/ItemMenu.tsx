@@ -71,7 +71,8 @@ export interface MenuItem {
   /** Its shortcut, shown at its end (Ctrl+T). */
   keys?: string
   /** A plain digit, 1 to 9, that presses it while the menu has the focus
-   *  (the Model menu's); not in a field of a block. */
+   *  (the Model menu's); not in a field of a block. Shown at its end, where
+   *  it has no `keys`: the number beside a row is the digit that presses it. */
   digit?: number
   /** The row's own drawing in place of the label's text (a tab row, a
    *  config row, a canvas row). The label still names it to the pins. */
@@ -417,6 +418,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
       const whyId = `${uid}-${where}-why-${last}`
       const open = !!e.sub && subOf === e.id
       const inert = !off && !e.run && !e.runFrom && !e.sub
+      const keys = e.keys ?? (e.digit !== undefined ? String(e.digit) : undefined)
       return (
         <React.Fragment key={e.id}>
           <button
@@ -444,7 +446,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
             {gutter && <MenuTick on={!!ticked} colour={e.tickColour} className="svc-mi-tick" />}
             {e.content ?? <span className="svc-mi-l">{e.label}</span>}
             {e.end != null && <span className="svc-mi-end">{e.end}</span>}
-            {e.keys && <span className="svc-mi-keys">{e.keys}</span>}
+            {keys && <span className="svc-mi-keys">{keys}</span>}
             {e.sub && <svg className="svc-mi-more" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3.5 1.5L7 5 3.5 8.5" /></svg>}
           </button>
           {off && last === i && <div id={whyId} className="svc-mi-why" data-testid={e.testId ? `${e.testId}-why` : undefined}>{e.why}</div>}

@@ -981,9 +981,11 @@ const PINS: Pin[] = [
     n: 15, menu: 'Model pill',
     states: [
       { state: 'Opus 4.8 running: every level', open: async () => { await draw(<ItemMenu label="Model" items={modelMenu(pillSections('claude-opus-4-8', null), () => {})} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
-        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1 \u00b7 on', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 1 \u00b7 on', 'Opus 4.5 \u00b7 2', '---', '[Haiku]', 'Haiku 4.5 \u00b7 1', '---', '[Effort]', 'Low \u00b7 1', 'Medium \u00b7 2', 'High \u00b7 3', 'Max \u00b7 4'] },
+        // The number beside a row is the digit that picks it: 1 and 2 the
+        // Latest group's, 3 and 4 the first group with that many rows.
+        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1 \u00b7 on', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 on', 'Opus 4.5', '---', '[Haiku]', 'Haiku 4.5', '---', '[Effort]', 'Low', 'Medium', 'High \u00b7 3', 'Max \u00b7 4'] },
       { state: 'Opus 4.5 running, high chosen: two levels', open: async () => { await draw(<ItemMenu label="Model" items={modelMenu(pillSections('claude-opus-4-5', 'high'), () => {})} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
-        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 1', 'Opus 4.5 \u00b7 2 \u00b7 on', '---', '[Haiku]', 'Haiku 4.5 \u00b7 1', '---', '[Effort]', 'Low \u00b7 off', '(Not on this model)', 'Medium \u00b7 2', 'High \u00b7 3 \u00b7 on', 'Max \u00b7 off', '(Not on this model)'] },
+        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8', 'Opus 4.5 \u00b7 on', '---', '[Haiku]', 'Haiku 4.5', '---', '[Effort]', 'Low \u00b7 off', '(Not on this model)', 'Medium', 'High \u00b7 on', 'Max \u00b7 off', '(Not on this model)'] },
     ],
   },
 ]
