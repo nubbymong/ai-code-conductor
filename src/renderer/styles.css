@@ -2772,10 +2772,10 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-why { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-muted); white-space: nowrap; }
 .cb-err { font-size: 10.5px; line-height: 14px; color: var(--status-danger); }
 .cb-why-line { margin: 0; font-size: 11px; line-height: 16px; color: var(--status-warning); }
-.cb-sw2 { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; width: 132px; height: 22px; padding: 2px; border: 1px solid var(--ctl-line); border-radius: 7px; background: var(--surface-sunken); }
+.cb-sw2 { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; height: 22px; padding: 2px; border: 1px solid var(--ctl-line); border-radius: 7px; background: var(--surface-sunken); }
 .cb-sw2::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 4px; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); transition: transform var(--m-light) var(--m-ease); }
 .cb-sw2[data-v="session"]::before { transform: translateX(100%); }
-.cb-sw2 > button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-muted); transition: color var(--m) var(--m-ease); }
+.cb-sw2 > button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 0 9px; border-radius: 4px; font-size: 11px; line-height: 14px; font-weight: 600; white-space: nowrap; color: var(--text-muted); transition: color var(--m) var(--m-ease); }
 .cb-sw2 > button:hover:not(:disabled), .cb-sw2 > button[aria-checked="true"] { color: var(--text-primary); }
 .cb-sw2 > button:disabled { opacity: .45; cursor: not-allowed; }
 .cb-pick { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 6px 0 8px; border-radius: 6px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }

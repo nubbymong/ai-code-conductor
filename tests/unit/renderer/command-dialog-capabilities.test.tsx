@@ -272,16 +272,16 @@ describe('e. a page button opens the browser pane', () => {
   })
 })
 
-describe('f. Shows in -- the band, in the bar\'s own words', () => {
+describe('f. Shows in -- the band, in the words of shows-in-words (All configs, This config only)', () => {
   it('with a config both are enabled', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('prompt')
     expect(byTest<HTMLButtonElement>('command-scope-global')!.disabled).toBe(false)
     expect(byTest<HTMLButtonElement>('command-scope-config')!.disabled).toBe(false)
-    expect(byTest('command-field-scope')!.textContent).toBe('Shows inGlobalSession')
+    expect(byTest('command-field-scope')!.textContent).toBe('Shows inAll configsThis config only')
   })
 
-  it('without a config Session is off, names why on a rest of the pointer, and the button saves as Global', () => {
+  it('without a config This config only is off, names why on a rest of the pointer, and the button saves as All configs', () => {
     const { onConfirm } = render({ capabilities: localNoConfig })
     pick('prompt')
     expect(byTest<HTMLButtonElement>('command-scope-config')!.disabled).toBe(true)
@@ -293,7 +293,7 @@ describe('f. Shows in -- the band, in the bar\'s own words', () => {
     expect(onConfirm.mock.calls[0][0].configId).toBeUndefined()
   })
 
-  it('presetScope global starts on Global even with a config; presetScope config starts on Session', () => {
+  it('presetScope global starts on All configs even with a config; presetScope config starts on This config only', () => {
     render({ capabilities: local, configId: 'cfg', presetScope: 'global' })
     pick('prompt')
     expect(byTest('command-scope-global')!.getAttribute('aria-checked')).toBe('true')
@@ -542,13 +542,13 @@ describe('l. the upgrade review line (D13)', () => {
     expect(JSON.stringify(record)).not.toContain(TOKEN)
   })
 
-  it('a Global prompt inert on shell configs offers Session only, which flips the scope', () => {
+  it('an All configs prompt inert on shell configs offers This config only, which flips the scope', () => {
     render({
       capabilities: local, configId: 'cfg',
       initial: { id: 'p1', label: 'Fix', prompt: 'fix lint', scope: 'global', target: 'claude', kind: 'prompt', needsReview: ['prompt-inert-on-shell-configs'] },
     })
     const reason = byTest('command-review-reason-prompt-inert-on-shell-configs')!
-    expect(reason.textContent).toBe('Greyed on terminalsSession only')
+    expect(reason.textContent).toBe('Greyed on terminalsThis config only')
     expect(reason.getAttribute('title')).toBe(describeReviewReason('prompt-inert-on-shell-configs'))
     expect(byTest('command-scope-global')!.getAttribute('aria-checked')).toBe('true')
     click('command-review-fix-session')

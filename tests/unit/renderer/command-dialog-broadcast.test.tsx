@@ -5,7 +5,7 @@
  * should onlly be for simple prompts": it is offered on a Global prompt with
  * no arguments. Command buttons v1 (ADR-040, PR 2): it is More's Send to all
  * row, on a prompt only; a prompt that cannot take it says why in a word or
- * two ("Global only", the full reason on a rest of the pointer), and a shell
+ * two ("All configs only", the full reason on a rest of the pointer), and a shell
  * line or a page has no such row.
  * A save always writes the field (the store merges, so turning it off must
  * clear it), and a button that takes it forgets its remembered Ctrl+click
@@ -89,10 +89,10 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     expect(data.broadcast).toBeUndefined()
   })
 
-  it('a Session button cannot, and says why; making it Global offers it', () => {
+  it('a This config only button cannot, and says why; making it All configs offers it', () => {
     newPrompt({ configId: 'cfg' })
     expect(toggle().disabled).toBe(true)
-    expect(hint()).toBe('Global only')
+    expect(hint()).toBe('All configs only')
     expect(hintTitle()).toBe('Only a Global button can go to every open session.')
     act(() => { byTest('command-scope-global')!.click() })
     expect(toggle().disabled).toBe(false)

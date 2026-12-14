@@ -13,9 +13,10 @@
  *             machine by its name, then This computer. Command on a tab on
  *             this computer: This computer (none drawn), the session's
  *             machine folded unless All configs
- *   More      closed at open: Icon, Colour, Section, Shows in, Arguments,
- *             Secret (command; this computer only), Send to all (prompt;
- *             Global only), Page watch
+ *   More      closed at open: Icon, Colour, Section, Shows in (All configs /
+ *             This config only, 2.1.3-beta.38), Arguments, Secret (command;
+ *             this computer only), Send to all (prompt; All configs only),
+ *             Page watch
  *   footer    Cancel, Create / Save; Escape closes
  *
  * And the no-fluff rule: no sentence anywhere in it. A text node is a name or
@@ -269,11 +270,11 @@ describe('Secret and Send to all', () => {
     expect(byTest('command-secret-unavailable')).toBeNull()
   })
 
-  it('Send to all on a Session prompt: "Global only"', () => {
+  it('Send to all on a This config only prompt: "All configs only"', () => {
     render({ capabilities: near })
     click('command-kind-prompt')
     expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(true)
-    expect(byTest('command-broadcast-hint')!.textContent).toBe('Global only')
+    expect(byTest('command-broadcast-hint')!.textContent).toBe('All configs only')
     click('command-scope-global')
     expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(false)
     expect(byTest('command-broadcast-hint')).toBeNull()
@@ -289,7 +290,7 @@ describe('the footer and Escape', () => {
     expect(onCancel).toHaveBeenCalledTimes(2)
   })
 
-  it('Add on a tab with a config opens on Session', () => {
+  it('Add on a tab with a config opens on This config only', () => {
     render({ capabilities: near })
     expect(byTest('command-scope-config')!.getAttribute('aria-checked')).toBe('true')
   })
@@ -362,7 +363,48 @@ describe('review fix round: keyboard, a This terminal button, the approved ids, 
   it('Send to all\'s refusal is keyed on the reason, every reason has its words', async () => {
     const { BROADCAST_WHY } = await import('../../../src/renderer/components/CommandDialog')
     const { BROADCAST_BLOCKED } = await import('../../../src/renderer/lib/commandBroadcast')
-    expect(Object.values(BROADCAST_BLOCKED).map((r) => BROADCAST_WHY[r])).toEqual(['Prompt only', 'Global only', 'No arguments'])
+    expect(Object.values(BROADCAST_BLOCKED).map((r) => BROADCAST_WHY[r])).toEqual(['Prompt only', 'All configs only', 'No arguments'])
+  })
+})
+
+describe('Shows in says All configs and This config only, from one module (2.1.3-beta.38)', () => {
+  it('the words module holds the words once; the stored values, band keys and test ids do not change', async () => {
+    const { SHOWS_IN_WORDS, showsInWord } = await import('../../../src/renderer/lib/shows-in-words')
+    expect(SHOWS_IN_WORDS).toEqual({ global: 'All configs', config: 'This config only', globalOnly: 'All configs only' })
+    expect(Object.isFrozen(SHOWS_IN_WORDS)).toBe(true)
+    expect(showsInWord('global')).toBe('All configs')
+    expect(showsInWord('config')).toBe('This config only')
+  })
+
+  it('the two halves of Shows in, by their test ids and the approved ux ids', () => {
+    const { onConfirm } = render({ capabilities: near })
+    click('command-more')
+    const all = byTest('command-scope-global')!
+    const one = byTest('command-scope-config')!
+    expect(all.textContent).toBe('All configs')
+    expect(one.textContent).toBe('This config only')
+    expect(all.getAttribute('data-ux-id')).toBe('cb-more-shows-in-global')
+    expect(one.getAttribute('data-ux-id')).toBe('cb-more-shows-in-session')
+    expect(one.getAttribute('aria-checked')).toBe('true')
+    click('command-scope-global')
+    expect(all.getAttribute('aria-checked')).toBe('true')
+    fill('Up', 'uptime'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ scope: 'global' })
+    expect(onConfirm.mock.calls[0][0].configId).toBeUndefined()
+  })
+
+  it('the dialog\'s source names neither Global nor Session as a word the user reads', () => {
+    const text = readFileSync(resolve(__dirname, '../../..', 'src/renderer/components/CommandDialog.tsx'), 'utf8')
+    expect(text).not.toMatch(/>\s*(Global|Session)\s*</)
+    expect(text).not.toMatch(/'(Global|Session) only'/)
+  })
+
+  it('the switch grows to fit its words: no fixed width, and a half never wraps', () => {
+    const css = readFileSync(resolve(__dirname, '../../..', 'src/renderer/styles.css'), 'utf8')
+    const rule = (sel: string) => css.match(new RegExp(`^${sel.replace(/[.>*]/g, (c) => `\\${c}`)} \\{([^}]*)\\}`, 'm'))?.[1] ?? ''
+    expect(rule('.cb-sw2')).not.toMatch(/(^|;)\s*width:/)
+    expect(rule('.cb-sw2')).toMatch(/grid-template-columns: 1fr 1fr/)
+    expect(rule('.cb-sw2 > button')).toMatch(/white-space: nowrap/)
   })
 })
 

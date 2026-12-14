@@ -15,6 +15,7 @@ import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
 import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import type { CardConn } from './sidebar/Badges'
 
 /**
@@ -52,7 +53,7 @@ interface Props {
   /** A NEW command opened from a band / section: start in that scope and section. */
   presetScope?: 'global' | 'config'
   presetSectionId?: string
-  /** The config's name, for the Session half's hover. */
+  /** The config's name, for the This config only half's hover. */
   configName?: string
   /** How the session reaches its machine (the sidebar's connection mark,
    *  sidebar/cardState cardConnOf), drawn on the machine's row. */
@@ -188,7 +189,7 @@ const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http
  *  sentence is the hover). Keyed on the reason, never on its wording. */
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
   [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
-  [BROADCAST_BLOCKED.notGlobal]: 'Global only',
+  [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
   [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
 })
 
@@ -583,7 +584,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       <button type="button" onClick={makeArgSecret} className="cb-pick" title={defaultArgs[secretMove.index]} data-testid="command-review-fix-secret">Make secret</button>
                     )}
                     {r === 'prompt-inert-on-shell-configs' && configId && scope === 'global' && (
-                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">Session only</button>
+                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">{SHOWS_IN_WORDS.config}</button>
                     )}
                   </span>
                 ))}
@@ -769,8 +770,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
 
                   <MoreRow name="Shows in" uxId="cb-more-shows-in" testId="command-field-scope">
                     <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={scope === 'global' ? 'global' : 'session'} data-testid="command-scope">
-                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">Global</button>
-                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">Session</button>
+                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">{SHOWS_IN_WORDS.global}</button>
+                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">{SHOWS_IN_WORDS.config}</button>
                     </span>
                   </MoreRow>
 
