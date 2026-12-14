@@ -83,12 +83,7 @@ const FOLDER = '/data/codex-hooks/ccc-codex-hook-AbC123'
 
 function makePorts() {
   const ports = {
-    ptySessions: new Map(),
     takenCodexLeases: new WeakSet<object>(),
-    indexedRuns: new Map(),
-    notIndexedSessions: new Map(),
-    claudeTranscripts: new Map<string, string>(),
-    claudeFolders: new Map(),
     noteGatewayToken: () => {},
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
     markCodexConversationUncertain: () => {},

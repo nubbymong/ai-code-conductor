@@ -36,7 +36,6 @@ const core = {
   partOf: dir.partOf, spawnPartOf: dir.spawnPartOf, partsOf: dir.partsOf, tabPartsOf: dir.tabPartsOf, isCurrentProcess: dir.isCurrentProcess,
   tabFact: dir.tabFact, setTabFact: dir.setTabFact, dropTabFact: dir.dropTabFact, tabFacts: dir.tabFacts,
   currentAgent: (sid: string) => dir.currentRun(sid)?.agent ?? null,
-  ptySessions: new Map(), notIndexedSessions: new Map(), claudeTranscripts: new Map(),
   noteGatewayToken: (sid: string, through: boolean) => { calls.push(`noteGatewayToken ${sid} ${through}`) },
   dropGatewayToken: (sid: string) => { calls.push(`dropGatewayToken ${sid}`) },
   dropConversationDoubt: (uuid: string) => { calls.push(`dropConversationDoubt ${uuid}`) },

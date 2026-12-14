@@ -143,12 +143,7 @@ const lease = () => ({ accountId: ACCOUNT, release: () => {} })
 
 function makePorts() {
   return {
-    ptySessions: new Map(),
     takenCodexLeases: new WeakSet<object>(),
-    indexedRuns: new Map(),
-    notIndexedSessions: new Map(),
-    claudeTranscripts: new Map<string, string>(),
-    claudeFolders: new Map(),
     noteGatewayToken: () => {},
     dropGatewayToken: () => {},
     markCodexConversationUncertain: () => {},

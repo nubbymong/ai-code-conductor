@@ -126,12 +126,7 @@ const ID = '019dd000-0001-7000-8000-00000000000a'
 
 function makePorts() {
   return {
-    ptySessions: new Map<string, { ptyProcess: unknown }>(),
     takenCodexLeases: new WeakSet<object>(),
-    indexedRuns: new Map<string, { configId?: string; provider: string }>(),
-    notIndexedSessions: new Map<string, { since: number; provider: string }>(),
-    claudeTranscripts: new Map<string, unknown>(),
-    claudeFolders: new Map<string, unknown>(),
     noteGatewayToken: (sid: string, codex: boolean) => h.rec('noteGatewayToken')(sid, codex),
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
     markCodexConversationUncertain: (uuid: string) => { h.rec('markCodexConversationUncertain')(uuid); h.probe?.('markCodexConversationUncertain', SID) },
