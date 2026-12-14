@@ -144,8 +144,8 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
     }]),
     ...(sendToAll ? [{ id: 'send-all', label: 'Send to all sessions…', run: a.onSendToAll, why: sendToAll.why, hover: sendToAll.blockedBy ?? undefined, testId: 'menu-send-all' }] : []),
     menuRule('r1'),
-    { id: 'edit', label: 'Edit…', run: a.onEdit, testId: 'menu-edit' },
-    { id: 'duplicate', label: 'Duplicate', run: a.onDuplicate, testId: 'menu-duplicate' },
+    { id: 'edit', label: asks(MENU_WORDS.edit), run: a.onEdit, testId: 'menu-edit' },
+    { id: 'duplicate', label: MENU_WORDS.duplicate, run: a.onDuplicate, testId: 'menu-duplicate' },
     {
       id: 'icon', label: 'Icon and colour', testId: 'menu-icon-colour',
       sub: [menuBlock('picker', () => <IconColourPicker icon={cmd.icon} color={cmd.color || DEFAULT_COMMAND_COLOR} label={cmd.label} onIcon={a.onIcon} onColor={a.onColor} compact />)],
@@ -161,7 +161,7 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
       ],
     },
     {
-      id: 'section', label: 'Move to section', testId: 'menu-move-section',
+      id: 'section', label: MENU_WORDS.moveToSection, testId: 'menu-move-section',
       sub: [
         { id: 'none', label: 'No section', tick: !cmd.sectionId, run: cmd.sectionId ? () => a.onMoveToSection(undefined) : undefined, testId: 'menu-section-none' },
         // A section's name is the user's: drawn as it is (R1 is for words).
@@ -172,7 +172,7 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
       ],
     },
     {
-      id: 'move', label: 'Move', testId: 'menu-move',
+      id: 'move', label: MENU_WORDS.move, testId: 'menu-move',
       sub: [
         { id: 'left', label: 'Left', keys: 'Alt+←', run: () => a.onMove('left'), testId: 'menu-move-left' },
         { id: 'right', label: 'Right', keys: 'Alt+→', run: () => a.onMove('right'), testId: 'menu-move-right' },
@@ -235,7 +235,7 @@ function coreToolItems(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[]
       // marks it; picking writes it for every way in (this tool and the
       // session menu).
       return [
-        { id: 'artifacts-open', label: 'Open artifacts', run: a.onOpenArtifacts, testId: 'menu-artifacts-open' },
+        { id: 'artifacts-open', label: MENU_WORDS.openArtifacts, run: a.onOpenArtifacts, testId: 'menu-artifacts-open' },
         menuLabel('open-in', 'Open in'),
         { id: 'artifacts-window', label: 'Separate window', tick: v.artifactsTarget === 'window', run: () => a.onArtifactsTarget('window'), testId: 'menu-artifacts-target-window' },
         { id: 'artifacts-pane', label: 'Browser pane', tick: v.artifactsTarget === 'pane', run: () => a.onArtifactsTarget('pane'), testId: 'menu-artifacts-target-pane' },
@@ -345,7 +345,7 @@ export function sectionMenu(v: SectionMenuView, a: SectionMenuActions): MenuEntr
     menuRule('r1'),
     { id: 'collapse', label: v.collapsed ? 'Expand' : 'Collapse', run: a.onCollapse, testId: 'menu-section-collapse' },
     {
-      id: 'move', label: 'Move', testId: 'menu-section-move',
+      id: 'move', label: MENU_WORDS.move, testId: 'menu-section-move',
       sub: [
         { id: 'to-global', label: asks(`To ${SHOWS_IN_WORDS.global}`), run: () => a.onMoveBand('global'), why: isGlobal ? 'Already here' : null, testId: 'menu-section-to-global' },
         { id: 'to-config', label: asks(`To ${SHOWS_IN_WORDS.config}`), run: () => a.onMoveBand('config'), why: !isGlobal ? 'Already here' : v.hasConfig ? null : 'No saved config', testId: 'menu-section-to-session' },
