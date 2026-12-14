@@ -152,7 +152,7 @@ The recheck gave 1 MINOR and 1 NIT, both settled on the aggregate:
   29 green); the bar's two cards are MENU38's.
 - NIT, `tip.command-target` (`tips-library.ts:284`): the line under the field
   is drawn only when what the button types differs from the field
-  (`CommandDialog.tsx:604`, `lineShown`), so a plain Prompt or a plain This
+  (`CommandDialog.tsx:665`, `lineShown`), so a plain Prompt or a plain This
   config only Command has none. The clause now reads "the row is not drawn;
   when arguments or a secret change what it types, the line under the field
   shows it, ending in where the button runs", pinned by
@@ -276,7 +276,7 @@ All configs button does not send its secret to a machine.
 This PR changes no right-click menu string and no expectation of
 `commandbar-menus.test.tsx`. For a Selected configs button:
 
-- `chipTitle` (`command-bar/layout.ts:230`) says Session, as for a This
+- `chipTitle` (`command-bar/layout.ts:232`) says Session, as for a This
   config only button. Done at the one menu PR 3 merge: it says
   `showsInWord`'s word, Selected configs for a list button.
 - The bar's delete card: the config branch says "It disappears from its N

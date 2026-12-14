@@ -93,7 +93,9 @@ reached were at 497 and 499 (cited 487). McpSessionRecord was where cited.
 At the beta.38 merge (the aggregate had added the Selected configs tip and
 dropped the held-tab paste known issue): App.tsx still renders the page at
 1108; the tips are at 427-431 and 723-725 of tips-library.ts; the known
-issues at 495 and 497 of app-knowledge.ts.
+issues at 495 and 497 of app-knowledge.ts. At the named secrets merge
+(its tip went in above them) the tips are at 443-447 and 739-741; the
+known issues are where cited.
 
 ### Review round 1 (an independent review of the build), what changed
 
