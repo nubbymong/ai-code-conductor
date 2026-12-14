@@ -814,7 +814,7 @@ describe('the per-launch confirm: Use another account opens the Switch Account d
     act(() => { root.render(React.createElement(LaunchAckConfirm)) })
     act(() => { void ask('s-1') })
     click('launch-ack-more')
-    expect(items()).toEqual(['Use another account', 'Open Accounts'])
+    expect(items()).toEqual(['Use another account…', 'Open Accounts'])
     // The old picker is gone.
     expect(document.querySelector('[data-testid="launch-ack-account-select"]')).toBeNull()
     expect(document.querySelector('[data-testid="launch-ack-switch-note"]')).toBeNull()

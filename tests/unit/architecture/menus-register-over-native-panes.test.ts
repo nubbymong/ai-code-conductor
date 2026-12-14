@@ -143,7 +143,6 @@ const PINNED: Record<string, number> = {
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': 1, // the account overflow, only while `open`
   'src/renderer/components/command-bar/NotesTool.tsx#NotesTool': 2, // the popover and its backdrop, only while a note is open
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': 2, // the notice and its backdrop, only while `open`
-  'src/renderer/components/TipCard.tsx#TipCard': 3, // the card itself (long-lived, deliberately NOT held) and the overflow menu with its backdrop (only while overflowOpen)
   'src/renderer/components/TrainingWalkthrough.tsx#TrainingWalkthrough': 3, // the dialog card and the two frames around it: held while first-run or expanded; the collapsed help card is a corner card the app stays usable beside, deliberately NOT held
 }
 

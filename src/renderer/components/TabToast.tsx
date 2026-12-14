@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
-import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WHY } from './ui/menuWords'
 import { useCanvasDecisionNoticeStore, useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { DECISION_WORDS, TOAST_MS, TOAST_WORDS, decisionSent, decisionToastWords, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
@@ -194,56 +195,31 @@ const DOTS = (
   <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden><circle cx="3.2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.8" cy="8" r="1.4" /></svg>
 )
 
-/** The More menu: Copy line, then Dismiss (offered only once the line is
- *  copied, for a notice whose giver asks that). Portalled onto the body, so
- *  no clip cuts it; it opens up from the three dots, end-aligned. */
+/** The notice's More menu (12): its own items first (2.1.3-beta.34,
+ *  Restart session v2), Copy line (Copied once it is copied; the menu stays
+ *  open), then Dismiss, red, refused until the line is copied for a notice
+ *  whose giver asks that. */
+export function noticeMenu(
+  notice: Pick<TabNotice, 'menu' | 'dismissAfterCopy'>,
+  copied: boolean,
+  act: { own: (i: number) => void; copy: () => void; dismiss: () => void },
+): MenuEntry[] {
+  return [
+    ...(notice.menu ?? []).map((m, i) => ({ id: `own-${i}`, label: m.label, run: () => act.own(i), testId: 'tab-toast-menu-item' })),
+    { id: 'copy', label: copied ? TOAST_WORDS.copied : TOAST_WORDS.copyLine, run: act.copy, keepOpen: true, testId: 'tab-toast-copy' },
+    menuRule('rule'),
+    { id: 'dismiss', label: TOAST_WORDS.dismiss, run: act.dismiss, red: true, ...(notice.dismissAfterCopy === true && !copied ? { why: MENU_WHY.copyFirst } : {}), testId: 'tab-toast-dismiss' },
+  ]
+}
+
+/** The More menu, on the one menu part, from the three dots. */
 function NoticeMenu({ notice, trigger, onClose, onDismiss }: {
   notice: TabNotice
   trigger: HTMLButtonElement
   onClose: (refocus: boolean) => void
   onDismiss: () => void
 }) {
-  useMenuOccludesNativePanes(true, { onBody: true })
-  const menuRef = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
-  const r = trigger.getBoundingClientRect()
-  const style: React.CSSProperties = {
-    position: 'fixed',
-    right: Math.max(0, window.innerWidth - (r.right + 4)),
-    bottom: Math.max(0, window.innerHeight - (r.top - 8)),
-  }
-
-  useLayoutEffect(() => {
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-  }, [])
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node
-      if (menuRef.current?.contains(t) || trigger.contains(t)) return
-      onClose(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(true) }
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey, true)
-    }
-  }, [trigger, onClose])
-
-  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const list = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
-    const at = list.indexOf(document.activeElement as HTMLElement)
-    if (e.key === 'Tab') { e.preventDefault(); onClose(true); return }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    e.preventDefault()
-    const next = e.key === 'ArrowDown' ? (at + 1) % list.length : (at - 1 + list.length) % list.length
-    list[next]?.focus()
-  }
-
   const copy = () => {
     const line = notice.copy ?? ''
     try {
@@ -252,34 +228,9 @@ function NoticeMenu({ notice, trigger, onClose, onDismiss }: {
       setCopied(false)
     }
   }
-  const dismissOff = notice.dismissAfterCopy === true && !copied
-
-  return createPortal(
-    <div ref={menuRef} role="menu" aria-label={TOAST_WORDS.menuLabel} className="tab-toast-menu" style={style} onKeyDown={onMenuKey} data-testid="tab-toast-menu">
-      {/* 2.1.3-beta.34 (Restart session v2): the notice's own items first. */}
-      {(notice.menu ?? []).map((item, i) => (
-        <button key={i} type="button" role="menuitem" tabIndex={-1} className="tab-toast-mi" onClick={() => { onClose(false); item.run() }} data-testid="tab-toast-menu-item">
-          {item.label}
-        </button>
-      ))}
-      <button type="button" role="menuitem" tabIndex={-1} className="tab-toast-mi" onClick={copy} data-testid="tab-toast-copy">
-        {copied ? TOAST_WORDS.copied : TOAST_WORDS.copyLine}
-      </button>
-      <div className="tab-toast-mrule" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        className="tab-toast-mi tab-toast-mi--danger"
-        aria-disabled={dismissOff ? true : undefined}
-        onClick={() => { if (!dismissOff) onDismiss() }}
-        data-testid="tab-toast-dismiss"
-      >
-        {TOAST_WORDS.dismiss}
-      </button>
-    </div>,
-    document.body,
-  )
+  const items = noticeMenu(notice, copied, { own: (i) => notice.menu?.[i]?.run(), copy, dismiss: onDismiss })
+  // The part gives the focus back to the dots itself.
+  return <ItemMenu label={TOAST_WORDS.menuLabel} items={items} at={trigger} onClose={() => onClose(false)} testId="tab-toast-menu" />
 }
 
 /** The lip's height (styles.css .tab-toast). */

@@ -2536,7 +2536,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .tab-toast-more { width: 24px; padding-right: 2px; color: var(--text-secondary); }
 .tab-toast-more svg { display: block; width: 12px; height: 12px; }
 :is(.tab-toast-act, .tab-toast-more):hover, .tab-toast-more[aria-expanded="true"], .tab-toast-act[data-press] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 18%, var(--surface-raised)); }
-:is(.tab-toast-act, .tab-toast-more, .tab-toast-mi):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -3px; }
+:is(.tab-toast-act, .tab-toast-more):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -3px; }
 /* Needs you: the app's own needs-you light from the right edge, amber, which
    pulses as every needs-you signal does (.attention-pulse-bg, three pulses,
    then its rest tint; utils/injectAttentionStyles.ts). */
@@ -2544,14 +2544,6 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
   background: radial-gradient(ellipse 50% 190% at 100% 50%, var(--status-warning) 0%, color-mix(in srgb, var(--status-warning) 41%, transparent) 46%, transparent 100%); }
 /* A tab change puts the other tab's notice in place, not with a rise. */
 .tab-toast-anchor[data-instant] :is(.tab-toast, .tab-toast-in) { transition: none; }
-/* Its More menu, opened up from the three dots (ui/RowMenu.tsx's look). */
-.tab-toast-menu { z-index: 90; min-width: 168px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); }
-.tab-toast-mi { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--text-primary); }
-.tab-toast-mi:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
-.tab-toast-mi--danger { color: var(--status-danger); }
-.tab-toast-mi[aria-disabled="true"] { color: var(--text-muted); cursor: default; }
-.tab-toast-mi[aria-disabled="true"]:hover { background: none; }
-.tab-toast-mrule { height: 1px; margin: 4px 2px; background: var(--border-subtle); }
 /* Motion off: no rise, no fade, no ease: every change is in place. */
 @media (prefers-reduced-motion: reduce) {
   .tab-toast, .tab-toast[data-open], .tab-toast-in, .tab-toast-act, .tab-toast-more { transition: none; }

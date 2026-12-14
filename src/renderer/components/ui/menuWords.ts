@@ -17,6 +17,8 @@ export const MENU_WORDS = {
 export const MENU_WHY = {
   /** Something on the page is under way. */
   busy: 'Busy',
+  /** The line is to be copied before this. */
+  copyFirst: 'Copy first',
   /** A tab runs on it. */
   inUse: 'In use',
 } as const

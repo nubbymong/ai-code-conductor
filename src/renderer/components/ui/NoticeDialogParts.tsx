@@ -191,12 +191,3 @@ export function NdFooter({ left, children, testId }: { left?: React.ReactNode; c
     </div>
   )
 }
-
-/** The three dots of a More button. */
-export function MoreGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
-      <circle cx="3.2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.8" cy="8" r="1.4" />
-    </svg>
-  )
-}

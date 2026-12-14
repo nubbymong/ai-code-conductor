@@ -293,11 +293,11 @@ const PINS: Pin[] = [
       if (state === 'copied') await press(byTest('tab-toast-copy'))
       return byTest('tab-toast-menu')
     },
-    read: (m) => items(m),
-    lines: state === 'plain' ? ['Copy line', 'Dismiss']
-      : state === 'own items' ? ['Restart without update', 'Copy line', 'Dismiss']
-        : state === 'copy first' ? ['Copy line', 'Dismiss · off']
-          : ['Copied', 'Dismiss'],
+    read: (m) => partLines(m),
+    lines: state === 'plain' ? ['Copy line', '---', 'Dismiss']
+      : state === 'own items' ? ['Restart without update', 'Copy line', '---', 'Dismiss']
+        : state === 'copy first' ? ['Copy line', '---', 'Dismiss · off', '(Copy first)']
+          : ['Copied', '---', 'Dismiss'],
   })) },
   {
     n: 14, menu: 'The conversation caret of a tab header',
@@ -547,10 +547,10 @@ const PINS: Pin[] = [
         useLaunchAckStore.setState({ queue: [{ requestId: 1, sessionId: 's1', sessionLabel: 'api-server', accountName: 'Work', ...(state === 'an agent' ? { retryAgent: true } : {}), resolve: () => {} }] } as never)
         await draw(<LaunchAckConfirm />)
         await press(byTest('launch-ack-more'))
-        return one('[role="menu"]')
+        return byTest('launch-ack-more-menu')
       },
-      read: (m: Element) => items(m),
-      lines: state === 'a session' ? ['Use another account', 'Open Accounts'] : ['Open Accounts'],
+      read: (m: Element) => partLines(m),
+      lines: state === 'a session' ? ['Use another account…', 'Open Accounts'] : ['Open Accounts'],
     })),
   },
   {
@@ -564,8 +564,8 @@ const PINS: Pin[] = [
         await press(byTest('tip-card-overflow'))
         return byTest('tip-card-overflow-menu')
       },
-      read: (m) => items(m),
-      lines: ['Silence until restart', "Don't show this tip again"],
+      read: (m) => partLines(m),
+      lines: ['Silence until restart', 'Never show again'],
     }],
   },
 ]
