@@ -79,6 +79,25 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(body).not.toContain('On a session on this computer: **This computer**, its one partner')
   })
 
+  // The New button dialog merge check (NIT, pre-existing): the notes tip
+  // described a list the app no longer has (right-click a note, drag notes,
+  // config-scoped or global, a lock on each note) and a lock+ icon in the
+  // session header. The list today: the command bar's lock opens it, Edit and
+  // Delete on each row, a note shows in All configs or This config only.
+  it('the notes tip says the notes list as it is: the bar\'s lock, Edit and Delete on each row, All configs or This config only', () => {
+    const notes = tip('tip.notes')!.variants
+    const after = notes.postUse!
+    expect(after.shortText).toBe('Edit or delete a note on its row')
+    expect(after.shortText.length).toBeLessThan(60)
+    expect(after.body).toContain('Click the **lock** on the command bar to open the list: each note has **Edit** and **Delete** on its row')
+    expect(after.body).toContain('A note shows in **All configs** or **This config only**, picked in its dialog')
+    expect(after.body).toContain('the list says which over each group, and folds your other configs\' notes under one line')
+    for (const old of ['Right-click a note', 'Drag notes', 'config-scoped', '**global**', 'lock icon']) expect(after.body).not.toContain(old)
+    expect(notes.primary.body).toContain('Click the small **lock** on the command bar, then **Add note**')
+    expect(notes.primary.body).not.toContain('session header')
+    expect(notes.primary.focusHint).toBe('Command bar -- the small lock')
+  })
+
   it('the user guide says the same', () => {
     const g = source('docs/USER_GUIDE.md')
     expect(g).not.toContain('(a new button opens on Command)')

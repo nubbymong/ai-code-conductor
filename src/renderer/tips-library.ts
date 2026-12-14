@@ -134,14 +134,14 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Stash secrets alongside your session',
         title: 'Encrypted Notes',
-        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock+ icon** in the session header (next to Restart) to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS, and on Linux your desktop\'s keyring (libsecret or KWallet) when it finds one. Decryption happens in the main process, and a note\'s text reaches the app window only while you have that note open.',
+        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock** on the command bar, then **Add note**, to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS, and on Linux your desktop\'s keyring (libsecret or KWallet) when it finds one. Decryption happens in the main process, and a note\'s text reaches the app window only while you have that note open.',
         actionLabel: 'Got it',
-        focusHint: 'Session header -- small lock icon with a + next to it',
+        focusHint: 'Command bar -- the small lock',
       },
       postUse: {
-        shortText: 'Right-click a note to edit or delete',
+        shortText: 'Edit or delete a note on its row',
         title: 'Organize Your Notes',
-        body: 'Nice -- you already use notes. A few things you might not know:\n\n• **Right-click a note** to edit or delete it (change its colour inside the edit dialog)\n• **Drag notes** to reorder them in the bar\n• Notes can be **config-scoped** (only shown for one config) or **global** (shown in every session)\n• Each note shows a **lock icon** indicating encrypted-at-rest status',
+        body: 'Nice -- you already use notes. A few things you might not know:\n\n• Click the **lock** on the command bar to open the list: each note has **Edit** and **Delete** on its row (change its colour inside the edit dialog)\n• A note shows in **All configs** or **This config only**, picked in its dialog; the list says which over each group, and folds your other configs\' notes under one line\n• The list shows only each note\'s name, colour and when it was added: its text is decrypted only while you have that note open',
       },
     },
   },
