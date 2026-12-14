@@ -1561,6 +1561,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       // mark, chosen, then This computer ending in this computer's mark; More closed.
       await page.locator('[data-testid="command-add-button"]').click()
       await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await page.locator('[data-testid="command-kind-shell"]').click()
       await expect(page.locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
       await page.locator('[data-testid="command-label"]').fill('Deploy')
       await page.locator('[data-testid="command-text"]').fill('make deploy')

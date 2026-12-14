@@ -11,10 +11,15 @@
  *   before the Commands, no This computer mark on any button (a tab on this
  *   computer has one partner), and no hover on any of them.
  * - partner-tool-rest.png: the Partner tool at rest (no partner in view).
- * - command-dialog-1600.png and command-dialog-1280.png: New button, opened
- *   on Command, the button drawn beside its name, Where it runs with This
- *   computer, More closed; then command-dialog-more.png, More open (the
- *   dialog scrolls inside the window at 1280 by 720).
+ * - command-dialog-prompt-1600.png (2.1.3-beta.38): the first New button,
+ *   opened on Prompt (no kind picked yet), with no Where it runs (a prompt
+ *   has one place, the agent). command-dialog-1600.png: Command pressed, the
+ *   button drawn beside its name, Where it runs with This computer, More
+ *   closed; the pick is kept in command-bar-ui.json (lastButtonKind), so
+ *   command-dialog-1280.png is the next New button, opened on Command; then
+ *   command-dialog-more.png, More open (the dialog scrolls inside the window
+ *   at 1280 by 720), both halves of Shows in (All configs, This config only)
+ *   whole.
  * - partner-header-this-computer.png: the header of that tab's partner: one
  *   place, This computer, its folder, and Back; the Partner tool green.
  * - command-row-compact-1600.png and command-row-compact-1280.png (2.1.3-beta.37,
@@ -281,12 +286,29 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     })
   })
 
-  test('the dialog: New button on Command, the button beside its name, Where it runs with This computer, More closed then open', async () => {
+  test('the dialog: the first New button on Prompt with no Where it runs; Command pressed and kept, the next on Command; More closed then open, Shows in whole', async () => {
+    const barFile = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'command-bar-ui.json')
+    const readBar = (): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(barFile, 'utf8')) } catch { return {} } }
     for (const [w, h] of [[1600, 1000], [1280, 720]] as const) {
       await size(w, h)
+      if (w === 1280) {
+        // The pick at 1600 was kept, so the next New button opens on it.
+        record('dialog-last-kind', readBar().lastButtonKind)
+        expect(readBar().lastButtonKind).toBe('shell')
+      }
       await page().locator('[data-testid="command-add-button"]').click()
       await expect(dialog()).toBeVisible({ timeout: 10_000 })
       await expect(page().locator('[data-testid="command-dialog-title"]')).toContainText('New button')
+      if (w === 1600) {
+        // Never picked: Prompt, aimed at the agent, so no Where it runs.
+        expect('lastButtonKind' in readBar()).toBe(false)
+        await expect(page().locator('[data-testid="command-kind-prompt"]')).toHaveAttribute('aria-checked', 'true')
+        await expect(page().locator('[data-testid="command-field-runs"]')).toHaveCount(0)
+        await rest()
+        await dialog().screenshot({ path: path.join(OUT, 'command-dialog-prompt-1600.png') })
+        await page().locator('[data-testid="command-kind-shell"]').click()
+        await expect.poll(() => readBar().lastButtonKind, { timeout: 10_000 }).toBe('shell')
+      }
       await expect(page().locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
       await expect(page().locator('[data-testid="command-preview"] [data-testid="command-chip"]')).toHaveCount(1)
       await page().locator('[data-testid="command-label"]').fill('Lint')
@@ -310,6 +332,12 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
         const after = await settled()
         record('dialog-more-box', after)
         expect(after.height).toBeLessThanOrEqual(view.height - 32)
+        // Both halves of Shows in read whole: the switch grows to its words.
+        const halves = await page().locator('[data-testid="command-scope-global"], [data-testid="command-scope-config"]')
+          .evaluateAll((els) => els.map((e) => ({ text: e.textContent, scroll: e.scrollWidth, client: e.clientWidth })))
+        record('dialog-shows-in-halves', halves)
+        expect(halves.map((x) => x.text)).toEqual(['All configs', 'This config only'])
+        for (const half of halves) expect(half.scroll, half.text ?? '').toBeLessThanOrEqual(half.client)
         await rest()
         await dialog().screenshot({ path: path.join(OUT, 'command-dialog-more.png') })
       }
