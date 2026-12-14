@@ -998,6 +998,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     for (const key of ['claude:a', 'codex:w']) {
       await act(async () => { rowOf(key).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 })) })
       labels.push(document.body.querySelector('[data-testid="accounts-line-menu"]')?.getAttribute('aria-label') ?? null)
+      // A right-click outside an open menu only closes it (the one menu part): closed first.
+      await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     }
     expect(labels).toEqual(['Actions for a', 'Actions for Name w'])
   })

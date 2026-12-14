@@ -516,12 +516,12 @@ describe('change 6: the bar says states, not sentences', () => {
     expect(document.body.textContent).not.toContain('cannot detect')
   })
 
-  it('the "..." menu: "Sign in again now" with no sentence under it', async () => {
+  it('the "..." menu: "Sign in again…" with no sentence under it', async () => {
     await draw(seed())
     await click(card(RESEARCH))
     await click(one('accounts-bar-menu'))
     const item = document.body.querySelector('[data-testid="accounts-bar-menu-sign-in-now"]')
-    expect(item?.textContent).toBe('Sign in again now')
+    expect(item?.textContent).toBe('Sign in again…')
   })
 })
 

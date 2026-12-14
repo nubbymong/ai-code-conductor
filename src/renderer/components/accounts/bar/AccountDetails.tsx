@@ -39,7 +39,7 @@ import { noBreakHyphens } from '../../settings/accounts/accounts-ui'
 import { IDENTITY_SHARED_TITLE, IdentityEditor } from '../../settings/accounts/IdentityEditor'
 import { ProviderMark } from '../../sidebar/Badges'
 import { LineButton } from '../../rows/RowParts'
-import type { MenuItem } from '../../ui/RowMenu'
+import { menuRule, type MenuEntry, type MenuItem } from '../../ui/ItemMenu'
 import { SignInDot } from '../AccountCard'
 import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
@@ -159,7 +159,7 @@ export interface AccountDetailsProps {
   /** The rare actions, for the "..." in the bar's head (AccountsPage draws
    *  the one RightBar and its head): reported after every render, so a
    *  choice there runs this body's latest action. */
-  onMenuItems: (items: MenuItem[]) => void
+  onMenuItems: (items: readonly MenuEntry[]) => void
   /** A change made here, for the line to show at once; undefined clears it. */
   onEdited: (key: string, edit: LineEdit | undefined) => void
   /** Changes each time Rename is chosen from the line's menu: the name field takes focus, its text selected. */
@@ -280,34 +280,39 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
 
   // The rare actions, in the "..." of the bar's head: what the old ledger
   // line's "..." had.
-  const items: MenuItem[] = []
-  if (profile) {
-    if (!parked && state !== 'sign-in' && state !== 'off') {
-      items.push({ key: 'sign-in-now', label: 'Sign in again now', onSelect: () => actions.signInAgain(key) })
-    }
-    if (item.registry && canOfferMakeReviewer(snapshot, item.registry)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run('account')(() => actions.makeReviewer(key)) })
-    if (!item.primary) {
-      items.push({
-        key: 'remove',
-        label: 'Remove',
-        separated: items.length > 0,
-        onSelect: () => {
-          if (!window.confirm(removeAsk(item.name))) return
-          run('account', 'removed')(() => actions.remove(key))
-        },
-      })
-    }
-  } else if (item.registry) {
-    const a = item.registry
-    if (a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.isProviderDefault) items.push({ key: 'make-default', label: 'Make default', onSelect: () => run('account')(() => actions.makeDefault(key)) })
-    if (canOfferMakeReviewer(snapshot, a)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run('account')(() => actions.makeReviewer(key)) })
-    const signOutOffered = a.lastKnownAuthState !== 'signed-out' && !!providerView(snapshot, a.providerId)?.logout.enabled
-    if (signOutOffered && !a.external) items.push({ key: 'sign-out', label: `Sign out of ${providerName}`, onSelect: () => run('sign-in')(() => actions.signOut(key)) })
-    if (canOfferArchive(a)) {
-      items.push({ key: 'archive', label: 'Archive', separated: items.length > 0, onSelect: () => { if (a.external) setAck('archive'); else run('account', 'archived')(() => actions.remove(key)) } })
-    }
-    if (signOutOffered && a.external) items.push({ key: 'sign-out', label: `Sign ${providerName} out on this computer...`, separated: items.length > 0, onSelect: () => setAck('logout') })
-  }
+  const a = profile ? null : item.registry
+  const signOutOffered = !!a && a.lastKnownAuthState !== 'signed-out' && !!providerView(snapshot, a.providerId)?.logout.enabled
+  const items = accountDetailsMenu(
+    profile
+      ? {
+        kind: 'profile',
+        signInAgain: !parked && state !== 'sign-in' && state !== 'off',
+        makeReviewer: !!item.registry && canOfferMakeReviewer(snapshot, item.registry),
+        remove: !item.primary,
+      }
+      : a
+        ? {
+          kind: 'account',
+          providerName,
+          makeDefault: a.lifecycle === 'active' && a.operationalState !== 'blocked' && !a.isProviderDefault,
+          makeReviewer: canOfferMakeReviewer(snapshot, a),
+          signOut: signOutOffered ? (a.external ? 'here' : 'provider') : null,
+          archive: canOfferArchive(a) ? (a.external ? 'asks' : 'now') : null,
+        }
+        : { kind: 'none' },
+    {
+      signInAgain: () => actions.signInAgain(key),
+      makeReviewer: () => run('account')(() => actions.makeReviewer(key)),
+      remove: () => {
+        if (!window.confirm(removeAsk(item.name))) return
+        run('account', 'removed')(() => actions.remove(key))
+      },
+      makeDefault: () => run('account')(() => actions.makeDefault(key)),
+      signOut: () => run('sign-in')(() => actions.signOut(key)),
+      signOutHere: () => setAck('logout'),
+      archive: () => { if (a?.external) setAck('archive'); else run('account', 'archived')(() => actions.remove(key)) },
+    },
+  )
   useLayoutEffect(() => { onMenuItems(items) })
   const confirmAck = () => {
     const kind = ack
@@ -526,4 +531,43 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
       {ack && ackProvider && <ExternalAckDialog kind={ack} provider={ackProvider} snapshot={snapshot} onConfirm={confirmAck} onCancel={() => setAck(null)} />}
     </>
   )
+}
+
+export type AccountDetailsMenuState =
+  | { kind: 'profile'; signInAgain: boolean; makeReviewer: boolean; remove: boolean }
+  | {
+    kind: 'account'
+    providerName: string
+    makeDefault: boolean
+    makeReviewer: boolean
+    /** Offered: out of the provider, or out on this computer (an account
+     *  signed in outside the app, which asks first). */
+    signOut: 'provider' | 'here' | null
+    /** Offered: now, or after it asks (an account signed in outside the app). */
+    archive: 'now' | 'asks' | null
+  }
+  | { kind: 'none' }
+
+/** The details' "..." (29): an account's rare actions, each only where it
+ *  can run, in the order the old ledger line's "..." had them. */
+export function accountDetailsMenu(s: AccountDetailsMenuState, act: {
+  signInAgain: () => void; makeReviewer: () => void; remove: () => void
+  makeDefault: () => void; signOut: () => void; signOutHere: () => void; archive: () => void
+}): MenuEntry[] {
+  const item = (id: string, label: string, run: () => void, red?: boolean): MenuItem => ({ id, label, run, testId: `accounts-bar-menu-${id}`, ...(red ? { red } : {}) })
+  const out: MenuEntry[] = []
+  /** A rule over the rare ones, below what came first. */
+  const rule = (id: string) => { if (out.length > 0) out.push(menuRule(id)) }
+  if (s.kind === 'profile') {
+    if (s.signInAgain) out.push(item('sign-in-now', 'Sign in again…', act.signInAgain))
+    if (s.makeReviewer) out.push(item('make-reviewer', 'Make reviewer', act.makeReviewer))
+    if (s.remove) { rule('remove-rule'); out.push(item('remove', 'Remove…', act.remove, true)) }
+  } else if (s.kind === 'account') {
+    if (s.makeDefault) out.push(item('make-default', 'Make default', act.makeDefault))
+    if (s.makeReviewer) out.push(item('make-reviewer', 'Make reviewer', act.makeReviewer))
+    if (s.signOut === 'provider') out.push(item('sign-out', `Sign out of ${s.providerName}`, act.signOut))
+    if (s.archive) { rule('archive-rule'); out.push(item('archive', s.archive === 'asks' ? 'Archive…' : 'Archive', act.archive)) }
+    if (s.signOut === 'here') { rule('sign-out-rule'); out.push(item('sign-out', `Sign ${s.providerName} out on this computer…`, act.signOutHere)) }
+  }
+  return out
 }

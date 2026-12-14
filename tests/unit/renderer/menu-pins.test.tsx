@@ -356,7 +356,7 @@ const PINS: Pin[] = [
       state,
       open: async () => { await accounts(); await rightClick(accountLine(key)); return byTest('accounts-line-menu') },
       read: (m: Element) => items(m),
-      lines: state === 'the primary profile' ? ['Open details', 'Rename', 'Mark as throwaway'] : ['Open details', 'Rename', 'Make inactive', 'Mark as throwaway'],
+      lines: state === 'the primary profile' ? ['Open details', 'Rename…', 'Mark as throwaway'] : ['Open details', 'Rename…', 'Make inactive', 'Mark as throwaway'],
     })),
   },
   {
@@ -365,8 +365,8 @@ const PINS: Pin[] = [
       state,
       open: async () => { await accounts(key); await press(byTest('accounts-bar-menu')); return byTest('accounts-bar-menu-menu') },
       read: (m: Element) => itemsAndRules(m),
-      lines: state === 'the primary profile' ? ['Sign in again now']
-        : state === 'another profile' ? ['Sign in again now', 'Make reviewer', '---', 'Remove']
+      lines: state === 'the primary profile' ? ['Sign in again…']
+        : state === 'another profile' ? ['Sign in again…', 'Make reviewer', '---', 'Remove…']
           : ['Make reviewer', `Sign out of ${PROVIDER_NAMES[REGISTRY]}`],
     })),
   },

@@ -9,7 +9,7 @@
 // only where the app can show that machine (onOpen): never a button that
 // does nothing.
 import React, { useEffect, useId, useState } from 'react'
-import { RowMenu } from '../../ui/RowMenu'
+import { DotsButton, ItemMenu, type MenuEntry } from '../../ui/ItemMenu'
 import { FormRow, MUTED } from '../usage-parts'
 import type { AccountMachines } from '../machineRows'
 import { MACHINES, machinesCount, OPEN_MACHINE_TITLE, SIGN_IN_ON_ANOTHER } from '../words'
@@ -41,6 +41,8 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
   useEffect(() => { setOpen(signing) }, [accountKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (signing) setOpen(true) }, [signing])
   const listId = useId()
+  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null)
+  useEffect(() => { setMenuAt(null) }, [accountKey])
   return (
     <>
       <FormRow label={MACHINES} testId="accounts-machines">
@@ -61,18 +63,16 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
         </button>
         {offers.length > 0 && (
           <span className="inline-flex ml-auto shrink-0">
-            <RowMenu
-              items={offers.map((o) => ({
-                key: `${o.action}-${o.did}`,
-                label: o.label,
-                ...(o.word ? { detail: o.word } : {}),
-                onSelect: () => (o.action === 'adopt' ? onAdopt(o.did) : onSignIn(o.did)),
-              }))}
-              label={SIGN_IN_ON_ANOTHER}
-              testId="accounts-machines-menu"
-              itemTestId={(k) => `accounts-machines-menu-${k}`}
-              width={236}
-            />
+            <DotsButton label={SIGN_IN_ON_ANOTHER} expanded={!!menuAt} onOpen={(b) => setMenuAt((at) => (at ? null : b))} testId="accounts-machines-menu" />
+            {menuAt && (
+              <ItemMenu
+                label={SIGN_IN_ON_ANOTHER}
+                items={machineOffersMenu(offers, { signIn: onSignIn, adopt: onAdopt })}
+                at={menuAt}
+                onClose={() => setMenuAt(null)}
+                testId="accounts-machines-menu-menu"
+              />
+            )}
           </span>
         )}
         {control}
@@ -95,4 +95,13 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
       )}
     </>
   )
+}
+
+/** An account's machines menu (30): one offer per machine, Sign in or
+ *  Adopt by D54's table, the machine's state as data at its end. */
+export function machineOffersMenu(offers: AccountMachines['offers'], act: { signIn: (did: string) => void; adopt: (did: string) => void }): MenuEntry[] {
+  return offers.map((o) => {
+    const id = `${o.action}-${o.did}`
+    return { id, label: o.label, run: () => (o.action === 'adopt' ? act.adopt(o.did) : act.signIn(o.did)), testId: `accounts-machines-menu-${id}`, ...(o.word ? { end: o.word } : {}) }
+  })
 }

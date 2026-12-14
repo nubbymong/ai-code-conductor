@@ -90,32 +90,42 @@ const STOPS = '[role="menuitem"], .svc-mb :is(button, input, select, textarea, a
 
 // The rest of a press that closed a menu from outside it: swallowed, so it
 // reaches nothing under it (its click, its context menu). It ends with the
-// press: after its release, once that task's events are done; for a
-// context-menu gesture (the right button; Ctrl + the left on macOS), once its
-// context menu has come, which may be after the release, or a moment later
-// if none comes. The next press ends it too. A click the keyboard made
-// (detail 0) is not part of a press.
-const PRESS_REST = ['mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'] as const
-const CONTEXT_WAIT_MS = 600
+// press, once the task of its last event is done: its release; for a
+// context-menu gesture (the right button; Ctrl + the left on macOS), its
+// release and its context menu, which may come either side of the release.
+// What is not this press is let through and ends it: the next press, a
+// click the keyboard made (detail 0), a context menu after a press that
+// makes none. A wait ends it whatever comes, so a release the window never
+// saw cannot leave the page deaf.
+const PRESS_REST = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'] as const
+const PRESS_WAIT_MS = 2000
 let endPress: (() => void) | null = null
-function swallowRestOfPress(context: boolean): void {
+function swallowRestOfPress(first: Event): void {
   endPress?.()
-  let timer: ReturnType<typeof setTimeout> | null = context ? setTimeout(() => end(), CONTEXT_WAIT_MS) : null
+  const context = isContextMenuGesture(first as MouseEvent)
+  // A press is its pointerdown, then its mousedown: that mousedown is still this press.
+  let ownMouseDown = first.type === 'pointerdown'
+  let sawUp = false
+  let sawContext = false
+  let soon: ReturnType<typeof setTimeout> | null = null
+  const wait = setTimeout(() => end(), PRESS_WAIT_MS)
   const end = () => {
-    if (timer !== null) clearTimeout(timer)
+    clearTimeout(wait)
+    if (soon !== null) clearTimeout(soon)
     for (const t of PRESS_REST) window.removeEventListener(t, stop, true)
-    window.removeEventListener('pointerdown', end, true)
     if (endPress === end) endPress = null
   }
   const stop = (e: Event) => {
-    if (e.type === 'click' && (e as MouseEvent).detail === 0) { end(); return }
+    const type = e.type
+    if (type === 'pointerdown' || (type === 'mousedown' && !ownMouseDown) || (type === 'click' && (e as MouseEvent).detail === 0) || (type === 'contextmenu' && !context)) { end(); return }
+    if (type === 'mousedown') ownMouseDown = false
     e.stopImmediatePropagation()
     if (e.cancelable) e.preventDefault()
-    if (context) { if (e.type === 'contextmenu') { if (timer !== null) clearTimeout(timer); timer = setTimeout(end, 0) } }
-    else if ((e.type === 'mouseup' || e.type === 'pointerup') && timer === null) timer = setTimeout(end, 0)
+    if (type === 'mouseup') sawUp = true
+    if (type === 'contextmenu') sawContext = true
+    if (soon === null && sawUp && (sawContext || !context)) soon = setTimeout(end, 0)
   }
   for (const t of PRESS_REST) window.addEventListener(t, stop, true)
-  window.addEventListener('pointerdown', end, true)
   endPress = end
 }
 
@@ -132,8 +142,13 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
   const ref = useRef<HTMLDivElement>(null)
   const uid = useId()
   const [pos, setPos] = useState<MenuPlacement | null>(null)
-  // Where the focus goes back to: the trigger, or what held it when the menu opened (the row).
-  const [back] = useState<HTMLElement | null>(() => (at instanceof HTMLElement ? at : (document.activeElement instanceof HTMLElement ? document.activeElement : null)))
+  // Where the focus goes back to: the trigger; from a point, the row it
+  // opened on where the row takes the focus, else what held it.
+  const [back] = useState<HTMLElement | null>(() => {
+    if (at instanceof HTMLElement) return at
+    if (!(at instanceof Element) && at.from instanceof HTMLElement && at.from.tabIndex >= 0) return at.from
+    return document.activeElement instanceof HTMLElement ? document.activeElement : null
+  })
   const latest = useRef({ at, onClose })
   useLayoutEffect(() => { latest.current = { at, onClose } })
 
@@ -206,7 +221,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
       if (ref.current?.contains(e.target as Node)) return
       e.stopImmediatePropagation()
       if (e.cancelable) e.preventDefault()
-      swallowRestOfPress(isContextMenuGesture(e as MouseEvent))
+      swallowRestOfPress(e)
       close()
     }
     const onContext = (e: Event) => {

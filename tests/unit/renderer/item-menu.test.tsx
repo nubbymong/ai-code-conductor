@@ -104,7 +104,7 @@ function Surface({ entries, onClose, onOutside, wrap }: { entries: MenuEntry[]; 
         data-testid="trigger"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        onClick={(e) => setAt((a) => (a ? null : e.currentTarget))}
+        onClick={(e) => { const el = e.currentTarget; setAt((a) => (a ? null : el)) }}
       >Open</button>
       <div
         data-testid="row"
@@ -331,6 +331,15 @@ describe('a press on an item', () => {
     expect(document.activeElement).toBe($('row'))
   })
 
+  it('opened at a point on a row that takes the focus, the focus goes back to the row, wherever it was before', async () => {
+    await show(three())
+    $('outside')!.focus()
+    await fire($('row')!, mouse('contextmenu', { clientX: 120, clientY: 210, button: 2 }))
+    await settle()
+    await fire(item('Alpha'), key('Escape'))
+    expect(document.activeElement).toBe($('row'))
+  })
+
   it('closed by its surface while it holds the focus, the focus goes back too', async () => {
     await show(three())
     await openByTrigger()
@@ -354,6 +363,34 @@ describe('a press outside it', () => {
     await wait(1)
     await pressOn($('outside')!)
     expect(outside).toHaveBeenCalledOnce()
+  })
+
+  it('a press whose release never comes leaves no deaf page: what is not that press goes through', async () => {
+    const outside = vi.fn()
+    const terminal = document.createElement('div')
+    document.body.appendChild(terminal)
+    const paste = vi.fn()
+    terminal.addEventListener('contextmenu', paste)
+    await show(three(), { onOutside: outside })
+    await openByTrigger()
+    // A left press with no release: the menu closes and the press is swallowed.
+    await fire($('outside')!, mouse('mousedown', { button: 0 }))
+    expect(menu()).toBeNull()
+    // A context menu is no part of a left press; nor is a click the keyboard made.
+    await fire(terminal, mouse('contextmenu', { button: 2 }))
+    expect(paste).toHaveBeenCalledOnce()
+    await openByTrigger()
+    await fire($('outside')!, mouse('mousedown', { button: 0 }))
+    await act(async () => { $('outside')!.click() })
+    expect(outside).toHaveBeenCalledOnce()
+    // A second mousedown is a new press: it reaches a menu opened since.
+    await openByTrigger()
+    await fire($('outside')!, mouse('mousedown', { button: 0 }))
+    expect(menu()).toBeNull()
+    await openByTrigger()
+    expect(menu()).not.toBeNull()
+    await fire($('outside')!, mouse('mousedown', { button: 0 }))
+    expect(menu()).toBeNull()
   })
 
   it('with no full-window backdrop: nothing stands over the page while it is open', async () => {
