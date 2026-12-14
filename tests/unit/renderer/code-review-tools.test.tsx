@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { computeAccessibleDescription, computeAccessibleName } from 'dom-accessibility-api'
 import type { AccountsSnapshot, AccountView, ProviderInstallationView } from '../../../src/shared/providers'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { useSettingsStore, DEFAULT_SETTINGS, DEFAULT_CONDUCTOR_TOOLS } from '../../../src/renderer/stores/settingsStore'
@@ -648,6 +649,21 @@ describe('the Agent tools page\'s review switches', () => {
     expect(pair('claudeReview').title).toBe('Claude Code is off. Turn it on in Settings, Accounts.')
     act(() => { pairSw('claudeReview').click() })
     expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  // The reason is the switch's own title too, so a screen reader hears it as
+  // the switch's description beside its name, still with no text on the page.
+  it('a switch that cannot be on is described by its reason; a live one by nothing more', async () => {
+    setup({ settings: { claudeEnabled: false } })
+    await renderSwitches()
+    expect(computeAccessibleName(pairSw('claudeReview'))).toBe('Claude review')
+    expect(computeAccessibleDescription(pairSw('claudeReview'))).toBe('Claude Code is off. Turn it on in Settings, Accounts.')
+    expect(container.textContent).toBe('')
+    for (const m of mounted.splice(0)) { act(() => { m.root.unmount() }); m.container.remove() }
+    setup()
+    await renderSwitches()
+    expect(computeAccessibleName(pairSw('claudeReview'))).toBe('Claude review')
+    expect(computeAccessibleDescription(pairSw('claudeReview'))).toBe('')
   })
 
   it('no account that can review: inert, saying why in its title', async () => {
