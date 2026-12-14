@@ -123,3 +123,18 @@ export interface ThisComputerSystem {
   /** "x86-64", "arm64". */
   arch: string
 }
+
+/** The platform's kind (process.platform as the window has it), where this
+ *  computer's system was not read. */
+const PLATFORM_KINDS: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
+
+/**
+ * This computer's mark, by one rule on every page that draws it (2.1.3-beta.38:
+ * Machines, Services, Memory and the Agent tools page's chips): the system
+ * main read for it first (`system`, absent before its first answer or after a
+ * read that failed), then its platform's kind, then not known.
+ */
+export function thisComputerKind(system: Pick<ThisComputerSystem, 'kind'> | null | undefined, platform: string | null | undefined): MachineKind {
+  if (system?.kind) return system.kind
+  return platform && Object.prototype.hasOwnProperty.call(PLATFORM_KINDS, platform) ? PLATFORM_KINDS[platform] : 'unknown'
+}

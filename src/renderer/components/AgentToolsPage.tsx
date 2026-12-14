@@ -18,20 +18,22 @@
 // ids of the sessions whose launch has called one of its tools. The page
 // reads it on open and every AGENT_TOOLS_READ_MS while it is the page shown,
 // groups the ids by the machine each tab runs on, and leaves out an id this
-// window holds no tab for.
+// window holds no tab for. This computer's chip draws the mark the Machines
+// page draws (machine-kinds.ts thisComputerKind), from the system main reads
+// for it (machines.status, once each time the page is shown).
 import React, { useEffect, useMemo, useState } from 'react'
 import PageFrame from './PageFrame'
 import ToggleSwitch from './github/config/ToggleSwitch'
 import { Tray, TrayRow, PLATE_CLASS, PLATE_STYLE } from './machines/parts'
 import { MACHINES_PAGE_WORDS } from './machines/words'
-import { MachineGlyph, PLATFORM_KIND } from './MachineMark'
+import { MachineGlyph } from './MachineMark'
 import { ReviewSwitches } from './settings/CodeReviewTools'
 import { SpannerIcon } from '../page-tab-meta'
 import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS, writeConductorToolSwitch } from '../stores/settingsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine, sshTarget } from '../utils/hostAccounts'
-import type { MachineKind } from '../../shared/machine-kinds'
+import { thisComputerKind, type MachineKind, type ThisComputerSystem } from '../../shared/machine-kinds'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import type { SshConfig } from '../../shared/types'
 
@@ -59,11 +61,12 @@ export interface AgentToolMachine { key: string; name: string; kind: MachineKind
 type TabRef = { id: string; remoteDid?: string; sshConfig?: Pick<SshConfig, 'host' | 'port' | 'username'> }
 
 /**
- * The machines whose tabs are among `ids`, This computer first, then by name:
- * an id this window holds no tab for is left out. A tab on a machine that is
- * not among the added machines is named by its SSH target.
+ * The machines whose tabs are among `ids`, This computer first (its mark
+ * `thisKind`), then by name: an id this window holds no tab for is left out.
+ * A tab on a machine that is not among the added machines is named by its
+ * SSH target.
  */
-export function machinesUsing(ids: readonly string[], tabs: readonly TabRef[], machines: readonly RemoteMachineView[], platform: string): AgentToolMachine[] {
+export function machinesUsing(ids: readonly string[], tabs: readonly TabRef[], machines: readonly RemoteMachineView[], thisKind: MachineKind): AgentToolMachine[] {
   const byId = new Map(tabs.map((t) => [t.id, t]))
   const out = new Map<string, AgentToolMachine>()
   for (const id of new Set(ids)) {
@@ -71,7 +74,7 @@ export function machinesUsing(ids: readonly string[], tabs: readonly TabRef[], m
     if (!tab) continue
     let chip: Omit<AgentToolMachine, 'sessions'>
     if (!tab.sshConfig) {
-      chip = { key: 'this-computer', name: MACHINES_PAGE_WORDS.thisComputer, kind: PLATFORM_KIND[platform] ?? 'unknown' }
+      chip = { key: 'this-computer', name: MACHINES_PAGE_WORDS.thisComputer, kind: thisKind }
     } else {
       const m = sessionMachine(tab, machines)
       chip = m ? { key: `did:${m.did}`, name: machineLabel(m), kind: m.kind } : { key: `ssh:${sshTarget(tab.sshConfig)}`, name: sshTarget(tab.sshConfig), kind: 'unknown' }
@@ -111,15 +114,31 @@ function useAgentToolsInUse(active: boolean): AgentToolsInUse | null {
   return inUse
 }
 
+/** This computer's system as main reads it, once each time the page is
+ *  shown, so its chip draws the mark the Machines page draws; undefined until
+ *  it answers, and after a read that fails or says no system. */
+function useThisComputerSystem(active: boolean): ThisComputerSystem | undefined {
+  const [system, setSystem] = useState<ThisComputerSystem | undefined>(undefined)
+  useEffect(() => {
+    const read = window.electronAPI?.machines?.status
+    if (!active || typeof read !== 'function') return
+    let live = true
+    read().then((s) => { if (live && s?.system) setSystem(s.system) }, () => { /* the platform's mark stands */ })
+    return () => { live = false }
+  }, [active])
+  return system
+}
+
 export default function AgentToolsPage({ active = true, onClose }: { active?: boolean; onClose: () => void }) {
   const settings = useSettingsStore((s) => s.settings)
   const sessions = useSessionStore((s) => s.sessions)
   const machines = useHostAccountsStore((s) => s.machines)
   const machinesLoaded = useHostAccountsStore((s) => s.loaded)
   const inUse = useAgentToolsInUse(active)
+  const system = useThisComputerSystem(active)
   const masterOn = settings.conductorToolsEnabled !== false
   const tools = { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}) }
-  const platform = typeof window !== 'undefined' ? window.electronPlatform ?? '' : ''
+  const thisKind = thisComputerKind(system, typeof window !== 'undefined' ? window.electronPlatform : undefined)
 
   useEffect(() => {
     if (active && !machinesLoaded) void useHostAccountsStore.getState().load()
@@ -127,9 +146,9 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
 
   const using = useMemo(() => {
     const out = {} as Record<AgentToolRow, AgentToolMachine[]>
-    for (const row of ROWS) out[row] = machinesUsing(inUse?.[row] ?? [], sessions, machines, platform)
+    for (const row of ROWS) out[row] = machinesUsing(inUse?.[row] ?? [], sessions, machines, thisKind)
     return out
-  }, [inUse, sessions, machines, platform])
+  }, [inUse, sessions, machines, thisKind])
 
   const save = (updates: Parameters<ReturnType<typeof useSettingsStore.getState>['updateSettings']>[0]) => {
     void useSettingsStore.getState().updateSettings(updates)

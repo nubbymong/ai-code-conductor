@@ -35,9 +35,6 @@ export const MARK_LABELS: Readonly<Record<MachineKind, string>> = {
   unknown: 'System not known yet',
 }
 
-/** This computer's kind from its platform, where its system was not read. */
-export const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
-
 /** The box every mark stands in, in CSS px. */
 export const MARK_BOX = 44
 /** A mark's visible bounds never pass this: its relief adds 1 px each side, and 1 px is left spare. */
