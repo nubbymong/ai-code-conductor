@@ -254,6 +254,15 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     ro.observe(el)
     return () => ro.disconnect()
   }, [placeAll])
+  // The layer's own size can change after it is drawn (an icon picker that
+  // shows more): it is placed again, lifted into the window.
+  useEffect(() => {
+    const el = layer.current
+    if (!subOf || !el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => placeSub())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [subOf, placeSub])
   useMenuFollowsAnchor(true, ref, {
     anchor: () => { const a = latest.current.at; return a instanceof Element ? a : a.from },
     place: placeAll,

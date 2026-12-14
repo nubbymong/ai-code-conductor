@@ -939,6 +939,44 @@ describe('a layer to the side (an item\'s sub)', () => {
     expect(parseFloat(layer()!.style.left)).toBeGreaterThanOrEqual(8)
   })
 
+  it('a layer that grows after it is drawn (the picker\'s "+29 more…") is placed again, lifted into the window; the observer goes with the layer', async () => {
+    // What a ResizeObserver watches, and the calls it has not had disconnected.
+    const live = new Map<object, { el: Element; call: () => void }>()
+    ;(globalThis as any).ResizeObserver = class {
+      private me = {}
+      constructor(private call: () => void) {}
+      observe(el: Element) { live.set(this.me, { el, call: this.call }) }
+      unobserve() {}
+      disconnect() { live.delete(this.me) }
+    }
+    try {
+      await show(layered())
+      boxes.set($('trigger')!, () => box(560, 760, 24, 24))
+      const size = { width: 180, height: 200 }
+      layOut(size)
+      await openLayer()
+      const l = layer()!
+      expect([...live.values()].some((w) => w.el === l), 'the layer is watched').toBe(true)
+      const before = parseFloat(l.style.top)
+      expect(before + size.height).toBeLessThanOrEqual(792)
+      // Its picker expands: the layer is taller than the room under its item.
+      size.height = 600
+      expect(before + size.height).toBeGreaterThan(792)
+      await act(async () => { for (const w of [...live.values()]) if (w.el === l) w.call() })
+      await settle()
+      expect(parseFloat(l.style.top) + size.height).toBeLessThanOrEqual(792)
+      expect(parseFloat(l.style.top)).toBeGreaterThanOrEqual(8)
+      expect(parseFloat(l.style.top)).toBeLessThan(before)
+      // Shut, it is no longer watched.
+      await act(async () => { $('pick')!.click() })
+      await settle()
+      expect(layer()).toBeNull()
+      expect([...live.values()].some((w) => w.el === l)).toBe(false)
+    } finally {
+      delete (globalThis as any).ResizeObserver
+    }
+  })
+
   it('in a window shorter than the layer: a cap and its own scroll', async () => {
     sizeWindow(1000, 240)
     await show(layered())
