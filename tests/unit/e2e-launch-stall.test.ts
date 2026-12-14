@@ -345,8 +345,8 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
   afterEach(() => { vi.useRealTimers() })
   const P = Date.parse('2026-12-13T01:23:01.000Z')
 
-  it('gives main and the renderer the press\'s start, counts the page\'s frames, and races the same press on beside the readings', async () => {
-    const main = vi.fn(async (_at: number) => ({ windows: [] }))
+  it('gives the renderer the press\'s start and main nothing (main is no key witness), counts the page\'s frames, and races the same press on beside the readings', async () => {
+    const main = vi.fn(async () => ({ windows: [] }))
     const renderer = vi.fn(async (_at: number) => ({ visibility: 'visible' }))
     const frames = vi.fn(async () => ({ frames: 0, ms: FRAME_WINDOW_MS }))
     const { calls } = standIns({ main, renderer, frames })
@@ -354,7 +354,9 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
     await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
     await s.run
     const err = s.state.err as LaunchStallError
-    expect(main).toHaveBeenCalledWith(P)
+    // Main reads its windows and its switch (readMainState), never keys: its before-input-event watch was dropped, so it is given no time.
+    expect(main).toHaveBeenCalledTimes(1)
+    expect(main).toHaveBeenCalledWith()
     expect(renderer).toHaveBeenCalledWith(P)
     expect(frames).toHaveBeenCalledTimes(1)
     expect(err.readings.pressedAt).toBe('2026-12-13T01:23:01.000Z')
@@ -721,6 +723,23 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
     expect(keep).not.toMatch(/Sync\(/)
     // Playwright's outputPath makes the folder with a synchronous mkdir of its own.
     expect(keep).not.toContain('outputPath(')
+  })
+})
+
+describe('SD38: no doc says main reads keys (its before-input-event watch was dropped: Playwright\'s keys never pass it)', () => {
+  const helper = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8')
+  /** A source's comments as prose: each line's comment marker out and its whitespace joined, so a phrase split over two lines still reads. */
+  const prose = (src: string): string => src.replace(/\n\s*(?:\/\/|\*)[ \t]?/g, ' ').replace(/\s+/g, ' ')
+
+  it('describes main\'s reading as readMainState reads it (windows, bounds, loading, crashed, contents, the disable-features switch), and gives main no press time', () => {
+    for (const [file, text] of [['launch-stall.ts', prose(STALL_MODULE)], ['electron-app.ts', prose(helper)]] as const) {
+      expect(text, file).not.toContain('before-input-event gave it')
+      expect(text, file).not.toContain('the keys it saw (readMainState')
+      expect(text, file).not.toContain('contents, keys, disableFeatures')
+      expect(text, file).not.toContain('main and the renderer are given the press')
+      expect(text, file).not.toContain('main, the page and this process read the clock apart')
+    }
+    expect(STALL_MODULE).toMatch(/\n {2}main: \(\) => Promise<unknown>\n/)
   })
 })
 
