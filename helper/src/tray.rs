@@ -215,9 +215,13 @@ pub const EXIT_NOT_HERE: u8 = 4;
 /// How often the tray asks the app's window to answer, and reads the running
 /// mark for its page, while the app process runs (`Hang`, `app_stalled`).
 pub const WINDOW_LOOK: Duration = Duration::from_secs(5);
-/// How long the app's window goes unanswered before the tray calls the app
-/// hung: Windows' own measure for a window that does not answer.
-pub const HUNG_AFTER: Duration = Duration::from_secs(5);
+/// How long an unbroken run of unanswered asks of the app's window spans
+/// before the tray calls it hung on its own reading (`hang_verdict`): two
+/// asks a `WINDOW_LOOK` apart never do, so two stalls of about a second do
+/// not read as hung. Windows' own word needs no span: it counts a window
+/// hung once its thread has taken no message for 5 seconds, and then an ask
+/// under `SMTO_ABORTIFHUNG` comes back at once (`Ask::HungByWindows`).
+pub const HUNG_AFTER: Duration = Duration::from_secs(10);
 /// How long one ask of the app's window waits for its answer.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(1);
 /// The mark, in the store, that the tray has told this Windows user it keeps
@@ -358,15 +362,18 @@ pub struct Misses {
 
 /// The hang rule, pure (`Hang::look`): from the run of misses before this
 /// ask (None: no run), this ask at `now` (None: the app has no window to
-/// ask), the run after it and whether the window is hung: once a run of
-/// misses spans `HUNG_AFTER`. An answer, or no window to ask, ends a run.
+/// ask), the run after it and whether the window is hung. It is hung only
+/// when Windows itself says so (an ask that came back at once, unanswered:
+/// `Ask::HungByWindows`, which holds for the rest of the run) or once the
+/// run spans `HUNG_AFTER`, so two short stalls a look apart never read as
+/// hung. An answer, or no window to ask, ends a run.
 pub fn hang_verdict(run: Option<Misses>, ask: Option<Ask>, now: Instant) -> (Option<Misses>, bool) {
     let run = match ask {
         Some(Ask::Answered) | None => return (None, false),
         Some(Ask::Missed) => run.unwrap_or(Misses { since: now, windows_said: false }),
         Some(Ask::HungByWindows) => Misses { windows_said: true, ..run.unwrap_or(Misses { since: now, windows_said: true }) },
     };
-    (Some(run), now.saturating_duration_since(run.since) >= HUNG_AFTER)
+    (Some(run), run.windows_said || now.saturating_duration_since(run.since) >= HUNG_AFTER)
 }
 
 /// The app's window, asked at each `WINDOW_LOOK`, judged by `hang_verdict`.
@@ -393,11 +400,12 @@ impl Hang {
         self.run = None;
     }
 
-    /// The PC slept (`slept`): a miss under way counts from `now`, so a sleep
-    /// is never read as a hung window.
+    /// The PC slept (`slept`): a miss under way counts from `now`, and what
+    /// Windows said before the sleep no longer stands, so a sleep is never
+    /// read as a hung window.
     pub fn restart(&mut self, now: Instant) {
         if let Some(run) = self.run.as_mut() {
-            run.since = now;
+            *run = Misses { since: now, windows_said: false };
         }
     }
 }

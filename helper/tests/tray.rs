@@ -537,35 +537,43 @@ fn a_tray_left_in_the_apps_job_says_so_on_its_started_line() {
     assert_eq!(tray::INSIDE_JOB, "inside-job");
 }
 
-/// 2.1.3-beta.38 (RECP3 PR 3): the app's window, asked every WINDOW_LOOK
-/// while its process runs, is hung once an unbroken run of misses spans
-/// HUNG_AFTER (the first miss and a later one at least HUNG_AFTER on, two
-/// asks in a row; the asks are all it sees, so two short stalls that
-/// each outlast one ask's wait count, with no ask answered between them); an
+/// 2.1.3-beta.38 (RECP3 PR 3; SMF38): the app's window, asked every
+/// WINDOW_LOOK while its process runs, is hung once an unbroken run of misses
+/// spans HUNG_AFTER, 10 s (the first miss and a later one at least HUNG_AFTER
+/// on, three asks in a row, so two short stalls that each outlast one ask's
+/// wait do not count), or at once when Windows says so (`hang_verdict`); an
 /// answer, or no window to ask, ends it; a new app process and a sleep start
 /// it again.
 #[test]
 fn the_apps_window_is_hung_once_it_goes_unanswered_for_hung_after() {
     assert_eq!(tray::WINDOW_LOOK, secs(5));
-    assert_eq!(tray::HUNG_AFTER, secs(5));
+    assert_eq!(tray::HUNG_AFTER, secs(10));
     assert!(tray::ANSWER_WAIT <= secs(1), "one ask blocks the tray's loop at most this long");
     let t0 = Instant::now();
     let mut hang = Hang::new();
     assert!(!hang.look(Some(Ask::Answered), t0));
     assert!(!hang.look(Some(Ask::Missed), t0 + secs(5)), "one miss is not a hang");
-    assert!(hang.look(Some(Ask::Missed), t0 + secs(10)), "two in a row, HUNG_AFTER apart");
-    assert!(hang.look(Some(Ask::Missed), t0 + secs(15)));
-    assert!(!hang.look(Some(Ask::Answered), t0 + secs(20)), "it answered: over");
-    assert!(!hang.look(Some(Ask::Missed), t0 + secs(25)), "a new miss counts from itself");
-    assert!(!hang.look(None, t0 + secs(30)), "no window to ask: not hung, and the count is over");
-    assert!(!hang.look(Some(Ask::Missed), t0 + secs(35)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(10)), "two in a row, a look apart, are not either");
+    assert!(hang.look(Some(Ask::Missed), t0 + secs(15)), "three in a row, HUNG_AFTER apart");
+    assert!(hang.look(Some(Ask::Missed), t0 + secs(20)));
+    assert!(!hang.look(Some(Ask::Answered), t0 + secs(25)), "it answered: over");
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(30)), "a new miss counts from itself");
+    assert!(!hang.look(None, t0 + secs(35)), "no window to ask: not hung, and the count is over");
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(40)));
     // A new app process: what the old window did says nothing.
     hang.reset();
-    assert!(!hang.look(Some(Ask::Missed), t0 + secs(40)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(45)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(50)));
     // A sleep: a miss under way counts from the wake.
     hang.restart(t0 + secs(300));
     assert!(!hang.look(Some(Ask::Missed), t0 + secs(301)));
-    assert!(hang.look(Some(Ask::Missed), t0 + secs(305)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(306)));
+    assert!(hang.look(Some(Ask::Missed), t0 + secs(311)));
+    // Windows' word before a sleep does not stand after it.
+    let mut slept = Hang::new();
+    assert!(slept.look(Some(Ask::HungByWindows), t0));
+    slept.restart(t0 + secs(300));
+    assert!(!slept.look(Some(Ask::Missed), t0 + secs(301)));
     // A restart with no miss under way starts nothing.
     let mut idle = Hang::new();
     idle.restart(t0);
