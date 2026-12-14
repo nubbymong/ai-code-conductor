@@ -193,7 +193,7 @@ the live rule 1.1 red on that line; rules 2 and 1.2 swapped in `judge`
 turn the new ordering case red; `-e` removed turns the dash case red (git
 prints its usage); the ceiling one below the count turns rule 3 red with
 "5133 lines against the ceiling's 5132". The three src files changed, read
-by esbuild with comments dropped, are equal before and after.
+by esbuild with comments dropped, are equal before and after. Before the push the aggregate had moved again, to `45c38ead2` (Agent tools PR 2): merged in at `e8e3f1f7b` with no conflict and counted again, its 34 new commits add no reference, so the count and the ceiling stay as above.
 
 ### Owner questions, defaults taken
 
@@ -220,7 +220,7 @@ of it.
 
 ### Open points
 
-- The guard's ceiling is the count on the aggregate tip `e977832dd` merged
+- The guard's ceiling is the count on the aggregate tip `45c38ead2` merged
   in. If the aggregate moves again before this merges, the merge is counted
   again and the constant set to the count on that tip; a lane that turns the
   aggregate red on the guard fixes its own new line.
