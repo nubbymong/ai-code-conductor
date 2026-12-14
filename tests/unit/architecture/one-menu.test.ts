@@ -80,13 +80,14 @@ export const Row = () => <button type="button">Dismiss</button>
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [2, 3, 4, 5, 6, 7, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
   'src/renderer/components/Sidebar.tsx': { mounts: 5, menus: [2, 3, 5, 6, 9], what: "a config row's (Saved and Quick Start), a saved group's heading, a Running group's heading, the sidebar's own (its empty space, icon rail and top strip), and New" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
+  'src/renderer/components/sidebar/RemoteResumableSection.tsx': { mounts: 1, menus: [8], what: "a resumable remote's card's" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },
@@ -141,7 +142,7 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a sidebar group head's right-click menu (owed)" },
   'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a sidebar group header's right-click menu (owed)" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { count: 2, what: "the Quick Start heading (4) and its rows (2) open their menu at the pointer" },
-  'src/renderer/components/sidebar/RemoteResumableSection.tsx': { count: 1, what: "the sidebar's remote resumable rows (owed)" },
+  'src/renderer/components/sidebar/RemoteResumableSection.tsx': { count: 1, what: "a resumable remote's card opens its menu at the pointer (8)" },
   'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a sidebar session group header's right-click menu (owed)" },
   'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a sidebar session row's right-click menu (owed)" },
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx': { count: 1, what: 'the tokenomics drawer keeps a right-click from reaching what is under it' },

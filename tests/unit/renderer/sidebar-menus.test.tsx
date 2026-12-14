@@ -12,6 +12,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { ItemMenu, type MenuEntry } from '../../../src/renderer/components/ui/ItemMenu'
 import { configMenu, dockRowMenu, groupMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
+import { remoteResumableMenu } from '../../../src/renderer/components/sidebar/RemoteResumableSection'
 
 let container: HTMLDivElement
 let root: Root
@@ -200,6 +201,18 @@ describe("the sidebar's other menus: each press runs its one handler", () => {
     await mount(dockRowMenu({ name: 'tips', onHide }))
     await press('Hide tips…')
     expect(onHide).toHaveBeenCalledTimes(1)
+  })
+
+  it('8 Resume and Remove; a refused Resume runs nothing', async () => {
+    const onResume = vi.fn(); const onRemove = vi.fn()
+    await mount(remoteResumableMenu({ config: 'paired', onResume, onRemove }))
+    await press('Resume')
+    await mount(remoteResumableMenu({ config: 'paired', onResume, onRemove }))
+    await press('Remove')
+    await mount(remoteResumableMenu({ config: 'deleted', onResume, onRemove }))
+    await press('Resume')
+    expect(onResume).toHaveBeenCalledTimes(1)
+    expect(onRemove).toHaveBeenCalledTimes(1)
   })
 
   it('9 Config… and Section…', async () => {

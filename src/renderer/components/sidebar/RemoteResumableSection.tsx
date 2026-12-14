@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DetachedRemote } from '../../../shared/types'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { useDetachedLivenessStore, verifyOnCardClick, verifyOnResumeSectionOpen, verifyOnWindowFocus } from '../../stores/livenessStore'
@@ -8,8 +8,6 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useResolvedTheme } from '../../hooks/useThemeController'
 import { useLaunchConfig, useLaunchSessionAction } from '../../hooks/useLaunchConfig'
-import { useClickOutside } from '../../hooks/useClickOutside'
-import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { persistSessionState } from '../../session-persistence'
 import { endRemoteAndReport } from '../../stores/sshEndNoticeStore'
 import { describeDetachedAge, filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
@@ -23,6 +21,8 @@ import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { resolveRemoteResumableCollapsed } from './sessionsPanelState'
 import { DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
 import { PagePortal } from '../ui/PagePortal'
+import { ItemMenu, type MenuAt, type MenuEntry } from '../ui/ItemMenu'
+import { MENU_WORDS } from '../ui/menuWords'
 
 /**
  * Remote Resumable — the resume surface (SSH Persistent, Phase 3).
@@ -86,8 +86,7 @@ type CardModal =
 
 interface ContextMenuState {
   entry: DetachedRemote
-  x: number
-  y: number
+  at: MenuAt
 }
 
 interface RemoteResumableSectionProps {
@@ -335,7 +334,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
             key={entry.sessionId}
             type="button"
             onClick={() => void activateCard(entry)}
-            onContextMenu={(e) => { e.preventDefault(); setContextMenu({ entry, x: e.clientX, y: e.clientY }) }}
+            onContextMenu={(e) => { e.preventDefault(); setContextMenu({ entry, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } }) }}
             aria-label={
               config
                 ? `Resume ${label} on ${entry.username}@${entry.host}`
@@ -421,31 +420,26 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
         )
       })}
 
-      {/* On the page itself: this list is inside a size container
-          (styles.css .views), and the menu is `fixed`. */}
+      {/* On the page itself (the one menu part draws itself there): this
+          list is inside a size container (styles.css .views). */}
       {contextMenu && (
-        <PagePortal>
-        <RemoteResumableContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          canResume={pairDetachedEntry(contextMenu.entry, configs).kind === 'paired'}
-          cannotResumeReason={
-            pairDetachedEntry(contextMenu.entry, configs).kind === 'retargeted'
-              ? 'The saved config for this remote now points at a different destination'
-              : 'The saved config for this remote was deleted'
-          }
-          onResume={() => { const e = contextMenu.entry; setContextMenu(null); void activateCard(e) }}
-          onRemove={() => {
-            const e = contextMenu.entry
-            setContextMenu(null)
-            const state = displayLiveness(e, livenessMap, hostReach)
-            // "Might be live" is everything except a CONFIRMED-dead target —
-            // there is nothing to kill on one we know is gone.
-            void removeRemote(e, !isConfirmedDead(state))
-          }}
+        <ItemMenu
+          label="Remote session"
+          items={remoteResumableMenu({
+            config: pairDetachedEntry(contextMenu.entry, configs).kind,
+            onResume: () => { void activateCard(contextMenu.entry) },
+            onRemove: () => {
+              const e = contextMenu.entry
+              const state = displayLiveness(e, livenessMap, hostReach)
+              // "Might be live" is everything except a CONFIRMED-dead target —
+              // there is nothing to kill on one we know is gone.
+              void removeRemote(e, !isConfirmedDead(state))
+            },
+          })}
+          at={contextMenu.at}
           onClose={() => setContextMenu(null)}
+          testId="rr-context-menu"
         />
-        </PagePortal>
       )}
     </div>
   )
@@ -511,56 +505,18 @@ function describeConfigDestination(config: TerminalConfig): string {
 
 /* ── context menu ─────────────────────────────────────────────────────────── */
 
-/** Resume / Remove, on the ConfigContextMenu shape (fixed-position card, click
- *  outside or Escape closes — `useClickOutside`). */
-function RemoteResumableContextMenu({ x, y, canResume, cannotResumeReason, onResume, onRemove, onClose }: {
-  x: number
-  y: number
-  canResume: boolean
-  /** Why Resume is disabled, when it is (deleted vs retargeted config). */
-  cannotResumeReason: string
-  onResume: () => void
-  onRemove: () => void
-  onClose: () => void
-}) {
-  const menuRef = useRef<HTMLDivElement>(null)
-  useClickOutside(menuRef, onClose)
-  useMenuOccludesNativePanes()
-  return (
-    <div
-      ref={menuRef}
-      className="fixed z-50 rounded-lg shadow-xl py-1 min-w-[180px]"
-      style={{ left: x, top: y, background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-      data-testid="rr-context-menu"
-    >
-      <button
-        onClick={onResume}
-        disabled={!canResume}
-        className="w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 hover:bg-[var(--surface-overlay)] disabled:opacity-40 disabled:cursor-not-allowed"
-        style={{ color: 'var(--text-primary)' }}
-        title={canResume ? 'Reattach to the remote session' : cannotResumeReason}
-        data-testid="rr-ctx-resume"
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
-        </svg>
-        Resume
-      </button>
-      <button
-        onClick={onRemove}
-        className="w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 hover:bg-[var(--surface-overlay)]"
-        style={{ color: 'var(--status-danger)' }}
-        title="Ends the remote session and forgets it"
-        data-testid="rr-ctx-remove"
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden>
-          <line x1="2" y1="2" x2="10" y2="10" /><line x1="10" y1="2" x2="2" y2="10" />
-        </svg>
-        Remove
-      </button>
-    </div>
-  )
-}
+/** 8 A resumable remote's (2.1.3-beta.38 lane MENU38: the one menu part):
+ *  Resume, refused while its saved config is gone or now points elsewhere;
+ *  Remove, which ends the remote session and forgets it. */
+export const remoteResumableMenu = (v: { config: 'paired' | 'deleted' | 'retargeted'; onResume: () => void; onRemove: () => void }): MenuEntry[] => [
+  {
+    id: 'resume', label: 'Resume', run: v.onResume, testId: 'rr-ctx-resume',
+    why: v.config === 'paired' ? null : v.config === 'retargeted' ? 'Config changed' : 'Config deleted',
+    hover: v.config === 'paired' ? 'Reattach to the remote session'
+      : v.config === 'retargeted' ? 'The saved config for this remote now points at a different destination' : 'The saved config for this remote was deleted',
+  },
+  { id: 'remove', label: MENU_WORDS.remove, red: true, hover: 'Ends the remote session and forgets it', run: v.onRemove, testId: 'rr-ctx-remove' },
+]
 
 /* ── dialogs ──────────────────────────────────────────────────────────────── */
 
@@ -594,7 +550,7 @@ function DeadRemoteDialog({ label, canStartNew, onRemove, onStartNew, onCancel }
           closeTestId="rr-dead-close"
         />
         <DialogFooter>
-          <DialogButton onClick={onRemove} testId="rr-dead-remove">Remove</DialogButton>
+          <DialogButton onClick={onRemove} testId="rr-dead-remove">{MENU_WORDS.remove}</DialogButton>
           {canStartNew && (
             <DialogButton variant="primary" onClick={onStartNew} testId="rr-dead-start-new">Start new</DialogButton>
           )}
@@ -628,7 +584,7 @@ function MissingConfigDialog({ label, host, onRemove, onCancel }: {
         />
         <DialogFooter>
           <DialogButton onClick={onCancel} testId="rr-missing-cancel">Cancel</DialogButton>
-          <DialogButton variant="danger" onClick={onRemove} testId="rr-missing-remove">Remove</DialogButton>
+          <DialogButton variant="danger" onClick={onRemove} testId="rr-missing-remove">{MENU_WORDS.remove}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
@@ -663,7 +619,7 @@ function RetargetedConfigDialog({ label, was, now, tmuxTarget, onRemove, onCance
         />
         <DialogFooter>
           <DialogButton onClick={onCancel} testId="rr-retargeted-cancel">Cancel</DialogButton>
-          <DialogButton variant="danger" onClick={onRemove} testId="rr-retargeted-remove">Remove</DialogButton>
+          <DialogButton variant="danger" onClick={onRemove} testId="rr-retargeted-remove">{MENU_WORDS.remove}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

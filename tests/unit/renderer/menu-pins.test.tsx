@@ -919,7 +919,7 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 8, menu: 'Remote resumable card', hand: true,
+    n: 8, menu: 'Remote resumable card',
     states: (['its config there', 'its config deleted', 'its config changed'] as const).map((state) => ({
       state,
       open: async () => {
@@ -933,7 +933,7 @@ const PINS: Pin[] = [
         return byTest('rr-context-menu')
       },
       read: menuLines,
-      lines: [state === 'its config there' ? 'Resume' : 'Resume \u00b7 off', 'Remove \u00b7 red'],
+      lines: state === 'its config there' ? ['Resume', 'Remove \u00b7 red'] : ['Resume \u00b7 off', state === 'its config deleted' ? '(Config deleted)' : '(Config changed)', 'Remove \u00b7 red'],
     })),
   },
   {
