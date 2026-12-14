@@ -1057,7 +1057,7 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('PR 1 and PR 2 pin their 32 menus and 41 and 42 join them, each once; 14 is retired', () => {
+  it('PR 1 and PR 2 pin their 31 menus (14 is retired) and 41 and 42 join them, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
     expect(ns.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42])
