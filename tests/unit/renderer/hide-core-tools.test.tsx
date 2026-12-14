@@ -110,8 +110,9 @@ let root: Root
 const render = (props: Record<string, unknown> = {}) => {
   act(() => { root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1', configId: 'cfg', ...props } as never)) })
 }
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const must = (id: string, within: ParentNode = container): HTMLElement => {
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const must = (id: string, within: ParentNode = document): HTMLElement => {
   const el = byTestId(id, within)
   if (!el) throw new Error(`expected [data-testid="${id}"] on screen`)
   return el

@@ -12,6 +12,7 @@ import { CardConnMark, type CardConn } from '../sidebar/Badges'
 import { MenuTick } from '../ui/MenuTick'
 import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartItem } from '../ui/ItemMenu'
 import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
+import { PLACE_WORDS } from '../../lib/command-place'
 
 /* ------------------------------------------------------------------------ */
 /* Shared menu chrome                                                        */
@@ -344,37 +345,84 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
   ]
 }
 
-export function CoreToolMenu(p: {
-  x: number; y: number; tool: CoreToolId; title: string; sub: string
-  ownActions?: Array<{ label: string; onClick: () => void; testId?: string }>
+/** What a core tool's menu shows: the tool's own items, as the bar has them. */
+export interface CoreToolMenuView {
+  tool: CoreToolId
+  /** The tool's name (the bar's TOOL_LABEL). */
+  title: string
+  /** Partner, when the bar can show it: a far tab's two places (the
+   *  session's machine by its own name, then This computer), or the one way
+   *  in or back. Null: no way to show it from here. */
+  partner: { machine: string } | { on: boolean; agent: string } | null
+  /** The Agent Canvas's reviews waiting. */
+  canvasQueue: number
+  /** Where artifacts open (the app's one choice). */
+  artifactsTarget: 'window' | 'pane'
+}
+export interface CoreToolMenuActions {
+  onPartnerPlace: (place: 'session' | 'here') => void
+  onTogglePartner: () => void
+  onSnapSettings: () => void
+  onAddNote: () => void; onOpenNotes: () => void
+  onShowQueue: () => void
+  onOpenArtifacts: () => void; onArtifactsTarget: (target: 'window' | 'pane') => void
   onHide: (where: 'session' | 'everywhere') => void
-  /** Core order is not user-sortable yet; the item appears only when wired. */
-  onMove?: (dir: 'left' | 'right') => void
-  onClose: () => void; returnFocusTo?: HTMLElement | null
-}) {
-  return (
-    <Menu x={p.x} y={p.y} onClose={p.onClose} ariaLabel={`${p.title} menu`} returnFocusTo={p.returnFocusTo} testId="core-tool-menu">
-      <MenuHeader title={p.title} sub={p.sub} />
-      {p.ownActions?.map((a) => <MenuItem key={a.label} onClick={a.onClick} testId={a.testId}>{a.label}</MenuItem>)}
-      {p.ownActions?.length ? <MenuRule /> : null}
-      <MenuItem icon={I.eyeoff} testId="menu-hide-tool" submenu={
-        <>
-          <MenuItem onClick={() => p.onHide('session')} testId="menu-hide-session">In this session</MenuItem>
-          <MenuItem onClick={() => p.onHide('everywhere')} testId="menu-hide-everywhere">Everywhere</MenuItem>
-        </>
-      }>Hide this tool</MenuItem>
-      {p.onMove && (
-        <MenuItem icon={I.arrows} testId="menu-move-tool" submenu={
-          <>
-            <MenuItem onClick={() => p.onMove!('left')}>Left</MenuItem>
-            <MenuItem onClick={() => p.onMove!('right')}>Right</MenuItem>
-          </>
-        }>Move</MenuItem>
-      )}
-      <MenuRule />
-      <MenuFoot>Hidden tools come back from Settings → Custom Commands</MenuFoot>
-    </Menu>
-  )
+}
+
+/** A core tool's own items, above Hide this tool. */
+function coreToolItems(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[] {
+  switch (v.tool) {
+    case 'partner':
+      if (!v.partner) return []
+      return 'machine' in v.partner
+        ? [
+            // A machine keeps the name it was given (R1 is for the app's words).
+            { id: 'partner-machine', label: v.partner.machine, content: <span className="svc-mi-l">{v.partner.machine}</span>, run: () => a.onPartnerPlace('session'), testId: 'menu-partner-machine' },
+            { id: 'partner-here', label: PLACE_WORDS.thisComputer, run: () => a.onPartnerPlace('here'), testId: 'menu-partner-this-computer' },
+          ]
+        : [{ id: 'partner-toggle', label: v.partner.on ? `Back to ${v.partner.agent}` : 'Partner terminal', run: a.onTogglePartner, testId: 'menu-partner-toggle' }]
+    case 'snap':
+      return [{ id: 'snap-settings', label: 'Screenshot settings…', run: a.onSnapSettings, testId: 'menu-snap-settings' }]
+    case 'notes':
+      return [
+        { id: 'notes-add', label: 'Add note…', run: a.onAddNote, testId: 'menu-notes-add' },
+        { id: 'notes-open', label: 'Open notes', run: a.onOpenNotes, testId: 'menu-notes-open' },
+      ]
+    case 'canvas':
+      return v.canvasQueue > 0 ? [{ id: 'canvas-queue', label: 'Show waiting', end: String(v.canvasQueue), run: a.onShowQueue, testId: 'menu-canvas-show-queue' }] : []
+    case 'artifacts':
+      // The app's one open-target choice (owner call 2026-08-26): the tick
+      // marks it; picking writes it for every way in (this tool and the
+      // session menu).
+      return [
+        { id: 'artifacts-open', label: 'Open artifacts', run: a.onOpenArtifacts, testId: 'menu-artifacts-open' },
+        menuLabel('open-in', 'Open in'),
+        { id: 'artifacts-window', label: 'Separate window', tick: v.artifactsTarget === 'window', run: () => a.onArtifactsTarget('window'), testId: 'menu-artifacts-target-window' },
+        { id: 'artifacts-pane', label: 'Browser pane', tick: v.artifactsTarget === 'pane', run: () => a.onArtifactsTarget('pane'), testId: 'menu-artifacts-target-pane' },
+      ]
+    default:
+      return []
+  }
+}
+
+/**
+ * A core tool's menu (17), on the one menu part: the tool's name, its own
+ * items, then Hide this tool, its two places in a layer to the side.
+ */
+export function coreToolMenu(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[] {
+  const own = coreToolItems(v, a)
+  return [
+    menuLabel('head', v.title),
+    ...own,
+    ...(own.length ? [menuRule('r-own')] : []),
+    {
+      id: 'hide', label: 'Hide this tool', testId: 'menu-hide-tool',
+      sub: [
+        { id: 'hide-session', label: 'In this session', run: () => a.onHide('session'), testId: 'menu-hide-session' },
+        { id: 'hide-everywhere', label: 'Everywhere', run: () => a.onHide('everywhere'), testId: 'menu-hide-everywhere' },
+      ],
+    },
+  ]
 }
 
 /**

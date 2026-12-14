@@ -538,7 +538,7 @@ const FIX_LINES = ['[Fix · Prompt · Agent · All configs]', 'Run', 'Run with a
 /** 16 for Explain, a Global prompt with arguments in Tools: it cannot go to every session. */
 const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Send to all sessions… · off', '(Has arguments)', ...FIX_LINES.slice(5)]
 /** 17's end, after a tool's own items. */
-const TOOL_TAIL = ['---', 'Hide this tool', '---', '(Hidden tools come back from Settings → Custom Commands)']
+const TOOL_TAIL = ['---', 'Hide this tool']
 /** 19 for Tools, a Global section of one button. */
 const TOOLS_LINES = ['[Tools · section · Global · 1 button]', 'Rename…', 'Colour', '---', 'Collapse to a chip', 'Move', '---', 'Add command to this section…', '---', 'Delete section keeps its 1 · red']
 /** 20, Compact view off, nothing hidden. */
@@ -1212,21 +1212,21 @@ const PINS: Pin[] = [
     ],
   },
   {
-    n: 17, menu: 'Core tool', setup: barStores, hand: true,
+    n: 17, menu: 'Core tool', setup: barStores,
     states: [
-      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ["[Logs · this session's transcript]", ...TOOL_TAIL.slice(1)] },
-      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(["[Logs · this session's transcript]", ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
-      { state: 'Partner, on a tab here', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner · Partner terminal]', 'Partner terminal', ...TOOL_TAIL] },
-      { state: 'Partner, in view', open: async () => { await commandBar({ props: { isPartnerActive: true } }); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner · Partner terminal]', 'Back to Claude', ...TOOL_TAIL] },
+      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Logs]', ...TOOL_TAIL.slice(1)] },
+      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Logs]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
+      { state: 'Partner, on a tab here', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner]', 'Partner terminal', ...TOOL_TAIL] },
+      { state: 'Partner, in view', open: async () => { await commandBar({ props: { isPartnerActive: true } }); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner]', 'Back to Claude', ...TOOL_TAIL] },
       {
         state: 'Partner, on a tab on another machine',
         open: async () => { await commandBar({ session: FAR, props: { partnerInView: null, openPartners: [], onShowPartner: () => {} } }); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') },
         read: menuLines,
-        lines: ['[Partner · Partner terminal]', 'box', 'This computer', ...TOOL_TAIL],
+        lines: ['[Partner]', 'box', 'This computer', ...TOOL_TAIL],
       },
-      { state: 'Snap', open: async () => { await commandBar(); await rightClick(byTest('core-tool-snap')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Snap · a screenshot, sent to the agent]', 'Screenshot settings…', ...TOOL_TAIL] },
-      { state: 'Notes', open: async () => { await commandBar(); await rightClick(byTest('core-tool-notes')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Notes · encrypted notes · Global and this config]', 'Add note…', 'Open notes', ...TOOL_TAIL] },
-      { state: 'Canvas, nothing waiting', open: async () => { await commandBar(); await rightClick(byTest('core-tool-canvas')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Canvas · Agent Canvas · reviews and mock-ups]', ...TOOL_TAIL.slice(1)] },
+      { state: 'Snap', open: async () => { await commandBar(); await rightClick(byTest('core-tool-snap')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Snap]', 'Screenshot settings…', ...TOOL_TAIL] },
+      { state: 'Notes', open: async () => { await commandBar(); await rightClick(byTest('core-tool-notes')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Notes]', 'Add note…', 'Open notes', ...TOOL_TAIL] },
+      { state: 'Canvas, nothing waiting', open: async () => { await commandBar(); await rightClick(byTest('core-tool-canvas')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Canvas]', ...TOOL_TAIL.slice(1)] },
       {
         state: 'Canvas, three reviews waiting',
         open: async () => {
@@ -1236,7 +1236,7 @@ const PINS: Pin[] = [
           return byTest('core-tool-menu')
         },
         read: menuLines,
-        lines: ['[Canvas · Agent Canvas · reviews and mock-ups]', "Show what's waiting (3)", ...TOOL_TAIL],
+        lines: ['[Canvas]', 'Show waiting 3', ...TOOL_TAIL],
       },
       ...(['window', 'pane'] as const).map((target) => ({
         state: `Artifacts, ${target === 'window' ? 'a separate window' : "the session's browser pane"} chosen`,
@@ -1248,7 +1248,7 @@ const PINS: Pin[] = [
           return byTest('core-tool-menu')
         },
         read: menuLines,
-        lines: ["[Artifacts · this account's artifacts on claude.ai]", 'Open artifacts', `${target === 'window' ? '✓ ' : ''}Open in a separate window`, `${target === 'pane' ? '✓ ' : ''}Open in the session's browser pane`, ...TOOL_TAIL],
+        lines: ['[Artifacts]', 'Open artifacts', '[Open in]', `Separate window${target === 'window' ? ' · on' : ''}`, `Browser pane${target === 'pane' ? ' · on' : ''}`, ...TOOL_TAIL],
       })),
     ],
   },

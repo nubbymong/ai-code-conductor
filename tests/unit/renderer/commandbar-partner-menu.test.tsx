@@ -220,13 +220,14 @@ describe('the Partner tool with a partner in view', () => {
 
 describe('the Partner tool\'s right-click menu, in the row\'s own words', () => {
   const rightClick = () => act(() => { container.querySelector('[data-testid="core-tool-partner"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 20 })) })
-  const coreMenu = () => container.querySelector('[data-testid="core-tool-menu"]') as HTMLElement | null
+  // The one menu part draws on the page itself (a portal).
+  const coreMenu = () => document.querySelector('[data-testid="core-tool-menu"]') as HTMLElement | null
   const coreItems = () => Array.from(coreMenu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
 
   it('a far tab lists its two places, the machine by its own name then This computer, and picking one shows it', () => {
     render()
     rightClick()
-    expect(coreMenu()!.textContent).toContain('Partner terminal')
+    expect(coreMenu()!.querySelector(':scope > .svc-ml')!.textContent).toBe('Partner')
     expect(coreMenu()!.textContent).not.toMatch(/partner shell|main terminal/i)
     expect(coreItems().slice(0, 2).map((i) => [i.dataset.testid, i.textContent])).toEqual([
       ['menu-partner-machine', 'box'],

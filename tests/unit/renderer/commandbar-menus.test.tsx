@@ -739,17 +739,17 @@ describe('the Add caret: the add menu', () => {
 })
 
 describe('right-click a Core tool: the core tool menu', () => {
-  it('Logs: Hide this tool ▸ In this session / Everywhere, and the foot says where hidden tools come back', async () => {
+  it('Logs: its name alone heads it (no phrase under it); Hide this tool ▸ In this session / Everywhere; no foot sentence', async () => {
     await mount()
     rightClick(mustGet('core-tool-logs'))
     expect(menus()).toHaveLength(1)
     const menu = mustGet('core-tool-menu')
-    expect(headerOf(menu).title).toBe('Logs')
+    expect(headerOf(menu)).toEqual({ title: 'Logs', sub: '' })
     click(byTestId('menu-hide-tool'))
     expect(byTestId('menu-hide-session')?.textContent).toBe('In this session')
     expect(byTestId('menu-hide-everywhere')?.textContent).toBe('Everywhere')
-    expect(menu.textContent).toContain('Hidden tools come back from Settings → Custom Commands')
-    // Core order is not user-sortable yet: the Move item appears only when wired.
+    expect(menu.textContent).not.toContain('Hidden tools come back')
+    // The Move fold was never wired: it is gone.
     expect(byTestId('menu-move-tool')).toBeNull()
   })
 
@@ -762,7 +762,7 @@ describe('right-click a Core tool: the core tool menu', () => {
     const first = menuItemsOf(menu)[0]
     expect(first?.dataset.testid).toBe('menu-partner-toggle')
     expect(first?.textContent).toBe('Partner terminal')
-    expect(headerOf(menu).sub).toBe('Partner terminal')
+    expect(headerOf(menu).sub).toBe('')
     click(first)
     expect(toggle).toHaveBeenCalledTimes(1)
     expect(menus()).toHaveLength(0)
@@ -826,9 +826,10 @@ describe('right-click a Core tool: the core tool menu', () => {
     try {
       rightClick(mustGet('core-tool-canvas'))
       expect(byTestId('menu-canvas-dismiss-all')).toBeNull()
-      expect(byTestId('menu-canvas-show-queue')?.textContent).toBe("Show what's waiting (3)")
+      expect(byTestId('menu-canvas-show-queue')?.querySelector('.svc-mi-l')?.textContent).toBe('Show waiting')
+      expect(hintOf(byTestId('menu-canvas-show-queue'))).toBe('3')
 
-      // "Show what's waiting" reaches the button's popover by event.
+      // "Show waiting" reaches the button's popover by event.
       const heard: unknown[] = []
       const onShow = (e: Event) => heard.push((e as CustomEvent).detail)
       window.addEventListener('ccc:canvasShowQueue', onShow)

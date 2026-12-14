@@ -36,7 +36,7 @@ import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { commandMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
+import { commandMenu, coreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -1570,46 +1570,33 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
       {menu?.kind === 'core' && (
-        <CoreToolMenu
-          x={menu.x} y={menu.y} tool={menu.tool}
-          title={TOOL_LABEL[menu.tool]}
-          sub={menu.tool === 'partner' ? 'Partner terminal'
-            : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
-            : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
-            : menu.tool === 'snap' ? 'a screenshot, sent to the agent'
-            : menu.tool === 'notes' ? 'encrypted notes · Global and this config'
-            : menu.tool === 'artifacts' ? 'this account\'s artifacts on claude.ai'
-            : 'the browser pane'}
-          ownActions={
-            menu.tool === 'partner' && onTogglePartner ? (
+        <ItemMenu
+          label={`${TOOL_LABEL[menu.tool]} menu`}
+          at={menu.at}
+          onClose={() => setMenu(null)}
+          testId="core-tool-menu"
+          items={coreToolMenu(
+            {
+              tool: menu.tool,
+              title: TOOL_LABEL[menu.tool],
               // A far tab's two places, as its Partner menu names them
               // (Command buttons v1); else the one way in or back.
-              partnerMenuOffered ? [
-                  { label: partnerMachine, onClick: () => { setMenu(null); onShowPartner?.('session') }, testId: 'menu-partner-machine' },
-                  { label: 'This computer', onClick: () => { setMenu(null); onShowPartner?.('here') }, testId: 'menu-partner-this-computer' },
-                ]
-              : [{ label: partnerOn ? `Back to ${agentWord}` : 'Partner terminal', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
-            )
-            : menu.tool === 'snap' ? [{ label: 'Screenshot settings…', onClick: () => { setMenu(null); openSettingsTab('commands') }, testId: 'menu-snap-settings' }]
-            : menu.tool === 'notes' ? [
-                { label: 'Add note…', onClick: () => { setMenu(null); notesRef.current?.addNote() }, testId: 'menu-notes-add' },
-                { label: 'Open notes', onClick: () => { setMenu(null); notesRef.current?.openList() }, testId: 'menu-notes-open' },
-              ]
-            : menu.tool === 'canvas' && canvasQueue > 0 ? [
-                { label: `Show what's waiting (${canvasQueue})`, onClick: () => { setMenu(null); window.dispatchEvent(new CustomEvent('ccc:canvasShowQueue', { detail: { sessionId } })) }, testId: 'menu-canvas-show-queue' },
-              ]
-            : menu.tool === 'artifacts' ? [
-                { label: 'Open artifacts', onClick: () => { setMenu(null); openArtifacts() }, testId: 'menu-artifacts-open' },
-                // The GLOBAL open-target chooser (owner call 2026-08-26): the
-                // check marks the current choice; picking writes the setting
-                // for every entry point (this button and the session menu).
-                { label: `${artifactsTarget === 'window' ? '✓ ' : ''}Open in a separate window`, onClick: () => { setMenu(null); setArtifactsTarget('window') }, testId: 'menu-artifacts-target-window' },
-                { label: `${artifactsTarget === 'pane' ? '✓ ' : ''}Open in the session's browser pane`, onClick: () => { setMenu(null); setArtifactsTarget('pane') }, testId: 'menu-artifacts-target-pane' },
-              ]
-            : undefined}
-          onHide={(where) => requestHide(menu.tool, where)}
-          onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+              partner: !onTogglePartner ? null : partnerMenuOffered ? { machine: partnerMachine } : { on: partnerOn, agent: agentWord },
+              canvasQueue,
+              artifactsTarget,
+            },
+            {
+              onPartnerPlace: (place) => onShowPartner?.(place),
+              onTogglePartner: () => onTogglePartner?.(),
+              onSnapSettings: () => openSettingsTab('commands'),
+              onAddNote: () => notesRef.current?.addNote(),
+              onOpenNotes: () => notesRef.current?.openList(),
+              onShowQueue: () => window.dispatchEvent(new CustomEvent('ccc:canvasShowQueue', { detail: { sessionId } })),
+              onOpenArtifacts: () => openArtifacts(),
+              onArtifactsTarget: (target) => setArtifactsTarget(target),
+              onHide: (where) => requestHide(menu.tool, where),
+            },
+          )}
         />
       )}
       {menu?.kind === 'section' && menuSection && (
