@@ -27,10 +27,10 @@ const REFRESH = 'sk-ant-ort01-SECRET-REFRESH-VALUE'
 // A stamp is "<mtime ms, 13 digits>:<size, a few digits>", so it can never hold a
 // 16-digit run (the colon splits it) -- unlike a short value such as 1234, which a
 // real mtime hits by chance about one run in a thousand. The file's mtime is also
-// pinned (a whole second, so any filesystem keeps it exact): the stamp must not
-// depend on the clock.
+// pinned (an even whole second, so any filesystem keeps it exact: FAT stores a
+// file's time in 2 s steps): the stamp must not depend on the clock.
 const BANNED_EXPIRES_AT = 4242424242424242
-const PINNED_MTIME = new Date('2026-01-02T03:04:05.000Z')
+const PINNED_MTIME = new Date('2026-01-02T03:04:06.000Z')
 function writeCreds(id: string, body: unknown): string {
   const dir = path.join(getProfileConfigDir(id), '.claude')
   fs.mkdirSync(dir, { recursive: true })
