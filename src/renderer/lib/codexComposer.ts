@@ -26,9 +26,9 @@
  *  - `/model <slug>` and `/model <slug> <effort>` are sent as a message, and
  *    there is no `/effort`: only a bare `/model` opens the picker.
  */
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useRegistryStore } from '../stores/registryStore'
-import { codexModelNames } from '../../shared/model-registry'
+import { codexModelNames, type CodexModelSources } from '../../shared/model-registry'
 import { currentSpawnToken } from '../ptyTracker'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
@@ -48,14 +48,33 @@ export const CODEX_PLAN_MODE_WAIT_MS = 120_000
 // with the Watchdog's Codex send gate in main; re-exported here unchanged.
 import {
   readCodexScreen, codexComposerState, codexComposerText, codexCommandTyped, codexTextTyped, codexPlanModeOnScreen,
-  codexTitleBusy, codexFooterModels, type CodexFooterModels, type CodexScreenKind,
+  codexTitleBusy, codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading, type CodexScreenKind,
 } from '../../shared/codex-screen'
 export { readCodexScreen, codexComposerState, codexComposerText, codexCommandTyped, codexTextTyped, codexPlanModeOnScreen }
-export type { CodexComposerState, CodexFooterModels, CodexScreenKind } from '../../shared/codex-screen'
+export type { CodexComposerState, CodexFooterModels, CodexFooterReading, CodexScreenKind } from '../../shared/codex-screen'
 
 /** The session's Plan mode reading, from its live screen and its models. */
 export function codexPlanModeShown(sessionId: string, deps: CodexComposerDeps = defaultCodexComposerDeps): boolean | null {
   return codexPlanModeOnScreen(deps.readScreen(sessionId), deps.footerModels?.(sessionId) ?? null)
+}
+
+/** CXF38: what a Codex session knows of its model, for codexModelShown (the
+ *  strip's Model pill and the sidebar card): the footer reading on its record,
+ *  its run's report and its config's. */
+export function codexModelSources(s: Pick<Session, 'codexFooter' | 'modelName' | 'reasoningEffort' | 'codexOptions'> | null | undefined): CodexModelSources {
+  return {
+    footer: s?.codexFooter ?? null,
+    reported: s?.modelName ?? null,
+    reportedLevel: s?.reasoningEffort ?? null,
+    configured: s?.codexOptions?.model ?? null,
+    configuredLevel: s?.codexOptions?.reasoningEffort ?? null,
+  }
+}
+
+/** CXF38: the session's footer reading (its model, its level, its Plan mode),
+ *  from its live screen by the same footer rule as the typing gate. */
+export function codexFooterShown(sessionId: string, deps: CodexComposerDeps = defaultCodexComposerDeps): CodexFooterReading | null {
+  return codexFooterReading(deps.readScreen(sessionId), deps.footerModels?.(sessionId) ?? null)
 }
 
 export const NOT_AT_PROMPT = 'Codex is not at its prompt, so nothing was sent.'

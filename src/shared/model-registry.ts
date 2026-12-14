@@ -922,6 +922,55 @@ export function codexModelNames(registry: ModelRegistry): string[] {
   return [...ids, ...labels.filter((l) => !ids.includes(l))]
 }
 
+/** CXF38: the registry's name for a Codex model named as Codex's footer, a
+ *  report or a config names it (its id or its display name, in either case,
+ *  a hyphen or a space alike, as the footer gate matches them), from the rows
+ *  codexModelNames reads. null when no row is that model. */
+export function codexModelLabel(registry: ModelRegistry, name: string | null | undefined): string | null {
+  if (typeof name !== 'string' || name.length === 0) return null
+  const key = (v: string): string => v.toLowerCase().replace(/ /g, '-')
+  const want = key(name)
+  for (const m of Array.isArray(registry?.models) ? registry.models : []) {
+    if (!m || familyProvider(m.family) !== 'codex' || !isCodexModelId(m.id)) continue
+    if (m.pickable === false && Array.isArray(m.patterns) && m.patterns.length > 0) continue
+    const label = typeof m.label === 'string' && m.label ? m.label : null
+    if (key(m.id) === want || (label !== null && key(label) === want)) return label ?? m.id
+  }
+  return null
+}
+
+/** What a Codex session knows of its model: its live footer reading (Codex's own
+ *  footer, shared/codex-screen.ts codexFooterReading), the model and level
+ *  its run reported, and its config's. */
+export interface CodexModelSources {
+  footer?: { readonly model: string | null; readonly level: string | null } | null
+  reported?: string | null
+  reportedLevel?: string | null
+  configured?: string | null
+  configuredLevel?: string | null
+}
+
+/**
+ * CXF38 (2.1.3-beta.38): the model and level a Codex session shows, the one rule
+ * the strip's Model pill and the sidebar card read (and the Model and Effort
+ * picker reads). The name: the footer's model, else the reported one, else
+ * the config's, each by its registry name (codexModelLabel) when a row is
+ * that model, else as given; null when none is known. The level: the
+ * footer's when a footer was read (null: "default", the model's own), else
+ * the reported one, else, only with `configuredLevel` (the pill; never the
+ * card, which shows a level only from a live reading), the config's.
+ */
+export function codexModelShown(registry: ModelRegistry, sources: CodexModelSources, opts: { configuredLevel: boolean }): { name: string | null; level: string | null } {
+  const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null)
+  const footer = sources.footer ?? null
+  const raw = str(footer?.model) ?? str(sources.reported) ?? str(sources.configured)
+  const name = raw === null ? null : (codexModelLabel(registry, raw) ?? raw)
+  const level = footer
+    ? str(footer.level)
+    : (str(sources.reportedLevel) ?? (opts.configuredLevel ? str(sources.configuredLevel) : null))
+  return { name, level }
+}
+
 // ── The Codex models from the installed Codex's own list (aicc_planning#362) ──
 
 /** The models the installed Codex lists in its own picker, read from it

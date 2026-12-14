@@ -20,6 +20,8 @@ import {
   mergeRegistry,
   evaluateCodexModelCoverage,
   isCodexModelId,
+  codexModelLabel,
+  codexModelShown,
   type ModelRegistry,
   type ExpectedModelSet,
   type OverlayModelEntry,
@@ -237,5 +239,33 @@ describe('Codex effort levels per model (row 40)', () => {
       expect(m.efforts && m.efforts.length).toBeTruthy()
       for (const e of m.efforts!) expect(known.has(e)).toBe(true)
     }
+  })
+})
+// CXF38 (2.1.3-beta.38): the model and level a Codex tab shows, the one rule
+// the strip's Model pill and the sidebar card read.
+describe("a Codex tab's model and level (CXF38)", () => {
+  it('names a model by its registry name, from its id or its display name, either case, a hyphen or a space alike', () => {
+    expect(codexModelLabel(reg, 'gpt-6.3-astra')).toBe('GPT-6.3-Astra')
+    expect(codexModelLabel(reg, 'GPT-6.3 Astra')).toBe('GPT-6.3-Astra')
+    expect(codexModelLabel(reg, 'gpt-6.1 terra')).toBe('GPT-6.1 Terra')
+    for (const none of ['gpt-9-nova', 'codex-family', 'claude-opus-4-8', '', null, undefined]) expect(codexModelLabel(reg, none), String(none)).toBeNull()
+  })
+  const all = { footer: { model: 'GPT-6.3-Astra', level: 'xhigh' }, reported: 'gpt-6-astra', reportedLevel: 'low', configured: 'gpt-5.5', configuredLevel: 'high' }
+  it("the pill: the footer's, else the reported, else the config's", () => {
+    expect(codexModelShown(reg, all, { configuredLevel: true })).toEqual({ name: 'GPT-6.3-Astra', level: 'xhigh' })
+    expect(codexModelShown(reg, { ...all, footer: null }, { configuredLevel: true })).toEqual({ name: 'GPT-6-Astra', level: 'low' })
+    expect(codexModelShown(reg, { ...all, footer: null, reported: null, reportedLevel: null }, { configuredLevel: true })).toEqual({ name: 'GPT-5.5', level: 'high' })
+    expect(codexModelShown(reg, {}, { configuredLevel: true })).toEqual({ name: null, level: null })
+  })
+  it("a footer read at \"default\" shows no level, and a footer's unreadable name falls back to the reported one", () => {
+    expect(codexModelShown(reg, { ...all, footer: { model: 'GPT-6.3-Astra', level: null } }, { configuredLevel: true })).toEqual({ name: 'GPT-6.3-Astra', level: null })
+    expect(codexModelShown(reg, { ...all, footer: { model: null, level: 'max' } }, { configuredLevel: true })).toEqual({ name: 'GPT-6-Astra', level: 'max' })
+  })
+  it("the card: the config's level never shows alone", () => {
+    expect(codexModelShown(reg, { configured: 'gpt-5.5', configuredLevel: 'high' }, { configuredLevel: false })).toEqual({ name: 'GPT-5.5', level: null })
+    expect(codexModelShown(reg, { ...all, footer: null }, { configuredLevel: false })).toEqual({ name: 'GPT-6-Astra', level: 'low' })
+  })
+  it('a name no registry row is keeps the name as given', () => {
+    expect(codexModelShown(reg, { footer: { model: 'GPT-9-Nova', level: 'low' } }, { configuredLevel: true })).toEqual({ name: 'GPT-9-Nova', level: 'low' })
   })
 })

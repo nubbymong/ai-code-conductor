@@ -1058,6 +1058,34 @@ export function codexPlanModeOnScreen(lines: ScreenLine[] | null | undefined, mo
   return planModeIn(footer)
 }
 
+/** CXF38 (2.1.3-beta.38): what Codex's own footer names. `model`: the model
+ *  as Codex shows it (its display name, or the id it was given), null when
+ *  the name is not one a pattern takes (over 64 characters, or out of the
+ *  model charset: codexFooterName); `level`: its reasoning level, null for
+ *  "default" (the model's own applies); `planMode`: as codexPlanModeOnScreen
+ *  reads it. */
+export interface CodexFooterReading {
+  readonly model: string | null
+  readonly level: string | null
+  readonly planMode: boolean
+}
+
+/** CXF38: the footer reading, from the one footer row the typing gate reads
+ *  (layout: the row under the composer, Codex's shape and place, nothing
+ *  blocking; a footer Codex wrapped onto two rows gives none). Display only:
+ *  nothing is typed by it. null when no footer shows there. */
+export function codexFooterReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): CodexFooterReading | null {
+  const { screen, footer } = layout(lines, models)
+  if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null
+  const groups = footerRe(models).exec(footer.text)?.groups
+  if (!groups) return null
+  return {
+    model: codexFooterName(groups.model) ? groups.model : null,
+    level: groups.level === 'default' ? null : groups.level,
+    planMode: planModeIn(footer),
+  }
+}
+
 /** Whether the footer row `footer` shows Codex's Plan mode (codexPlanModeOnScreen). */
 function planModeIn(footer: ScreenLine): boolean {
   const right = / {3,}(\S(?:.*\S)?)\s*$/.exec(footer.text)

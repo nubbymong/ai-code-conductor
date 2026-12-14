@@ -3,6 +3,7 @@ import type { ProviderId, CodexOptions, TerminalOptions, SshRuntime } from '../.
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
+import type { CodexFooterReading } from '../../shared/codex-screen'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
@@ -88,6 +89,12 @@ export interface Session {
   modelName?: string
   // Codex: reasoning effort label (e.g. "xhigh"). Always undefined for Claude sessions.
   reasoningEffort?: string
+  /** CXF38 (2.1.3-beta.38): the last reading of Codex's own footer on this
+   *  run (its model, its level, its Plan mode), written by the status strip
+   *  while the tab is shown and only when it changed; it holds while no
+   *  footer shows and goes with the run (a Restart's newRunFields). Runtime
+   *  only: never saved (session-persistence.ts is an allowlist). */
+  codexFooter?: CodexFooterReading
   linesAdded?: number
   linesRemoved?: number
   contextWindowSize?: number

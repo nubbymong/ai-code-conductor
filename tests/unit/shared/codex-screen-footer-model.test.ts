@@ -32,7 +32,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
   readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped,
   codexTextTyped, codexPastedContentShown, codexPlanModeOnScreen, codexFooterModels, codexFooterName,
-  CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
+  codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import {
   typeIntoCodexComposer, typeWhenCodexComposerReady, codexPlanModeShown,
@@ -477,5 +477,28 @@ describe("CXF38: the footer's level words and its tier, as Codex draws them", ()
     for (const row of [`  GPT-6.3-Astra fast ${W}`, `  GPT-6.3-Astra xhigh turbo ${W}`, `  GPT-6.3-Astra xhigh Fast ${W}`, `  GPT-6.3-Astra xhigh fast fast ${W}`]) {
       for (const models of [null, local([])]) expect(codexComposerState(withFooter(row), models), row).toBe('not-ready')
     }
+  })
+})
+// CXF38 step 1.4: the footer reading, the one the strip's Model pill, the
+// Permissions pill and the card read: from the footer row the typing gate
+// reads, its model as Codex shows it and its level.
+describe('CXF38: the footer reading (model, level, Plan mode)', () => {
+  const W = `${DOT} ~/work`
+  it('reads the model as Codex shows it and its level, from the one footer row', () => {
+    expect(codexFooterReading(withFooter(`  GPT-6.3-Astra xhigh ${W}`), local([]))).toEqual({ model: 'GPT-6.3-Astra', level: 'xhigh', planMode: false })
+    expect(codexFooterReading(withFooter(`  GPT-6.3 Astra persistent fast ${W}`), local([]))).toEqual({ model: 'GPT-6.3 Astra', level: 'persistent', planMode: false })
+    expect(codexFooterReading(withFooter(`  gpt-5.5 high ${W}`), strict(['gpt-5.5']))).toEqual({ model: 'gpt-5.5', level: 'high', planMode: false })
+  })
+  it('"default" names no level', () => {
+    expect(codexFooterReading(withFooter(`  gpt-5.2 default ${W}`), null)).toEqual({ model: 'gpt-5.2', level: null, planMode: false })
+  })
+  it('gives none where the gate reads no footer: a name the strict list lacks, no level, no footer', () => {
+    expect(codexFooterReading(withFooter(`  GPT-6.3-Astra xhigh ${W}`), strict(['gpt-5.5']))).toBeNull()
+    expect(codexFooterReading(withFooter(`  GPT-6.3-Astra ${W}`), null)).toBeNull()
+    expect(codexFooterReading(null, null)).toBeNull()
+  })
+  it('a name over 64 characters is read as no model, its level still read', () => {
+    const long = 'g'.repeat(CODEX_FOOTER_NAME_MAX + 1)
+    expect(codexFooterReading(withFooter(`  ${long} high ${W}`), null)).toEqual({ model: null, level: 'high', planMode: false })
   })
 })
