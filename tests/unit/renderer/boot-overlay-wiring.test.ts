@@ -110,7 +110,9 @@ describe('SessionContextMenu is placed inside the viewport', () => {
     // menu measured before the watcher reports then grows a label and three
     // switches; with a stale placement those rows would fall off-screen.
     expect(PART).toContain("if (!el || typeof ResizeObserver === 'undefined') return")
-    expect(PART).toContain('new ResizeObserver(() => place())')
+    // MENU38 review round 1: the menu and its layer, placed again together.
+    expect(PART).toContain('new ResizeObserver(() => placeAll())')
+    expect(PART).toContain('const placeAll = useCallback(() => { place(); placeSub() }, [place, placeSub])')
   })
 
   it('places its layer again when it opens, and when the menu moves or changes', () => {
