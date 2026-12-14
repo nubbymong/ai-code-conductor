@@ -592,7 +592,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         // without one is a soft failure, recorded with what shows why.
         const waited = await waitForResumeLists(ctx.dataDir, TABS_THAT_START)
         const listed = waited.lists
-        record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterBothShown: waited.seen, missing: waited.missing })
+        record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterWaitBegan: waited.seen, missing: waited.missing })
         if (waited.missing.length > 0) await recordNoResumeList(ctx, tag, waited.missing)
         expect.soft(waited.missing, `each tab that can start opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
         // On a Mac the other tab is refused, and the app's log says so: one list there is the app's rule seen.
