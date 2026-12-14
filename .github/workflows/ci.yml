@@ -2013,14 +2013,17 @@ jobs:
   # phase 3: three Windows tests bound 480 s each, each with its 150 s wait
   # after the crash, and the macOS and Linux test bound 240 s, skipped here
   # but counted: 28 min) makes the checks 92, so 137, 170 and 169 (45 + 92;
-  # 45 + 3.5 + 29 + 92 = 169.5, rounded up; 45 + 32 + 92).
+  # 45 + 3.5 + 29 + 92 = 169.5, rounded up; 45 + 32 + 92). The command button
+  # spec's notes list test (2.1.3-beta.38, a fourth test at 30 s: 0.5 min)
+  # makes the checks 92.5, so 138, 170 and 170 (45 + 92.5 = 137.5, rounded
+  # up; 45 + 3.5 + 29 + 92.5; 45 + 32 + 92.5 = 169.5, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 169 || inputs.snap_e2e_paste == 'probe' && 170 || 137 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 170 || inputs.snap_e2e_paste == 'probe' && 170 || 138 }}
     permissions:
       contents: read
     strategy:

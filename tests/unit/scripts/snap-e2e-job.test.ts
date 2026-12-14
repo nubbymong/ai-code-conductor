@@ -254,10 +254,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: sentinel.hooks, tests: sentinel.tests, own: sentinel.own }, 'the Sentinel spec: its start hook, then its five tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 5, own: [150_000] })
     expect(sentinel.ms / MIN).toBe(5.5)
     // 2.1.3-beta.36, Command buttons v1 PR 2: the command button shots, its
-    // start hook bound and three tests at the config timeout.
+    // start hook bound and three tests at the config timeout; 2.1.3-beta.38
+    // adds a fourth, the notes list, at the config timeout too.
     const commandButtons = slots('tests/e2e/command-buttons.spec.ts')
-    expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its three tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 3, own: [150_000] })
-    expect(commandButtons.ms / MIN).toBe(4.5)
+    expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
+    expect(commandButtons.ms / MIN).toBe(5)
     // 2.1.3-beta.37, Cloud Agents retired: the page check, two hooks and
     // three tests, all at the config timeout.
     const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
@@ -310,11 +311,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms
-    expect(checks / MIN).toBe(92)
+    expect(checks / MIN).toBe(92.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([137, 170, 169])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([138, 170, 170])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
