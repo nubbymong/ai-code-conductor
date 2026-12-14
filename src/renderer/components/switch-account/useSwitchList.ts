@@ -127,9 +127,11 @@ export interface SwitchList {
  * once per opening (the menu, the dialog); the stores keep it current after,
  * and a list kept open can read main's figures again (reloadKnown).
  * `did`: the machine a notice names, when the dialog answers one (it is the
- * tab's machine; the notice says which on the list).
+ * tab's machine; the notice says which on the list). `starting`: the tab is
+ * being started (the Start session dialog's, 2.1.3-beta.38): it runs on no
+ * account yet, so it puts no account In use.
  */
-export function useSwitchList(session: Session | null | undefined, did?: string): SwitchList | null {
+export function useSwitchList(session: Session | null | undefined, did?: string, starting = false): SwitchList | null {
   const enabled = !!session
   const claudeOff = useClaudeOff()
   const profiles = useAccountProfilesStore((s) => s.profiles)
@@ -194,6 +196,13 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
     const { running, tabs } = accountTabs(profiles, sessions, snapshot)
     const leftRunning = entries.filter((e) => liveness[e.sessionId] !== 'dead').map((e) => ({ sessionId: e.sessionId, label: e.label, did: e.did }))
     const merged = sessionsOnAccounts({ tabs: tabsWithRecord(tabs, reads.record), held: reads.held, kept: accountsKeptSessions(), leftRunning, record: reads.record })
+    if (starting) {
+      for (const [key, list] of merged) {
+        const rest = list.filter((x) => x.sessionId !== session.id)
+        if (rest.length > 0) merged.set(key, rest)
+        else merged.delete(key)
+      }
+    }
     const data: AccountsPageData = {
       now,
       platform: (window.electronPlatform as AccountsPageData['platform']) ?? 'win32',
@@ -237,5 +246,5 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
     const source = ofRegistry ? 'registry' as const : 'profile' as const
     const rows = switchRows({ allowed, items, providerId, source, place, now })
     return { machineName, remote, did: machine?.did, providerId, source, rows, settled, signedIn, reloadKnown }
-  }, [session, did, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled, signedIn, reloadKnown])
+  }, [session, did, starting, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled, signedIn, reloadKnown])
 }

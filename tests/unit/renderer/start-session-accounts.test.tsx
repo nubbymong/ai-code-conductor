@@ -23,7 +23,7 @@ import { act } from 'react'
 
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
-const { NOW, MAIN, WORK, HOME, STARTING, drawStart, seed, settle, unseed, byTest, squash } = await import('./start-session-harness')
+const { NOW, MAIN, WORK, HOME, STARTING, drawStart, seed, settle, unseed, byTest, squash, tab } = await import('./start-session-harness')
 const { forgetSwitchListReads, useSwitchList } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 type State = import('./start-session-harness').State
@@ -129,8 +129,7 @@ async function listRows(id: string, starting?: boolean): Promise<SwitchRow[]> {
   const out: { rows: SwitchRow[] } = { rows: [] }
   function Probe() {
     const session = useSessionStore((s) => s.sessions.find((x) => x.id === id) ?? null)
-    // The third argument is the tab being started (passed as the dialog passes it).
-    const list = (useSwitchList as (...a: unknown[]) => ReturnType<typeof useSwitchList>)(session, undefined, starting)
+    const list = useSwitchList(session, undefined, starting)
     out.rows = list?.rows ?? []
     return null
   }
@@ -146,7 +145,12 @@ describe('the Switch account list counts a tab on its own account', () => {
     expect(inUse(await listRows(STARTING))).toEqual({ Main: false, Work: true, Home: true })
   })
 
-  it.fails('a tab being started is left out: its own account is not In use for it', async () => {
+  it('a tab being started leaves only itself out: another tab on its account still puts it In use', async () => {
+    seed({ accounts: [MAIN, WORK, HOME], pin: WORK.id, others: [tab('s-other', 'build', HOME.id), tab('s-two', 'docs', WORK.id)] }, resolve)
+    expect(inUse(await listRows(STARTING, true))).toEqual({ Main: false, Work: true, Home: true })
+  })
+
+  it('a tab being started is left out: its own account is not In use for it', async () => {
     seed({ accounts: [MAIN, WORK, HOME], pin: WORK.id }, resolve)
     expect(inUse(await listRows(STARTING, true))).toEqual({ Main: false, Work: false, Home: true })
   })
