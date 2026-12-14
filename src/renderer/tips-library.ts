@@ -1031,7 +1031,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Right-click the dock to hide tips or Ask Conductor',
         title: 'Hiding a Dock Row',
-        body: 'The two cards at the foot of the sidebar -- **Ask Conductor** and the **tip of the day** -- can each be sent away. Right-click either one and choose **Hide**.\n\nIt is worth knowing what that does: it switches the FEATURE off, not just its row. With tips hidden nothing is picked at launch and no tip is raised anywhere; with Ask Conductor hidden there is no way to start one. A dialog asks first, with **Hide** and **Cancel**.\n\nBoth come back in **Settings > General** -- "Show intelligent tips" and "Show Ask Conductor".',
+        body: 'The two cards at the foot of the sidebar -- **Ask Conductor** and the **tip of the day** -- can each be sent away. Right-click either one and choose **Hide Ask Conductor…** or **Hide tips…**.\n\nIt is worth knowing what that does: it switches the FEATURE off, not just its row. With tips hidden nothing is picked at launch and no tip is raised anywhere; with Ask Conductor hidden there is no way to start one. A dialog asks first, with **Hide** and **Cancel**.\n\nBoth come back in **Settings > General** -- "Show intelligent tips" and "Show Ask Conductor".',
         focusHint: 'Bottom of the sidebar -- right-click either card',
       },
     },
@@ -1440,8 +1440,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run more than one Claude account, session by session',
         title: 'Multi-Account',
-        body: 'Each session runs as **one account**, and different sessions can run as different ones -- work on one, personal on another, a spare for when the first hits its weekly limit.\n\n**Right-click a session** and pick an account to move it. The footer strip shows every live account with its usage, one pill per person grouped by provider, so you can see which one has room before you choose.\n\nEach account keeps its own credentials, its own browser session and its own limits -- switching a session is not switching your whole app.\n\nA Codex session moves between your Codex accounts the same way, from the account pill on its status line or **Switch Account** in its right-click menu, and keeps its conversation.\n\nAfter a restart, **Settings, Accounts, Resuming sessions** decides whether each session just comes back on its own account or asks first. After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.\n\nA saved config remembers the account it last ran on, here and on each machine you added, and starts on it again, after **Don\'t open** or a crash too.',
-        focusHint: 'Right-click a session in the sidebar -- the account list is in the menu',
+        body: 'Each session runs as **one account**, and different sessions can run as different ones -- work on one, personal on another, a spare for when the first hits its weekly limit.\n\n**Right-click a session** and choose **Switch account**: its accounts open beside the menu; pick one to move the session to it. The footer strip shows every live account with its usage, one pill per person grouped by provider, so you can see which one has room before you choose.\n\nEach account keeps its own credentials, its own browser session and its own limits -- switching a session is not switching your whole app.\n\nA Codex session moves between your Codex accounts the same way, from the account pill on its status line or **Switch account** in its right-click menu, and keeps its conversation.\n\nAfter a restart, **Settings, Accounts, Resuming sessions** decides whether each session just comes back on its own account or asks first. After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.\n\nA saved config remembers the account it last ran on, here and on each machine you added, and starts on it again, after **Don\'t open** or a crash too.',
+        focusHint: 'Right-click a session in the sidebar -- Switch account opens the account list beside the menu',
       },
     },
   },
@@ -2045,8 +2045,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Drag, or Alt+Up and Alt+Down, to reorder',
         title: 'Put Sessions and Configs in Your Order',
-        body: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Alt+Up** or **Alt+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to Group** or **Move to Section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
-        bodyMac: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Option+Up** or **Option+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to Group** or **Move to Section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
+        body: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Alt+Up** or **Alt+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to group** or **Move to section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
+        bodyMac: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Option+Up** or **Option+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to group** or **Move to section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
         focusHint: 'The sidebar -- a session card or a saved config',
       },
     },
@@ -2149,7 +2149,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch a session\'s account from its status line',
         title: 'Switch Account, Least Used First',
-        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine.',
+        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**, whose accounts open beside the menu. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine.',
         focusHint: 'A session\'s status line -- the account at the far left',
       },
     },
