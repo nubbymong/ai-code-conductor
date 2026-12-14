@@ -8,10 +8,12 @@ names and comments, the tips, the installer script, a notes field that
 ships, and the instruction files. The plain comments (about 5,100 lines) are
 PR 2, a later run that goes alone; the guard's ceiling holds them until then.
 
-Branch `chore/b38-public-hygiene`, base `d553ecd5d`. The beta.38 aggregate
-had not moved from the base when the ceiling was set (its tip was still
-`d553ecd5d`), so there was nothing to merge and the ceiling is the count on
-that tip.
+Branch `chore/b38-public-hygiene`, base `d553ecd5d`. The ceiling was first
+set while the beta.38 aggregate still stood at the base. Before the CI
+dispatch the aggregate had moved to `e977832dd` (the button dialog's named
+secrets); it was merged in at `5c7bed82d` with no conflict, and counted
+again: its 26 new commits add no reference, so the count on the merged tip,
+and the ceiling, stay 5135.
 
 ### The guard
 
@@ -166,10 +168,10 @@ security work into a description of it.
 
 ### Open points
 
-- The guard's ceiling is the count on `d553ecd5d`. If the aggregate moves
-  before this merges, the merge is counted again and the constant set to the
-  count on that tip; a lane that turns the aggregate red on the guard fixes
-  its own new line.
+- The guard's ceiling is the count on the aggregate tip `e977832dd` merged
+  in. If the aggregate moves again before this merges, the merge is counted
+  again and the constant set to the count on that tip; a lane that turns the
+  aggregate red on the guard fixes its own new line.
 - The installer guard's app-builder-lib pin is red on this PC only: the
   shared local install has 26.15.3, the lockfile 26.18.0. CI installs from
   the lockfile.
