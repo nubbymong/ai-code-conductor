@@ -2384,8 +2384,19 @@ function warmClaudeClipboardRead(): { ms: number; out: string } {
   return { ms: Date.now() - t0, out: `${r.stdout ?? ''}`.trim().slice(0, 200) }
 }
 
-/** Launch an app whose Claude Code is the job's 2.1.332, pointed at the stand-in. */
-async function launchClaudePasteApp(name: string): Promise<{ standIn: StandIn; projectDir: string }> {
+/** GATE C4 held: agent sessions through the session helper on, past its
+ *  one-time move, over the settings the shared seed saved with the route off
+ *  (helpers/electron-app.ts seedCleanConfig; crash-keepers.spec.ts seeds its
+ *  route on the same way). */
+function seedHeld(dataDir: string): void {
+  const file = path.join(dataDir, 'resources', 'CONFIG', 'settings.json')
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(file, JSON.stringify({ ...saved, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, null, 2))
+}
+
+/** Launch an app whose Claude Code is the job's 2.1.332, pointed at the
+ *  stand-in; `held`: with agent sessions through the session helper on. */
+async function launchClaudePasteApp(name: string, held = false): Promise<{ standIn: StandIn; projectDir: string }> {
   ctx = undefined
   standInEvents.length = 0
   mainLines.length = 0
@@ -2403,6 +2414,7 @@ async function launchClaudePasteApp(name: string): Promise<{ standIn: StandIn; p
       projectDir = path.join(dataDir, 'claude-project')
       fs.mkdirSync(projectDir, { recursive: true })
       seedClaudeConfig(path.join(dataDir, 'claude-config'), projectDir)
+      if (held) seedHeld(dataDir)
     },
     env: (dataDir) => ({
       PATH: pathWith(CLAUDE_DIR),
@@ -2421,6 +2433,11 @@ async function launchClaudePasteApp(name: string): Promise<{ standIn: StandIn; p
     }),
   })
   ctx.app.on('console', (m) => { mainLines.push(m.text()) })
+  if (held) {
+    // The unpackaged app reads its session helper beside out/main (app.getAppPath(); install.ts bundledHelperPath).
+    const appPath = await ctx.app.evaluate(({ app }) => app.getAppPath())
+    expect(fs.existsSync(path.join(appPath, 'helper', 'target', 'release', 'aicc-helper.exe')), `SETUP, not the app: no session helper where the app reads it (${appPath})`).toBe(true)
+  }
   await placeAppWindow()
   readings[`paste_${name}_launched`] = true
   return { standIn, projectDir }
@@ -2684,57 +2701,132 @@ test.describe('GATE C2 on the clipboard route: every press at every grade reache
   })
 })
 
-test.describe('GATE C4: Claude Code Snap on the clipboard route, every press at every grade', () => {
-  test.describe.configure({ mode: 'serial' })
-  pasteSkips('gate')
-  let standIn: StandIn | undefined
-  let stopCpu: () => void = () => {}
-  const rows: Array<Record<string, unknown>> = []
-  test.beforeAll(async () => {
-    test.setTimeout(LAUNCH_MS + CODEX_START_MS + 60_000)
-    stopCpu = cpuSampler('gate-c4')
-    const a = await launchClaudePasteApp('gate-c4')
-    standIn = a.standIn
-    await openClaudePasteTab(a.projectDir, 'Gate C4 Claude')
-  })
-  test.afterAll(async () => {
-    test.setTimeout(120_000)
-    stopCpu()
-    savePaste('gate-c4', { rows, warmup: readings['paste_gate-c4_warmup'] ?? null, mainLines: mainLines.filter((l) => /paste|claude/i.test(l)).slice(-80) })
-    await closeIsolatedApp(ctx)
-    ctx = undefined
-    await standIn?.close()
-  })
+/** Where the unpackaged app reads its session helper (install.ts
+ *  bundledHelperPath: app.getAppPath() is out/main, as the job's crash keepers
+ *  step puts it there). */
+const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release/aicc-helper.exe')
 
-  const sent: string[] = []
-  GRADES.forEach((grade, i) => {
-    test(`C4 press ${i + 1}, ${grade} busy: the picture on the clipboard, Claude Code's key, and a turn carrying the picture by its pixels`, async () => {
-      test.setTimeout(PRESS_TEST_MS + 2 * CLAUDE_TURN_MS)
-      const r: Record<string, unknown> = { press: i + 1, grade }
-      rows.push(r)
-      await expect.poll(claudeAtRest, { timeout: CLAUDE_TURN_MS, intervals: [250] }).toBe(true)
-      const requestsBefore = standInEvents.length
-      await gradedRectangle(i, grade, async ({ before, answeredAt, width, height, from }) => {
-        await expect.poll(() => jpegs().filter((f) => !before.includes(f)).length, { timeout: OVERLAY_MS, intervals: [50] }).toBe(1)
-        r.enterToFileMs = Math.round(performance.now() - answeredAt)
-        await expect.poll(() => linesSince(from, `[paste] ${claudeSid}: Snap:`).length, { timeout: PRESS_TEST_MS, intervals: [100] }).toBe(1)
-        r.pasteLine = linesSince(from, `[paste] ${claudeSid}: Snap:`)[0]
-        expect(r.pasteLine).toBe(`[paste] ${claudeSid}: Snap: sent`)
-        const png = await clipboardPng(ctx!.app)
-        expect(png, 'a picture on the clipboard').not.toBeNull()
-        expect(pngSize(png!)).toEqual({ width, height })
-        const ref = pngPixelHashes(png!)
-        expect(ref.unread, 'the clipboard picture decodes').toBeUndefined()
-        expect(sent, 'this press\'s picture differs from every earlier press\'s').not.toContain(ref.rgbaSha256)
-        sent.push(ref.rgbaSha256!)
-        const turnT0 = performance.now()
-        try {
-          await expect.poll(() => requestsWith(requestsBefore, '/v1/messages', ref.rgbaSha256!).length, { timeout: CLAUDE_TURN_MS, intervals: [100] }).toBeGreaterThan(0)
-        } finally {
-          r.fileToTurnMs = Math.round(performance.now() - turnT0)
-          r.turnImages = standInEvents.slice(requestsBefore).filter((e) => e.ev === 'request' && e.path === '/v1/messages').map((e) => (e.images ?? []).slice(-1).map((im) => ({ kind: im.kind, width: im.width, height: im.height, rgbaEqual: im.rgbaSha256 === ref.rgbaSha256, rgbEqual: im.rgbSha256 === ref.rgbSha256, unread: im.pixelsUnread })))
-        }
+/** GATE C4 held: the helper the job built (SNAP_E2E_HELPER) put where the
+ *  unpackaged app reads it, when none is there yet. True when this put it. */
+function putHelper(): boolean {
+  if (fs.existsSync(APP_HELPER)) return false
+  fs.mkdirSync(path.dirname(APP_HELPER), { recursive: true })
+  fs.copyFileSync(HELPER, APP_HELPER)
+  return true
+}
+
+/** The records of this run's helper store (`<data>/helper/store`), each as read. */
+function storeRecords(dataDir: string): Array<Record<string, unknown>> {
+  const store = path.join(dataDir, 'helper', 'store')
+  let names: string[] = []
+  try { names = fs.readdirSync(store).filter((n) => n.endsWith('.json')) } catch { return [] }
+  const out: Array<Record<string, unknown>> = []
+  for (const n of names) { try { out.push(JSON.parse(fs.readFileSync(path.join(store, n), 'utf8')) as Record<string, unknown>) } catch { /* being written */ } }
+  return out
+}
+
+/** GATE C4 held: the holder of tab `sid`'s session in this run's helper
+ *  store (a holder's record, labelled with its tab's id, as manager.ts starts
+ *  `hold --label <the tab's id>`; crash-keepers.spec.ts holdersOf), waited
+ *  for up to `ms`; null when none came. */
+async function holderOf(dataDir: string, sid: string, ms: number): Promise<{ session: string; holderPid: number } | null> {
+  const end = Date.now() + ms
+  for (;;) {
+    const r = storeRecords(dataDir).find((r) => r.label === sid && typeof r.pid === 'number' && typeof r.session === 'string')
+    if (r) return { session: String(r.session), holderPid: Number(r.pid) }
+    if (Date.now() > end) return null
+    await sleep(250)
+  }
+}
+
+/** Every holder of this run's store ended with its tree (taskkill /T /F: its
+ *  Claude Code and console too), as crash-keepers.spec.ts ends them: a held
+ *  session waits 30 minutes for the app on Windows. Answers each pid and
+ *  taskkill's exit status. */
+function endHolders(dataDir: string): Array<{ pid: number; status: number | null }> {
+  return storeRecords(dataDir).map((r) => Number(r.pid)).filter((pid) => pid > 0).map((pid) => ({
+    pid, status: spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000, env: minimalEnv() }).status,
+  }))
+}
+
+// GATE C4 runs twice (2.1.3-beta.38, SMF38, part A): in a direct tab, as
+// before, then with Claude Code's tab in a holder of the session helper
+// (agent sessions through it on, past its one-time move), each its own app
+// and group with the same presses, every one asserted. The held group
+// checks the tab is in a holder of this run's store before its presses. The
+// unpackaged app reads its helper beside out/main, which this job fills only
+// before the crash keepers check, so the held group puts the build it is
+// handed (SNAP_E2E_HELPER) there itself and, once its holders are ended and
+// its app closed, takes away only what it put: every check after it meets
+// the job as before.
+for (const held of [false, true] as const) {
+  test.describe(`GATE C4${held ? ' held' : ''}: Claude Code Snap on the clipboard route${held ? ' into a tab the session helper holds' : ''}, every press at every grade`, () => {
+    test.describe.configure({ mode: 'serial' })
+    pasteSkips('gate')
+    const name = held ? 'gate-c4-held' : 'gate-c4'
+    let standIn: StandIn | undefined
+    let stopCpu: () => void = () => {}
+    let placed = false
+    const rows: Array<Record<string, unknown>> = []
+    test.beforeAll(async () => {
+      test.setTimeout(LAUNCH_MS + CODEX_START_MS + 60_000)
+      stopCpu = cpuSampler(name)
+      placed = held && putHelper()
+      const a = await launchClaudePasteApp(name, held)
+      standIn = a.standIn
+      await openClaudePasteTab(a.projectDir, held ? 'Gate C4 held Claude' : 'Gate C4 Claude')
+      if (held) {
+        // Before any press: the tab's session is in a holder of this run's store.
+        const holder = await holderOf(ctx!.dataDir, claudeSid, 30_000)
+        const found = { tab: claudeSid, holder, placed, records: storeRecords(ctx!.dataDir).map((r) => ({ label: r.label, pid: r.pid })) }
+        readings[`paste_${name}_holder`] = found
+        savePaste(`${name}-holder`, found)
+        expect(holder, `the Claude Code tab ${claudeSid} is in a holder of this run's store (<data>/helper/store)`).not.toBeNull()
+      }
+    })
+    test.afterAll(async () => {
+      test.setTimeout(120_000)
+      stopCpu()
+      savePaste(name, { rows, warmup: readings[`paste_${name}_warmup`] ?? null, mainLines: mainLines.filter((l) => /paste|claude/i.test(l)).slice(-80) })
+      if (held && ctx) readings[`paste_${name}_ended`] = endHolders(ctx.dataDir)
+      await closeIsolatedApp(ctx)
+      ctx = undefined
+      await standIn?.close()
+      if (placed) {
+        try { fs.rmSync(APP_HELPER, { force: true }); readings[`paste_${name}_unplaced`] = true } catch (e) { readings[`paste_${name}_unplaced`] = `not removed: ${(e as Error).message}` }
+      }
+    })
+
+    const sent: string[] = []
+    GRADES.forEach((grade, i) => {
+      test(`C4 press ${i + 1}, ${grade} busy: the picture on the clipboard, Claude Code's key, and a turn carrying the picture by its pixels`, async () => {
+        test.setTimeout(PRESS_TEST_MS + 2 * CLAUDE_TURN_MS)
+        const r: Record<string, unknown> = { press: i + 1, grade }
+        rows.push(r)
+        await expect.poll(claudeAtRest, { timeout: CLAUDE_TURN_MS, intervals: [250] }).toBe(true)
+        const requestsBefore = standInEvents.length
+        await gradedRectangle(i, grade, async ({ before, answeredAt, width, height, from }) => {
+          await expect.poll(() => jpegs().filter((f) => !before.includes(f)).length, { timeout: OVERLAY_MS, intervals: [50] }).toBe(1)
+          r.enterToFileMs = Math.round(performance.now() - answeredAt)
+          await expect.poll(() => linesSince(from, `[paste] ${claudeSid}: Snap:`).length, { timeout: PRESS_TEST_MS, intervals: [100] }).toBe(1)
+          r.pasteLine = linesSince(from, `[paste] ${claudeSid}: Snap:`)[0]
+          expect(r.pasteLine).toBe(`[paste] ${claudeSid}: Snap: sent`)
+          const png = await clipboardPng(ctx!.app)
+          expect(png, 'a picture on the clipboard').not.toBeNull()
+          expect(pngSize(png!)).toEqual({ width, height })
+          const ref = pngPixelHashes(png!)
+          expect(ref.unread, 'the clipboard picture decodes').toBeUndefined()
+          expect(sent, 'this press\'s picture differs from every earlier press\'s').not.toContain(ref.rgbaSha256)
+          sent.push(ref.rgbaSha256!)
+          const turnT0 = performance.now()
+          try {
+            await expect.poll(() => requestsWith(requestsBefore, '/v1/messages', ref.rgbaSha256!).length, { timeout: CLAUDE_TURN_MS, intervals: [100] }).toBeGreaterThan(0)
+          } finally {
+            r.fileToTurnMs = Math.round(performance.now() - turnT0)
+            r.turnImages = standInEvents.slice(requestsBefore).filter((e) => e.ev === 'request' && e.path === '/v1/messages').map((e) => (e.images ?? []).slice(-1).map((im) => ({ kind: im.kind, width: im.width, height: im.height, rgbaEqual: im.rgbaSha256 === ref.rgbaSha256, rgbEqual: im.rgbSha256 === ref.rgbSha256, unread: im.pixelsUnread })))
+          }
+        })
       })
     })
   })
-})
+}

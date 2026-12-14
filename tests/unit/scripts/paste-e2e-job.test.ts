@@ -17,7 +17,9 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
  * retries off, and each run's report is read by the no-retry check, which
  * runs even after a red Playwright step. On Linux the spec runs once per
  * state of the programs Claude Code reads the clipboard with, under Xvfb,
- * in the order neither, xclip, then wl-paste alone. Its
+ * in the order neither, xclip, then wl-paste alone; from 2.1.3-beta.38
+ * (SMF38) the readings run once more on each system with Claude Code's tab
+ * in a holder of the session helper, which the job builds first. Its
  * condition is EVALUATED here for each event, as snap-e2e-job.test.ts does.
  * Red on e89996bb: no such job.
  *
@@ -156,8 +158,10 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
     const runSteps = job.steps.filter((s) => String(s.name ?? '').startsWith('Run the paste end-to-end check'))
     expect(runSteps.map((s) => s.name)).toEqual([
       'Run the paste end-to-end check (macOS)',
+      'Run the paste end-to-end check, held (macOS)',
       'Run the paste end-to-end check, neither program (Linux)',
       'Run the paste end-to-end check, xclip (Linux)',
+      'Run the paste end-to-end check, held, xclip (Linux)',
       'Run the paste end-to-end check, wl-paste alone (Linux)',
     ])
     for (const run of runSteps) {
@@ -226,12 +230,15 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
     // 2.1.3-beta.38: 60 and 50, then the crash resume check's two tests
     // (agent sessions through the helper off and on, 240 s each); RECP3 PR 3
     // adds its third (nothing saved, 240 s) and the helper's release build
-    // (about 5 minutes on these runners): 12 more.
+    // (about 5 minutes on these runners): 12 more. 2.1.3-beta.38 (SMF38): the
+    // readings' held run, Linux's in the xclip state (one Claude Code tab's
+    // start, 2 minutes, and its three presses, about 5): 7 more for readings
+    // alone, which is the only part it runs for.
     const spec = read('tests/e2e/crash-keepers.spec.ts')
     expect(spec).toContain('test.setTimeout(240_000)')
     expect(spec).toContain("for (const route of ['off', 'on', 'default'] as const)")
     expect(minutes('probe')).toBe(80)
-    expect(minutes('readings')).toBe(70)
+    expect(minutes('readings')).toBe(77)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -421,11 +428,12 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
 
   // 2.1.3-beta.38 (RECP3 PR 3): agent sessions go through the session helper
   // by default, so the check's route-on and nothing-saved tests need the
-  // helper the job builds, where the unpackaged app reads it.
-  it('builds the session helper after the paste runs and puts it beside out/main before the check, whatever the paste runs answered', () => {
+  // helper the job builds, where the unpackaged app reads it. From SMF38 the
+  // held paste runs need it too, so it is built before the first paste run.
+  it('builds the session helper after the app and before the first paste run, and puts it beside out/main', () => {
     const toolchain = step('Install the pinned Rust toolchain')
     const build = step('Build the session helper (release)')
-    const put = step('Put the session helper beside the built app for the crash resume check')
+    const put = step('Put the session helper beside the built app')
     // Each names the job's two runners: check-pe-imports.test.ts reads a
     // cargo build limited to them as one that makes no Windows program.
     for (const s of [toolchain, build, put]) {
@@ -443,8 +451,11 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(job.env).toMatchObject({ CARGO_TERM_COLOR: 'never', CARGO_INCREMENTAL: '0' })
     const at = [toolchain, build, put].map((s) => job.steps.indexOf(s))
     expect([...at].sort((a, b) => a - b)).toEqual(at)
-    expect(names().indexOf('Fail a Linux run Playwright retried or reported flaky, wl-paste alone')).toBeLessThan(at[0])
+    expect(names().indexOf('Build the app')).toBeLessThan(at[0])
+    const firstPaste = names().findIndex((n) => n.startsWith('Run the paste end-to-end check'))
+    expect(at[2]).toBeLessThan(firstPaste)
     expect(at[2]).toBeLessThan(names().indexOf(RUN))
+    expect(names(), 'one build, one put').toEqual([...new Set(names())])
     // Where the app reads it: install.ts bundledHelperPath, unpackaged.
     expect(read('src/main/session-helper/install.ts')).toContain(": path.join(opts.appPath, 'helper', 'target', 'release', exe)")
   })
@@ -465,5 +476,64 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
 
   it('is named in the text of the dispatch input that starts it', () => {
     expect(String(ci.on.workflow_dispatch.inputs.paste_e2e.description)).toContain('crash resume check')
+  })
+})
+
+// 2.1.3-beta.38 (SMF38, part A): the image paste known issue says a pasted
+// picture can fail to show as [Image #1] in a Claude Code tab the session
+// helper holds, and no job pasted into such a tab with the real Claude Code
+// (the root-cause read: every e2e seed saves the route off). The readings run
+// once more on each system with the route on, Claude Code's rows only: on
+// macOS after its own run, on Linux in the xclip state (with neither program,
+// or wl-paste alone, Claude Code gets no key in either route). The spec
+// checks the tab is in a holder of this run's store before its rows.
+describe('ci.yml: the Paste e2e job reads Claude Code\'s paste in a tab the session helper holds', () => {
+  const HELD_MAC = 'Run the paste end-to-end check, held (macOS)'
+  const HELD_LINUX = 'Run the paste end-to-end check, held, xclip (Linux)'
+
+  it('runs the readings once more on each system with PASTE_E2E_HELD, for readings only, whatever the run before it answered', () => {
+    const mac = step(HELD_MAC)
+    const linux = step(HELD_LINUX)
+    for (const s of [mac, linux]) {
+      expect(s.env?.PASTE_E2E_HELD, String(s.name)).toBe('1')
+      for (const part of ['probe', 'readings']) for (const os of ['macOS', 'Linux'] as const) expect(on(s, os, part), `${s.name} ${os} ${part}`).toBe(part === 'readings' && (s === mac ? os === 'macOS' : os === 'Linux'))
+      expect(String(s.if), String(s.name)).toContain('!cancelled()')
+      const check = job.steps[job.steps.indexOf(s) + 1]
+      for (const part of ['probe', 'readings']) for (const os of ['macOS', 'Linux'] as const) expect(on(check, os, part), `${check.name} ${os} ${part}`).toBe(on(s, os, part))
+    }
+    expect(String(mac.run).trim()).toBe(String(step('Run the paste end-to-end check (macOS)').run).trim())
+    expect(linux.env?.PASTE_E2E_LINUX_TOOLS).toBe('xclip')
+    expect(String(linux.run).trim()).toBe(String(step('Run the paste end-to-end check, xclip (Linux)').run).trim())
+    // No other run is held.
+    const others = job.steps.filter((s) => String(s.name ?? '').startsWith('Run the paste end-to-end check') && s !== mac && s !== linux)
+    for (const s of others) expect(s.env?.PASTE_E2E_HELD, String(s.name)).toBeUndefined()
+  })
+
+  it('macOS: after its own run and that run\'s report check; Linux: after the xclip run and its report check, before xclip is swapped out', () => {
+    expect(names().indexOf(HELD_MAC)).toBe(names().indexOf('Fail a macOS run Playwright retried or reported flaky') + 1)
+    expect(names().indexOf(HELD_LINUX)).toBe(names().indexOf('Fail a Linux run Playwright retried or reported flaky, xclip') + 1)
+    expect(names().indexOf(HELD_LINUX) + 2).toBe(names().indexOf('Swap xclip for wl-clipboard (Linux)'))
+    for (const n of [HELD_MAC, HELD_LINUX]) expect(names().indexOf('Put the session helper beside the built app'), n).toBeLessThan(names().indexOf(n))
+  })
+
+  it('the spec seeds the route on past its one-time move, checks the tab is in a holder of this run\'s store, and reads Claude Code alone', () => {
+    const spec = read(SPEC)
+    expect(spec).toContain("const HELD = process.env.PASTE_E2E_HELD === '1'")
+    // As crash-keepers.spec.ts seeds it (its route 'on' with the guard), over the shared seed's route off.
+    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
+    expect(read('tests/e2e/helpers/electron-app.ts')).toContain('agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true')
+    // The holder: a record of this run's store whose label is the tab's id (manager.ts starts `hold --label <the tab's id>`).
+    expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
+    expect(spec).toContain('r.label === sid')
+    expect(read('src/main/session-helper/manager.ts')).toContain("'hold', '--store', this.store, '--session', sid, '--label', label,")
+    const readings = spec.slice(spec.indexOf("test.describe('paste readings:"))
+    const before = readings.slice(readings.indexOf('test.beforeAll('), readings.indexOf('test.afterAll('))
+    expect(before.indexOf('await openClaudeTab(')).toBeLessThan(before.indexOf('await holderOf('))
+    expect(before).toContain('if (!HELD) await openCodexTab(codexProject)')
+    expect(readings).toContain("test.skip(HELD && cli === 'codex',")
+    // The rows are the same: one loop for both CLIs, each row asserted as before.
+    expect(readings).toContain(`expect(r.placeholderMs, \`\${cli} \${r.how}: "[Image #N]" within the app's wait\`).not.toBeNull()`)
+    // And the helper is where the unpackaged app reads it, a SETUP failure if not.
+    expect(spec).toContain("path.join(appPath, 'helper', 'target', 'release', 'aicc-helper')")
   })
 })
