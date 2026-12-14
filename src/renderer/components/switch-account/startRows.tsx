@@ -54,11 +54,14 @@ const startRow = (r: SwitchRow): StartRow => ({
  *  account a start may pick (`accounts`, never fewer), from the list's row
  *  for it (`rows`; null while the list has none). An account the list has
  *  no row for is drawn as the list draws an account it has no line for: by
- *  its name alone, with no figure; its dot takes the colour the stores hold. */
+ *  its name alone, with no figure; its dot takes the colour the stores hold,
+ *  and it comes after every listed row it ties with. */
 export function startGroups(accounts: readonly StartAccount[], rows: readonly SwitchRow[] | null): StartGroup[] {
   const listed = new Map((rows ?? []).map((r) => [r.id, r] as const))
   const missing = accounts.filter((a) => !listed.has(a.id))
   const colourOf = new Map(missing.map((a) => [a.id, a.colourKey ?? null] as const))
+  // Past every listed row's own order, which can run past the list's size.
+  const after = Math.max(-1, ...Array.from(listed.values(), (r) => r.order)) + 1
   const alone = switchRows({
     allowed: missing.map((a) => ({ id: a.id, label: a.label, current: false, disabled: false })),
     items: [],
@@ -66,7 +69,7 @@ export function startGroups(accounts: readonly StartAccount[], rows: readonly Sw
     source: 'profile',
     place: { kind: 'here', signingIn: new Set() },
     now: 0,
-  }).map((r, n) => ({ ...r, colourKey: colourOf.get(r.id) ?? r.colourKey, order: listed.size + n }))
+  }).map((r, n) => ({ ...r, colourKey: colourOf.get(r.id) ?? r.colourKey, order: after + n }))
   const byId = new Map([...listed, ...alone.map((r) => [r.id, r] as const)])
   return switchGroups(accounts.map((a) => byId.get(a.id)!), false).map((g) => ({ id: g.id, rows: g.rows.map(startRow) }))
 }

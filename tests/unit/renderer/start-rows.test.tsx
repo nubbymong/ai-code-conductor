@@ -56,6 +56,15 @@ describe('startGroups: the rows of the accounts a start may pick', () => {
     expect(names(startGroups([{ id: 'x', label: 'Xray' }, { id: 'y', label: 'Yankee' }], null))).toEqual(['free: Xray, Yankee'])
   })
 
+  it('an account by its name alone comes after every listed row it ties with, whatever order the list gave its own rows', () => {
+    // A listed row's own order can run past the list's size (the list's
+    // place for an account its page has no line for): no share, no hours.
+    const late = row('l', 'Late', { order: 7 })
+    expect(names(startGroups([{ id: 'n', label: 'New one' }, { id: 'l', label: 'Late' }], [late]))).toEqual(['free: Late, New one'])
+    const first = row('f', 'First', { order: 0 })
+    expect(names(startGroups([{ id: 'n', label: 'New one' }, { id: 'm', label: 'Mute' }, { id: 'f', label: 'First' }, { id: 'l', label: 'Late' }], [first, late]))).toEqual(['free: First, Late, New one, Mute'])
+  })
+
   it('an account by its name alone takes the colour the stores hold for it; a listed one keeps its row\'s', () => {
     const a = row('a', 'Alpha', { ...week(50, 5, 'amber'), colourKey: 'rose' })
     const groups = startGroups([{ id: 'a', label: 'Alpha', colourKey: 'indigo' }, { id: 'n', label: 'New one', colourKey: 'violet' }, { id: 'm', label: 'Mute' }], [a])
