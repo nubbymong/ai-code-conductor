@@ -321,10 +321,11 @@ user sees, on Windows, with either session helper setting on:
   shows (:1706).
 - **The version resource.** aicc-helper.exe now names itself in Task Manager
   and a file's Properties: FileDescription "AI Code Conductor session
-  keeper", ProductName the product's, FileVersion the helper's (0.4.0),
-  ProductVersion the app's; no company or copyright line. helper/build.rs,
+  keeper", ProductName the product's, FileVersion and ProductVersion the
+  helper's (0.4.0; the fix round below took the app's version out); no
+  company or copyright line. helper/build.rs,
   std only, reads ../package.json (at most 1 MiB, :30) for
-  `build.productName` and the version, hands the name to the crate (:43;
+  `build.productName`, hands the name to the crate (:43;
   tray.rs PRODUCT :134 and OPEN_ITEM :136 are the build's now) and, for a
   Windows MSVC target, writes the .res file (an empty entry, then
   RT_VERSION) and links it into the aicc-helper program alone (:53).
@@ -362,9 +363,9 @@ Defaults taken while the owner is away:
 - The stall form is the same window: "AI Code Conductor is not responding",
   "5 sessions are still running. End only AI Code Conductor.", Close only.
 - The notice stays silent through an update's own restart for 2 minutes.
-- The title bar's icon is the tray's current one (the key with its state's
-  mark); the approved page shows the bare key, which the helper does not
-  carry.
+- The title bar's icon was the tray's current one (the key with its
+  state's mark); the fix round below made it the bare key, as the approved
+  page shows it.
 - Open app hides the notice, as Close does; with no program named by the
   app, Open app is greyed, as the menu's Open is.
 - Red starts at 300 s left; the text rounds down, so "5 min left" reads
@@ -426,15 +427,90 @@ Betas skip the adversarial pass (owner rule); one round is due before stable.
   of shcore), no PTY argv change, nothing in the SSH blast radius.
 
 Open points (PR 2):
-- src/renderer/training-steps.ts:715 (a tour pro tip) and
-  src/renderer/components/SettingsPage.tsx:622 (PR 3's file) still say such
-  a session does not survive a crash yet; neither file is this lane's.
+- src/renderer/components/SettingsPage.tsx:622 (PR 3's file) still says
+  such a session does not survive a crash yet, and gives an agent session
+  the two-minute update window. (training-steps.ts:715, the tour's pro tip,
+  is fixed in the fix round below.)
 - scripts/ci/helper-scope.mjs: a change to package.json alone (a rename)
   does not run the Helper job; a release build still embeds the right name.
 - The buttons are drawn here, so a screen reader reads them by name, not as
   buttons; the window takes no focus, so the keyboard reaches Open through
-  the tray's menu.
+  the tray's menu. (A known issue since the fix round.)
 - helper/src/relay.rs UPDATING still names the product as a literal.
+
+### PR 2 review fix round
+
+An independent review of PR 2 returned ten findings; each is fixed here,
+new commits on top, none amended. Rust has no toolchain on this PC, so the
+Windows Helper job is the helper's only compile and test.
+
+1. (MAJOR) An update's window for an agent session. app-knowledge said two
+   minutes; since PR 1 a tab's agent hold on Windows gets --away 1800
+   (manager.ts AGENT_AWAY_SECS :741, :1825). K1, the known-issues update
+   entry and the update tip now say 30 minutes, and two minutes only for a
+   session a version before 2.1.3-beta.38 started; beta28-release-copy.test.ts
+   pinned the retired sentence and now pins the new one (out of the list
+   for that reason). SettingsPage.tsx:622 says the same and is PR 3's file.
+2. A sleep while the app answered. No look is due then, so no look came
+   late and the stall after the wake gave a notice. The tray's hidden
+   window notes Windows' resume broadcast (tray.rs WM_POWERBROADCAST
+   :1221), and a stall that begins within WOKE_QUIET (:163, 80 s: the
+   holders' 60 s idle time, SETTLE and one closed look) of it is the
+   sleep's (`woke` :422, the loop :1691).
+3. Runs in the reading. The tray counts only the agent holds the app comes
+   back for (`counted` :298): a clock over RED_WITHIN, or none. Insights'
+   report holds on the helper's two-minute default, and the next start
+   ends it; counted, it turned the light red at once. The reading, End all
+   (:1717) and the --end answer use it. A session that a version before
+   2.1.3-beta.38 started (two minutes) is not counted either.
+4. The keeper's version. ProductVersion was the app's package.json version,
+   so aicc-helper.exe's bytes changed at every app bump though the helper
+   did not, and the app keys its copy by version and hash (install.ts
+   versionFolderName). Both versions are the helper's own (build.rs :45).
+5. The notice set its words at every look (it compared `Says`, whose time
+   left differs each look). It compares what it shows (notice.rs `Words`
+   :199, the window :1081).
+6. The title bar's icon. It is the bare key (`KEY_ICON` :81,
+   helper/assets/tray/key.ico, drawn by scripts/export-tray-icons.mjs
+   --only key from the approved notice's own key, shift-key-small.svg, at
+   all seven sizes; the four light ICOs are unchanged; tray.rs :1603).
+7. The tour's pro tip and its two Machines lines said a session does not
+   survive a crash on any system; they now say what PR 2 does (Windows
+   waits 30 minutes, macOS and Linux end it). training-steps.ts is out of
+   the list for that reason.
+8. The known issue of what ends a held session adds the session helper
+   setting switched off before the app went.
+9. A dragged notice snapped back at a scale or setting change. The notice
+   does not move: its title bar answers WM_NCHITTEST as a border (:883) and
+   the system menu's Move is refused (:892).
+10. Screen readers read the drawn buttons as named items, not buttons.
+    Recorded in Known issues with the way round (the tray menu from the
+    keyboard: Windows key+B); a real button role (WM_GETOBJECT) is left for
+    the pre-stable round.
+
+Defaults taken while the owner is away (fix round): the tray counts only a
+hold whose clock is over 5 minutes; the notice's title bar shows the bare
+key; the notice stays where it was put; the reader limit is a known issue.
+
+Changelog line for the cut, added to PR 2's: on Windows, with the session
+helper on, an agent session now waits 30 minutes through an app update,
+not two (name both agent kinds in the real line).
+
+### ADR-009 note (PR 2 fix round)
+
+- The tray's hidden window takes one more message, WM_POWERBROADCAST: it
+  notes the time of a resume and hands the message on. Any program on the
+  desktop can send it; the most it does is keep one stall's notice down
+  for 80 s (the icon still turns amber).
+- The notice answers WM_NCHITTEST and WM_SYSCOMMAND (SC_MOVE) itself:
+  Windows' own answer, with a caption read as a border, and a refused move.
+- One new embedded asset, key.ico (seven PNG frames), made by the export
+  script with Playwright's headless Chromium from the brand kit's SVG.
+- helper/build.rs reads no version from package.json any more: one input
+  fewer.
+- No new IPC channel, no preload change, no new dependency (Cargo.lock
+  unchanged), no new DLL import, no PTY argv change, nothing in the SSH
+  blast radius.
 
 ### PR 3: the local helper becomes the default (follows)
 
