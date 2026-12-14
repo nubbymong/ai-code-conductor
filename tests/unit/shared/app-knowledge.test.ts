@@ -472,7 +472,16 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // bundled one, and the limit is said (an account always in use).
     expect(c).not.toMatch(/is not read\)/)
     expect(c).toMatch(/with the models a signed-in Codex account's own list offers laid over it \(the list OpenAI gives that account, which Codex's own picker shows\)/)
-    expect(c).toMatch(/in an account no session is open on, right after that account's usage check and at most once every 6 hours for each account, and when you press Check again for Codex or Re-run in Sentinel's panel; it keeps the models it lists for 7 days, never which account listed them/)
+    // CXF38 merge (recheck): the forced read hangs off every check that finds
+    // Codex, not only the user's own Check again, so the notice names each
+    // (accounts-service checkAgain; codex-usage-read.test.ts pins the rule).
+    expect(c).toMatch(/in an account no session is open on, right after that account's usage check and at most once every 6 hours for each account, and whenever you press Re-run in Sentinel's panel or the app checks for Codex and finds it \(see Privacy and data\); it keeps the models it lists for 7 days, never which account listed them/)
+    expect(c).not.toMatch(/and when you press Check again for Codex or Re-run in Sentinel's panel/)
+    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
+    expect(body('privacy')).toContain(`Right after such a check, at most once every 6 hours for each account, and in one account no session is open on ${checks}, Codex is also asked in that folder`)
+    const policy = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(policy).toContain(`Right after that account's usage check, at most once every 6 hours for each account; and, in one idle account, ${checks}. Never for an API-key account`)
+    expect(policy).not.toContain('and when you press Re-run in Sentinel\'s panel, or Check again for Codex, in one idle account')
     expect(c).toMatch(/An account that always has a session open is never read \(see Known issues\)/)
     const limit = body('known-issues').split('\n\n').find((p) => p.startsWith('A Codex model that OpenAI offers an account before your installed Codex carries it'))
     expect(limit).toMatch(/An account that always has a session open is never read/)

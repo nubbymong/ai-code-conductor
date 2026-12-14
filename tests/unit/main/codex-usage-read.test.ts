@@ -1398,6 +1398,25 @@ describe('the account\'s own model list (ADR-052)', () => {
     await until(() => seen.length === 3, 'Check again\'s list read')
   })
 
+  // CXF38 merge (recheck): the rule PRIVACY.md and the Feature Guide state.
+  // The forced read hangs off checkAgain itself, so EVERY check that finds
+  // Codex reads one idle account's list, whatever the six hours, whoever
+  // asked for the check: Check again, Add it to PATH for me (addToPath), the
+  // Set up Codex page on entry and on each return from its terminal, the end
+  // of an install or update tab, a row shown not found looking by itself, and
+  // the app's own Codex update (program-update-handlers). A change here
+  // changes what the notice must name.
+  it('every check that finds Codex reads one idle account\'s list now, whatever the six hours, whoever asked for it', async () => {
+    const { t, seen } = await listSetup()
+    const a = await addCodexAccount(t.h, 'A')
+    for (let n = 1; n <= 3; n++) {
+      await t.h.service.checkAgain('codex')
+      await until(() => seen.length === n, `check ${n}'s list read`)
+    }
+    expect(seen.map((s) => s.home)).toEqual(Array(3).fill(managedHome(realmOf(t.h, a))))
+    expect(helperRuns(t.h)).toEqual([])
+  })
+
   it('an API-key account, or the provider off, is never read for its list', async () => {
     const { t, seen } = await listSetup()
     await addCodexAccount(t.h, 'Key', 'apiKey')
