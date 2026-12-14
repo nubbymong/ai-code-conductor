@@ -10,13 +10,30 @@ version through its own door) is a later run.
 
 - New: `src/shared/providers/model-control.ts` (the member's types),
   `src/renderer/components/strip/ModelEffortControls.tsx` (the shared
-  control and its two pure menus), `src/renderer/providers/claude/
-  model-control.ts` (Claude Code's member); the Codex member is in its
-  package's index, its next-start patch (`codexNextStartPatch`) beside
-  `codexModelSources` in `lib/codexComposer.ts`, as the package index may
-  not name the options field; the Codex line builder (`codexModelLine`,
-  `CODEX_MODEL_LINE_MIN_VERSION`) in `shared/codex-screen.ts`; the older
-  rule (`codexOlderModels`) in `codex-models.ts`.
+  control and its two pure menus), `src/renderer/components/strip/
+  stripParts.tsx` (the pill's look and note that the Permissions pill and
+  these controls share), `src/renderer/providers/claude/model-control.ts`
+  (Claude Code's member).
+- Placements that differ from the brief's file list, and why. Each is one
+  reason: a NEW file whose path or text names Codex is matched by the WP1
+  legacy Codex gate and needs a ledger row, and the ledger is not this
+  lane's to edit; an existing file the gate already matches takes the code
+  with no new row.
+  - The Codex member (the brief's NEW `providers/codex/model-control.ts`)
+    and the older rule (`codexOlderModels`, with its two helpers) are in
+    the Codex package's index. The rule first sat in `codex-models.ts`,
+    which the brief lists as read, not edited; it moved into the package
+    (the brief's placement) in the review round, and `codex-models.ts` is
+    back to its base content.
+  - The Codex line builder (`codexModelLine`, `CODEX_MODEL_LINE_MIN_VERSION`)
+    is in `shared/codex-screen.ts` (the brief's NEW `shared/codex-model-
+    line.ts`), beside the screen reader the door shares; its test is in
+    `codex-composer.test.ts` (the brief's NEW `codex-model-line.test.ts`).
+  - The next-start patch (`codexNextStartPatch`) is in `lib/codexComposer.ts`
+    beside `codexModelSources`: the package index may not name the options
+    field (predicate P07 of the gate; its ledger row is unchanged).
+  - `.github/workflows/ci.yml` gained one step (below). It is not in the
+    lane's list; it needs the integrator's acceptance, or its revert.
 - Gone: `components/modelMenu.tsx` and its test, the strip's Claude Code
   pill code, the Codex Model pill, its native select and its note
   (`codex-model-note`; a note now goes to the strip's one note), the menu
@@ -28,7 +45,15 @@ version through its own door) is a later run.
   provider snapshot's version (the reading Restart shows), stamped only on
   a fresh local start; the autosave does not keep it.
 - The 1280 strip probe (`tests/e2e/session-strip-1280.spec.ts`) draws the
-  Effort pill; no CI job ran that spec, so snap-e2e gains one step for it.
+  Effort pill; no CI job ran that spec, so snap-e2e gains one step for it
+  (`ci.yml`, outside the lane's file list: the step ran green in the
+  build's first CI run; reverting it leaves the probe edit unrun).
+- Review round: the older rule moved into the Codex package; main's
+  `pty:spawn` answer gained `keptAtStart` (below); the pill look and note
+  moved to `strip/stripParts.tsx`; the core's open model-control type has its
+  cast contract written down; the third-harness test also runs under the
+  other harness id; the next-start wording says the pick is saved on the
+  session (not the config), as the code does.
 
 ### The menus
 
@@ -58,7 +83,12 @@ workaround.
 Betas skip the adversarial pass; this note stands in for it. The change
 types lines into a running CLI's prompt through the existing doors; it adds
 no IPC channel, preload member, MCP tool, PTY argv, credential or updater
-code. Properties kept and tested:
+code. ADR-009 paths touched: the lines typed into Claude Code and Codex on
+this computer (existing doors; for Codex a wider set of lines), and, from
+the review round, one checked boolean (`keptAtStart`) in the existing
+`pty:spawn` answer, with its two types in `src/preload/index.ts` and
+`src/renderer/types/electron.d.ts`. It carries no text from the window to
+main and none from main to a terminal. Properties kept and tested:
 
 1. A Codex line is built only from a slug that passes `isCodexModelId` and
    is a row the menu drew, and a level that matches
@@ -76,12 +106,39 @@ code. Properties kept and tested:
 4. The run's version is stamped only on a fresh local start and is never
    saved: a restored or re-attached run answers the picker, so an older CLI
    is never handed a line it does not take (three mutants: a restored start
-   stamped, a revive keeping it, a Restart keeping it; each red).
+   stamped, a revive keeping it, a Restart keeping it; each red). A start
+   that took over a session the helper kept for the tab (ADR-048) shows no
+   resume target when main's save did not find its conversation, so the
+   window cannot tell it from a launch: main reads the helper's own question
+   (`keptForItsTab`) just before the spawn and answers `keptAtStart`, and
+   the window then records no version (three mutants: the window ignoring
+   the flag, the claim read after the spawn, the flag on a refusal; each
+   red). A take-over that is refused and launches afresh is also left
+   unstamped until the next Restart: never worse than the picker.
 
 ### Open
 
 - A restored or re-attached Codex session answers the picker until its
   next Restart; PR 2 reads the version a far run started.
+- Codex 0.177.4 and the wrapped footer (the real-CLI check 10, CI runs
+  49328350026 and 49328428864): once the thread has a name, the line under
+  Codex's prompt wraps over two rows on the Windows and macOS legs (and on
+  Linux after a model pick), and the app's footer reader reads none. Codex
+  applies the pick (its own "Model changed to ..." row), but the controls
+  keep the earlier reading, since nothing is claimed after typing, and on
+  macOS the door could not confirm the model line and would not press Enter
+  (`typedExactly` false on that one line of 12). This is the existing
+  wrapped-footer gap (`codex-screen-wrapped-footer.test.ts` holds its
+  `it.fails` pins), not a new one, and no gate was widened. App-knowledge's
+  known issues now say it, with the workaround. Check 10 asserts that the
+  door confirmed the line wherever the footer reads (7 of the 12 recorded
+  lines, all true), and records the rest.
+- The older rule reads "Codex's order on a tie, or where no number reads" as
+  a tie of numbers only: a model with no number in its id is the one the
+  rule cannot place, so it is never older and makes no other model older
+  (`codexOlderModels`, pinned by `codex-models.test.ts`). Two unnumbered
+  models of one line are therefore both shown on top, not folded by their
+  place in Codex's list.
 - The Permissions pill stays a native select, the bar's one control off the
   menu part.
 - The config editor's model and effort fields, Compact, Restart and

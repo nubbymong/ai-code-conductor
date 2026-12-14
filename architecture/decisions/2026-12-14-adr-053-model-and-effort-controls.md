@@ -63,15 +63,22 @@ can apply at once, as a Claude Code pick does.
    `^[a-z][a-z0-9_-]{0,31}$` and be one of that model's levels; only the
    `=` form is built. A live run of an older or unknown version, and a run
    on another machine, answers `picker` (the bare `/model`). No live run
-   answers `nextStart`: the pick is saved on the config's options, and a
-   saved level the new model cannot run goes back to Default.
+   answers `nextStart`: the pick is saved on the session's options for its
+   next start, and a saved level the new model cannot run goes back to
+   Default.
 6. **The run's version.** `launchedCliVersion`, one runtime-only fact on
    the session's record (the autosave does not keep it), set where
    `launchedCodexPreset` is set and cleared where that is cleared (Restart,
    and Ask Conductor's revive). It is this computer's installed CLI as the
    provider snapshot reads it, stamped only on a fresh local start: main's
    spawn does not report a version, and a restored start may re-attach a
-   kept terminal whose CLI is older. No fact means `picker`.
+   kept terminal whose CLI is older. A start can also take over a session
+   the session helper kept for the tab (ADR-048) with no resume target on
+   the tab, so the window cannot tell it from a launch: main reads the
+   helper's own question (`keptForItsTab`) just before the spawn and says
+   `keptAtStart` in the answer (one boolean in the existing object, beside
+   `withoutAppTools`), and the window then records no version. No fact
+   means `picker`.
 
 ## Consequences
 
