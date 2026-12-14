@@ -358,7 +358,7 @@ describe('the surface sweep for the Machines page', () => {
     const pages = APP_KNOWLEDGE_SECTIONS.find((s) => s.id !== 'machines' && s.title === 'The pages on the left rail')!
     expect(pages).toBeTruthy()
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
-    expect(pages.body).toContain('This computer\'s lists the terminals its session helper (off by default) holds, each with Re-attach and End')
+    expect(pages.body).toContain('This computer\'s lists the terminals its session helper holds, each with Re-attach and End')
     expect(pages.body).toContain('The Machines page')
   })
 })
