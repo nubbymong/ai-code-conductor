@@ -183,9 +183,29 @@ function scanSource(code: string, file: string): Read {
   const plugins: Array<'typescript' | 'jsx'> = file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript']
   const parsed = parse(code, { sourceType: 'module', plugins, errorRecovery: true }) as unknown as { program: N; errors?: Array<{ message?: string }> }
   if ((parsed.errors ?? []).length > 0) throw new Error(`${file}: the parser could not read it: ${parsed.errors!.map((e) => e.message).join('; ')}`)
-  // The scanner reads nothing yet: the rules and the mutant sources come first.
-  void parsed
   const read: Read = { roles: [], popups: [], contexts: [], mounts: [] }
+  walk(parsed.program, (n, parent) => {
+    const line = n.loc?.start.line ?? 0
+    if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier') {
+      const name: string = n.name.name
+      if (name === 'role' && isMenuRole(stringsOf(n.value))) read.roles.push(line)
+      if (name === 'aria-haspopup' && opensMenu(n.value)) read.popups.push(line)
+      if (name === 'onContextMenu') read.contexts.push(line)
+    } else if ((n.type === 'ObjectProperty' || n.type === 'ObjectMethod') && parent?.type === 'ObjectExpression') {
+      // The same props, spread onto an element from an object (not a prop
+      // taken apart from one: that is an ObjectPattern).
+      const name = keyName(n.key)
+      if (name === 'role' && isMenuRole(stringsOf(n.value))) read.roles.push(line)
+      if (name === 'aria-haspopup' && opensMenu(n.value)) read.popups.push(line)
+      if (name === 'onContextMenu') read.contexts.push(line)
+    } else if (n.type === 'CallExpression' && n.callee?.type === 'MemberExpression' && n.callee.property?.name === 'setAttribute') {
+      const [attr, value] = n.arguments ?? []
+      if (attr?.value === 'role' && isMenuRole(stringsOf(value))) read.roles.push(line)
+      if (attr?.value === 'aria-haspopup' && opensMenu(value)) read.popups.push(line)
+    } else if (n.type === 'JSXOpeningElement' && n.name?.type === 'JSXIdentifier' && n.name.name === 'ItemMenu') {
+      read.mounts.push(line)
+    }
+  })
   return read
 }
 
