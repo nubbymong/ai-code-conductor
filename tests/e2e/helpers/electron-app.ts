@@ -26,7 +26,7 @@ import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
-  SETTLE_LIMIT_MS, type Reading, type StallCalls, type StallReadings,
+  SETTLE_LIMIT_MS, type KeptReadings, type Reading, type StallCalls,
 } from './launch-stall'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
@@ -205,7 +205,7 @@ export function seedCleanConfig(dataDir: string): void {
  *  Remote helper e2e jobs upload), or test-results itself outside a test; named by the start's data dir, so two starts in one test keep both. Written
  *  with fs.promises, so that pressOrRead's limit can cut it short (a synchronous write could not be), and from outputDir, not outputPath: Playwright's
  *  outputPath makes the folder with a synchronous mkdir of its own. */
-async function keepStallReadings(dataDir: string, readings: StallReadings): Promise<string> {
+async function keepStallReadings(dataDir: string, readings: KeptReadings): Promise<string> {
   const name = `launch-stall-${path.basename(dataDir)}.json`
   let dir: string
   try {

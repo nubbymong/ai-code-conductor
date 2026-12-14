@@ -53,7 +53,8 @@
  * the page, not Playwright's own (sendDevtoolsKey). Each keeps whether its
  * send answered, the keys the page saw since it (by name, so a held Escape
  * that a probe freed shows too) and the held press's state then. A start
- * that finishes sends neither.
+ * that finishes sends neither. The readings are kept before the probes are
+ * sent, and kept again with them, in the same file.
  */
 import { execFile } from 'child_process'
 import fs from 'fs'
@@ -175,6 +176,10 @@ export interface StallReadings {
   appLog: Reading<string[] | null>
 }
 
+/** What a keep is given: the readings, without the key probes the first time (kept as soon as they are taken, before the probes), and with
+ *  them after. */
+export type KeptReadings = Omit<StallReadings, 'nativeKey' | 'devtoolsKey'> & Partial<Pick<StallReadings, 'nativeKey' | 'devtoolsKey'>>
+
 /** Every call pressOrRead makes, given to it. Only the renderer is given a time (epoch ms): the press's start, or a probe's send, to read the
  *  keys its page saw since; main reads its windows and its switch (readMainState) and takes nothing. */
 export interface StallCalls {
@@ -188,8 +193,8 @@ export interface StallCalls {
   frames: () => Promise<unknown>
   processes: () => Promise<AppProcess[]>
   appLog: () => Promise<string[] | null>
-  /** Keeps the readings; answers the file they are in. */
-  keep: (readings: StallReadings) => Promise<string> | string
+  /** Keeps the readings, in the same file each time: once as soon as they are taken, again with the key probes; answers the file. */
+  keep: (readings: KeptReadings) => Promise<string> | string
   /** The step reached (the launch probe's). */
   step?: (name: string) => void
   /** Put through every message a reading or the keep threw, before it is cut and kept (what a call answers is the call's to scrub): an error
@@ -428,9 +433,10 @@ export async function probeKey(send: () => Promise<unknown> | unknown, read: (si
  * (as before), and its outcome is given back (its time, for a healthy start's
  * baseline). Not answered: the step is named, the readings are taken side by
  * side, each bounded by `limits.readingMs`, the same press raced on beside
- * them (pressLate); then the two key probes, one at a time (probeKey: main's
- * native path, then a fresh DevTools session), each with the held press's
- * state after it; all are kept, and LaunchStallError is thrown.
+ * them (pressLate), and kept at once; then the two key probes, one at a time
+ * (probeKey: main's native path, then a fresh DevTools session), each with
+ * the held press's state after it; all are kept again, in the same file, and
+ * LaunchStallError is thrown.
  */
 export async function pressOrRead(calls: StallCalls, press: string, limits: StallLimits = STALL_LIMITS): Promise<Reading<unknown>> {
   const pressedAt = Date.now()
@@ -449,19 +455,23 @@ export async function pressOrRead(calls: StallCalls, press: string, limits: Stal
     bounded(calls.appLog, limits.readingMs, calls.scrub),
   ])
   const pressLate: Reading<unknown> = late.outcome === 'answered' ? late.value : { outcome: 'no answer', ms: Date.now() - pressedAt }
+  const head = { step: STALL_STEP, press, pressLimitMs: limits.pressMs, readingLimitMs: limits.readingMs, pressedAt: new Date(pressedAt).toISOString(), at }
+  // Kept at once, before the probes: they take up to 10 s more (two probes, each a send and a page read of PROBE_LIMIT_MS with PROBE_SETTLE_MS
+  // between), and a start in a hook under Playwright's 30 s default can run out before them; the worker restarted after it keeps nothing unwritten.
+  const first = await bounded(() => calls.keep({ ...head, main, renderer, frames, pressLate, processes, appLog }), limits.readingMs, calls.scrub)
   // The probes come after the readings, so the readings see the stall as it was, and one at a time, so each page read holds its own key.
   // Whether the page saw each splits the path the held key stopped on; the press's state after each says whether a probe freed it.
   const pressNow = (): Reading<unknown> => final ?? { outcome: 'no answer', ms: Date.now() - pressedAt }
   const nativeKey = await probeKey(calls.nativeKey, calls.renderer, calls.scrub, pressNow)
   const devtoolsKey = await probeKey(calls.devtoolsKey, calls.renderer, calls.scrub, pressNow)
-  const readings: StallReadings = {
-    step: STALL_STEP, press, pressLimitMs: limits.pressMs, readingLimitMs: limits.readingMs, pressedAt: new Date(pressedAt).toISOString(), at,
-    main, renderer, frames, pressLate, nativeKey, devtoolsKey, processes, appLog,
-  }
+  const readings: StallReadings = { ...head, main, renderer, frames, pressLate, nativeKey, devtoolsKey, processes, appLog }
+  // Kept again, with the probes, in the same file (settleStall keeps it once more after the close).
   const kept = await bounded(() => calls.keep(readings), limits.readingMs, calls.scrub)
+  const why = (r: Reading<unknown>): string => (r.outcome === 'threw' ? r.error.slice(0, 120) : `no answer in ${r.ms} ms`)
+  const file = kept.outcome === 'answered' ? kept.value : first.outcome === 'answered' ? first.value : null
   const where = kept.outcome === 'answered' ? `readings in ${kept.value}`
-    : kept.outcome === 'threw' ? `readings not kept (${kept.error.slice(0, 120)})` : `readings not kept (no answer in ${kept.ms} ms)`
-  throw new LaunchStallError(readings, `${stallSummary(readings)}; ${where}`, kept.outcome === 'answered' ? kept.value : null, settled, pressedAt)
+    : first.outcome === 'answered' ? `readings in ${first.value}, key probes not kept (${why(kept)})` : `readings not kept (${why(kept)})`
+  throw new LaunchStallError(readings, `${stallSummary(readings)}; ${where}`, file, settled, pressedAt)
 }
 
 /**

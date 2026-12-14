@@ -31,7 +31,7 @@ import {
   appProcessRows, bounded, countFrames, installPageWatch, keyWords, logTail, pageWatchWords, pageWords, parsePosixRows,
   parseWindowsRows, pressOrRead, probeKey, probeWords, processKind, processTree, readMainState, readPageState, sendDevtoolsKey, sendNativeKey,
   settleStall, stallSummary, windowWords,
-  type AppProcess, type KeyProbe, type KeySeen, type MainElectron, type StallCalls, type StallReadings,
+  type AppProcess, type KeptReadings, type KeyProbe, type KeySeen, type MainElectron, type StallCalls, type StallReadings,
 } from '../e2e/helpers/launch-stall'
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
@@ -53,8 +53,8 @@ const PROBE_SETTLE = 1_000
 const STALL_MS = PRESS_ANSWER_MS + READING_LIMIT_MS + 2 * (PROBE_SETTLE + PROBE_LIMIT)
 
 /** Stand-in calls: a press that never answers, main that answers, a renderer that never does; what is kept and each step, recorded. */
-function standIns(over: Partial<StallCalls> = {}): { calls: StallCalls; kept: StallReadings[]; steps: string[] } {
-  const kept: StallReadings[] = []
+function standIns(over: Partial<StallCalls> = {}): { calls: StallCalls; kept: KeptReadings[]; steps: string[] } {
+  const kept: KeptReadings[] = []
   const steps: string[] = []
   const calls: StallCalls = {
     press: () => never(),
@@ -144,7 +144,9 @@ describe('pressOrRead: a press that never answers', () => {
     expect(err.name).toBe('LaunchStallError')
     expect(err.step).toBe('escape unanswered')
     expect(err.file).toBe(FILE)
-    expect(kept).toEqual([err.readings])
+    // Kept twice: as soon as the readings were taken (no probe yet), then with both probes.
+    const { nativeKey: _n, devtoolsKey: _d, ...beforeProbes } = err.readings
+    expect(kept).toEqual([beforeProbes, err.readings])
     expect(err.readings).toEqual({
       step: 'escape unanswered',
       press: 'Escape 3 of 3',
@@ -171,12 +173,53 @@ describe('pressOrRead: a press that never answers', () => {
     expect(err.message).not.toContain('Spawning PTY')
   }, 10_000)
 
+  it('keeps the readings as soon as they are taken, before either probe is sent, then again with both probes: a start in a hook under the 30 s default keeps them even when the probes take long', async () => {
+    const t0 = Date.now()
+    const kept: KeptReadings[] = []
+    const order: string[] = []
+    const { calls } = standIns({
+      keep: (r) => { kept.push(r); order.push(`keep +${Date.now() - t0}`); return FILE },
+      nativeKey: async () => { order.push(`native key +${Date.now() - t0}`); return 'queued' },
+      devtoolsKey: async () => { order.push(`devtools key +${Date.now() - t0}`); return 'acknowledged' },
+    })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    // Kept at the press's limit and the readings', before any probe's send.
+    expect(order[0]).toBe(`keep +${PRESS_ANSWER_MS + READING_LIMIT_MS}`)
+    expect(kept[0]).toMatchObject({ step: STALL_STEP, press: 'Escape 1 of 3', renderer: { outcome: 'no answer', ms: READING_LIMIT_MS }, pressLate: { outcome: 'no answer', ms: PRESS_ANSWER_MS + READING_LIMIT_MS } })
+    expect(kept[0]).not.toHaveProperty('nativeKey')
+    expect(kept[0]).not.toHaveProperty('devtoolsKey')
+    await vi.advanceTimersByTimeAsync(2 * (PROBE_SETTLE + PROBE_LIMIT))
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err).toBeInstanceOf(LaunchStallError)
+    expect(order).toEqual(['keep +15000', 'native key +15000', 'devtools key +18000', 'keep +21000'])
+    // The last keep holds both probes: the same readings the error carries, which settleStall keeps again.
+    expect(kept).toHaveLength(2)
+    expect(kept[1]).toBe(err.readings)
+    expect(kept[1]).toMatchObject({ nativeKey: { sent: { outcome: 'answered', value: 'queued' } }, devtoolsKey: { sent: { outcome: 'answered', value: 'acknowledged' } } })
+    expect(err.file).toBe(FILE)
+  }, 10_000)
+
+  it('a keep that fails after the probes still names the first keep\'s file: the readings are there, without the probes', async () => {
+    let n = 0
+    const { calls } = standIns({ keep: () => { n += 1; if (n > 1) throw new Error('ENOSPC: no space left on device'); return FILE } })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(STALL_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(n).toBe(2)
+    expect(err.file).toBe(FILE)
+    expect(err.summary.endsWith(`; app log 1 line read; readings in ${FILE}, key probes not kept (ENOSPC: no space left on device)`)).toBe(true)
+  }, 10_000)
+
   it('no reading can hang: each reading, each probe and the keep that never answer come back at their own limit, and the error still comes', async () => {
     const { calls, steps } = standIns({
       main: () => never(), frames: () => never(), processes: () => never(), appLog: () => never(), keep: () => never(), nativeKey: () => never(), devtoolsKey: () => never(),
     })
     const s = started(calls)
-    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS + 2 * (PROBE_LIMIT + PROBE_SETTLE + PROBE_LIMIT))
+    // The press, the readings, the first keep (before the probes), then the two probes: each its send, its settle and its page read.
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS + READING_LIMIT_MS + 2 * (PROBE_LIMIT + PROBE_SETTLE + PROBE_LIMIT))
     expect(steps).toEqual([STALL_STEP])
     expect(s.state.done).toBe(false)
     await vi.advanceTimersByTimeAsync(READING_LIMIT_MS)
@@ -184,12 +227,12 @@ describe('pressOrRead: a press that never answers', () => {
     const err = s.state.err as LaunchStallError
     expect(err).toBeInstanceOf(LaunchStallError)
     for (const k of ['main', 'renderer', 'frames', 'processes', 'appLog'] as const) expect(err.readings[k], k).toEqual({ outcome: 'no answer', ms: 5_000 })
-    expect(err.readings.nativeKey).toEqual({ sentAt: '2026-12-13T01:23:16.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 20_000 } })
-    expect(err.readings.devtoolsKey).toEqual({ sentAt: '2026-12-13T01:23:21.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 25_000 } })
+    expect(err.readings.nativeKey).toEqual({ sentAt: '2026-12-13T01:23:21.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 25_000 } })
+    expect(err.readings.devtoolsKey).toEqual({ sentAt: '2026-12-13T01:23:26.000Z', sent: { outcome: 'no answer', ms: 2_000 }, page: { outcome: 'no answer', ms: 2_000 }, press: { outcome: 'no answer', ms: 30_000 } })
     expect(err.file).toBeNull()
     expect(err.summary).toBe('main no answer in 5000 ms; renderer no answer in 5000 ms; frames no answer in 5000 ms; press: still unanswered at 15000 ms; '
-      + 'native key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 20000 ms; '
-      + 'devtools key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 25000 ms; '
+      + 'native key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 25000 ms; '
+      + 'devtools key: send no answer in 2000 ms, page no answer in 2000 ms, press still unanswered at 30000 ms; '
       + 'process list no answer in 5000 ms; app log no answer in 5000 ms; readings not kept (no answer in 5000 ms)')
     expect(vi.getTimerCount()).toBe(0)
   }, 10_000)
@@ -445,15 +488,16 @@ describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
     await vi.advanceTimersByTimeAsync(STALL_MS)
     await s.run
     const err = s.state.err as LaunchStallError
-    expect(kept).toHaveLength(1)
+    // pressOrRead's two keeps: before the probes and with them.
+    expect(kept).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(15_000)
     fail(new Error('Target page, context or browser has been closed'))
     const done = settleStall(err, calls.keep, SETTLE_LIMIT_MS)
     await vi.advanceTimersByTimeAsync(0)
     await done
     expect(err.readings.pressFinally).toEqual({ outcome: 'threw', ms: STALL_MS + 15_000, error: 'Target page, context or browser has been closed' })
-    expect(kept).toHaveLength(2)
-    expect(kept[1].pressFinally).toEqual(err.readings.pressFinally)
+    expect(kept).toHaveLength(3)
+    expect(kept[2].pressFinally).toEqual(err.readings.pressFinally)
     expect(vi.getTimerCount()).toBe(0)
   }, 10_000)
 
