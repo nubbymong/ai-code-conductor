@@ -102,7 +102,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
     const buttons = railButtons()
     // Five first-group pages (Accounts among them, #499), four more and the Feature Guide: ten.
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Conductor MCP', 'Memory', 'Logs', 'Settings', 'Feature Guide',
+      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Agent tools', 'Memory', 'Logs', 'Settings', 'Feature Guide',
     ])
     for (const b of buttons) {
       expect(b.className, b.getAttribute('aria-label') ?? '').toMatch(/(^|\s)flex-1(\s|$)/)

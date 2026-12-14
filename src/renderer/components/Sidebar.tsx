@@ -8,7 +8,6 @@ import { commandSecretKey } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
 import SessionDialog, { type SessionDialogLaunchAck } from './SessionDialog'
@@ -163,12 +162,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
   const tokenomicsIndexComplete = useTokenomicsStore((s) => s.indexJustCompleted)
-  const visionRunning = useConductorMcpStore((s) => s.browserRunning)
-  // P7.7: sidebar dot now reflects MCP server health (the per-task reviewer
-  // missed that visionConnected gated the dot on browser CDP attach instead
-  // of server liveness, leaving the dot red until Chrome handshake completed
-  // even though the MCP HTTP listener was up).
-  const serverRunning = useConductorMcpStore((s) => s.serverRunning)
   const [showNewDialog, setShowNewDialog] = useState(false)
   const [editingConfig, setEditingConfig] = useState<TerminalConfig | null>(null)
   // #54 config-edit guard: a config the user asked to edit that has a live or
@@ -1149,8 +1142,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onViewChange={onViewChange}
           insightsStatus={insightsStatus}
           insightsMessage={insightsMessage}
-          visionRunning={visionRunning}
-          serverRunning={serverRunning}
           tokenomicsIndexComplete={tokenomicsIndexComplete}
           collapsed
         />
@@ -1514,8 +1505,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onViewChange={onViewChange}
         insightsStatus={insightsStatus}
         insightsMessage={insightsMessage}
-        visionRunning={visionRunning}
-        serverRunning={serverRunning}
         tokenomicsIndexComplete={tokenomicsIndexComplete}
       />
 

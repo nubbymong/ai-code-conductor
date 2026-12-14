@@ -150,7 +150,7 @@ describe('the tools', () => {
     await render()
     expect(q('[data-testid="agent-tools-group-name"]')!.textContent).toBe('Bundled')
     expect(q('[data-testid="agent-tools-group-count"]')!.textContent).toBe('3')
-    const rows = [...container.querySelectorAll('[role="listitem"][data-testid^="agent-tool-"]')]
+    const rows = [...container.querySelectorAll('[role="list"][aria-label="Bundled"] > [role="listitem"]')]
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['agent-tool-vision', 'agent-tool-canvas', 'agent-tool-review'])
     expect(rows.map((r) => r.querySelector('[data-testid$="-name"]')!.textContent)).toEqual(['Vision', 'Agent Canvas', 'Code review'])
     expect(q('[role="list"][aria-label="Bundled"]')).toBeTruthy()
