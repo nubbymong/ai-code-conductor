@@ -1,10 +1,9 @@
 //! The keeper's version resource (2.1.3-beta.38, RECP3 PR 2; `build.rs`,
 //! `src/version_info.rs`): what Task Manager and a file's Properties show
 //! for aicc-helper.exe. Its FileDescription is "<product name> session
-//! keeper", its ProductName the product's own, and its versions the build's:
-//! FileVersion the helper's (Cargo.toml), ProductVersion the app's
-//! (package.json), as the app exe's own resource gives it
-//! (scripts/win-exe-version.cjs). The product name comes from the app's
+//! keeper", its ProductName the product's own, and both its versions the
+//! helper's own (Cargo.toml), never the app's: the keeper's bytes change only
+//! when the helper does, not at an app version bump. The product name comes from the app's
 //! package.json `build.productName` (build.rs), the same the tray and the
 //! notice name, so a rename needs no change in the helper. The bytes are
 //! made with std only and checked here on every OS; the Windows build's
@@ -21,10 +20,6 @@ fn package() -> Value {
 
 fn product_name() -> String {
     package().get("build").and_then(|b| b.get("productName")).and_then(Value::as_str).expect("build.productName").to_string()
-}
-
-fn app_version() -> String {
-    package().get("version").and_then(Value::as_str).expect("version").to_string()
 }
 
 #[test]
@@ -54,9 +49,6 @@ fn the_product_name_is_read_from_package_json_and_checked() {
     ] {
         assert_eq!(of(bad), None, "{bad}");
     }
-    assert_eq!(version_info::app_version_of(br#"{"version":"2.1.3-beta.38"}"#).as_deref(), Some("2.1.3-beta.38"));
-    assert_eq!(version_info::app_version_of(br#"{"version":""}"#), None);
-    assert_eq!(version_info::app_version_of(br#"{"version":"1.0\n"}"#), None);
 }
 
 #[test]
@@ -231,7 +223,13 @@ mod built {
         assert_eq!(string(&data, "ProductName").as_deref(), Some(product.as_str()));
         assert_eq!(string(&data, "ProductName").as_deref(), Some(aicc_helper::tray::PRODUCT), "the resource and the tray name two products");
         assert_eq!(string(&data, "FileVersion").as_deref(), Some(env!("CARGO_PKG_VERSION")));
-        assert_eq!(string(&data, "ProductVersion").as_deref(), Some(super::app_version().as_str()));
+        // The helper's own version, never the app's (package.json's), so the
+        // keeper's bytes do not change at an app version bump alone.
+        assert_eq!(string(&data, "ProductVersion").as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        let app = super::package().get("version").and_then(aicc_helper::json::Value::as_str).expect("version").to_string();
+        if app != env!("CARGO_PKG_VERSION") {
+            assert_ne!(string(&data, "ProductVersion").as_deref(), Some(app.as_str()), "the keeper carries the app's version");
+        }
         assert_eq!(string(&data, "OriginalFilename").as_deref(), Some("aicc-helper.exe"));
         let (at, len) = query(&data, "\\").expect("no VS_FIXEDFILEINFO");
         assert_eq!(len, 52);
@@ -239,7 +237,10 @@ mod built {
         let fixed = unsafe { std::slice::from_raw_parts(at, 52) };
         assert_eq!(u32::from_le_bytes([fixed[0], fixed[1], fixed[2], fixed[3]]), 0xFEEF_04BD);
         let n = aicc_helper::version_info::numbers(env!("CARGO_PKG_VERSION"));
-        assert_eq!(u32::from_le_bytes([fixed[8], fixed[9], fixed[10], fixed[11]]), (u32::from(n[0]) << 16) | u32::from(n[1]));
+        let word = |at: usize| u32::from_le_bytes([fixed[at], fixed[at + 1], fixed[at + 2], fixed[at + 3]]);
+        assert_eq!(word(8), (u32::from(n[0]) << 16) | u32::from(n[1]));
+        // The product version's four numbers are the helper's too.
+        assert_eq!((word(16), word(20)), ((u32::from(n[0]) << 16) | u32::from(n[1]), (u32::from(n[2]) << 16) | u32::from(n[3])));
     }
 
     #[test]

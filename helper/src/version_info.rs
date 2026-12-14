@@ -7,13 +7,14 @@
 //!
 //! Task Manager names a process by its FileDescription, so a held session's
 //! keeper reads "AI Code Conductor session keeper" there, not a bare program
-//! name a user might end by mistake. ProductName is the product's own,
-//! FileVersion the helper's (Cargo.toml) and ProductVersion the app's
-//! (package.json), as the app exe's own resource gives it
-//! (scripts/win-exe-version.cjs). No company and no copyright line: nothing
-//! about a person goes in a file the installer ships.
+//! name a user might end by mistake. ProductName is the product's own, and
+//! FileVersion and ProductVersion are both the helper's own (Cargo.toml): the
+//! keeper's bytes then change only when the helper does, never at an app
+//! version bump alone (the app keys its copy by version and hash). No company
+//! and no copyright line: nothing about a person goes in a file the
+//! installer ships.
 
-use crate::json::{self, Value};
+use crate::json;
 
 /// The product's name when package.json cannot be read, or names none that
 /// `product_name_of` takes: the name today. `tray::PRODUCT` is the build's
@@ -41,12 +42,6 @@ fn plain(text: &str) -> Option<String> {
 pub fn product_name_of(package: &[u8]) -> Option<String> {
     let value = json::parse(package).ok()?;
     plain(value.get("build")?.get("productName")?.as_str()?)
-}
-
-/// package.json's `version`, when it is a plain line.
-pub fn app_version_of(package: &[u8]) -> Option<String> {
-    let value = json::parse(package).ok()?;
-    plain(value.get("version").and_then(Value::as_str)?)
 }
 
 /// A version as Windows holds one: its first four numbers, before any

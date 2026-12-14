@@ -2,11 +2,14 @@
 //! adds no crate and no build dependency, reads one file and writes one.
 //!
 //! - It reads the app's package.json (`../package.json`, at most 1 MiB) for
-//!   the product's name (`build.productName`) and the app's version, and
-//!   hands the name to the crate as `AICC_PRODUCT_NAME`, so the tray and the
-//!   notice name the product the build names (`tray::PRODUCT`). Without a
-//!   package.json that names a plain one, the name is
-//!   `version_info::FALLBACK_PRODUCT`.
+//!   the product's name (`build.productName`), and hands it to the crate as
+//!   `AICC_PRODUCT_NAME`, so the tray and the notice name the product the
+//!   build names (`tray::PRODUCT`). Without a package.json that names a
+//!   plain one, the name is `version_info::FALLBACK_PRODUCT`. It reads no
+//!   version there: the resource's versions are the helper's own
+//!   (Cargo.toml), so the keeper's bytes change when the helper does, never
+//!   at an app version bump alone (the app keys its copy of the helper by
+//!   version and hash, install.ts `versionFolderName`).
 //! - For a Windows MSVC target (x64 and arm64) it writes the keeper's
 //!   version resource (`src/version_info.rs`) as a .res file in OUT_DIR and
 //!   links it into the aicc-helper program alone: Task Manager then names
@@ -38,8 +41,8 @@ fn main() {
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let package = read_bounded(&manifest.join("..").join("package.json"));
     let product = package.as_deref().and_then(version_info::product_name_of).unwrap_or_else(|| version_info::FALLBACK_PRODUCT.to_string());
-    let file_version = std::env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION");
-    let product_version = package.as_deref().and_then(version_info::app_version_of).unwrap_or_else(|| file_version.clone());
+    // The helper's own version, for both of the resource's versions.
+    let version = std::env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION");
     println!("cargo:rustc-env=AICC_PRODUCT_NAME={product}");
 
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -47,7 +50,7 @@ fn main() {
     if os != "windows" || env != "msvc" {
         return;
     }
-    let info = version_info::version_info(&version_info::Strings { product: &product, file_version: &file_version, product_version: &product_version });
+    let info = version_info::version_info(&version_info::Strings { product: &product, file_version: &version, product_version: &version });
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("aicc-helper-version.res");
     std::fs::write(&out, version_info::res_file(&info)).unwrap_or_else(|e| panic!("write {}: {e}", out.display()));
     println!("cargo:rustc-link-arg-bin=aicc-helper={}", out.display());
