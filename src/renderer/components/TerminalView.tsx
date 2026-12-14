@@ -1633,8 +1633,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // (Restart's reading; main's spawn does not say it), and only
                 // for a fresh start here: a restored start (resume set) may
                 // re-attach a kept terminal whose CLI is older, and another
-                // machine's CLI is not this one.
-                const ranVersion = !nothingStarted && !resume && !session?.sshConfig && session?.sessionType !== 'ssh'
+                // machine's CLI is not this one. Nor is a start that may have taken
+                // over a session the helper kept for this tab (main's answer says
+                // keptAtStart; the tab need not hold a resume target for it): it
+                // runs the CLI that was kept, not the one this start resolved.
+                const keptAtStart = !nothingStarted && result && typeof result === 'object' && 'keptAtStart' in result && result.keptAtStart === true
+                const ranVersion = !nothingStarted && !resume && !keptAtStart && !session?.sshConfig && session?.sessionType !== 'ssh'
                   ? useProviderAccountsStore.getState().snapshot?.providers.find((p) => p.providerId === provider)?.version || undefined
                   : undefined
                 if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, launchedCliVersion: ranVersion })

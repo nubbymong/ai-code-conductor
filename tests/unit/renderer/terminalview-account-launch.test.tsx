@@ -404,6 +404,30 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(versions()).toEqual(['0.155.1', undefined, undefined])
   })
 
+  // Review fix (ADR-053): a start made while the session helper kept a
+  // session for this tab may have taken it over (a kept local session, ADR-048),
+  // and main's answer says so (keptAtStart). Its tab holds a resume target only
+  // when main's save found the conversation, so no resume target is no proof
+  // of a fresh launch: the CLI it runs is the one that was kept, which an app
+  // update can have left older than what is installed now.
+  it('records no version for a start main says may have taken over a kept session, with no resume target; the next launch records its own', async () => {
+    const versions = () => H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)
+    mount(codexSession())
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
+    await settle()
+    expect(versions()).toEqual([undefined])
+    await restartTo(codexSession(), 'b')
+    await act(async () => { settles[1].resolve({ started: true }) })
+    await settle()
+    expect(versions()).toEqual([undefined, '0.155.1'])
+    // The flag rides beside the answer's other fields.
+    await restartTo(codexSession(), 'c')
+    await act(async () => { settles[2].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
+    await settle()
+    expect(versions()).toEqual([undefined, '0.155.1', undefined])
+  })
+
   it('Plan mode: the view going away cancels the wait', async () => {
     planWait.calls.length = 0
     planWait.cancels = 0
