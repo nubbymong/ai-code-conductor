@@ -222,7 +222,10 @@ function helperStateOf(dataDir: string): string {
   const kept = keptRecords(dataDir).map((k) => ({ label: k.label, session: k.session, provider: k.provider, account: k.account, tab: !!k.tab }))
   const store = storeRecords(dataDir).map((r) => ({ label: r.label, session: r.session, pid: r.pid }))
   const lines = sessionLines(dataDir).slice(-60).map((l) => l.split(dataDir).join('<data>'))
-  const state = `kept ${JSON.stringify(kept)}\nstore ${JSON.stringify(store)}\n${lines.join('\n')}`
+  // RECP3 PR 3: the app's other lines that name either tab (its spawn, its
+  // route), so a tab whose session no holder took says which way it started.
+  const tabLines = appLog(dataDir).split('\n').filter((l) => !l.includes('[session-helper]') && (l.includes(TAB_A) || l.includes(TAB_B))).slice(-40).map((l) => l.split(dataDir).join('<data>'))
+  const state = `kept ${JSON.stringify(kept)}\nstore ${JSON.stringify(store)}\n${lines.join('\n')}\ntabs:\n${tabLines.join('\n')}`
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(path.join(OUT, `helper-state-${process.platform}-${Date.now()}.txt`), state)
   return state
@@ -259,6 +262,27 @@ async function keepersBy(dataDir: string, ms: number): Promise<Keeper[]> {
     }
     return out
   })
+}
+
+/** RECP3 PR 3, on macOS and Linux: each tab's session in a holder of the
+ *  helper's store. The kept records are Windows-only (manager.ts recordable:
+ *  a start after a crash takes a session back on Windows alone), so here a
+ *  keeper is its holder. */
+async function holdersOf(dataDir: string, ms: number): Promise<Array<{ tab: string; session: string; holderPid: number }>> {
+  try {
+    return await until('both tabs\' sessions in a holder', ms, () => {
+      const store = storeRecords(dataDir)
+      const out: Array<{ tab: string; session: string; holderPid: number }> = []
+      for (const tab of [TAB_A, TAB_B]) {
+        const h = store.find((s) => s.label === tab)
+        if (!h || typeof h.pid !== 'number' || typeof h.session !== 'string') return null
+        out.push({ tab, session: h.session, holderPid: h.pid })
+      }
+      return out
+    })
+  } catch (e) {
+    throw new Error(`${(e as Error).message}; the helper's folders and log: ${helperStateOf(dataDir).slice(0, 6000)}`)
+  }
 }
 
 const tookOver = (dataDir: string, tab: string) => sessionLines(dataDir).some((l) => l.includes(`tab ${tab} takes over the claude session`))
@@ -463,7 +487,8 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
   // Every install, the route on or off (2.1.3-beta.38 fix round 1: both
   // states, and each tab's own account checked after the resume), and with
   // nothing saved (RECP3 PR 3: the default, on), where each tab's session is
-  // first seen in a keeper.
+  // first seen held by the helper (a holder in its store: the kept records
+  // are Windows-only).
   for (const route of ['off', 'on', 'default'] as const) {
     test(`agent sessions through the helper ${route === 'default' ? 'with nothing saved' : route}: two tabs resumed and shown${route === 'default' ? ', each in a keeper' : ''}, the app killed with SIGKILL, the next start's prompt offers each tab, and each comes back on its own account`, async () => {
       test.setTimeout(240_000)
@@ -478,10 +503,11 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         await resumeAndShow(ctx.page)
         if (route === 'default') {
           // Nothing saved: the session helper holds each tab's session (the
-          // job put the helper beside out/main), with its record and account.
-          const keepers = await keepersOf(ctx.dataDir, 60_000)
-          record(`default-keepers-${process.platform}`, keepers.map((k) => ({ tab: k.tab, account: k.account })))
-          expect(keepers.map((k) => [k.tab, k.account])).toEqual([[TAB_A, ACCOUNT_A], [TAB_B, ACCOUNT_B]])
+          // job put the helper beside out/main); each tab's account is
+          // checked after the resume, below.
+          const holders = await holdersOf(ctx.dataDir, 60_000)
+          record(`default-holders-${process.platform}`, holders.map((h) => ({ tab: h.tab, held: alive(h.holderPid) })))
+          expect(holders.map((h) => [h.tab, alive(h.holderPid)])).toEqual([[TAB_A, true], [TAB_B, true]])
         }
         const stateFile = path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json')
         const savedSet = () => {

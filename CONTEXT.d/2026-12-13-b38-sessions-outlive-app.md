@@ -550,13 +550,17 @@ through the session helper by default, for new installs and upgraders.
   (seedCleanConfig and the four from-scratch seeds). crash-keepers.spec.ts
   runs with nothing saved: on Windows the first test (Snap e2e) now seeds
   nothing and checks each session is in a keeper; on macOS and Linux the
-  Paste e2e loop runs off, on and nothing saved. The Paste e2e job builds
+  Paste e2e loop runs off, on and nothing saved, and with nothing saved it
+  checks each tab's session is in a holder of the helper's store. Kept
+  records are Windows-only (manager.ts recordable). The Paste e2e job builds
   the helper (three steps after the paste runs, limited to its two runners;
   timeouts 80 and 70).
 
 **The tray's first notice** (helper/src/tray.rs). A tray started with
 `--agents` (manager.ts:1530, while agent sessions go through the helper)
-shows one notification from its icon, once Windows has added it (:1892):
+shows one notification from its icon once Windows has added it: at the
+first add, or a later one after Explorer starts (:1892, and the loop's
+re-add):
 "Sessions are kept here" (:227), "If {PRODUCT} crashes or updates, your
 sessions keep running for 30 minutes. Quitting ends them." (:386). It is
 NIF_INFO with NIIF_USER (the key, small, no large icon), NIIF_NOSOUND and
@@ -672,6 +676,27 @@ into the aggregate's beta.38 entry; name both agent kinds in the real line):
 - [ ] Fold the three changelog lines above into the beta.38 entry at the
   cut, and run the user-facing surface sweep.
 - [ ] The pre-stable adversarial round covers the paths below.
+
+### PR 3 CI round 1
+
+Run 49228354000. Rust compiled on every runner. Four jobs were red:
+- Paste e2e (macOS, Ubuntu): the nothing-saved test waited for kept
+  records, which are Windows-only. It now waits for each tab's holder in
+  the store. On macOS tab B's session reached no holder in 60 s, and no
+  helper line named it. The failure dump now carries every app log line
+  naming either tab, so a repeat says which way B started.
+- Helper (windows-11-arm): the told-mark process test asked for the mark
+  whenever a taskbar is there. Windows did not take the notice there (quiet
+  time holds it back in a fresh user session's first hour). The test now
+  asks for no mark without a taskbar, an empty plain file when there is
+  one, and none without `--agents`. The tray also tries the notice again
+  when its icon is added later (Explorer starting), not only at its first
+  show.
+- Snap e2e: window-motion.spec.ts failed at launch ("escape unanswered":
+  keys did not reach the page). Not this lane: that app runs with the
+  helper off (seedCleanConfig names it off), no tray was up, and the same
+  step passed on three other branches' runs today. The crash keepers step,
+  with the nothing-saved Windows test, passed.
 
 ### ADR-009 note (PR 3)
 
