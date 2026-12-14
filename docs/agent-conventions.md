@@ -57,7 +57,13 @@ npm run test:e2e     # Playwright
   holding gets a new held row in the table. A row stays fixed (a call by id)
   only when its release is more than a let-go or must run at every walk, and
   then its `fixed` says why. The teardown ledger checks every held row (stored
-  means held; after the row's walk, not held).
+  means held; after the row's walk, not held). A test locks this contract
+  (`tests/unit/architecture/session-contract-lock.test.ts`, ADR-049): a new
+  map or set keyed by a tab's id anywhere in main fails it unless it is held,
+  and so does a new call in the pty:kill handler after the close, in
+  `endRun` or in `finishSession`, or a new fixed row. What cannot move yet is
+  on its one list, `tests/wp1/session-contract.json`, whose numbers only go
+  down: raising one is a change a reviewer sees.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.
