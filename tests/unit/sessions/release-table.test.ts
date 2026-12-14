@@ -9,11 +9,11 @@
 // (tests/unit/sessions/hold.test.ts), so the journals below leave the held rows out.
 import { describe, expect, it, vi } from 'vitest'
 import {
-  RELEASE_ROWS, RUN_KEYS, createScope, walkCleanup, walkGrace, walkKeys, walkProcessGone, walkRunEnd, walkSessionEnd, walkTabClose,
+  RELEASE_ROWS, RUN_KEYS, SESSION_END_BLOCKS, walkCleanup, walkGrace, walkKeys, walkProcessGone, walkRunEnd, walkSessionEnd, walkTabClose,
   type CleanupCalls, type ProcessGoneCalls, type RunEndCalls, type SessionEndCalls, type TabCloseCalls,
 } from '../../../src/main/sessions/release-table'
 
-/** What a Scope wrote to the main log when a release threw (debug-logger's logError; vi.mock is hoisted above the imports). */
+/** What a walk wrote to the main log when a release threw (debug-logger's logError; vi.mock is hoisted above the imports). */
 const errors = vi.hoisted(() => [] as string[])
 vi.mock('../../../src/main/debug-logger', () => ({ logError: (...a: unknown[]) => { errors.push(a.map(String).join(' ')) } }))
 
@@ -38,10 +38,10 @@ const GONE_ORDER: Array<[string, string]> = [
   ['accountCapture', 'session-end-tail'], ['accountWatch', 'session-end-tail'], ['profileBackup', 'session-end-tail'],
   ['credentialSync', 'session-end-tail'], ['vision', 'session-end-tail'], ['canvasLink', 'session-end-tail'], ['effort', 'session-end-tail'],
   ['captureTime', 'session-end-tail'],
-  ['sessionScope', 'session-end-tail'], ['exitNotice', 'session-end-tail'],
+  ['sessionKeys', 'session-end-tail'], ['exitNotice', 'session-end-tail'],
   ['lease', 'gone-tail'], ['runEnded', 'gone-tail'], ['quitWait', 'gone-tail'],
   // S2.9: the tab's browser view, a held row (webview-manager.ts registers it), between the close of the run and the tab's account.
-  ['closeRun', 'tab-close'], ['browserView', 'tab-close'], ['tabScope', 'tab-close'],
+  ['closeRun', 'tab-close'], ['browserView', 'tab-close'], ['closedMark', 'tab-close'],
 ]
 /** S2.9: the held rows, which no walk calls (a walk lets go of their holdings). */
 const HELD = new Set<string>(RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row))
@@ -199,10 +199,10 @@ describe('walkTabClose: the tab\'s close', () => {
     const r = recorder()
     walkTabClose(r.tab, 'tab-1')
     expect(r.journal).toEqual(rowsIn('tab-close').map((row) => [row, 'tab-1']))
-    expect(rowsIn('tab-close')).toEqual(expect.arrayContaining(['closeRun', 'tabScope']))
+    expect(rowsIn('tab-close')).toEqual(expect.arrayContaining(['closeRun', 'closedMark']))
   })
 
-  it('R1: a close of the run that throws is logged by its name, and the tab scope still lets go', () => {
+  it('R1: a close of the run that throws is logged by its name, and the closed mark still lets go', () => {
     errors.length = 0
     const r = recorder()
     const tab = { ...r.tab, closeRun: () => { throw new Error('close broke') } } as TabCloseCalls
@@ -242,10 +242,15 @@ describe('held and fixed (S2.9): every row is the one or the other, never both',
   })
 })
 
-describe('Scope (S2.9: it holds nothing of its own; add and release went with no caller)', () => {
-  it('has take and held only: a feature says what a tab holds with hold (release-table.ts), never through a scope', () => {
-    expect(Object.keys(createScope()).sort()).toEqual(['held', 'take'])
-    expect(createScope().held(), 'a scope of no tab tells of nothing').toEqual([])
+// S2.10: the scope object went (it held nothing of its own since S2.9, and it claimed through the directory's key
+// table): a take claims in the directory itself (session-directory.ts takeKey: session-directory.test.ts and
+// session-keys-by-moment.test.ts), and what the session's end will let go of is heldRows under these blocks.
+describe('the blocks the session\'s end walks (S2.10: the scope\'s held() before)', () => {
+  it('are the cleanup, session-end and session-end-tail blocks; the tab-close block is not one', () => {
+    expect([...SESSION_END_BLOCKS]).toEqual(['cleanup', 'session-end', 'session-end-tail'])
+    const blocks = new Set(RELEASE_ROWS.map((r) => r.block))
+    for (const b of SESSION_END_BLOCKS) expect(blocks.has(b), `${b} is a block of the table`).toBe(true)
+    expect(SESSION_END_BLOCKS.includes('tab-close')).toBe(false)
   })
 })
 
@@ -265,14 +270,6 @@ describe('keys (S2.6 H1): six session-end rows are keyed, claimed before the acq
     for (const row of ['vision', 'canvasLink', 'sessionName', 'servicesRecord', 'reviewUsage', 'reviewSession']) {
       expect(RELEASE_ROWS.find((r) => r.row === row) && 'keys' in RELEASE_ROWS.find((r) => r.row === row)!, `${row} is not keyed`).toBe(false)
     }
-  })
-
-  it('take claims the key, then acquires, in one call; a scope with no key table refuses', () => {
-    const log: string[] = []
-    const scope = createScope({ claim: (key) => log.push(`claim ${key}`) })
-    scope.take('launchFiles', () => log.push('write'), () => log.push('remove'))
-    expect(log).toEqual(['claim launchFiles', 'write'])
-    expect(() => createScope().take('binderRun', () => {}, () => {})).toThrow(/no key table/)
   })
 
   it('walkKeys lets go in the table\'s order whatever order they were held in, each its own try', () => {

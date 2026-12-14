@@ -93,9 +93,9 @@ import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
 import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
@@ -2370,7 +2370,7 @@ function spawnPtyResolved(
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
 
   killPty(sessionId)
-  openScopes(sessionId, createScope) // S2.6 H1: before this spawn acquires anything; its keys are claimed through it
+  openSession(sessionId) // S2.6 H1: before this spawn acquires anything; its keys are claimed in the record's key table
 
   if (capturedResumeTarget) {
     resumeTargetKept(sessionId, capturedResumeTarget)
@@ -6330,7 +6330,7 @@ function spawnPtyResolved(
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
-    openScopes(sessionId, createScope) // the session's and the tab's (opened by the spawn; again if its session ended since)
+    openSession(sessionId) // the session's keys and the tab (opened by the spawn; again if its session ended since)
     // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
     if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
     // S2.7.4: a plain shell runs on the profile it was started under, under
@@ -6672,7 +6672,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
   captureTime: ({ id }) => forgetCaptureSlot(id),
-  sessionScope: ({ id }) => releaseSessionScope(id),
+  sessionKeys: ({ id }) => closeSessionKeys(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {
       logDebug(`[pty] Window already destroyed, skipping exit notification for ${id}`)

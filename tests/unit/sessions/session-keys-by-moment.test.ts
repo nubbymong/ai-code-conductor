@@ -24,8 +24,8 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const dir = await import('../../../src/main/sessions/session-directory')
-const { openScopes, releaseSessionScope, releaseTabScope } = dir
-const { createScope, hold } = await import('../../../src/main/sessions/release-table')
+const { openSession, closeSessionKeys, markTabClosed } = dir
+const { hold } = await import('../../../src/main/sessions/release-table')
 const gone = await import('../../../src/main/sessions/process-gone')
 const { armSessionExit, confirmEndAtGrace, EXIT_GRACE_MS, GONE_RECHECK_MS, GONE_RECHECKS } = gone
 
@@ -45,7 +45,7 @@ function proc(): { handle: never; exit(code?: number): void } {
  *  setLaunchProvider(id, null), which settles the record), then the session's keys opened before it acquires anything. */
 function spawnFirstLines(id: string): void {
   dir.setLaunchProvider(id, null)
-  openScopes(id, createScope)
+  openSession(id)
 }
 /** The adoption: adoptRun, its exit point armed (armSessionExit: the session's end, finishSession below, at its exit),
  *  then the open again. */
@@ -53,7 +53,7 @@ function adopt(id: string): { run: ReturnType<typeof dir.adoptRun>; exit(code?: 
   const p = proc()
   const run = dir.adoptRun(id, { ptyProcess: p.handle, window: win, agent: null, appStartedCli: false })
   armSessionExit(run, () => sessionEnd(id))
-  openScopes(id, createScope)
+  openSession(id)
   return { run, exit: p.exit }
 }
 /** endRun's kill row (the run is ending; its grace armed), then the cleanup's launchProvider row. */
@@ -63,16 +63,16 @@ function kill(id: string): void {
   if (run) confirmEndAtGrace(run)
   dir.setLaunchProvider(id, null)
 }
-/** finishSession: its sessionRun row, the cleanup walked again (launchProvider), its sessionScope row. */
+/** finishSession: its sessionRun row, the cleanup walked again (launchProvider), its sessionKeys row. */
 function sessionEnd(id: string): void {
   dir.dropRun(id, 'ended')
   dir.setLaunchProvider(id, null)
-  releaseSessionScope(id)
+  closeSessionKeys(id)
 }
-/** closeTab: its closeRun row (the run's end as a close), then its tabScope row. */
+/** closeTab: its closeRun row (the run's end as a close), then its closedMark row. */
 function close(id: string): void {
   kill(id)
-  releaseTabScope(id)
+  markTabClosed(id)
 }
 /** A take of `key`: whether it was in the key table when its acquisition ran (claimed first), and after. */
 function take(id: string, key: Key): { claimedFirst: boolean; held: boolean } {
@@ -151,7 +151,7 @@ describe('by moment: the open mark, the keys, and whether a take claims', () => 
     expect(dir.isOpenTab(id), 'no close: still an open tab').toBe(true)
     expect(dir.heldKeys(id)).toEqual([])
     expect(take(id, 'accountCapture')).toEqual(UNCLAIMED)
-    releaseTabScope(id)
+    markTabClosed(id)
     expect(dir.session(id)).toBeUndefined()
   })
 

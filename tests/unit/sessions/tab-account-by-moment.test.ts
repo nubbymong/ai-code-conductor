@@ -525,7 +525,6 @@ describe('session-accounts.json: the window\'s saved tab, whatever main holds', 
 // are unchanged by them.
 // ---------------------------------------------------------------------------
 const dir = await import('../../../src/main/sessions/session-directory')
-const { createScope } = await import('../../../src/main/sessions/release-table')
 const { recordLiveUsageForSession, _resetLiveUsageForTest } = await import('../../../src/main/usage/account-usage')
 const { recheckSessionIdentity } = identity
 const { markPtySessionGone } = await import('../../../src/main/session-registry')
@@ -653,10 +652,10 @@ describe('the field: a tab through the session helper, and a legacy SSH tab', ()
   const M1 = '0123456789abcdef0123456789abcdef'
   const source = { profiles: async () => [{ id: P1, accountEmail: E1 }, { id: P2, accountEmail: E2 }], usage: async () => null, tabSession: async () => {} }
   const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); for (let i = 0; i < 20; i++) await Promise.resolve() }
-  /** A tab with a run of the default provider in the directory, as its launch leaves it (its scopes open). */
-  const tabRun = (id: string): void => { dir.openScopes(id, createScope); markPtySessionAlive(id); dir.adoptRun(id, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false }) }
+  /** A tab with a run of the default provider in the directory, as its launch leaves it (its session open). */
+  const tabRun = (id: string): void => { dir.openSession(id); markPtySessionAlive(id); dir.adoptRun(id, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false }) }
   /** Its run gone, its session ended and the tab closed: nothing of the tab is left. */
-  const done = (id: string): void => { dir.dropRun(id, 'ended'); markPtySessionGone(id); dir.releaseSessionScope(id); dir.releaseTabScope(id); expect(dir.session(id)).toBeUndefined() }
+  const done = (id: string): void => { dir.dropRun(id, 'ended'); markPtySessionGone(id); dir.closeSessionKeys(id); dir.markTabClosed(id); expect(dir.session(id)).toBeUndefined() }
   beforeEach(() => { tabLaunch.initTabLaunchAccounts({ file: () => path.join(h.root, 'tab-launch-accounts.json') }) })
   afterEach(() => { _resetLiveUsageForTest() })
 
@@ -736,7 +735,7 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
 
   it('the helper\'s end comes after the tab\'s close: the start\'s own account still tells its usage source the session ended', async () => {
     const tab = fresh('row7')
-    dir.openScopes(tab, createScope)
+    dir.openSession(tab)
     markPtySessionAlive(tab)
     dir.adoptRun(tab, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false })
     setHelperAccount(tab, { account: E1 }, source as never)
@@ -746,8 +745,8 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
     // The tab's session ended here and the tab closed first, then the helper says its holder ended.
     dir.dropRun(tab, 'ended')
     markPtySessionGone(tab)
-    dir.releaseSessionScope(tab)
-    dir.releaseTabScope(tab)
+    dir.closeSessionKeys(tab)
+    dir.markTabClosed(tab)
     expect(dir.accountOf(tab), 'the field went with the tab\'s close').toBeNull()
     told.length = 0
     endHelperAccount(tab, false)
@@ -757,7 +756,7 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
 
   it('the account kept for a launch outlives the tab\'s close (and the app), so an attach takes it while the field knows none', async () => {
     const tab = fresh('row10')
-    dir.openScopes(tab, createScope)
+    dir.openSession(tab)
     markPtySessionAlive(tab)
     dir.adoptRun(tab, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false })
     setHelperAccount(tab, { account: E2 }, source as never)
@@ -767,9 +766,9 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
     await settle()
     dir.dropRun(tab, 'ended')
     markPtySessionGone(tab)
-    dir.releaseSessionScope(tab)
+    dir.closeSessionKeys(tab)
     expect(dir.accountOf(tab), 'the session\'s end: the tab\'s, until its close').toEqual({ provider: W.DEFAULT, id: P2 })
-    dir.releaseTabScope(tab)
+    dir.markTabClosed(tab)
     expect(dir.accountOf(tab)).toBeNull()
     expect(tabLaunch.tabLaunchRecord(tab), 'kept in tab-launch-accounts.json').toMatchObject({ machineId: M1, profileId: P2 })
     endHelperAccount(tab, false)

@@ -1,9 +1,9 @@
 /**
  * S2.7.4: which account a tab runs on, one field of the tab's record in the session directory, and its doors
  * (setAccount, accountOf, setRunAccount), on their own. A fact of the tab: written on the record of an open tab only
- * (its tab scope open, from its first spawn to its close; a tab with no record makes none, and nothing is written
+ * (the tab open, from its first spawn to its close; a tab with no record makes none, and nothing is written
  * after the close); kept across a run's end (a kill, an exit, a Restart, the session's end), which it keeps the
- * record for; let go of by the tab's close (releaseTabScope). The default account (an id of null) is an account;
+ * record for; let go of by the tab's close (markTabClosed). The default account (an id of null) is an account;
  * none known is null.
  *
  * What each store's reader answers at each moment of a tab's life is pinned by tab-account-by-moment.test.ts; the
@@ -11,7 +11,6 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as dir from '../../../src/main/sessions/session-directory'
-import { createScope } from '../../../src/main/sessions/release-table'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers'
 
 let n = 0
@@ -20,9 +19,9 @@ const proc = (pid: number) => ({ pid }) as never
 const fields = (pid: number) => ({ ptyProcess: proc(pid), window: {} as never, agent: null, appStartedCli: false })
 const P = DEFAULT_PROVIDER_ID
 const Q = PROVIDER_IDS.find((id) => id !== P) ?? P
-/** A tab with a live run, its scopes open, as a spawn leaves it. */
+/** A tab with a live run, its session open, as a spawn leaves it. */
 function started(id: string, pid: number): dir.Run {
-  dir.openScopes(id, createScope)
+  dir.openSession(id)
   const run = dir.adoptRun(id, fields(pid))
   dir.setSessionLive(id, true)
   return run
@@ -71,10 +70,10 @@ describe('the account field and its doors', () => {
     dir.setAccount(id, { provider: P, id: 'profile-a' })
     dir.dropRun(id, 'ended')
     dir.setSessionLive(id, false)
-    dir.releaseSessionScope(id)
+    dir.closeSessionKeys(id)
     expect(dir.accountOf(id), 'the session\'s end: the tab is still open').toEqual({ provider: P, id: 'profile-a' })
     expect(dir.session(id), 'the field keeps the record').toBeDefined()
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     expect(dir.accountOf(id), 'the close').toBeNull()
     expect(dir.session(id), 'nothing of the tab is left').toBeUndefined()
     // None known keeps nothing: the record goes at the session's end, as before.
@@ -83,7 +82,7 @@ describe('the account field and its doors', () => {
     dir.setAccount(bare, null)
     dir.dropRun(bare, 'ended')
     dir.setSessionLive(bare, false)
-    dir.releaseSessionScope(bare)
+    dir.closeSessionKeys(bare)
     expect(dir.session(bare)).toBeUndefined()
   })
 
@@ -92,13 +91,13 @@ describe('the account field and its doors', () => {
     const run = started(id, 6)
     dir.setAccount(id, { provider: Q, id: 'acct-b' })
     dir.dropRun(id, 'ending')
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     expect(dir.accountOf(id), 'closed, its run still ending').toBeNull()
     dir.setAccount(id, { provider: Q, id: 'acct-c' })
     expect(dir.accountOf(id), 'a write after the close').toBeNull()
     dir.runGone(run)
     dir.setSessionLive(id, false)
-    dir.releaseSessionScope(id)
+    dir.closeSessionKeys(id)
     expect(dir.session(id), 'its end: nothing of the tab is left').toBeUndefined()
   })
 
@@ -108,15 +107,15 @@ describe('the account field and its doors', () => {
     dir.setTabFact(id, P, 'some fact', 1, 8)
     dir.dropRun(id, 'ended')
     dir.setSessionLive(id, false)
-    dir.releaseSessionScope(id)
-    dir.releaseTabScope(id)
+    dir.closeSessionKeys(id)
+    dir.markTabClosed(id)
     expect(dir.session(id), 'kept by its tab fact').toBeDefined()
     dir.setAccount(id, { provider: P, id: 'profile-a' })
     expect(dir.accountOf(id), 'closed: nothing written').toBeNull()
     started(id, 11)
     dir.setAccount(id, { provider: P, id: 'profile-b' })
     expect(dir.accountOf(id), 'opened again by a spawn').toEqual({ provider: P, id: 'profile-b' })
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     dir.dropTabFact(id, P, 'some fact')
   })
 
@@ -128,12 +127,12 @@ describe('the account field and its doors', () => {
     dir.walkingEnd(run, () => {
       dir.dropRun(id, 'ended')
       dir.setSessionLive(id, false)
-      dir.releaseSessionScope(id)
+      dir.closeSessionKeys(id)
       seen.push(dir.accountOf(id))
     })
     expect(seen, 'inside the walk').toEqual([{ provider: P, id: 'profile-a' }])
     expect(dir.accountOf(id), 'after it: the tab\'s, until its close').toEqual({ provider: P, id: 'profile-a' })
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     expect(dir.session(id)).toBeUndefined()
   })
 
@@ -141,7 +140,7 @@ describe('the account field and its doors', () => {
     const setRunAccount = (dir as unknown as Record<string, (id: string, accountId: string | undefined) => void>).setRunAccount
     expect(typeof setRunAccount, 'the one door of a start through the helper and a status line').toBe('function')
     const id = fresh()
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     dir.adoptRun(id, { ...fields(8), agent: Q })
     setRunAccount(id, 'acct-q')
     expect(dir.accountOf(id)).toEqual({ provider: Q, id: 'acct-q' })
@@ -152,12 +151,12 @@ describe('the account field and its doors', () => {
     setRunAccount(id, 'acct-r')
     expect(dir.accountOf(id), 'no run: nothing written').toEqual({ provider: Q, id: 'acct-q' })
     const shell = fresh()
-    dir.openScopes(shell, createScope)
+    dir.openSession(shell)
     dir.adoptRun(shell, fields(9))
     setRunAccount(shell, 'profile-a')
     expect(dir.accountOf(shell), 'a terminal\'s run names no provider: nothing written').toBeNull()
-    dir.releaseTabScope(id)
-    dir.releaseTabScope(shell)
+    dir.markTabClosed(id)
+    dir.markTabClosed(shell)
   })
 })
 
@@ -175,7 +174,7 @@ describe('rows 1-3 read the field', () => {
    *  readers below follow the field, not their own copy). */
   function bound(profile: string | undefined, field: dir.TabAccount | null): string {
     const id = fresh()
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     dir.adoptRun(id, { ...fields(40), agent: P })
     dir.setSessionLive(id, true)
     captureClaudeAccount(id, profile)
@@ -212,7 +211,7 @@ describe('rows 1-3 read the field', () => {
     const id = bound('profile-a', { provider: P, id: 'profile-a' })
     expect(identityStoresForTest(id).captured).toBe(true)
     // The tab's close lets go of the field and the watch goes: a capture left held is still seen by the ledger.
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     stopWatchingAccountIdentity(id)
     expect(identityStoresForTest(id).profileBySession, 'the profile column: nothing left to name').toBe(false)
     expect(identityStoresForTest(id).captured, 'the mark itself, still held').toBe(true)
@@ -238,7 +237,7 @@ describe('row 4, a different fact: the account a session\'s status line (or a he
 
   it('a tab on this computer\'s default account whose status line names a held profile\'s e-mail: the field says the default account', () => {
     const id = fresh()
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     dir.adoptRun(id, { ...fields(50), agent: P })
     dir.setSessionLive(id, true)
     captureClaudeAccount(id, undefined)

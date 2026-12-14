@@ -10,16 +10,15 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as dir from '../../../src/main/sessions/session-directory'
-import { createScope } from '../../../src/main/sessions/release-table'
 
 let n = 0
 const fresh = (): string => `transport-part-${++n}`
 const fields = (pid: number) => ({ ptyProcess: { pid } as never, window: {} as never, agent: null, appStartedCli: false })
 type Part = { held: string | null }
 const make = (): Part => ({ held: 'a fact' })
-/** A tab with a live run, its scopes open, as a spawn leaves it. */
+/** A tab with a live run, its session open, as a spawn leaves it. */
 function started(id: string, pid: number): dir.Run {
-  dir.openScopes(id, createScope)
+  dir.openSession(id)
   const run = dir.adoptRun(id, fields(pid))
   dir.setSessionLive(id, true)
   return run
@@ -28,7 +27,7 @@ function started(id: string, pid: number): dir.Run {
 function ended(id: string): void {
   dir.dropRun(id, 'ended')
   dir.setSessionLive(id, false)
-  dir.releaseSessionScope(id)
+  dir.closeSessionKeys(id)
 }
 
 describe('the transport part and its doors', () => {
@@ -63,7 +62,7 @@ describe('the transport part and its doors', () => {
     ended(id)
     expect(dir.transportPartOf<Part>(id), 'the session\'s end').toBe(part)
     expect(dir.session(id), 'the part keeps the record').toBeDefined()
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     expect(dir.transportPartOf<Part>(id), 'the close lets go of nothing of it: its module does').toBe(part)
     dir.dropTransportPart(id)
     expect(dir.session(id), 'nothing of the tab is left').toBeUndefined()
@@ -84,11 +83,11 @@ describe('the transport part and its doors', () => {
     const id = fresh()
     started(id, 4)
     dir.dropRun(id, 'ending')
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     expect(dir.session(id), 'the ending run keeps the record').toBeDefined()
     expect(dir.transportPartOf(id, make), 'closed').toBeNull()
     expect(dir.transportPartOf<Part>(id)).toBeNull()
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     const part = dir.transportPartOf(id, make)
     expect(part, 'opened again by a spawn').toEqual({ held: 'a fact' })
     dir.dropTransportPart(id)
@@ -99,7 +98,7 @@ describe('the transport part and its doors', () => {
     started(id, 5)
     const part = dir.transportPartOf(id, make)!
     dir.dropRun(id, 'ending')
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     expect(dir.transportPartOf(id, make)).toBe(part)
     dir.dropTransportPart(id)
     expect(dir.transportPartOf<Part>(id)).toBeNull()
