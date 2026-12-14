@@ -316,6 +316,22 @@ describe('the answer (ADR-022 bounds 3, 5, 8)', () => {
     expect(c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'no-reading' })
   })
 
+  // CXF38 part 2 (2.1.3-beta.38): an account whose answer is only its
+  // credits figure has a reading (the Accounts page shows the credits);
+  // credits of none, with no window, are still nothing to show.
+  it('an answer with only the credits figure is a reading; credits of none alone are still no reading', () => {
+    const { c } = client()
+    c.begin(); c.receive(initAnswer()); c.receive(line({ id: 2, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null, credits: { hasCredits: true, unlimited: false, balance: '1250.0000000000' }, planType: 'plus' } } }))
+    expect(c.verdict?.ok).toBe(true)
+    const v = c.verdict as { ok: true; reading: { limits: unknown[]; credits?: unknown; planType: string | null } }
+    expect(v.reading.limits).toEqual([])
+    expect(v.reading.credits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(v.reading.planType).toBe('plus')
+    const none = client()
+    none.c.begin(); none.c.receive(initAnswer()); none.c.receive(line({ id: 2, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null, credits: { hasCredits: false, unlimited: false, balance: null }, planType: 'plus' } } }))
+    expect(none.c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'no-reading' })
+  })
+
   it('an end before a verdict is transient; after a verdict nothing changes and nothing more is sent', () => {
     for (const reason of ['timeout', 'exit', 'spawn', 'cancelled'] as const) {
       const { c } = client()

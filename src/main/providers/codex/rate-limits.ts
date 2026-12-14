@@ -146,6 +146,14 @@ function readCredits(raw: unknown, n: Names): AllowanceCredits | null {
   return { hasCredits, unlimited, balance }
 }
 
+/** CXF38 part 2 (2.1.3-beta.38): credits that give the account a figure to
+ *  show (the Accounts page's own rule, codexCreditsText): unlimited, or
+ *  credits with a balance. Only these make a reading of their own; a
+ *  statement of none (no credits, no balance) adds nothing to draw. */
+export function creditsShowAFigure(c: AllowanceCredits | null | undefined): boolean {
+  return !!c && (c.unlimited || (c.hasCredits && typeof c.balance === 'number' && Number.isFinite(c.balance)))
+}
+
 /** `credits`: see the header (a figure, null for "none now", undefined for no
  *  statement). */
 interface Snapshot { limit: AllowanceLimit | null; planType: string | null; credits: AllowanceCredits | null | undefined }
@@ -209,8 +217,8 @@ function orderLimits(limits: AllowanceLimit[]): AllowanceLimit[] {
  * with a window, no plan and no credits figure. A report whose only content
  * is the account's credits figure is a reading (CXF38 part 2, 2.1.3-beta.38):
  * an account that runs on credits reports them with no window, and its
- * credits were dropped everywhere; credits of null ("none now") alone are
- * still nothing.
+ * credits were dropped everywhere; credits of null ("none now") or of none
+ * to show (creditsShowAFigure) alone are still nothing.
  */
 export function normaliseCodexRateLimits(
   raw: unknown,
@@ -250,7 +258,7 @@ export function normaliseCodexRateLimits(
   // (the first snapshot of either): never an entry of the per-limit map. A
   // figure, or null ("none now"); no key at all when it makes no statement.
   const credits = snapshots[0]?.credits
-  if (limits.length === 0 && planType === null && !credits) return null
+  if (limits.length === 0 && planType === null && !creditsShowAFigure(credits)) return null
   // Every limit here was read at the same moment: the reading is as old as it.
   const out: AllowanceReading = { limits, planType, readingAt }
   if (credits !== undefined) out.credits = credits

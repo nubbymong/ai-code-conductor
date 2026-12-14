@@ -524,7 +524,9 @@ describe('credits (P3.14, ADR-023)', () => {
     // Unlimited with no balance is a figure too.
     expect(normaliseCodexRateLimits({ credits: { has_credits: false, unlimited: true, balance: null } }, 'rollout', AT)?.credits).toEqual({ hasCredits: false, unlimited: true, balance: null })
     // None now, unusable, absent, or a sub-limit's: nothing to show, no reading.
-    for (const credits of [null, 'junk', { has_credits: 'yes', unlimited: false }, undefined]) {
+    // A statement of none (no credits, no balance; credits with a balance
+    // that is not a plain decimal) has no figure to show either.
+    for (const credits of [null, 'junk', { has_credits: 'yes', unlimited: false }, undefined, { has_credits: false, unlimited: false, balance: null }, { has_credits: true, unlimited: false, balance: '1e3' }]) {
       expect(normaliseCodexRateLimits({ limit_id: DEFAULT_ID, ...(credits === undefined ? {} : { credits }) }, 'rollout', AT), JSON.stringify(credits)).toBeNull()
     }
     expect(normaliseCodexRateLimits({ limit_id: 'codex_spark', credits: REAL }, 'rollout', AT)).toBeNull()

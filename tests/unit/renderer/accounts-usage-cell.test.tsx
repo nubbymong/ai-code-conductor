@@ -501,10 +501,36 @@ describe('the Credits row (P3.14, carried over)', () => {
       expect(one('accounts-credits')!.textContent).toBe('CreditsUnlimited')
     })
 
-    it('no row with nothing to say, no bars to sit beside, a signed-out account or a parked one', () => {
+    // CXF38 part 2 (2.1.3-beta.38): a report of the account's credits alone
+    // (no window) is a reading: the cell shows the credits as its figure,
+    // with no pie and no bar, and keeps its details row; the card too.
+    it('credits and no window: the credits are the figure, no pie, and the details row stays', () => {
+      const item = build((s) => { s.registry.usage[rid(1)] = { ...view(s), buckets: [] } })
+      draw(props(item))
+      expect(one('accounts-credits-figure')?.textContent).toBe(`${count(412)} credits`)
+      expect(one('accounts-credits')!.textContent).toBe(`Credits${count(412)}`)
+      expect(all('accounts-meter')).toHaveLength(0)
+      expect(container.textContent).not.toContain('No limits')
+      expect(lineFigure(item, NOW, false)).toEqual({ kind: 'credits', count: count(412) })
+      act(() => root.render(<AccountCard item={item} now={NOW} today="2026-12-03" theme="dark" reading={false} selected={false} nameOf={() => 'Work'} onOpen={vi.fn()} onMenu={vi.fn()} onSignIn={vi.fn()} />))
+      expect(one('accounts-line-credits')?.textContent).toBe(`${count(412)}credits`)
+      expect(all('accounts-card-pie')).toHaveLength(0)
+      expect(container.textContent).not.toMatch(/\d%/)
+      const unlimited = build((s) => { s.registry.usage[rid(1)] = { ...view(s), buckets: [], credits: { hasCredits: false, unlimited: true, balance: null } } })
+      draw(props(unlimited))
+      expect(one('accounts-credits-figure')?.textContent).toBe('Unlimited')
+      expect(lineFigure(unlimited, NOW, false)).toEqual({ kind: 'credits', count: 'Unlimited' })
+      // Credits of none and no window: still no limits, and no row.
+      const none = build((s) => { s.registry.usage[rid(1)] = { ...view(s), buckets: [], credits: { hasCredits: false, unlimited: false, balance: 40 } } })
+      draw(props(none))
+      expect(one('accounts-credits-figure')).toBeNull()
+      expect(one('accounts-credits')).toBeNull()
+      expect(lineFigure(none, NOW, false)).toMatchObject({ kind: 'none', text: 'No limits' })
+    })
+
+    it('no row with nothing to say, a signed-out account or a parked one', () => {
       const cases: Array<[string, (s: Seed) => void]> = [
         ['no credits', (s) => { s.registry.usage[rid(1)] = { ...view(s), credits: { hasCredits: false, unlimited: false, balance: 40 } } }],
-        ['no bars', (s) => { s.registry.usage[rid(1)] = { ...view(s), buckets: [] } }],
         ['signed out', (s) => { s.registry.usage[rid(1)] = { ...view(s), status: 'not-signed-in', source: 'last-seen' } }],
         ['parked', (s) => { s.accounts!.accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, lifecycle: 'inactive' as const } : a)); s.registry.usage[rid(1)] = { ...view(s), status: 'inactive' } }],
       ]
