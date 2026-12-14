@@ -45,6 +45,15 @@ holds every such place to it, and fails a new build path that leaves it out.
 The script knows one node-pty version: another version, or a source where
 its anchor is not found exactly once, stops the build with one line.
 
+On a tree that was built before, a changed source alone is not compiled:
+@electron/rebuild, which the postinstall and electron-builder both run
+(neither passes `--force`), leaves a module alone when
+`build/<Release|Debug>/.forge-meta` matches the architecture and ABI, and
+node-pty's own version has not changed. So when the script writes the change
+it first clears both notes, before the write (a note that cannot be cleared
+stops it with the source unchanged, and the next run tries again). A fresh CI
+or release install has no build folder and nothing to clear.
+
 This is the repo's first change to a dependency's own source.
 
 ## Why native, and why at the source
@@ -83,4 +92,20 @@ offering it is open (the lane's fragment).
 - The packaged app's binary rests on the release build's rebuild blocks and
   the guard; it is not proven by a run of the packaged app.
 - `npm run rebuild` (`electron-rebuild`) does not run the script itself; on
-  macOS and Linux the postinstall has already put the line in.
+  macOS and Linux the postinstall has already put the line in, and cleared
+  the "already built" note so that the rebuild after it compiles it. An
+  install that skipped scripts, then `npm run rebuild`, would build without
+  it.
+- A residual window, not reachable today. The flag is set after forkpty
+  returns, so a fork and exec on another thread of the main process between
+  the master's creation and that call would still hand the master to its
+  child. `PtyFork` is one synchronous native call, so the main thread starts
+  nothing inside it. No other thread of the main process starts a child from
+  JavaScript on Linux: the worker that does (`src/main/first-start-worker.cjs`,
+  a `--version` probe with a timeout) runs on Windows only, and the other two
+  workers start none. A process Chromium's own launcher starts on its thread
+  (a utility process, say) has the descriptors it was not given closed in the
+  child, by Chromium's source (read, not measured here). Closing the window
+  fully would mean opening the pair with the flag from the start
+  (`posix_openpt` with `O_CLOEXEC`) and forking by hand: more native code than
+  one line, and not needed while nothing can spawn in it.

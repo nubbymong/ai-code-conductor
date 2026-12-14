@@ -43,8 +43,9 @@ check", both route states, all three new checks red. Paste e2e
   held tab A's master. The mechanism is the same either way.
 - macOS, the same run: `resume-lists-darwin-route-off` listed one picker and
   its stand-in, `leftAfterKill: []`; the teardown found no resume list. (On
-  macOS only tab A's resume list was open within the 15 s wait, both route
-  states; the wait then lists what is there.)
+  macOS only tab A has a resume list, both route states: the app refuses
+  tab B's account there. Measured in review round 1 below; the wait that
+  first read this ended by its timeout.)
 
 ### The fix
 
@@ -143,6 +144,9 @@ Never "all builds proven": four of eight blocks ran.
   states, three soft checks recorded before any fails the test: red at
   0fe6dc41c on Linux (run 49206284391), green on macOS; green on both at
   faeba5dbd (run 49207503671). No timeout of the job or of a test was raised.
+  Review round 1 changed its resume-list wait (each tab's list by name, the
+  wait ends when each tab that can start has one, up to 45 s; on a Mac tab A
+  alone, and the refusal of tab B is a soft check of its own): see below.
 - `tests/unit/scripts/paste-e2e-job.test.ts` pins the spec's sweep text: red
   at 0fe6dc41c (local), green at 9d595d91b.
 - Following the fix at faeba5dbd: the postinstall's tests (a refused change
@@ -150,6 +154,64 @@ Never "all builds proven": four of eight blocks ran.
   (it pins the postinstall's call list on macOS and Linux; not in the brief's
   list, changed for that reason), and the pins in ci-cadence, paste-e2e-job
   and remote-helper-e2e-job.
+
+### Review round 1 (an independent review: two MINOR, one NIT)
+
+All three fixed, in new commits on top; none was wrong.
+
+1. MINOR, a tree built before never compiled the line. @electron/rebuild
+   (run by the postinstall and by electron-builder, neither with `--force`)
+   leaves a module alone when `build/<Release|Debug>/.forge-meta` matches
+   the architecture and ABI, and node-pty's own version had not changed, so on
+   a macOS or Linux dev tree built before, the script logged that the line
+   went in and the binary, and a locally packaged AppImage, kept the defect.
+   CI and release installs are fresh (`npm ci`, no build folder) and were not
+   affected. Fix: when the script writes the change it first clears both notes
+   (before the write: a note that cannot be cleared stops it with the source
+   unchanged, so the next run clears it again), so the next rebuild compiles
+   it. Four new cases in `tests/unit/scripts/node-pty-close-on-exec.test.ts`:
+   the notes of both build types go before the write, a second run and a
+   refusal clear nothing, a note that cannot be cleared stops it before the
+   write, the same on real files in a per-run temp folder (the build folder's
+   other files untouched), and a pin on what the installed @electron/rebuild
+   does. Red at e35ba0468 (3 failed, 12 passed; the pin is green by design),
+   green at 6b026ae6d (that file, the postinstall's and bundled-conpty's:
+   3 files, 51 of 51). Not added: a probe of `build/Release/pty.node` for the line's
+   message after each rebuild. It would add a line to eight run blocks and
+   cannot be tried on this PC; the Paste e2e's ptmx reading and the native
+   case already read the built binary's behaviour.
+2. MINOR, the macOS wait for two resume lists always ended by its timeout.
+   A reading was needed, not a guess: round 1's spec change records when each
+   tab's list is first seen and, for a tab with none, the app's process tree,
+   its launch log lines and the window. Run 49214423493 (`paste_e2e=readings`,
+   head 863d40f66): Linux, both pickers at once (20 ms, 24 ms) and their CLI
+   stand-ins at 20 and 296 ms (route off), 24 and 303 ms (route on),
+   `missing: []`, green. macOS, both route states,
+   tab B never opened one in 45 s, and its log line says why:
+   `[profiles] session crash-keepers-b: the spawn after the wait failed:
+   [profiles] refusing a managed Claude launch: On a Mac, only your normal
+   Claude sign-in can be used, so this account cannot start it. Choose your
+   primary account and try again.` (MAC_NON_PRIMARY_REFUSAL, `src/main/
+   account-profiles.ts`; the Feature Guide knowledge already says it.) Tab B
+   is on the second seeded account, which is not the primary one. So it was
+   never a late start and never a defect: the app's rule, which this check
+   had read as one list that did not come. Fix: the spec expects a list from
+   each tab that can start (both; on a Mac tab A alone), the wait ends the
+   moment each has one (no fixed delay, no fallback that accepts fewer), a tab
+   without one is a soft failure recorded with what shows why, and on a Mac
+   the refusal of tab B in the app's log is itself a soft check. A pin in
+   `tests/unit/scripts/paste-e2e-job.test.ts` holds the spec to this: red at
+   0e15b472d, green at 21ab6d8cf. The check on macOS still covers one tab's
+   list and its CLI; that is all the app starts there.
+3. NIT, a window the ADR did not name. The flag is set after forkpty returns,
+   so a fork and exec on another thread of the main process in between would
+   hand the master to its child. Not reachable today (ADR-051, Consequences):
+   `PtyFork` is one synchronous call; no other thread of the main process
+   starts a child from JavaScript on Linux (the worker that does,
+   `first-start-worker.cjs`, runs on Windows only; the freeze watchdog's two
+   start none); Chromium's launcher closes the descriptors it was not given
+   (read in its source, not measured here). Written in the ADR and in the
+   ADR-009 note below.
 
 ### Owner question, default taken
 
@@ -202,9 +264,17 @@ files is one this lane touches, and this ADR moved from 050 to 051.
   (whose electron-builder step rebuilds again from the same changed source)
   and on the guard, not on a run of the packaged app.
 - `npm run rebuild` (`electron-rebuild`) does not run the script itself. On
-  macOS and Linux the postinstall has already put the line in; only an
-  install that skipped scripts and then ran `npm run rebuild` would build
-  without it.
+  macOS and Linux the postinstall has already put the line in and cleared the
+  "already built" note, so the rebuild after it compiles it; only an install
+  that skipped scripts and then ran `npm run rebuild` would build without it.
+- A tree where the earlier script (before review round 1) wrote the line and
+  its rebuild was skipped keeps the source change and an unpatched binary:
+  the script then finds the line there and clears nothing. None is known:
+  the earlier script ran only in CI's fresh trees, and never on this PC's
+  shared install. A Linux tree that is unsure deletes
+  `node_modules/node-pty/build` and rebuilds.
+- Linux only: the flag is set after forkpty returns (ADR-051, Consequences,
+  "a residual window"); not reachable today.
 - Local guard run: `tests/unit/main/installer-branding-guard.test.ts` fails
   on this machine because the shared install holds app-builder-lib 26.15.3
   while the lockfile pins 26.18.0 (unchanged by this lane); CI's fresh
@@ -231,4 +301,9 @@ preload, the Conductor MCP server, credential or keychain code, the updater's
 verification path, webPreferences. SSH status line blast radius: none of its
 files. For the pre-stable round: a build path that compiles node-pty without
 the line; a child that still reaches a master; the script made to write
-elsewhere.
+elsewhere (it now also removes two named notes, `build/Release/.forge-meta`
+and `build/Debug/.forge-meta`, under node_modules/node-pty, and nothing
+else). The window between forkpty's return and the flag (ADR-051): only a
+fork and exec on another thread of the main process in that call's few
+instructions would reach it, and none starts one on Linux today; re-ask it if
+a thread that starts children is added to the main process.
