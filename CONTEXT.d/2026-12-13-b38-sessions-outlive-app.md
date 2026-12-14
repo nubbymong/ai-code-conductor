@@ -430,7 +430,12 @@ Open points (PR 2):
 - src/renderer/components/SettingsPage.tsx:622 (PR 3's file) still says
   such a session does not survive a crash yet, and gives an agent session
   the two-minute update window. (training-steps.ts:715, the tour's pro tip,
-  is fixed in the fix round below.)
+  is fixed in the fix round below.) Left for PR 3.
+- README.md (the Machines and session helper paragraph) still says Claude
+  Code and Codex sessions through the helper "do not survive a crash yet",
+  which PR 1 and PR 2 contradict on Windows; left for the beta.38 cut's
+  user-facing sweep, worded as app-knowledge's K1 sentence. Its tray states
+  were made true to PR 2 at the merge into the aggregate.
 - scripts/ci/helper-scope.mjs: a change to package.json alone (a rename)
   does not run the Helper job; a release build still embeds the right name.
 - The buttons are drawn here, so a screen reader reads them by name, not as
@@ -490,7 +495,10 @@ Windows Helper job is the helper's only compile and test.
 
 Defaults taken while the owner is away (fix round): the tray counts only a
 hold whose clock is over 5 minutes; the notice's title bar shows the bare
-key; the notice stays where it was put; the reader limit is a known issue.
+key; the notice stays where it was put; the reader limit is a known issue;
+a real hang that begins within 80 s of a wake gives no notice at all (the
+icon still turns amber); at a normal quit with only an Insights run held,
+the tray ends.
 
 Changelog line for the cut, added to PR 2's: on Windows, with the session
 helper on, an agent session now waits 30 minutes through an app update,
@@ -500,12 +508,16 @@ not two (name both agent kinds in the real line).
 
 - The tray's hidden window takes one more message, WM_POWERBROADCAST: it
   notes the time of a resume and hands the message on. Any program on the
-  desktop can send it; the most it does is keep one stall's notice down
-  for 80 s (the icon still turns amber).
+  desktop can send it; the most it does is that a stall that begins within
+  80 s of it gives no notice for as long as it lasts (notice.rs
+  `Rules::look`); the icon still turns amber.
 - The notice answers WM_NCHITTEST and WM_SYSCOMMAND (SC_MOVE) itself:
   Windows' own answer, with a caption read as a border, and a refused move.
 - One new embedded asset, key.ico (seven PNG frames), made by the export
-  script with Playwright's headless Chromium from the brand kit's SVG.
+  script with Playwright's headless Chromium from the approved mockup's
+  embedded key (its copy of shift-key-small.svg, saved as a scratch kit),
+  not from the brand kit itself; it is to be re-exported from the brand kit
+  with --only key if the owner wants that.
 - helper/build.rs reads no version from package.json any more: one input
   fewer.
 - No new IPC channel, no preload change, no new dependency (Cargo.lock

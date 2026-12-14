@@ -212,7 +212,9 @@ pub struct Facts {
     /// Every held session has been let go of after one was seen attached
     /// (`tray::Silence`), for however short a time.
     pub silent: bool,
-    /// The look came long after it was due: the PC slept (`tray::slept`).
+    /// The look came long after it was due: the PC slept (`tray::slept`);
+    /// or it comes within `tray::WOKE_QUIET` of Windows saying the PC woke
+    /// (`tray::woke`).
     pub late: bool,
 }
 

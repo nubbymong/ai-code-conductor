@@ -243,7 +243,7 @@ fn with_an_agent_session_held_the_tray_keeps_at_an_end_stays_after_its_app_and_e
     assert_eq!(said(&end), "AICC-TRAY kept", "{}", text(&end));
     std::thread::sleep(Duration::from_secs(1));
     assert!(aicc_helper::pids::alive(tray.0), "the tray ended at an end while an agent session was held");
-    // The app goes, as a crash would take it: the tray stays (red) while the
+    // The app goes, as a crash would take it: the tray stays (amber) while the
     // session is held, and still keeps at an end.
     app.end();
     std::thread::sleep(Duration::from_secs(3));
@@ -252,7 +252,7 @@ fn with_an_agent_session_held_the_tray_keeps_at_an_end_stays_after_its_app_and_e
     assert_eq!(said(&again), "AICC-TRAY kept", "{}", text(&again));
     assert!(aicc_helper::pids::alive(tray.0), "the tray ended at a second end while an agent session was held");
     // The session ends and its record stays (nothing in the store changes):
-    // the tray reads the store again within CLOSED_LOOK while red, and ends.
+    // the tray reads the store again within CLOSED_LOOK while closed, and ends.
     held.end();
     assert!(gone_within(tray.0, Duration::from_secs(12)), "the tray stayed once no agent session was held");
 }
