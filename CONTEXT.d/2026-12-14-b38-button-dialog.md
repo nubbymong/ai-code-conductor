@@ -67,19 +67,28 @@ remote_helper_e2e dispatch on the aggregate.
 
 This lane changes no right-click menu string and no expectation of
 `commandbar-menus.test.tsx`, so these keep Global / Session until the menu
-lane takes the words from `shows-in-words.ts`. Four of them are confirm cards,
-not menus, and are named here so they are not lost: each is the second step of
-a right-click item whose own word is pinned, so it must change in the same
-commit as its item (a card saying "This config only" after an item saying
-"Session" would be one flow with two names):
+lane takes the words from `shows-in-words.ts`. Four confirm cards and tags
+are not menus; the orchestrator assigned them by name at the beta.38 merge
+(the recheck found the first routing, "each is the second step of a
+right-click item", true of the delete card only). Lines are the merged
+tree's:
 
-- the bar's delete card ("This button is Global", `CommandBar.tsx`, after the
-  menu's Delete) and its section-band card ("Move ... to Session?", after
-  Move > To the Session band), both pinned by `commandbar-menus.test.tsx`;
-- the notes list's row tag and its row delete card (`command-bar/NotesTool.tsx`,
-  pinned by `notes-tool.test.tsx`; this file is not on the lane's list). Until
-  then the note dialog's own delete card says "This note shows in This config
-  only" and the notes list's row card says "Session";
+- To MENU38's command bar PR, the bar's two cards. The delete card ("This
+  button is Global", `CommandBar.tsx:1791`) opens only from the menu's Delete
+  (`CommandBar.tsx:1546`), so it changes in the same commit as that item;
+  pinned by `commandbar-menus.test.tsx:296`. The section-band card ("Move ...
+  to Session?", `CommandBar.tsx:1819`) opens from the menu's Move > To the
+  Session band (`CommandBar.tsx:1613`) AND, with no menu word involved, when a
+  section label is dragged into the other band (`CommandBar.tsx:1096`); pinned
+  by `commandbar-menus.test.tsx:525` and `commandbar-drag.test.tsx:489` and
+  `:508`. It changes with the Move item, for both ways in.
+- Done here, at the beta.38 merge, the notes list: the Notes popover is
+  `role="dialog"`, not a right-click menu, so MENU38 had no reason to reach
+  it. Its row tag, its empty line and its row delete card
+  (`command-bar/NotesTool.tsx:127`, `:177`, `:215`) read `shows-in-words.ts`
+  and say All configs / This config only, as the note dialog does; pinned by
+  `notes-tool.test.tsx` (`:160`, `:177`, `:194`, `:210`, `:383`, `:392`,
+  `:439`, `:452`), red first.
 - the right-click menus' scope words;
 - the Feature Guide's shortcuts section, its Announce sentence ("the Global
   buttons", pinned by `beta31-release-copy.test.ts`) and
@@ -118,10 +127,26 @@ four tests red), and the More line names only "Secret".
   both).
 - `tip.command-target` says Where it runs is drawn only where there is a
   choice, and that where there is none the line under the field ends in where
-  the button runs (it said the dialog always names it).
+  the button runs (it said the dialog always names it; the recheck made that
+  clause conditional, below).
 - The colour-token guard (`command-dialog-tokens.test.tsx`) holds the rules
   this lane added: `.cb-line*`, `.cb-holds`, `.cb-key` and `.cb-sw2` (its
   prefix list missed them, so a raw colour in one would have passed).
 - `showsInWord` (no caller) is removed; the words module is the one frozen
   object.
 - E18's two comments say Command pressed and All configs.
+
+### Recheck round (settled at the beta.38 merge)
+
+The recheck gave 1 MINOR and 1 NIT, both settled on the aggregate:
+
+- MINOR, the owed cards' routing: assigned by name above. The notes list's
+  words are done at the merge (6 of `notes-tool.test.tsx` red first, then
+  29 green); the bar's two cards are MENU38's.
+- NIT, `tip.command-target` (`tips-library.ts:268`): the line under the field
+  is drawn only when what the button types differs from the field
+  (`CommandDialog.tsx:548`, `lineShown`), so a plain Prompt or a plain This
+  config only Command has none. The clause now reads "the row is not drawn;
+  when arguments or a secret change what it types, the line under the field
+  shows it, ending in where the button runs", pinned by
+  `button-dialog-release-copy.test.ts:74` (red first, then green).
