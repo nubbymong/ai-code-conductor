@@ -149,6 +149,13 @@ export const USAGE_READ_TRANSIENT_LIMIT = 3
  *  The package bounds it itself (the Codex runner: CODEX_KILL_WORST_MS);
  *  past this, a package that never says goes on without it. */
 export const USAGE_READ_SETTLE_MAX_MS = 60_000
+/** CXF38 (2.1.3-beta.38, ADR-052): the least time between two reads of one
+ *  account's own model list, which ride its usage reads. */
+export const ACCOUNT_MODEL_LIST_SPACING_MS = 6 * 60 * 60_000
+/** The longest Sentinel's Re-run waits for an account's model list read it
+ *  asked for (its turn, the gap, the read itself); past it the check goes on
+ *  with what is kept, and the read ends on its own. */
+export const ACCOUNT_MODEL_LIST_WAIT_MS = 45_000
 
 /** The usage index's list of account folders (sessionsRoots): a live
  *  realm whose folder cannot be found at that moment (its lookup throws or
@@ -458,6 +465,12 @@ export class AccountsService {
    *  lease does not make its account "in use" to the next ask, which queues
    *  behind it instead (MP8 round 2, Q1). */
   private readonly usageReadLeases = new Map<string, number>()
+  /** CXF38 (ADR-052): when each account's own model list was last asked for,
+   *  in memory only (nothing about an account is kept with a list). */
+  private readonly modelListAskedAt = new Map<string, number>()
+  /** Who keeps each provider's account model lists (onAccountModelList). A
+   *  provider with none has no list read at all. */
+  private readonly modelListSinks = new Map<ProviderId, (list: ModelCatalogueResult & { ok: true }) => void>()
   /** The app is quitting: no fresh read starts again (stopUsageReads). */
   private usageStopped = false
   /** Per provider, the live realms a list of its account folders already
@@ -883,6 +896,9 @@ export class AccountsService {
       try { await this.deps.refreshPath() } catch { /* the check runs on the PATH there is */ }
     }
     const r = await this.discover(providerId)
+    // CXF38 (ADR-052): Check again reads an account's own model list too,
+    // in an idle account, in the background (nothing waits for it).
+    if (r.ok && r.installation.discoveryState === 'found') void this.readAccountModelList(providerId)
     if (!r.ok || r.installation.discoveryState !== 'missing' || !this.deps.pathHint) return r
     let pathHint: PathHintView | undefined
     try { pathHint = await this.deps.pathHint(providerId) } catch { pathHint = undefined }
@@ -3146,9 +3162,16 @@ export class AccountsService {
   stopUsageReads(): void {
     this.usageStopped = true
     // A run is replaced only once it was stopped, so the current runs are
-    // every live run not already stopped.
+    // every live run not already stopped. CXF38: a model list read alone
+    // (Sentinel's) is in no account's current run, so every live run is
+    // stopped too.
     for (const run of this.usageReads.values()) {
       try { run.stop.abort() } catch { /* best effort at quit */ }
+    }
+    for (const runs of this.usageRunsLive.values()) {
+      for (const run of runs) {
+        try { run.stop.abort() } catch { /* best effort at quit */ }
+      }
     }
   }
 
@@ -3251,13 +3274,20 @@ export class AccountsService {
    *  is not yet (only now, after the rule passed), and asks the rule once
    *  more right before the process would start (`mayStart`). Its lease and
    *  its turn are let go only once the package says its process chain has
-   *  ended. `signal` stops it (so does settleUsageRead). */
+   *  ended. `signal` stops it (so does settleUsageRead).
+   *
+   *  CXF38 (ADR-052): once the usage read's chain has ended, still under its
+   *  lease and in its turn, the account's own model list is read when it is
+   *  due (accountModelListStep). `list.only` (Sentinel's Re-run, Check
+   *  again) reads the list alone, whatever its spacing; such a run is never
+   *  the one a usage ask joins. */
   private startUsageRead(
     p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
     accountId: string,
     providerId: ProviderId,
     realmId: string,
     signal: AbortSignal | undefined,
+    list: { only?: boolean } = {},
   ): UsageReadRun {
     const stop = new AbortController()
     const onAbort = () => stop.abort()
@@ -3273,7 +3303,7 @@ export class AccountsService {
     const mine = new Promise<void>((resolve) => { free = resolve })
     this.usageReadQueue = prev.then(() => mine)
     const run: UsageReadRun = { stop, outcome: Promise.resolve(refused), done, epoch: this.usageEpoch.get(accountId) ?? 0 }
-    this.usageReads.set(accountId, run)
+    if (!list.only) this.usageReads.set(accountId, run)
     const live = this.usageRunsLive.get(accountId) ?? new Set<UsageReadRun>()
     live.add(run)
     this.usageRunsLive.set(accountId, live)
@@ -3292,6 +3322,7 @@ export class AccountsService {
         if (!lease) return refused
         this.usageReadLeases.set(accountId, (this.usageReadLeases.get(accountId) ?? 0) + 1)
         await this.ensureDiscovered(p)
+        if (list.only) return refused
         const r = await p.usage.read!({ authRealmId: realmId }, { signal: stop.signal, mayStart: () => this.usageMayStart(accountId, providerId) })
         if (r && r.ended instanceof Promise) ended = r.ended
         const o = r?.outcome
@@ -3304,7 +3335,10 @@ export class AccountsService {
         return refused
       } finally {
         const leased = lease
-        void boundedWait(ended, this.usageSetting('settleMaxMs', USAGE_READ_SETTLE_MAX_MS)).then(() => {
+        void boundedWait(ended, this.usageSetting('settleMaxMs', USAGE_READ_SETTLE_MAX_MS)).then(
+          // CXF38: the list read, still under this lease and in this turn.
+          () => (leased ? this.accountModelListStep(p, accountId, providerId, realmId, stop.signal, run.epoch, list.only === true) : undefined),
+        ).catch(() => undefined).then(() => {
           try { leased?.release() } catch { /* a release never breaks the read */ }
           if (leased) {
             const n = (this.usageReadLeases.get(accountId) ?? 1) - 1
@@ -3370,6 +3404,100 @@ export class AccountsService {
       const realm = doc && a ? findRealm(doc, a.authRealmId) : undefined
       const p = this.usagePackage(providerId)
       return !!a && !!realm && !!p && this.usageReadable(p, a, realm)
+    } catch {
+      return false
+    }
+  }
+
+  /** CXF38 (2.1.3-beta.38, ADR-052): the account's own model list, read
+   *  after its usage read (or alone, `forced`: Sentinel's Re-run and Check
+   *  again), under that read's lease and in its turn, by the same rule asked
+   *  once more right before the process starts (usageMayStart: the provider
+   *  on, nothing but the read's own lease on the account, its record still
+   *  allowing a read). Only for a provider whose package reads one and whose
+   *  lists someone keeps (onAccountModelList); at most once per
+   *  ACCOUNT_MODEL_LIST_SPACING_MS per account unless forced, and a read
+   *  refused before any start spends none of it. The list is handed on only
+   *  when the read was not stopped and nothing settled the account since the
+   *  run began; nothing about the account goes with it. Resolves once the
+   *  read's process chain has ended (bounded, as a usage read's). Never
+   *  rejects. */
+  private async accountModelListStep(
+    p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
+    accountId: string,
+    providerId: ProviderId,
+    realmId: string,
+    signal: AbortSignal,
+    epoch: number,
+    forced: boolean,
+  ): Promise<void> {
+    try {
+      const keep = this.modelListSinks.get(providerId)
+      const read = p.usage.readModels
+      if (!keep || typeof read !== 'function' || signal.aborted || this.usageStopped) return
+      const now = this.usageNow()
+      const last = this.modelListAskedAt.get(accountId)
+      // A clock that went back makes it due, never later.
+      if (!forced && last !== undefined && now >= last && now - last < ACCOUNT_MODEL_LIST_SPACING_MS) return
+      this.modelListAskedAt.set(accountId, now)
+      let ended: Promise<void> = Promise.resolve()
+      try {
+        const r = await read.call(p.usage, { authRealmId: realmId }, { signal, mayStart: () => this.usageMayStart(accountId, providerId) })
+        if (r && r.ended instanceof Promise) ended = r.ended
+        const o = r?.outcome
+        if (o && o.ok === true) {
+          if (!signal.aborted && (this.usageEpoch.get(accountId) ?? 0) === epoch) {
+            try { keep(o) } catch { /* a keeper's failure never fails the read */ }
+          }
+        } else if (o && o.code === 'not-started') {
+          // Nothing ran: the spacing is not spent.
+          if (last === undefined) this.modelListAskedAt.delete(accountId)
+          else this.modelListAskedAt.set(accountId, last)
+        } else if (o) {
+          this.log(`an account's model list was not read (${o.code})`)
+        }
+      } finally {
+        await boundedWait(ended, this.usageSetting('settleMaxMs', USAGE_READ_SETTLE_MAX_MS))
+      }
+    } catch {
+      /* never fails the read it rides */
+    }
+  }
+
+  /** CXF38 (ADR-052): `keep` takes each model list a closed account of
+   *  `providerId` gives (the registry's keeper, installed-codex-models.ts).
+   *  One keeper per provider; the returned function removes it. With none,
+   *  no account's list is read. */
+  onAccountModelList(providerId: ProviderId, keep: (list: ModelCatalogueResult & { ok: true }) => void): () => void {
+    this.modelListSinks.set(providerId, keep)
+    return () => { if (this.modelListSinks.get(providerId) === keep) this.modelListSinks.delete(providerId) }
+  }
+
+  /** CXF38 (ADR-052): Sentinel's Re-run and Check again: one read of a
+   *  provider's account model list now, whatever its spacing, in the first
+   *  account the background check may read (backgroundUsageCandidates: idle,
+   *  signed in with the provider's own sign-in, managed, not blocked; never
+   *  one in use), by the usage read's rule, lease and turn. Waits for it at
+   *  most `waitMs` (ACCOUNT_MODEL_LIST_WAIT_MS); past that the read ends on
+   *  its own. False when no account was read (none idle, no keeper, no
+   *  read). Never rejects. */
+  async readAccountModelList(providerId: ProviderId, opts: { waitMs?: number } = {}): Promise<boolean> {
+    try {
+      if (this.usageStopped || !this.modelListSinks.has(providerId)) return false
+      const ready = this.ready()
+      if ('ok' in ready) return false
+      for (const id of this.backgroundUsageCandidates()) {
+        const a = findAccount(ready.doc, id)
+        if (!a || a.providerId !== providerId) continue
+        const realm = findRealm(ready.doc, a.authRealmId)
+        const p = this.usagePackage(a.providerId)
+        if (!realm || !p || typeof p.usage.readModels !== 'function') continue
+        const run = this.startUsageRead(p, a.id, a.providerId, realm.id, undefined, { only: true })
+        const ms = typeof opts.waitMs === 'number' && Number.isFinite(opts.waitMs) && opts.waitMs >= 0 ? opts.waitMs : ACCOUNT_MODEL_LIST_WAIT_MS
+        await boundedWait(run.done, ms)
+        return true
+      }
+      return false
     } catch {
       return false
     }
