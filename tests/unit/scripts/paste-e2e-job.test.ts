@@ -349,6 +349,17 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).toContain("expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)")
   })
 
+  // 2.1.3-beta.38, #791, the lane recheck's NIT: the timeline's times count
+  // from when waitForResumeLists began (its docstring says so), which on Linux
+  // is after the vision-masters read, not from when both tabs were shown. Its
+  // key says what they count from.
+  it('records the resume-list timeline under a key that says its times count from when the wait began', () => {
+    const spec = read(CRASH_SPEC)
+    expect(spec).toContain('record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterWaitBegan: waited.seen, missing: waited.missing })')
+    expect(spec).not.toContain('msAfterBothShown')
+    expect(spec).toContain('ms after the wait began')
+  })
+
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
     const run = step(RUN)
     const check = step(CHECK)
