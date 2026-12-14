@@ -100,9 +100,11 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [menu, setMenu] = useState<MenuState | null>(null)
   // The note says what a press did: its words, whether it worked (a tick draws
   // only for a success), and whether it shows now (the words stay while it fades).
+  // A press that failed with a reason of its own gives the whole of it as the
+  // note's hover title, and the note stays while it is pointed at.
   // Each note is its own: `seq` keys the words, so a second note with the same
   // words is a new text node and the status region says it again.
-  const [note, setNote] = useState<{ text: string; ok: boolean; seq: number } | null>(null)
+  const [note, setNote] = useState<{ text: string; ok: boolean; why?: string; seq: number } | null>(null)
   const noteSeq = useRef(0)
   const [noteOn, setNoteOn] = useState(false)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
@@ -195,12 +197,21 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     setShift(Math.max(0, Math.min(over, left - 8)))
   }, [view, entered])
 
-  const say = useCallback((text: string, ok = true) => {
-    setNote({ text, ok, seq: ++noteSeq.current })
-    setNoteOn(true)
+  /** The note fades 2.2 s after it is said, or after it is let go. */
+  const fadeNote = useCallback(() => {
     if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
     noteTimer.current = window.setTimeout(() => setNoteOn(false), 2200)
   }, [])
+  const holdNote = useCallback(() => {
+    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
+    noteTimer.current = null
+  }, [])
+
+  const say = useCallback((text: string, ok = true, why?: string) => {
+    setNote({ text, ok, why, seq: ++noteSeq.current })
+    setNoteOn(true)
+    fadeNote()
+  }, [fadeNote])
 
   const copy = useCallback(async (value: unknown) => {
     try {
@@ -415,12 +426,16 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
 
   // Vision's browser, from the MCP server row's menu (2.1.3-beta.38): the
   // store's own Start and Stop, which the page that is now Agent tools called.
-  // Start resolves whether it started; Stop rejects when main could not stop it.
+  // Start resolves whether it started (a failure's words are the store's
+  // error); Stop rejects when main could not stop it. A failure's reason is the
+  // note's hover title.
   const browser = (which: 'start' | 'stop') => {
     const words = BROWSER_SAY[which]
     const store = useConductorMcpStore.getState()
     const run: Promise<boolean> = which === 'start' ? store.launchBrowser() : store.stopBrowser().then(() => true)
-    void run.then((ok) => say(ok ? words.ok : words.failed, ok)).catch(() => say(words.failed, false))
+    void run
+      .then((ok) => (ok ? say(words.ok, true) : say(words.failed, false, useConductorMcpStore.getState().error ?? undefined)))
+      .catch((err: unknown) => say(words.failed, false, err instanceof Error && err.message ? err.message : undefined))
   }
 
   // Check now, Start and Reconnect: This computer's self-test (it brings a
@@ -488,7 +503,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               <button type="button" role="tab" className="svc-seg" aria-selected={advanced} onClick={() => setView('advanced')} data-testid="services-view-advanced">Advanced</button>
             </div>
             <div className="svc-note" role="status" aria-live="polite" data-on={noteOn ? '' : undefined}>
-              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined}>
+              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} title={note?.why} onMouseEnter={note?.why ? holdNote : undefined} onMouseLeave={note?.why ? fadeNote : undefined}>
                 {note?.ok ? <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /></svg> : null}
                 <span key={note?.seq ?? 0} className="svc-note-t">{note?.text ?? ''}</span>
               </span>
