@@ -24,6 +24,13 @@ afterEach(() => {
 
 const TOKEN = 'sk-ant-oat01-SECRET-TOKEN-VALUE'
 const REFRESH = 'sk-ant-ort01-SECRET-REFRESH-VALUE'
+// A stamp is "<mtime ms, 13 digits>:<size, a few digits>", so it can never hold a
+// 16-digit run (the colon splits it) -- unlike a short value such as 1234, which a
+// real mtime hits by chance about one run in a thousand. The file's mtime is also
+// pinned (a whole second, so any filesystem keeps it exact): the stamp must not
+// depend on the clock.
+const BANNED_EXPIRES_AT = 4242424242424242
+const PINNED_MTIME = new Date('2026-01-02T03:04:05.000Z')
 function writeCreds(id: string, body: unknown): string {
   const dir = path.join(getProfileConfigDir(id), '.claude')
   fs.mkdirSync(dir, { recursive: true })
@@ -34,13 +41,16 @@ function writeCreds(id: string, body: unknown): string {
 
 describe('readProfileCredentialStamp', () => {
   it('returns a stat stamp and a signed-in flag, and nothing from the file itself', () => {
-    writeCreds('profile-a1', { claudeAiOauth: { accessToken: TOKEN, refreshToken: REFRESH, expiresAt: 1234, email: 'x@y.z' } })
+    const file = writeCreds('profile-a1', { claudeAiOauth: { accessToken: TOKEN, refreshToken: REFRESH, expiresAt: BANNED_EXPIRES_AT, email: 'x@y.z' } })
+    fs.utimesSync(file, PINNED_MTIME, PINNED_MTIME)
+    const st = fs.statSync(file)
+    expect(Math.round(st.mtimeMs)).toBe(PINNED_MTIME.getTime())
     const r = readProfileCredentialStamp('profile-a1')
     expect(Object.keys(r).sort()).toEqual(['signedIn', 'stamp'])
     expect(r.signedIn).toBe(true)
-    expect(r.stamp).toMatch(/^\d+:\d+$/)
+    expect(r.stamp).toBe(`${PINNED_MTIME.getTime()}:${st.size}`)
     const serialized = JSON.stringify(r)
-    for (const secret of ['SECRET', TOKEN, REFRESH, '1234', 'x@y.z']) expect(serialized).not.toContain(secret)
+    for (const secret of ['SECRET', TOKEN, REFRESH, String(BANNED_EXPIRES_AT), 'x@y.z']) expect(serialized).not.toContain(secret)
   })
 
   it('the stamp changes when the file is rewritten (that is what the re-auth poll keys on)', () => {
