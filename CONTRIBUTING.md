@@ -257,7 +257,7 @@ level on beta, and pre-release on stable — not per PR.**
   2026-11-22). This is the automation route (so it
   no longer borrows `desktop-tested`), and it is strong enough to open the gate on
   its own — a separate human pass is then optional. See the Master Test Process
-  (aicc_planning discussion #20) for what each automated pack covers.
+  (in the private planning workspace) for what each automated pack covers.
 - **`skip-desktop-test`** — this PR into `main` needs no runtime test: docs-,
   deps-, CI- or changelog-only changes with no runtime surface. Apply it instead
   of the two above for those.

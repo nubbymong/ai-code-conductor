@@ -31,11 +31,11 @@ plans are filed in the private planning workspace
 [`nubbymong/aicc_planning`](https://github.com/nubbymong/aicc_planning) (its
 Issues + Planning Project) — NOT in this repository's issue tracker, which is
 reserved for public error reporting (external/user-filed bugs) and public
-interfacing. Implementation still lands here (code, PRs, releases); a code PR
-references its governing `aicc_planning` ticket by URL (cross-repo — link it; it
-does not auto-close). This rule is durable and is mirrored in the planning
-repo's `AGENTS.md`. The premise-review policy below applies wherever the ticket
-is filed.
+interfacing. Implementation still lands here (code, PRs, releases), and this
+repository is public: a commit, a PR and a tracked file say the work in plain
+words and name no ticket of the private repository (held by the guard test
+`tests/unit/scripts/planning-references.test.ts`). Where tickets live is durable,
+mirrored in the planning repo's `AGENTS.md`; the premise review below applies wherever the ticket is filed.
 
 **Every repo change starts from a GitHub issue, and every issue carries a premise
 review.** Two standing gates bracket a change: a *premise* review at creation, and
