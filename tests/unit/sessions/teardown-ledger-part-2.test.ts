@@ -266,7 +266,7 @@ const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryFo
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { processGone } = await import('../../../src/main/process-alive')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const { launchProviderOf, takeKey, openScopes, releaseSessionScope, releaseTabScope } = await import('../../../src/main/sessions/session-directory')
+const { launchProviderOf, takeKey, openSession, closeSessionKeys, markTabClosed } = await import('../../../src/main/sessions/session-directory')
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { PtyIntegrityMonitor, setPtyIntegrityMonitor } = await import('../../../src/main/services/pty-integrity-monitor')
 const { identityStoresForTest } = await import('../../../src/main/claude-account-identity')
@@ -304,7 +304,7 @@ const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SEC
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
 const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
-const { heldRows, RELEASE_ROWS, createScope } = await import('../../../src/main/sessions/release-table')
+const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
@@ -1574,7 +1574,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     ['idleMarks', 'second open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
     ['idleMarks', 'second idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
     ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
-    ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openScopes(id, createScope); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
+    ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openSession(id); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
   ]
   afterEach(() => { vi.clearAllTimers() })
   it.each(DOORS)('%s through %s\'s door (%s)', (row, fact, _door, take) => {
@@ -1583,19 +1583,19 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     take(id)
     expect(NEIGHBOURS[fact].read(id), `${fact} stored`).toBe(true)
     expect(heldRows(id), `${fact} stored, so ${row} held`).toContain(row)
-    if (row === 'browserView') { releaseSessionScope(id); closeTab(id) }
+    if (row === 'browserView') { closeSessionKeys(id); closeTab(id) }
   })
   it('a view opened before its tab was is held once the tab is open and its pane opens it again', () => {
     const id = fresh()
     void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
     expect(heldRows(id), 'no tab yet: not held').not.toContain('browserView')
-    openScopes(id, createScope)
+    openSession(id)
     void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
     expect(heldRows(id)).toContain('browserView')
-    releaseSessionScope(id)
+    closeSessionKeys(id)
     closeTab(id)
     expect(webviewOpenForTest(id), 'the close let go of it').toBe(false)
-    releaseTabScope(id)
+    markTabClosed(id)
   })
 })
 

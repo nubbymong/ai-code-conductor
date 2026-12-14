@@ -62,7 +62,7 @@
  * (setRunAccount: statusline-watcher.ts, the account identity module), read
  * by every store that held a copy. A fact of the tab: kept across a run's end
  * (a kill, an exit, a Restart, a Switch's gap, the session's end), which it
- * keeps the record for, and let go of by the tab's close (releaseTabScope),
+ * keeps the record for, and let go of by the tab's close (markTabClosed),
  * after which nothing writes it until a spawn opens the tab again. Whether a
  * run is on it now is the record's own facts, or the reader's.
  *
@@ -88,11 +88,16 @@
  * records, and it never makes, keeps or changes a record. The directory only
  * answers whether an id is an open tab (isOpenTab), for a hold that is made
  * for open tabs alone (the browser view's).
+ *
+ * A tab's record keeps the session's keys (S2.6 H1; S2.10): its key table, and
+ * a mark that they are open, from a spawn's first lines (openSession) to the
+ * session's end (closeSessionKeys). While they are, a take claims its key for
+ * the spawn's identity before it acquires (takeKey). The mark keeps no record.
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../shared/types'
-import type { KeyClaims, RunKey, Scope } from './release-table'
+import type { RunKey } from './release-table'
 
 /** Where a run is: `live` while it is its session's process; `ending` once
  *  it was killed (a write or resize error kills it too since S2.6, H4: before,
@@ -347,8 +352,8 @@ export interface ParkedEnd {
 }
 
 /** A spawn accepted with no process yet: a profile refresh wait, the project
- *  gate, or a launch pty:spawn is still preparing (today's refreshWaitSpawns
- *  entry). A close or a sweep cancels it; a newer spawn of the id supersedes
+ *  gate, or a launch pty:spawn is still preparing (refreshWaitSpawns' entry
+ *  before S2.2). A close or a sweep cancels it; a newer spawn of the id supersedes
  *  it and inherits its parked session end. It holds no writes: a write to a
  *  tab with no process is dropped (pty-manager.ts writePty, plan 1.5 H6). */
 export interface PendingStart {
@@ -424,10 +429,12 @@ export interface SessionRecord {
    *  end: true at its exit, false at its grace, made at the kill (before it,
    *  the session's entry in pty-manager.ts's ending runs). Until it settles. */
   readonly awaitedEnd: AwaitedEnd | null
-  /** The session's scope, opened with a run until the session's end: it
-   *  claims the session's keys (S2.6 H1) and tells which of the tab's
-   *  holdings (release-table.ts hold) the session's end will let go of. */
-  readonly sessionScope: Scope | null
+  /** The session's keys are open: from a spawn's first lines (openSession)
+   *  to the session's end (closeSessionKeys). While they are, a take claims
+   *  its key in the record's key table (takeKey, S2.6 H1), and the line a
+   *  process that never ends writes names what the tab holds under the
+   *  session's end rows (process-gone.ts). A mark: it never keeps the record. */
+  readonly keysOpen: boolean
 }
 
 /** A record's fields, writable here, and the order its run and its pending
@@ -449,7 +456,7 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   notIndexed: NotIndexedMark | null
   /** S2.7.4: which account the tab runs on (accountOf): the tab's, from its write to the tab's close, and it keeps the
    *  record (settle). `closed`: the tab's close let go of it while something else still holds the record (a run still
-   *  ending, a tab fact); no account is written then, until a spawn opens the tab again (openScopes). */
+   *  ending, a tab fact); no account is written then, until a spawn opens the tab again (openSession). */
   account: TabAccount | null; closed: boolean
   /** S2.8: the tab's transport part (transportPartOf), opaque here; it keeps the record (settle). */
   transport: object | null
@@ -466,7 +473,7 @@ let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
     records.set(id, r)
   }
   return r
@@ -570,7 +577,7 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   return run
 }
 
-/** The session's current run, if any, is its process no more (today's
+/** The session's current run, if any, is its process no more (before S2.2,
  *  `ptySessions.delete(id)`): `ending` at a kill (into `ending` until its exit
  *  is walked), `ended` at the session's end (its exit is the one being
  *  walked). It lets go of its input. */
@@ -617,7 +624,7 @@ export function markRestart(id: string, max: number): void {
   for (const r of marked.slice(0, marked.length - max)) { r.restartMark = 0; settle(r) }
 }
 
-/** The Restart mark goes: true when there was one (today's
+/** The Restart mark goes: true when there was one (before S2.2,
  *  `restartKills.delete(id)`). */
 export function takeRestart(id: string): boolean {
   const r = records.get(id)
@@ -723,23 +730,21 @@ export function settleRunEnded(run: Run, reported: boolean): void {
   settleEnded(reported)
 }
 
-/** The session's scope opens with a spawn (pty-manager.ts, from its first
- *  lines, before it acquires anything, and again after the adoption; `create`
- *  is release-table.ts's createScope, which the directory does not import at
- *  run time), and the tab is open again. It claims its keys through this
- *  record's key table (S2.6 H1). A scope still open is kept. */
-export function openScopes(id: string, create: (keys: KeyClaims, tabId: string) => Scope): void {
+/** A spawn opens the session (pty-manager.ts, from its first lines, before
+ *  it acquires anything, and again after the adoption): its keys are open,
+ *  so a take claims its key in this record's key table (S2.6 H1), and the tab
+ *  is open again. Keys already open stay open. */
+export function openSession(id: string): void {
   const r = slots(id)
   r.closed = false
-  r.sessionScope ??= create({ claim: (key, release) => { r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release }) } }, id)
+  r.keysOpen = true
 }
-/** The session's end closes the session's scope; a new one opens with the
- *  next run. Its keys go from the table (their rows ran), bar a spawn's under
- *  way (S2.6 H1). */
-export function releaseSessionScope(id: string): void {
+/** The session's end closes its keys; the next spawn opens them again. Its
+ *  keys go from the table (their rows ran), bar a spawn's under way (S2.6 H1). */
+export function closeSessionKeys(id: string): void {
   const r = records.get(id)
-  if (!r?.sessionScope) return
-  r.sessionScope = null
+  if (!r?.keysOpen) return
+  r.keysOpen = false
   for (const [key, held] of r.keys) if (held.seq !== r.spawnSeq) r.keys.delete(key)
   settle(r)
 }
@@ -749,14 +754,14 @@ export function spawnSeq(id: string): number {
   const r = slots(id)
   return (r.spawnSeq ??= ++r.seqs)
 }
-/** S2.6 H1: claim `key` through the session's scope for the spawn under way (or the run, once adopted), then acquire;
- *  the acquisition's value. With no scope open, acquired unclaimed: its release is the session's end's, as before. */
+/** S2.6 H1: claim `key` in the record's key table for the spawn under way (or the run, once adopted), then acquire, in
+ *  one call, so an older run's end can never fall between the claim and the acquisition; `release` lets go of it when
+ *  that run's process is gone and the key is still its own. The acquisition's value. With the session's keys not open,
+ *  acquired unclaimed: its release is the session's end's, as before. */
 export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: () => void): T {
-  let value!: T
-  const scope = records.get(id)?.sessionScope
-  if (scope) scope.take(key, () => { value = acquire() }, release)
-  else value = acquire()
-  return value
+  const r = records.get(id)
+  if (r?.keysOpen) r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release })
+  return acquire()
 }
 /** S2.6 H1: the spawn under way failed before its adoption: its claims leave the key table (what it acquired is the
  *  failure's to undo, by id, as before the table) and its identity goes, so the end of an older run never reads them as
@@ -805,9 +810,9 @@ export function isOpenTab(id: string): boolean {
 }
 
 /** The tab's close lets go of the tab's account (S2.7.4: a fact of the tab,
- *  written no more until a spawn opens the tab again). The name is the tab
- *  scope's, which S2.9 dropped (the tab-close rows hold what a tab holds). */
-export function releaseTabScope(id: string): void {
+ *  written no more until a spawn opens the tab again) and marks the tab
+ *  closed (the closed rule: isOpenTab, setAccount, transportPartOf). */
+export function markTabClosed(id: string): void {
   const r = records.get(id)
   if (!r) return
   r.account = null
@@ -930,7 +935,7 @@ export function dropTabFact(id: string, provider: ProviderId, fact: string): voi
 /** S2.7, second part: the tab's fact of `provider`, read and let go of by the
  *  spawn under way (a launch that consumes what its respawn kept for it).
  *  Unlike dropTabFact, the record is not settled here: between its first
- *  lines and its adoption the spawn holds the record by its open scopes and
+ *  lines and its adoption the spawn holds the record by its open keys and
  *  its key table, which settle does not count, as before the fact was the
  *  tab's. Once adopted, the run holds the record; a launch that fails before
  *  its part exists is settled by the failed launch's kill rows (the spawn's
@@ -1084,7 +1089,7 @@ export function localServedFolders(run: Pick<Run, 'launch' | 'agent'>): string[]
 /** The tab's transport part, or null. With `make`, a tab that has none is
  *  given the one `make` returns (its record made with it), unless the tab
  *  was closed while something still holds its record (S2.7.4's rule: nothing
- *  of a closed tab is written until a spawn opens it again, openScopes). */
+ *  of a closed tab is written until a spawn opens it again, openSession). */
 export function transportPartOf<T extends object>(id: string, make?: () => T): T | null {
   const held = records.get(id)?.transport as T | null | undefined
   if (held || !make) return held ?? null

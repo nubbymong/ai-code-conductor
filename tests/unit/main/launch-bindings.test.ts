@@ -9,7 +9,7 @@
 // test does that); the collaborators themselves, each mocked here and tested
 // on its own; the colour answer's bytes beyond their start (the responder's
 // own tests read them).
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
   const calls: string[] = []
@@ -126,12 +126,7 @@ const ID = '019dd000-0001-7000-8000-00000000000a'
 
 function makePorts() {
   return {
-    ptySessions: new Map<string, { ptyProcess: unknown }>(),
     takenCodexLeases: new WeakSet<object>(),
-    indexedRuns: new Map<string, { configId?: string; provider: string }>(),
-    notIndexedSessions: new Map<string, { since: number; provider: string }>(),
-    claudeTranscripts: new Map<string, unknown>(),
-    claudeFolders: new Map<string, unknown>(),
     noteGatewayToken: (sid: string, codex: boolean) => h.rec('noteGatewayToken')(sid, codex),
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
     markCodexConversationUncertain: (uuid: string) => { h.rec('markCodexConversationUncertain')(uuid); h.probe?.('markCodexConversationUncertain', SID) },
@@ -139,8 +134,6 @@ function makePorts() {
     conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string, _now: number, opts?: { coversStay?: boolean }) => { h.rec('endSessionNotIndexed')(sid, opts?.coversStay === true); h.probe?.('endSessionNotIndexed', sid) },
     savedConfigLoggingOff: (_configs: unknown, configId: string | undefined, provider: string) => { h.rec('savedConfigLoggingOff')(configId, provider); return undefined },
-    noteClaudeFolder: (sid: string, cwd: string) => h.rec('noteClaudeFolder')(sid, cwd),
-    noteClaudeTranscript: (sid: string, t: string) => h.rec('noteClaudeTranscript')(sid, t),
     markSessionNotIndexed: (sid: string, provider: string, since: number) => h.rec('markSessionNotIndexed')(sid, provider, since),
     closeCodexRunScreen: (sid: string) => h.rec('closeCodexRunScreen')(sid),
   }
@@ -330,7 +323,7 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
 // S2.7 review round 1 (MINOR): a provider whose lifecycle keeps no lease or hook file of its own, recorded as the
 // launch's provider, borrows the core's lease and hook doors (a take-over records its provider before it binds).
 // Before S2.7 the core's maps by the tab's id held what it handed them; now the provider that keeps them holds them
-// (the part on the spawn is that provider's, named for S2.10), and the kill takes the lease from the run.
+// (the part on the spawn is that provider's; S2.10 left it so), and the kill takes the lease from the run.
 describe('a provider that keeps no lease or hook file of its own borrows the doors', () => {
   it('what it hands them is held by the provider that keeps them, and the kill takes the lease from the run', () => {
     h.lifecycles.third = { ...CLAUDE_LIFECYCLE }
@@ -398,6 +391,17 @@ describe('a Claude Code launch binds each thing once, in the order pty-manager.t
 })
 
 describe('the logging run', () => {
+  // S2.10: the folder and the exact resume are told to the run part the tab's id reaches (launch-bindings.ts runFolderNoted,
+  // transcriptNamed: no port between), so each is read where it ends, the provider lifecycle's noteRunFolder and
+  // noteTranscript, on a part made for the tab as its spawn would.
+  beforeEach(() => {
+    h.lifecycles.claude = { ...CLAUDE_LIFECYCLE, noteRunFolder: (sid: string, cwd: string) => h.rec('noteRunFolder')(sid, cwd), noteTranscript: (sid: string, t: string) => h.rec('noteTranscript')(sid, t) }
+    dir.spawnPartOf(CL, 'claude', () => ({}))
+  })
+  afterEach(() => {
+    h.lifecycles.claude = CLAUDE_LIFECYCLE
+    dir.dropSpawnClaims(CL)
+  })
   const base = { options: { configId: 'cfg-1', configLabel: 'Work' }, localLaunch: null, effectiveLaunchCwd: '/proj/a', resumeUuidForBind: null, resolvedProfileId: 'prof-1', codexLaunchedAt: 111, claudeLaunchedAt: 222 }
 
   it('an indexed Claude Code run: its folder and resumed transcript noted, recorded for the switches, then started', () => {
@@ -407,7 +411,7 @@ describe('the logging run', () => {
     expect(r.logSup).not.toBeNull()
     expect(h.calls).toEqual([
       'readConfig settings', 'readConfig configs', 'savedConfigLoggingOff cfg-1 claude',
-      `noteClaudeFolder ${CL} /proj/a`, `noteClaudeTranscript ${CL} /proj/a/t/${ID}.jsonl`,
+      `noteRunFolder ${CL} /proj/a`, `noteTranscript ${CL} /proj/a/t/${ID}.jsonl`,
       `runStart ${CL} claude /proj/a a@example.invalid prof-1 Work`,
     ])
     expect(dir.indexedOf(CL)).toEqual({ configId: 'cfg-1', provider: 'claude' })
@@ -429,7 +433,7 @@ describe('the logging run', () => {
     expect(h.calls.slice(3)).toEqual([`runEnd ${SID} exited`, `markSessionNotIndexed ${SID} codex 111`, `binder.startRun ${SID} false`])
     h.calls.length = 0
     lb.bindLoggingRun({ ...base, sessionId: CL, runProvider: 'claude', codexRunProvider: false, claudeRunProvider: true, provider: 'claude' })
-    expect(h.calls.slice(3)).toEqual([`noteClaudeFolder ${CL} /proj/a`, `runEnd ${CL} exited`, `markSessionNotIndexed ${CL} claude 222`])
+    expect(h.calls.slice(3)).toEqual([`noteRunFolder ${CL} /proj/a`, `runEnd ${CL} exited`, `markSessionNotIndexed ${CL} claude 222`])
     h.calls.length = 0
     // An SSH session or a terminal tab: neither assistant runs here, so nothing is marked.
     lb.bindLoggingRun({ ...base, sessionId: 'ssh1', runProvider: 'claude', codexRunProvider: false, claudeRunProvider: false, provider: 'claude' })

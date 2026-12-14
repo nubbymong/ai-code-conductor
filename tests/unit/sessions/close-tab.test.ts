@@ -1,6 +1,6 @@
 // The tab's close (plan S2.5.2): src/main/sessions/close-tab.ts.
 //
-// closeTab is today's killPty with `close`, then the tab scope's rows: the same rows, in
+// closeTab is today's killPty with `close`, then the closed mark's row: the same rows, in
 // the same order, for every kind of tab (each row the run's end is handed is recorded
 // by name, with what the rows do), and it takes a Restart's mark as a close does. ONE
 // caller, the pty:kill handler for a close (a Restart's kill stays killPty with
@@ -309,8 +309,8 @@ afterEach(() => {
 let n = 0
 const sid = (tag: string): string => `close-${++n}-${tag}`
 
-describe('closeTab is killPty with close, then the tab scope', () => {
-  it('the same rows in the same order as killPty with close, for every kind of tab, then the tab scope once', async () => {
+describe('closeTab is killPty with close, then the closed mark', () => {
+  it('the same rows in the same order as killPty with close, for every kind of tab, then the closed mark once', async () => {
     for (const kind of ['terminal', 'Claude Code', 'second provider'] as KindName[]) {
       const a = sid('kill')
       await start(kind, a)
@@ -320,7 +320,7 @@ describe('closeTab is killPty with close, then the tab scope', () => {
       const viaClose = during(b, () => closeTab(b))
       expect(viaClose[0], kind).toBe('walkTabClose')
       expect(viaClose[1], kind).toBe('tab closeRun')
-      expect(viaClose.at(-1), kind).toBe('tab tabScope')
+      expect(viaClose.at(-1), kind).toBe('tab closedMark')
       expect(viaClose.slice(2, -1).map((l) => l.split(b).join('<id>')), kind).toEqual(viaKill.map((l) => l.split(a).join('<id>')))
       expect(viaKill, kind).toContain('walkRunEnd close')
     }

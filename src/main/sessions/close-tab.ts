@@ -5,7 +5,7 @@
  * pending start cancelled with its parked end, then endRun), then what the tab
  * holds under the tab-close rows (S2.9: its browser view, a held row: held where
  * webview-manager.ts opens the view, let go of here at the row's place), then
- * the tab's account, let go of, and the tab marked closed (tabScope, in the
+ * the tab's account, let go of, and the tab marked closed (closedMark, in the
  * session directory).
  *
  * ONE caller: the pty:kill handler, for a close (ipc/pty-handlers.ts; T1
@@ -17,11 +17,11 @@
  */
 import { killPty } from '../pty-manager'
 import { walkTabClose, type TabCloseCalls } from './release-table'
-import { releaseTabScope } from './session-directory'
+import { markTabClosed } from './session-directory'
 
 const TAB_CLOSE_ROWS: TabCloseCalls = {
   closeRun: (id) => killPty(id, { reason: 'close' }),
-  tabScope: (id) => releaseTabScope(id),
+  closedMark: (id) => markTabClosed(id),
 }
 
 /** The tab `sessionId` is closed: its run ends as a close, then what the tab holds goes. */

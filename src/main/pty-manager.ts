@@ -93,12 +93,12 @@ import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
-import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runFolderNoted, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
+import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -534,21 +534,6 @@ function endSessionNotIndexed(sessionId: string, now: number, opts: { coversStay
   try { closeNotIndexedWindow(sessionId, now, opts) } catch { /* best-effort */ }
 }
 
-/** P3.16 (M1): a Claude session is on the transcript at `transcriptPath`
- *  (its exact resume, at its logging run's binding: the launch bindings'
- *  port). S2.7, second part: its run part's, by its provider's package
- *  (providers/claude/session-part.ts noteTranscript, where its rules are). */
-function noteClaudeTranscript(sessionId: string, transcriptPath: string): void {
-  transcriptNamed(sessionId, transcriptPath)
-}
-
-/** P3.16 round 1 (N1): a local Claude session's projects folder, from the
- *  folder it is launched in (the launch bindings' port). S2.7, second part:
- *  its run part's (providers/claude/session-part.ts noteRunFolder). */
-function noteClaudeFolder(sessionId: string, launchCwd: string): void {
-  runFolderNoted(sessionId, launchCwd)
-}
-
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
  *  realm's sessions folder), for the GitHub Session Context; null when none. */
 export function codexRolloutForSessionContext(sessionId: string): { path: string; sessionsDir: string } | null {
@@ -838,16 +823,11 @@ export async function codexRunEnded(sessionId: string, timeoutMs: number): Promi
 // spawn. Fail-open: a null/missing entry => unchanged existing resume behaviour.
 // S2.7, second part: the target is the Claude Code tab slot's (providers/claude/session-part.ts), through the launch
 // bindings' doors, at the same three moments: kept after the spawn's own kill, read and let go of by the launch that
-// follows (takeLastResumeTarget: one lookup that returns the target and lets go of it; the spawn under way still holds
+// follows (resumeTargetTaken: one lookup that returns the target and lets go of it; the spawn under way still holds
 // the tab's record, so the record is not settled), let go of at every later kill (the cleanup's resumeTarget row) and
-// by a start that asks for a new conversation (dropLastResumeTarget: lets go of it and settles the record).
-function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
-  return resumeTargetOf(sessionId)
-}
-
-function takeLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined { return resumeTargetTaken(sessionId) }
-function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }
-onFreshStart(dropLastResumeTarget) // a new conversation lets go of the captured target, even when its start is refused
+// by a start that asks for a new conversation (resumeTargetDropped: lets go of it and settles the record). Read with
+// resumeTargetOf. S2.10: the doors are called by their own names (the three pass-throughs here went).
+onFreshStart(resumeTargetDropped) // a new conversation lets go of the captured target, even when its start is refused
 
 // SSH tmux enhancement (item 4): the connection target for each live SSH
 // session, captured at spawn so endSshRemote can open a SEPARATE ssh exec to
@@ -1724,7 +1704,7 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  const target = resumeUnlessFresh(options, options?.resume ?? getLastResumeTarget(sessionId)) // planning #533: a new conversation gates no target folder
+  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // planning #533: a new conversation gates no target folder
   if (!target?.cwd) return dirs
   if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
@@ -1950,7 +1930,7 @@ function localLaunchFor(options: SpawnPtyOptions | undefined): LocalLaunch | nul
  * localLaunchFor, as each caller of spawnPtyResolved asks it for `sessionId`.
  *
  * A launch that is refused never reaches spawnPtyResolved, which is where a
- * Restart's mark is cleared for every launch that does (restartKills). So a
+ * Restart's mark is cleared for every launch that does (the session directory's). So a
  * refused one clears it here: no process follows the one the Restart ended,
  * and that process's exit is the session's end on the Services page, with
  * its event, and not a count started again.
@@ -2017,7 +1997,7 @@ function deferSpawnUntil<T>(
   // on every Restart and every account switch (adversarial re-attack, MAJOR).
   // The target the first pass captured -- and gated -- is carried here and
   // re-entered as the persisted target, which wins by the branch's own rule.
-  const carriedResume = getLastResumeTarget(sessionId)
+  const carriedResume = resumeTargetOf(sessionId)
   setPendingStart(sessionId, {
     cancel: () => { cancelled = true; clearPendingStart(sessionId); release() },
     // Carried over from the wait this spawn superseded (see spawnPty).
@@ -2155,7 +2135,7 @@ export interface SpawnPreparation {
 }
 
 /** Register a spawn main is preparing as a WAIT, on the same contract as a
- *  refresh wait (refreshWaitSpawns): a close or a sweep cancels it (killPty,
+ *  refresh wait (the session directory's pending start): a close or a sweep cancels it (killPty,
  *  killAllPty -- with a synthetic exit when it replaced nothing), a newer
  *  spawn of the same session supersedes it and inherits the replaced PTY's
  *  teardown, writes meanwhile are dropped rather than queued, and the
@@ -2337,7 +2317,7 @@ function spawnPtyResolved(
      * the persisted {uuid,cwd} on a restored session so the respawn resumes the
      * SAME conversation it was on at quit (not the newest in the cwd's folder).
      * In-session Restart/Switch DO NOT set this — main self-captures via
-     * lastResumeTarget. Fail-open: ignored if the transcript/cwd no longer exist.
+     * the tab slot's resume target (resumeTargetTaken). Fail-open: ignored if the transcript/cwd no longer exist.
      * Codex (P3.5): the same field, resumed with `codex resume <id>` when the
      * conversation's rollout is in the launch's realm; a Restart resumes the
      * tab's kept conversation (its tab fact since S2.7).
@@ -2385,7 +2365,7 @@ function spawnPtyResolved(
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
 
   killPty(sessionId)
-  openScopes(sessionId, createScope) // S2.6 H1: before this spawn acquires anything; its keys are claimed through it
+  openSession(sessionId) // S2.6 H1: before this spawn acquires anything; its keys are claimed in the record's key table
 
   if (capturedResumeTarget) {
     resumeTargetKept(sessionId, capturedResumeTarget)
@@ -5956,7 +5936,7 @@ function spawnPtyResolved(
       //
       // Effective target precedence (all fail-open):
       //   options.resume          (app-relaunch: persisted on the restored session)
-      //   lastResumeTarget        (in-session Restart / Switch-account: self-captured)
+      //   resumeTargetTaken       (in-session Restart / Switch-account: self-captured)
       //
       // The whole override is gated by the pure resolveResumeLaunch() helper:
       // transcript file present AND the RAW target cwd is a real directory
@@ -5971,7 +5951,7 @@ function spawnPtyResolved(
       // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
       // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
       const persistedTarget = options?.resume
-      const selfCapturedTarget = takeLastResumeTarget(sessionId)
+      const selfCapturedTarget = resumeTargetTaken(sessionId)
       const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
@@ -6345,7 +6325,7 @@ function spawnPtyResolved(
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
-    openScopes(sessionId, createScope) // the session's and the tab's (opened by the spawn; again if its session ended since)
+    openSession(sessionId) // the session's keys and the tab (opened by the spawn; again if its session ended since)
     // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
     if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
     // S2.7.4: a plain shell runs on the profile it was started under, under
@@ -6533,7 +6513,7 @@ setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(s
 setLaunchBindingPorts({
   takenCodexLeases,
   noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, dropConversationDoubt, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
-  endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
+  endSessionNotIndexed, savedConfigLoggingOff, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
   closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
@@ -6639,7 +6619,7 @@ const CLEANUP_ROWS: CleanupCalls = {
   nonce: (id) => { sshNonceBySession.delete(id) },
   entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
   statusFile: (id) => cleanupStatusFile(id),
-  resumeTarget: (id) => dropLastResumeTarget(id),
+  resumeTarget: (id) => resumeTargetDropped(id),
   telemetry: (id) => unbindLaunchTelemetry(id),
   sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },
   registrations: (id) => unbindLaunchRegistrations(id),
@@ -6687,7 +6667,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
   captureTime: ({ id }) => forgetCaptureSlot(id),
-  sessionScope: ({ id }) => releaseSessionScope(id),
+  sessionKeys: ({ id }) => closeSessionKeys(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {
       logDebug(`[pty] Window already destroyed, skipping exit notification for ${id}`)
@@ -6966,7 +6946,7 @@ export function isSessionWritable(sessionId: string): boolean {
 
 // P3.13: whether main holds this session, running or on its way to running: a
 // PTY, or a spawn parked on a profile refresh, the project gate or a launch
-// preparation (refreshWaitSpawns). The one-at-a-time rule (launch-one-at-a-time.ts)
+// preparation (a pending start). The one-at-a-time rule (launch-one-at-a-time.ts)
 // counts a copy of a config from the moment its spawn is accepted, so a second
 // copy asked for while the first is still preparing is refused too.
 export function isSessionLiveOrStarting(sessionId: string): boolean {

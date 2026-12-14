@@ -10,7 +10,7 @@ const errors = vi.hoisted(() => [] as string[])
 vi.mock('../../../src/main/debug-logger', () => ({ logError: (...a: unknown[]) => { errors.push(a.map(String).join(' ')) } }))
 
 const table = await import('../../../src/main/sessions/release-table')
-const { RELEASE_ROWS, hold, heldRows, walkCleanup, walkRunEnd, walkSessionEnd, walkTabClose, createScope } = table
+const { RELEASE_ROWS, SESSION_END_BLOCKS, hold, heldRows, walkCleanup, walkRunEnd, walkSessionEnd, walkTabClose } = table
 const dir = await import('../../../src/main/sessions/session-directory')
 type Calls = Record<string, (x: unknown) => void>
 
@@ -188,10 +188,10 @@ describe('point 5: hold never refuses, never lets go at once, and never makes, k
   })
   it('a closed tab whose record is still held (a run of it ending): no record changed, nothing let go of at once', () => {
     const id = tab()
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     dir.adoptRun(id, { ptyProcess: { pid: 1 } as never, window: {} as never, agent: null, appStartedCli: false })
     dir.dropRun(id, 'ending')
-    dir.releaseTabScope(id)
+    dir.markTabClosed(id)
     const before = JSON.stringify(dir.session(id), (k, v) => (k === 'session' ? undefined : v instanceof Set ? [...v].length : v))
     for (const row of HELD) hold(id, row as never, RELEASES[row])
     expect(JSON.stringify(dir.session(id), (k, v) => (k === 'session' ? undefined : v instanceof Set ? [...v].length : v)), 'the record is as it was').toBe(before)
@@ -221,7 +221,7 @@ describe('point 6: each release is its own try, logged by the row\'s name', () =
       const w = walks(journal)
       w.runEnd(id); w.sessionEnd(id); w.tabClose(id)
       expect(errors.some((e) => e.includes(`row ${row}`) && e.includes(`${row} broke`)), `${row}: logged by name`).toBe(true)
-      expect(journal, 'the rows after it ran').toEqual(expect.arrayContaining(['registrations', 'watchdog', 'exitNotice', 'tabScope']))
+      expect(journal, 'the rows after it ran').toEqual(expect.arrayContaining(['registrations', 'watchdog', 'exitNotice', 'closedMark']))
       expect(heldRows(id)).toEqual([])
       errors.length = 0
     }
@@ -244,23 +244,26 @@ describe('point 6: each release is its own try, logged by the row\'s name', () =
   })
 })
 
-describe('the session\'s scope (S2.5): its keys, and what its end will let go of', () => {
-  it('take claims the key, then acquires, in one call; a scope with no key table refuses', () => {
-    const log: string[] = []
-    const scope = createScope({ claim: (key) => log.push(`claim ${key}`) })
-    scope.take('launchFiles', () => log.push('write'), () => log.push('remove'))
-    expect(log).toEqual(['claim launchFiles', 'write'])
-    expect(() => createScope().take('binderRun', () => {}, () => {})).toThrow(/no key table/)
-  })
-  it('held(): the tab\'s holdings the session\'s end lets go of, in the table\'s order (the log of a process that never ends)', () => {
+// S2.10: the scope object went; the session's keys are a mark of the directory's record (keysOpen), a take claims in
+// its key table (session-directory.ts takeKey), and what the session's end will let go of is heldRows under the
+// session end's blocks (the scope's held() before). A scope of no tab, or with no key table, no longer exists.
+describe('the session\'s keys (S2.5, S2.10), and what its end will let go of', () => {
+  it('take claims the key, then acquires, in one call, while the session\'s keys are open', () => {
     const id = tab()
-    const scope = createScope(undefined, id)
-    expect(scope.held()).toEqual([])
+    const seen: string[][] = []
+    dir.openSession(id)
+    dir.takeKey(id, 'launchFiles', () => seen.push(dir.heldKeys(id)), () => {})
+    expect(seen, 'claimed before the acquisition').toEqual([['launchFiles']])
+    dir.closeSessionKeys(id)
+    dir.markTabClosed(id)
+  })
+  it('heldRows under the session end\'s blocks: the tab\'s holdings the session\'s end lets go of, in the table\'s order (the log of a process that never ends)', () => {
+    const id = tab()
+    expect(heldRows(id, SESSION_END_BLOCKS)).toEqual([])
     for (const row of HELD) hold(id, row as never, RELEASES[row])
-    expect(scope.held()).toEqual(HELD.filter((row) => blockOf(row) !== 'tab-close'))
-    expect(createScope().held(), 'a scope of no tab').toEqual([])
+    expect(heldRows(id, SESSION_END_BLOCKS)).toEqual(HELD.filter((row) => blockOf(row) !== 'tab-close'))
     walks([]).sessionEnd(id)
     walks([]).tabClose(id)
-    expect(scope.held()).toEqual([])
+    expect(heldRows(id, SESSION_END_BLOCKS)).toEqual([])
   })
 })

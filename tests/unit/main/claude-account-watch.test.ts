@@ -21,15 +21,14 @@ import {
   _resetClaudeAccounts,
 } from '../../../src/main/claude-account-identity'
 import { acquireProfileConsumer, _resetProfileConsumersForTest } from '../../../src/main/profile-consumers'
-import { openScopes, releaseSessionScope, releaseTabScope } from '../../../src/main/sessions/session-directory'
-import { createScope } from '../../../src/main/sessions/release-table'
+import { openSession, closeSessionKeys, markTabClosed } from '../../../src/main/sessions/session-directory'
 
 // S2.7.4: a launch's capture writes the tab's account on the record of an open tab (session-directory.ts accountOf),
 // which every launch's spawn opens before its bind; the calls here open one for each tab they name, and close it
 // after.
 const TABS = ['s', 's1', 's2', 's3', 's9', 'x', 'z']
-beforeEach(() => { for (const id of TABS) openScopes(id, createScope) })
-afterEach(() => { for (const id of TABS) { releaseSessionScope(id); releaseTabScope(id) } })
+beforeEach(() => { for (const id of TABS) openSession(id) })
+afterEach(() => { for (const id of TABS) { closeSessionKeys(id); markTabClosed(id) } })
 
 // Bug 2: sessions of an account share the account's PROFILE home, so the watcher
 // reads the profile home's .claude.json (not a per-session home). A /login rewrites

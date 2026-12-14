@@ -67,7 +67,6 @@ type HelperPtyDriver = import('../../../src/main/session-helper/helper-pty').Hel
 type Ports = Parameters<typeof lb.setLaunchBindingPorts>[0]
 
 const SID = 'abcdef0123456789abcdef9a'
-const ptySessions = new Map<string, { ptyProcess: unknown }>()
 const runScreen = {
   open: screen.openCodexScreen, feed: screen.feedCodexScreen, resize: screen.resizeCodexScreen,
   close: screen.closeCodexScreen, has: screen.hasCodexScreen, submit: screen.submitCodexText,
@@ -130,7 +129,6 @@ function heldRun(o: { caps: string[]; screenAsk: boolean; holdThrows?: boolean }
 
 /** bindCodexPane for `run`, and its output fed as pty-manager.ts feeds it. */
 function bind(run: IPty, colourAnswers: string[] = []) {
-  ptySessions.set(SID, { ptyProcess: run })
   const colours = lb.bindCodexPane({ sessionId: SID, codexRun: run, runScreen, cols: 100, rows: 30, write: (d) => run.write(d), writeColourAnswer: (b) => { colourAnswers.push(b) } })
   run.onData((raw) => {
     const data = colours.filter(raw)
@@ -142,8 +140,7 @@ function bind(run: IPty, colourAnswers: string[] = []) {
 
 beforeEach(() => {
   h.infos.length = 0
-  ptySessions.clear()
-  lb.setLaunchBindingPorts({ ptySessions } as unknown as Ports)
+  lb.setLaunchBindingPorts({} as unknown as Ports)
 })
 
 afterEach(async () => {
@@ -161,7 +158,6 @@ describe('the run screen bindCodexPane opens', () => {
   it('1. a run node-pty started: its pane at once, with no `held`, as before', () => {
     const opened: Array<Record<string, unknown>> = []
     const direct = emittingDirect()
-    ptySessions.set(SID, { ptyProcess: direct.inner })
     lb.bindCodexPane({ sessionId: SID, codexRun: direct.inner, runScreen: { ...runScreen, open: (sid: string, o: Parameters<typeof screen.openCodexScreen>[1]) => { opened.push(o); screen.openCodexScreen(sid, o) } }, cols: 100, rows: 30, write: () => {}, writeColourAnswer: () => {} })
     expect(opened).toHaveLength(1)
     expect('held' in opened[0]).toBe(false)

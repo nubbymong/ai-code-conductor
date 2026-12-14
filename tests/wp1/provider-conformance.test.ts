@@ -412,7 +412,7 @@ describe('the harness contract: each registered package claims a level, and is h
 
   /** THE CLOSED BUILT-IN LIST: each row a part of the app's own code that does
    *  an item for a first-party harness today (harness, item, place, file,
-   *  export). It only shrinks: S2.10 and the later launch move empty it, and a
+   *  export). It only shrinks: the later launch move empties it (S2.10 moved no row), and a
    *  row added here is a step backwards that needs an owner decision. The
    *  ceiling below is the count today and must equal it, as the provider-name
    *  ceilings do: a row added to this list and to a claim in one change raises

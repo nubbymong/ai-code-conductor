@@ -45,9 +45,10 @@
  * rows are keyed (S2.6 H1, plan 2.3): what
  * they let go of lives under the session id outside a run (the binder's run,
  * the gateway token, the three files, the account capture and its watch), so
- * the run that acquires it claims it first (Scope.take, for the spawn's
- * identity, `seq`). They stay at the session's end, in its order, skipped only
- * for a key a newer run holds; and when an older run's process is gone and its
+ * the run that acquires it claims it first (the session directory's takeKey,
+ * for the spawn's identity, `seq`, while the session's keys are open). They
+ * stay at the session's end, in its order, skipped only for a key a newer run
+ * holds; and when an older run's process is gone and its
  * session goes on (a stale exit, or a parked one whose start landed), the keys
  * still its own are let go of then (walkKeys), each by the release its claim
  * gave. The third owner (a session served while its tab is not shown, files
@@ -241,8 +242,8 @@ export const RELEASE_ROWS = [
   { row: 'effort', block: 'session-end-tail', held: true },
   /** The session's last canvas capture time (S2.6, H9): its rate limit, never let go of before. */
   { row: 'captureTime', block: 'session-end-tail' },
-  /** The session's scope: its keys leave the key table (their rows ran); a new one opens with the next run. */
-  { row: 'sessionScope', block: 'session-end-tail' },
+  /** The session's keys: they leave the key table (their rows ran), and close; the next spawn opens them again. */
+  { row: 'sessionKeys', block: 'session-end-tail' },
   /** The tab is told, last and once, through the window of the spawn that started the run (skipped when it is gone). */
   { row: 'exitNotice', block: 'session-end-tail' },
   // Process gone, after the session's end.
@@ -267,7 +268,7 @@ export const RELEASE_ROWS = [
   { row: 'browserView', block: 'tab-close', held: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
    *  The record goes once its session has ended and nothing of it is ending. */
-  { row: 'tabScope', block: 'tab-close' },
+  { row: 'closedMark', block: 'tab-close' },
 ] as const
 
 type Row = (typeof RELEASE_ROWS)[number]
@@ -299,9 +300,6 @@ export type SessionEndCalls<E> = { readonly [R in RowsOf<'session-end' | 'sessio
  *  the keyed rows that let it go. A closed list: a key with no row does not compile. */
 export const RUN_KEYS = ['binderRun', 'gatewayToken', 'launchFiles', 'accountCapture', 'accountWatch'] as const
 export type RunKey = (typeof RUN_KEYS)[number]
-
-/** The key table a scope claims through (session-directory.ts): from the claim on, the key is the spawn's (its `seq`). */
-export interface KeyClaims { claim(key: RunKey, release: () => void): void }
 
 /** The tab-close rows: each a call by the tab's id. */
 export type TabCloseCalls = { readonly [R in RowsOf<'tab-close'>]: (sessionId: string) => void }
@@ -427,28 +425,6 @@ export function walkTabClose(rows: TabCloseCalls, sessionId: string): void {
   for (const r of TAB_CLOSE) walkById(r, sessionId, () => rows[r.row as keyof TabCloseCalls](sessionId))
 }
 
-/** The session's scope (S2.5.2, S2.6 H1): opened with a run (the session directory's record), it claims the
- *  session's keys and tells what the session's end will let go of. It holds nothing of its own since S2.9: a feature
- *  says what a tab holds with hold, above (the scope's own holding by row, add and release, had no caller and went). */
-export interface Scope {
-  /** S2.6 H1: claim `key` for the spawn's identity, then acquire, in one call, so an older run's end can never fall
-   *  between the claim and the acquisition; `release` lets go of it when that run's process is gone and the key is
-   *  still its own. Throws for a scope opened with no key table. */
-  take(key: RunKey, acquire: () => void, release: () => void): void
-  /** The held rows its tab holds something under that the session's end lets go of, in the table's order (the line
-   *  a process that never ends writes, process-gone.ts). */
-  held(): RowName[]
-}
-
-const SESSION_END_BLOCKS: readonly Block[] = ['cleanup', 'session-end', 'session-end-tail']
-
-export function createScope(keys?: KeyClaims, tabId?: string): Scope {
-  return {
-    take(key, acquire, release) {
-      if (!keys) throw new Error(`[release-table] key ${key} taken on a scope with no key table`)
-      keys.claim(key, release)
-      acquire()
-    },
-    held: () => (tabId === undefined ? [] : heldRows(tabId, SESSION_END_BLOCKS)),
-  }
-}
+/** The blocks the session's end walks: what a tab holds under them, the session's end lets go of (heldRows with these:
+ *  the line a process that never ends writes, process-gone.ts). */
+export const SESSION_END_BLOCKS: readonly Block[] = ['cleanup', 'session-end', 'session-end-tail']

@@ -109,12 +109,14 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
 
   it('the launch gate\'s folder check (managedLaunchGateDirs)', () => {
     const gate = mgr.slice(mgr.indexOf('function managedLaunchGateDirs('), mgr.indexOf('function managedPickerLaunch('))
-    expect(gate).toContain('const target = resumeUnlessFresh(options, options?.resume ?? getLastResumeTarget(sessionId))')
+    // S2.10: the launch bindings' door by its own name (pty-manager.ts's getLastResumeTarget, a pass-through, went).
+    expect(gate).toContain('const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId))')
     expect(gate).not.toMatch(/const target = options\?\.resume/)
   })
 
   it('Claude Code\'s pick: the persisted target, else the self-captured one, consumed first either way', () => {
-    expect(mgr).toMatch(/const selfCapturedTarget = takeLastResumeTarget\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
+    // S2.10: the launch bindings' door by its own name (pty-manager.ts's takeLastResumeTarget, a pass-through, went).
+    expect(mgr).toMatch(/const selfCapturedTarget = resumeTargetTaken\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
   })
 
   it('pty-manager reads the option nowhere else (the two picks only)', () => {
@@ -149,8 +151,9 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
   // The review's open point 3: each keeper registers its drop, and the door runs them FIRST.
   it('each keeper of a conversation registers its drop: the target the terminal manager captured, the one a Restart kept, the conversation the session helper kept', () => {
     // S2.7, second part: the target is the Claude Code tab slot's; the fresh start's drop goes through the launch bindings.
-    expect(mgr).toContain('function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }')
-    expect(mgr).toMatch(/onFreshStart\(dropLastResumeTarget\)/)
+    // S2.10: registered by the door's own name (pty-manager.ts's dropLastResumeTarget, a pass-through to it, went).
+    expect(mgr).toMatch(/import \{[^}]*\bresumeTargetDropped\b[^}]*\} from '\.\/sessions\/launch-bindings'/)
+    expect(mgr).toMatch(/onFreshStart\(resumeTargetDropped\)/)
     expect(code('src/main/restart-resume-target.ts')).toContain('onFreshStart((sessionId) => { keptByRestart.delete(sessionId) })')
     const helper = code('src/main/remote-helper/index.ts')
     expect(helper).toMatch(/onFreshStart\(\(sessionId, options\) => \{\s*conversations\.delete\(sessionId\)\s*if \(\(options as \{ readonly ssh\?: unknown \}\)\.ssh\) freshAsked\.add\(sessionId\)\s*\}\)/)

@@ -277,8 +277,11 @@ const MANAGER: Fam = {
     // The terminal through the helper and its ending: until its holder's session has ended. Its routes are a WeakMap
     // keyed by that terminal and never deleted (manager.ts agentRoutes): read through live, so not counted as state.
     live: 'gone', agentRoutes: 'gone', endings: 'gone',
-    // The app's saved tabs: rewritten at each save, never by an ending.
-    savedTabs: 'bounded', savedTabAccounts: 'bounded',
+    // S2.10: the held session's record (manager.ts launchRecords): made at its launch, let go of as its terminal begins
+    // to end (its driver's ending: dropLaunchRecord), at the kill or the exit; and its look on one turn (recordsDue).
+    launchRecords: 'run', recordsDue: 'run',
+    // The app's saved tabs: rewritten at each save, never by an ending (S2.10: each one's entry too).
+    savedTabs: 'bounded', savedTabAccounts: 'bounded', savedTabEntries: 'bounded',
     // An agent respawn's clear of the earlier holder of its id (manager.ts clearAgent): from the respawn until that
     // holder has ended (P3.1, P4.1 read it held, then let go).
     agentClears: 'gone',
@@ -358,6 +361,9 @@ const byCall = new Set<string>()
 const rowsMet = new Set<string>()
 /** Facts whose release is read through another key (a WeakMap's key): never counted as proved by state. */
 const THROUGH_KEY = new Set(['manager agentRoutes'])
+/** S2.10: a fact the respawn makes again once its own CLI has launched (manager.ts recordsFrom, after the respawn's read): the
+ *  stale read skips it, as it skips the gone class; its release at the kill and the exit is read by state. */
+const RELAUNCHED = new Set(['manager launchRecords'])
 const byKey = new Set<string>()
 let cells = 0
 
@@ -818,7 +824,7 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       const stale = snap(id, nowKeys, kind.fam)
       // The stale exit releases nothing of the session: what the respawn holds, it still holds.
       for (const [f, klass] of [...CORE_FACTS.map((x): [string, Klass] => [x, CORE[x]]), ...Object.entries(kind.fam.klass).map(([x, c]): [string, Klass] => [`${kind.fam.name} ${x}`, c])]) {
-        if (klass === 'gone') continue
+        if (klass === 'gone' || RELAUNCHED.has(f)) continue
         expect(stale[f], `${kind.name} ${ending} stale: ${f} reads as after the respawn`).toBe(respawned[f])
       }
       expect(exitSent(), `${kind.name} ${ending}: a stale exit tells the tab nothing`).toEqual([])
@@ -1213,6 +1219,7 @@ const NOT_HELD: Record<string, string> = {
   'remote heldAs': 'set only for a hold anchored by a kept exec or an SSH Persistent tab its machine does not keep (index.ts noteHeldAs); neither here',
   'remote signInTabs': 'set by a sign-in tab on another machine (index.ts remoteSignInPty), which needs an account profile there; the sign-in tab is driven on this computer (teardown-ledger-part-2.test.ts)',
   'remote programRestarts': 'set by a Restart of the CLI on its machine (restartRemoteProgram), itself an ending this file does not drive; the next start takes it',
+  'manager recordsDue': 'a look on one turn of the microtasks (manager.ts recordDue): emptied on that turn, before any read here',
 }
 const ROWS = [
   're-attach: a kept session attached to is a run', 're-attach: a close lets go of the kept session, its exit within the close',

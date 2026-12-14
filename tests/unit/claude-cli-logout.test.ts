@@ -62,9 +62,8 @@ const identity = await import('../../src/main/claude-account-identity')
 // S2.7.4: a launch's capture writes the tab's account on the record of an open tab, which every launch's spawn opens
 // before its bind.
 const directory = await import('../../src/main/sessions/session-directory')
-const { createScope } = await import('../../src/main/sessions/release-table')
-const openTab = (id: string): void => directory.openScopes(id, createScope)
-const closeTab = (id: string): void => { directory.releaseSessionScope(id); directory.releaseTabScope(id) }
+const openTab = (id: string): void => directory.openSession(id)
+const closeTab = (id: string): void => { directory.closeSessionKeys(id); directory.markTabClosed(id) }
 const { gateManagedLaunch, _resetProjectScanStateForTest } = await import('../../src/main/managed-launch-diagnostics')
 const { _resetProviderRegistryForTest } = await import('../../src/main/providers/core')
 

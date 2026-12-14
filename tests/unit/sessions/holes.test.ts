@@ -234,14 +234,14 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 
 const { spawnPty, killPty, killAllPty, isSessionWritable, writePty, resizePty } = await import('../../../src/main/pty-manager')
-const { currentRun, endingRuns, session, heldKeys, accountOf, releaseTabScope } = await import('../../../src/main/sessions/session-directory')
+const { currentRun, endingRuns, session, heldKeys, accountOf, markTabClosed } = await import('../../../src/main/sessions/session-directory')
 /** S2.7.4: nothing of the tab is kept but its account (session-directory.ts accountOf: a fact of the tab, written by
- *  its launch, kept from its session's end to its close, and let go of by the close's tab row, releaseTabScope): a
+ *  its launch, kept from its session's end to its close, and let go of by the close's tab row, markTabClosed): a
  *  record left holds an account, and goes with it. */
 function nothingKeptButTheAccount(id: string): boolean {
   if (session(id) === undefined) return true
   if (accountOf(id) === null) return false
-  releaseTabScope(id)
+  markTabClosed(id)
   return session(id) === undefined
 }
 const { RELEASE_ROWS, RUN_KEYS } = await import('../../../src/main/sessions/release-table')

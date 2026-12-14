@@ -415,25 +415,26 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
     dir.dropRun(a.session.id, 'ended')
   })
 
-  it('the session\'s scope opens with a spawn, before its run (S2.6 H1), for its tab, and closes once at the session\'s end; it never keeps a record (S2.9: what a tab holds never does)', () => {
+  // S2.10: the scope object went; the session's keys are a mark of the record (no factory handed in, so "one scope, for
+  // its own tab" and "an open scope is kept" are the mark's staying open), and the mark never keeps the record.
+  it('the session\'s keys open with a spawn, before its run (S2.6 H1), and close once at the session\'s end; the mark never keeps a record (S2.9: what a tab holds never does)', () => {
     const id = fresh()
-    const made: string[] = []
-    dir.openScopes(id, (_keys, tabId) => { made.push(tabId); return { take: () => {}, held: () => [] } })
-    expect(dir.session(id), 'a spawn\'s scope makes its record').toBeDefined()
+    dir.openSession(id)
+    expect(dir.session(id), 'a spawn opening the session makes its record').toBeDefined()
+    expect(dir.session(id)?.keysOpen).toBe(true)
     dir.adoptRun(id, fields(proc(67)))
-    dir.openScopes(id, () => { throw new Error('an open scope is kept') })
-    expect(made, 'one scope, for its own tab').toEqual([id])
-    expect(dir.session(id)?.sessionScope).not.toBeNull()
-    dir.releaseSessionScope(id)
-    dir.releaseSessionScope(id)
-    expect(dir.session(id)?.sessionScope).toBeNull()
-    dir.releaseTabScope(id)
-    dir.releaseTabScope(id)
+    dir.openSession(id)
+    expect(dir.session(id)?.keysOpen, 'keys already open stay open').toBe(true)
+    dir.closeSessionKeys(id)
+    dir.closeSessionKeys(id)
+    expect(dir.session(id)?.keysOpen).toBe(false)
+    dir.markTabClosed(id)
+    dir.markTabClosed(id)
     const other = fresh()
     dir.adoptRun(other, fields(proc(68)))
-    dir.openScopes(other, () => ({ take: () => {}, held: () => ['pastes'] as never }))
+    dir.openSession(other)
     dir.dropRun(other, 'ended')
-    expect(dir.session(other), 'a scope that tells of a holding keeps no record: the session ended with nothing else of it').toBeUndefined()
+    expect(dir.session(other), 'open keys keep no record: the session ended with nothing else of it').toBeUndefined()
   })
 })
 
@@ -460,7 +461,6 @@ describe('read as text: who writes the live mark, and what the directory names',
 })
 
 describe('the key table (S2.6 H1): which identity holds each key', () => {
-  const { createScope } = releaseTable
   const fields = (p: object) => ({ ptyProcess: p as never, window: win, agent: null, appStartedCli: false })
   it('a spawn\'s identity exists before it acquires anything, is its pending start\'s and its run\'s, and counts 1, 2, 3 per tab', () => {
     const id = fresh()
@@ -476,7 +476,7 @@ describe('the key table (S2.6 H1): which identity holds each key', () => {
   it('take claims the key for the spawn under way, then acquires; the newer claim wins; an older run lets go only of its own', () => {
     const id = fresh()
     const log: string[] = []
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     const a = dir.adoptRun(id, fields(proc(84)))
     dir.takeKey(id, 'launchFiles', () => log.push('a writes'), () => log.push('a releases files'))
     dir.takeKey(id, 'binderRun', () => log.push('a registers'), () => log.push('a ends its binder run'))
@@ -497,18 +497,18 @@ describe('the key table (S2.6 H1): which identity holds each key', () => {
 
   it('the session\'s end drops the keys from the table (its rows ran by id), bar a spawn\'s under way', () => {
     const id = fresh()
-    dir.openScopes(id, createScope)
+    dir.openSession(id)
     const a = dir.adoptRun(id, fields(proc(86)))
     dir.takeKey(id, 'accountCapture', () => {}, () => {})
     dir.dropRun(id, 'ending')
     dir.takeKey(id, 'gatewayToken', () => {}, () => {})
-    dir.releaseSessionScope(id)
+    dir.closeSessionKeys(id)
     expect(dir.takeRunKeys(a), 'its keys left the table').toEqual([])
     expect(dir.keyHeldByNewer(a, 'gatewayToken'), 'the spawn under way keeps its claim').toBe(true)
     dir.runGone(a)
   })
 
-  it('with no scope open, take acquires unclaimed: the session\'s end lets it go by id, as before', () => {
+  it('with the session\'s keys not open, take acquires unclaimed: the session\'s end lets it go by id, as before', () => {
     const id = fresh()
     const a = dir.adoptRun(id, fields(proc(87)))
     expect(dir.takeKey(id, 'binderRun', () => 'acquired', () => {}), 'the acquisition\'s value').toBe('acquired')

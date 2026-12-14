@@ -542,7 +542,8 @@ const keptOf = (sessionId: string, core: LifecycleCore): KeptConversation | unde
  * fact (it ends with the session), and it marks a session served while its
  * tab is not shown, which has no run; the session directory's key table
  * records which run holds the token, not which provider minted it. S2.10
- * decides its place.
+ * placed it: it stays here, on the session contract's list
+ * (tests/wp1/session-contract.json), under no held row.
  */
 const gatewayTokens = new Set<string>()
 

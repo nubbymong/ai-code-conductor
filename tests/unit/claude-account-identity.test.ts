@@ -21,15 +21,14 @@ vi.mock('../../src/main/logging/logging-service', () => ({
 
 import { _setRootsForTest, getProfileConfigDir as getProfileConfigDirForTest } from '../../src/main/account-profiles'
 import { captureClaudeAccount, getClaudeAccount, getClaudeProfileId, clearClaudeAccount, getAccountIdentity, pushAccountIdentity, _resetClaudeAccounts, getDefaultAccountEmail, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../../src/main/claude-account-identity'
-import { openScopes, releaseSessionScope, releaseTabScope } from '../../src/main/sessions/session-directory'
-import { createScope } from '../../src/main/sessions/release-table'
+import { openSession, closeSessionKeys, markTabClosed } from '../../src/main/sessions/session-directory'
 
 // S2.7.4: a launch's capture writes the tab's account on the record of an open tab (session-directory.ts accountOf),
 // which every launch's spawn opens before its bind; the captures here open one for each tab they name, and close it
 // after.
 const TABS = ['s1', 's2', 's3']
-beforeEach(() => { for (const id of TABS) openScopes(id, createScope) })
-afterEach(() => { for (const id of TABS) { releaseSessionScope(id); releaseTabScope(id) } })
+beforeEach(() => { for (const id of TABS) openSession(id) })
+afterEach(() => { for (const id of TABS) { closeSessionKeys(id); markTabClosed(id) } })
 
 let tmp: string
 beforeEach(() => {
