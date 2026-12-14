@@ -323,9 +323,12 @@ describe('the Feature Guide says what beta.31 changed', () => {
   it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     const s = section('sessions')
     expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
-    expect(s).toContain('session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill, not on the command bar.')
-    expect(s).toMatch(/and a \S+ session's Permissions and Model pills are on its status strip/)
-    expect(s).not.toContain('and a session\'s Permissions and Model pills')
+    // 2.1.3-beta.38 (lane PICKM38): that session's Model pill gave way to the
+    // Model and Effort every session has on its strip.
+    expect(s).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there, not on the command bar.')
+    expect(s).toMatch(/and a \S+ session's Permissions pill is on its status strip/)
+    expect(s).not.toContain('and a session\'s Permissions pill')
+    expect(s).not.toContain('Permissions and Model pills')
     expect(s).not.toContain('is typed and left in')
     expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
     expect(section('machines')).toContain('is a drive path, one that starts with a drive letter and a colon (backslashes and forward slashes both work), or a folder under your home folder there')
@@ -425,9 +428,10 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).toContain('### Announce, and the order of the sidebar')
     expect(g).toContain('### Canvas decisions')
     // Round 2: the pills are one kind of session's, as the changelog line pins.
-    expect(g).toContain('session\'s **Permissions** and **Model** pills are on its status strip, beside Claude Code\'s **Model** pill.')
-    expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* and \*\*Model\*\* pills are on its status strip/)
-    expect(g).not.toContain('and a session\'s **Permissions** and **Model** pills')
+    // 2.1.3-beta.38 (lane PICKM38): Model and Effort on every session's strip.
+    expect(g).toContain('session\'s **Permissions** pill is on its status strip, beside the **Model** and **Effort** every session has there.')
+    expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* pill is on its status strip/)
+    expect(g).not.toContain('and a session\'s **Permissions** pill')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(g).toContain('**The Accounts page** (Accounts on the left rail) shows every account as a')
     // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session

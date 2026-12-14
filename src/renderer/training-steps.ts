@@ -69,7 +69,7 @@ export const trainingSteps: TrainingStep[] = [
       'Every workspace starts as a saved config. First choose what it runs -- Claude Code, Codex, or Terminal only -- then how it connects: **Local**, **SSH**, or **SSH Persistent** (a remote session that survives a dropped link). The rest of the form unfolds from those two answers. A config carries its label, colour, working directory, starting model and starting effort, plus a permission mode and any extra CLI arguments.',
     highlights: [
       'Pick a **starting model** per config; the dropdown lists what is currently available, newest first',
-      '**Starting effort** is a config field (low, medium, high, xhigh, max, ultracode; a Codex config offers the levels its model runs); change it live in Claude with `/effort`. The card shows the current level',
+      '**Starting effort** is a config field (low, medium, high, xhigh, max, ultracode; a Codex config offers the levels its model runs); change it live with **Effort** on the status line, which types `/effort`. The card shows the current level',
       'Connection is three cards, not a checkbox: **Local**, **SSH**, **SSH Persistent** -- one config form, full Claude support on all three',
       'An SSH config also has a **Runtime** section: run on the host, or **in a Docker container** the app execs into for you (engine, name, optional directory, sudo)',
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
@@ -89,7 +89,7 @@ export const trainingSteps: TrainingStep[] = [
       'Drag a folder onto the sidebar to create a working-directory config in one drop -- fastest way to bootstrap a new project session.',
     bullets: [
       'Create **saved configs** with custom working directories and models',
-      'Effort is **live** -- run `/effort` in Claude to change it; the level shows on the card and in the statusline',
+      'Effort is **live** -- pick a level from **Effort** on the status line (it types `/effort`); the level shows on the card and on Effort',
       'Connect to remote machines via **SSH** with full Claude support -- same statusline, account and usage as a local session',
     ],
     withoutClaude: {
@@ -97,7 +97,7 @@ export const trainingSteps: TrainingStep[] = [
         'Every workspace starts as a saved config. First choose what it runs -- Codex, or Terminal only -- then how it connects. The rest of the form unfolds from those two answers. A config carries its label, colour, working directory, starting model and starting effort, plus a permission mode and any extra CLI arguments.',
       highlights: [
         'Pick a **starting model** per config; the dropdown lists what is currently available, newest first',
-        '**Starting effort** is a config field, with the levels the config\'s model runs; on a running Codex session the **model pill** opens Codex\'s own model and effort picker. The card shows the current level',
+        '**Starting effort** is a config field, with the levels the config\'s model runs; on a running Codex session **Model** and **Effort** on the status line apply a pick at once (Codex 0.164.0 or later) or open Codex\'s own picker. The card shows the current level',
         'Codex sessions run on this computer, or on another machine through the session helper (a preview); a Terminal only config can also connect over **SSH**',
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
@@ -106,7 +106,7 @@ export const trainingSteps: TrainingStep[] = [
       ],
       bullets: [
         'Create **saved configs** with custom working directories and models',
-        'Effort is a config field; on a running Codex session the **model pill** opens Codex\'s own model and effort picker',
+        'Effort is a config field; on a running Codex session **Model** and **Effort** on the status line apply a pick at once (Codex 0.164.0 or later) or open Codex\'s own picker',
         'Codex sessions run on this computer, or on another machine through the session helper (a preview); a Terminal only config can connect over **SSH**',
       ],
     },
@@ -329,7 +329,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Restart**, at the right of the status line, carries on with the same conversation, after a short warning; the caret in the session header has **Pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
       'The model dropdown lists the models your installed Codex offers in its own picker, each with only the effort levels it runs; permission presets (Plan mode among them), model and reasoning effort are set on the Codex config',
       'With two or more Codex accounts, the **account pill** on a Codex session\'s status line, or **Switch Account** in its right-click menu, moves it to another account and keeps the conversation',
-      'On a running session, **Compact** and the **model pill** type Codex\'s own /compact and /model, only while Codex waits at an empty prompt',
+      'On a running session, **Compact** types Codex\'s own /compact, and **Model** and **Effort** its /model line (on an older Codex than 0.164.0, its own picker), only while Codex waits at an empty prompt',
       '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Accounts** page; the Logs page indexes Codex conversations as it does Claude\'s',
       'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can to claude.ai: the sign-in window keeps it in that account\'s own browser storage, apart from every other account, and a Codex session\'s browser pane offers chatgpt.com on its start page, as the account the session runs under',
     ],
