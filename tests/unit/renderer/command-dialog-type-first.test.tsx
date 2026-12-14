@@ -15,6 +15,8 @@
  * whose last pick was Command, and the first describe of the kind itself.
  */
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -320,6 +322,83 @@ describe('the preview draws the button as the row will', () => {
     expect(onConfirm).not.toHaveBeenCalled()
     expect(byTest('command-watch-error')!.textContent).toBe('http(s) only')
     expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('true')
+  })
+})
+
+describe('the line a button types is shown again, under its field (2.1.3-beta.38)', () => {
+  const farCaps = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
+  const line = () => byTest('command-preview-line')
+  const lineText = () => byTest('command-preview-line-text')!.textContent
+  const lineAt = () => byTest('command-preview-line-at')!.textContent
+  const text = (v: string) => act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, v) })
+  afterEach(() => { delete (window as any).electronPlatform })
+
+  it('not drawn while the line is the field as written; drawn once arguments join it, ending in where it runs, whole in its hover', () => {
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    text('npm test')
+    expect(line()).toBeNull()
+    text('  npm test  ')
+    expect(line()).toBeNull()
+    addArg('--watch')
+    expect(lineText()).toBe('npm test --watch')
+    expect(lineAt()).toBe('This computer')
+    expect(line()!.getAttribute('title')).toBe('npm test --watch')
+    expect(line()!.classList.contains('cb-line')).toBe(true)
+  })
+
+  it('a secret: the REFERENCE in its token\'s place, never the value; a new button has no id yet, so <id> stands in its name', () => {
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    text('deploy --token {secret}')
+    expect(line()).toBeNull()
+    act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+    expect(lineText()).toBe('deploy --token "${CCC_CMD_SECRET_<id>}"')
+    act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'not-a-real-value') })
+    expect(lineText()).toBe('deploy --token "${CCC_CMD_SECRET_<id>}"')
+    expect(line()!.getAttribute('title')).not.toContain('not-a-real-value')
+    expect(container.textContent).not.toContain('not-a-real-value')
+  })
+
+  it('an edit names its own variable; on Windows the reference is PowerShell\'s', () => {
+    ;(window as any).electronPlatform = 'win32'
+    render({ capabilities: claudeCaps, configId: 'cfg', initial: { id: 'abc123', label: 'Deploy', prompt: 'deploy', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true, defaultArgs: ['-Token {secret}'] } })
+    expect(lineText()).toBe('deploy -Token "${env:CCC_CMD_SECRET_abc123}"')
+  })
+
+  it('a prompt joins its arguments and ends in Agent; a page shows its address as opened, in the Browser pane', () => {
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    pick('prompt')
+    text('review')
+    addArg('--fast')
+    expect(lineText()).toBe('review --fast')
+    expect(lineAt()).toBe('Agent')
+    pick('page')
+    act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'localhost:5173') })
+    expect(lineText()).toBe('http://localhost:5173/')
+    expect(lineAt()).toBe('Browser pane')
+    act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'https://example.com/') })
+    expect(line()).toBeNull()
+  })
+
+  it('the place word follows Where it runs: the machine by its name, This computer, This terminal', () => {
+    render({ capabilities: farCaps, configId: 'cfg' })
+    text('uptime'); addArg('-p')
+    expect(lineAt()).toBe('pi5')
+    act(() => { byTest('command-where-here')!.click() })
+    expect(lineAt()).toBe('This computer')
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: shellCaps })
+    text('ls'); addArg('-la')
+    expect(lineAt()).toBe('This terminal')
+  })
+
+  it('one line, cut with an ellipsis; the place word is never cut', () => {
+    const css = readFileSync(resolve(__dirname, '../../..', 'src/renderer/styles.css'), 'utf8')
+    const rule = (sel: string) => css.match(new RegExp(`^\\${sel} \\{([^}]*)\\}`, 'm'))?.[1] ?? ''
+    expect(rule('.cb-line-t')).toMatch(/white-space: nowrap/)
+    expect(rule('.cb-line-t')).toMatch(/text-overflow: ellipsis/)
+    expect(rule('.cb-line-t')).toMatch(/overflow: hidden/)
+    expect(rule('.cb-line-at')).toMatch(/flex: none/)
+    expect(rule('.cb-line')).toMatch(/JetBrains Mono/)
   })
 })
 

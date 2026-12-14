@@ -3,12 +3,12 @@ import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclus
 import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, secretRefCore, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
 import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { describeReviewReason, planSecretMove, REVIEW_WORDS } from '../lib/command-upgrade'
-import { machineWord, placeOf, tabIsFar, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
+import { machineWord, placeOf, tabIsFar, tabPlaceWord, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
 import { CommandChip } from './command-bar/chips'
 import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
@@ -93,6 +93,20 @@ export function targetFor(kind: CommandKind, caps: SessionCapabilities, shellWhe
 export function previewLine(prompt: string, args: readonly string[], secretRef?: string | null): string {
   return buildCommandLine(prompt, args, secretRef)
 }
+
+/** The reference a press types for this button's secret, as the dialog's
+ *  line shows it (2.1.3-beta.38): the button's own variable, or, for a new
+ *  button that has no id yet, the same name with <id> in its place. A
+ *  reference, never a value. */
+export function shownSecretRef(id: string | undefined, isWin: boolean): string {
+  const own = id ? commandSecretRef(id, isWin) : null
+  if (own) return own
+  const name = commandSecretEnvName('0') ?? ''
+  return secretRefCore(`${name.slice(0, -1)}<id>`, isWin)
+}
+
+/** Where a page button opens: the place word its line ends in. */
+const BROWSER_PANE = 'Browser pane'
 
 /** A row of Where it runs: the agent (a prompt), a terminal-only tab's own
  *  terminal, the session's machine's partner, or this computer's. */
@@ -502,6 +516,16 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     broadcast: broadcastOn || undefined,
   }
 
+  // The line the button types, by the bar's own rule (previewLine), drawn
+  // only where it is not the field as written: arguments joined, a secret's
+  // reference in its token's place, a page's address as it opens. It ends
+  // in where it runs.
+  const typedLine = kind === 'page'
+    ? (pageNormalised?.ok ? pageNormalised.url : '')
+    : previewLine(prompt, defaultArgs, secretOn ? shownSecretRef(initial?.id, isWin) : undefined)
+  const lineShown = typedLine && typedLine !== (kind === 'page' ? pageUrl : prompt).trim() ? typedLine : null
+  const lineAt = kind === 'page' ? BROWSER_PANE : kind === 'shell' && where === null ? PLACE_WORDS.unknown : tabPlaceWord(draft, caps, kind)
+
   // ---- the upgrade review line (D13) ----------------------------------------
   const pendingReasons = (initial?.needsReview ?? []).filter((r) => !fixedReasons.includes(r))
   const showReview = isEdit && !reviewDismissed && pendingReasons.length > 0
@@ -696,6 +720,13 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                   data-ux-id="cb-dialog-command"
                 />
               </label>
+            )}
+
+            {lineShown && (
+              <p className="cb-line" title={lineShown} data-testid="command-preview-line" data-ux-id="cb-dialog-line">
+                <span className="cb-line-t" data-testid="command-preview-line-text">{lineShown}</span>
+                <span className="cb-line-at" data-testid="command-preview-line-at">{lineAt}</span>
+              </p>
             )}
 
             {whereIsDrawn(kind, rows, checked) && (

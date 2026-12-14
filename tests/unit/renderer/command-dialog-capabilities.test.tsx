@@ -478,7 +478,8 @@ describe('j. the preview draws the REAL chip, and nothing else', () => {
     expect(byTest('command-preview')!.textContent).toBe('Button')
     expect(byTest('command-preview-band')).toBeNull()
     expect(byTest('command-preview-section')).toBeNull()
-    expect(byTest('command-preview-line')).toBeNull()
+    // The line a button types is drawn under its field, never in the head.
+    expect(within('command-preview', '[data-testid="command-preview-line"]')).toBeNull()
   })
 
   it('draws NO cluster mark beside the chip, for any kind, nor a machine badge', () => {

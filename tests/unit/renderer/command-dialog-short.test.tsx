@@ -508,8 +508,9 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
   /** The refusals the shared rules write, in one line each: the only text
    *  allowed past three words. */
   const REFUSALS = ['command-secret-problem', 'command-secret-placement-problem', 'command-page-error']
-  /** A user's own text (a label, a section name, an argument) is theirs. */
-  const USER_TEXT = ['.cb-arg', 'option', '[data-testid="command-chip-label"]']
+  /** A user's own text (a label, a section name, an argument, the line the
+   *  button types) is theirs. */
+  const USER_TEXT = ['.cb-arg', 'option', '[data-testid="command-chip-label"]', '[data-testid="command-preview-line"]']
   function longTextNodes(): string[] {
     const out: string[] = []
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
@@ -533,6 +534,17 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
       click('command-arg-add')
     }],
     ['a Session prompt, Send to all refused', () => { render({ capabilities: near }); click('command-kind-prompt'); click('command-more') }],
+    ['a command with arguments and a secret: the line it types', () => {
+      render({ capabilities: far }); fill('Deploy', 'deploy {secret}')
+      click('command-where-here')
+      act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+      for (const arg of ['--dry-run', '--region eu', '--verbose']) {
+        if (!byTest('command-arg-input')) act(() => { byTest('command-arg-add')!.click() })
+        act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, arg) })
+        act(() => { byTest('command-arg-confirm')!.click() })
+      }
+      expect(byTest('command-preview-line')!.textContent!.split(/\s+/).length).toBeGreaterThan(3)
+    }],
     ['a prompt, More open: Secret Command only', () => { render({ capabilities: near, presetScope: 'global' }); click('command-kind-prompt'); click('command-more') }],
     ['a command with a new secret value: Next shell start, its shell', () => {
       render({ capabilities: near }); fill('Deploy', 'deploy {secret}')
