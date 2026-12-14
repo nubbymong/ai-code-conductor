@@ -12,10 +12,16 @@ export function servicesHeadMenu(act: { copyReport: () => void; openLogs: () => 
   ]
 }
 
-/** A service's menu: Restart is refused, with its reason, while it cannot run. */
-export function serviceRowMenu(restart: { enabled: boolean; why?: string | null }, act: { restart: () => void; showLog: () => void; copyReport: () => void }): MenuEntry[] {
+/** A service's menu: Restart is refused, with its reason, while it cannot run.
+ *  The MCP server's (2.1.3-beta.38) also has Vision's browser, Start browser
+ *  and Stop browser (`browser`): the Agent tools page has neither. */
+export function serviceRowMenu(restart: { enabled: boolean; why?: string | null }, act: { restart: () => void; showLog: () => void; copyReport: () => void; browser?: { start: () => void; stop: () => void } }): MenuEntry[] {
   return [
     restart.enabled ? { id: 'restart', label: 'Restart', run: act.restart } : { id: 'restart', label: 'Restart', why: restart.why ?? 'Not now' },
+    ...(act.browser ? [
+      { id: 'browser-start', label: 'Start browser', run: act.browser.start },
+      { id: 'browser-stop', label: 'Stop browser', run: act.browser.stop, red: true },
+    ] : []),
     { id: 'log', label: MENU_WORDS.showLog, run: act.showLog },
     { id: 'copy', label: MENU_WORDS.copyReport, run: act.copyReport },
   ]

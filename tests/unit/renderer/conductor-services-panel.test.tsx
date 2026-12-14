@@ -13,8 +13,10 @@
  *     serviceHealth.restart with that row's own id; where a row has no
  *     restart here the menu item is disabled and says why in a few words
  *     (a hooks gateway in fallback and the MCP server restart with the app);
- *   - the MCP server is a row from the snapshot like any other, with no
- *     counters; the Session helper row is This computer's card, not a row;
+ *   - the MCP server is a row from the snapshot like any other; its counters
+ *     (2.1.3-beta.38) are Port, Up and Restarts, and its menu has Start
+ *     browser and Stop browser; the Session helper row is This computer's
+ *     card, not a row;
  *   - a row's counters (its fold) are only what its row keeps, so none reads
  *     as a real zero, then its measured cost when it has one;
  *   - a click on a row opens it, Show log opens Advanced with its lines alone;
@@ -229,14 +231,30 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(r.container.textContent).not.toContain('19333')
   })
 
-  it('the MCP server row is read from the snapshot: its port, its state, and no counters', async () => {
-    const mcp = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening' as ServiceState, port: 19433 }
+  it('the MCP server row is read from the snapshot: its port, its state, and Port, Up and Restarts, open in Advanced', async () => {
+    const mcp = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening' as ServiceState, port: 19433, startedAt: Date.now() - 125_000, restartCount: 1 }
     mockApi({ capturedAt: 1, services: [mcp], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     expect(row(r.container, 'mcp').querySelector('.svc-port')?.textContent).toBe(':19433')
     expect(stateWord(r.container, 'mcp')).toBe('running')
-    expect(counterLabels(r.container, 'mcp')).toBeNull()
+    expect(counterLabels(r.container, 'mcp')).toEqual(['Port', 'Up', 'Restarts', 'Jank'])
+    expect(['Port', 'Up', 'Restarts'].map((k) => counterValue(r.container, 'mcp', k))).toEqual(['19433', '2m', '1'])
+    // Folded in Simple, open in Advanced.
+    const more = () => row(r.container, 'mcp').querySelector('[data-fold="more"]')?.getAttribute('data-open')
+    expect(more()).toBe('false')
+    await click(r.container.querySelector('[data-testid="services-view-advanced"]') as HTMLElement)
+    expect(more()).toBe('true')
+    await click(r.container.querySelector('[data-testid="services-view-simple"]') as HTMLElement)
+  })
+
+  it('the MCP server down: Port and Up are dashes, never a zero; Restarts is the count main keeps', async () => {
+    const mcp = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'crashed' as ServiceState, lastError: { message: 'Port 19333 is in use', ts: 1 } }
+    mockApi({ capturedAt: 1, services: [mcp], log: [] })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    expect(['Port', 'Up', 'Restarts'].map((k) => counterValue(r.container, 'mcp', k))).toEqual(['-', '-', '0'])
+    expect(row(r.container, 'mcp').querySelector('[data-counters]')?.textContent).not.toMatch(/NaN|undefined|\b0s\b/)
   })
 
   it('the Session helper row is This computer\'s card, not a row of the App section', async () => {
@@ -272,7 +290,9 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(counterValue(r.container, 'logging', 'Jank')).toBe('0')
     expect(counterLabels(r.container, 'tokenomics')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Jank'])
     expect(counterLabels(r.container, 'watchdog')).toEqual(['Up', 'Flight', 'Events', 'Jank'])
-    expect(counterLabels(r.container, 'mcp')).toBeNull()
+    // 2.1.3-beta.38: the keeper counts its relaunches and keeps its start.
+    expect(counterLabels(r.container, 'mcp')).toEqual(['Port', 'Up', 'Restarts', 'Jank'])
+    expect(counterValue(r.container, 'mcp', 'Up')).toBe('-')
   })
 
   it('the Tokenomics row shows what its row keeps, and the main loop\'s stalls alone', async () => {
@@ -482,6 +502,179 @@ describe('ConductorServicesPanel: the MCP server\'s Relaunch and the fallback\'s
     expect(why.getAttribute('data-open')).toBe('true')
     expect(why.querySelector('[data-reason]')!.textContent).toBe('Exited 6 times')
     expect(why.querySelector('.svc-act')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.38 (Agent tools and Services events): the Agent tools page has
+// no Start or Stop for Vision's browser, so the MCP server row's menu does:
+// Start browser and Stop browser, each the store's own action (the page that
+// is now Agent tools called the same two), once a press; then the panel says
+// what came of it in its usual words. The MCP server's lines show under its
+// own item in the log.
+describe('ConductorServicesPanel: the MCP server row\'s browser items and its log', () => {
+  let unmount: () => void = () => {}
+  afterEach(() => { unmount(); vi.clearAllMocks() })
+  const mcpUp = () => ({ ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening' as ServiceState, port: 19333 })
+  const hooksUp = () => ({ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState })
+  const note = (c: HTMLElement) => c.querySelector('[data-testid="services-note"]')?.textContent
+  function withVision(launch: ReturnType<typeof vi.fn>, stop: ReturnType<typeof vi.fn>): void {
+    ;(globalThis as any).window.electronAPI.vision = { launch, stop }
+  }
+
+  it('the MCP server\'s menu: Restart (off), Start browser, Stop browser, Show log, Copy report; Stop browser is red; no other row has them', async () => {
+    mockApi({ capturedAt: 1, services: [hooksUp(), mcpUp()], log: [] })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const items = await menuOf(r.container, row(r.container, 'mcp'))
+    expect(items.map((b) => b.textContent)).toEqual(['Restart', 'Start browser', 'Stop browser', 'Show log', 'Copy report'])
+    expect(named(items, 'Restart').getAttribute('aria-disabled')).toBe('true')
+    expect(named(items, 'Start browser').getAttribute('aria-disabled')).not.toBe('true')
+    expect(named(items, 'Stop browser').getAttribute('data-red')).toBe('')
+    await act(async () => { document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    const hooks = await menuOf(r.container, row(r.container, 'hooks'))
+    expect(hooks.map((b) => b.textContent)).toEqual(['Restart', 'Show log', 'Copy report'])
+  })
+
+  it('Start browser runs the store\'s launch once and says Started; one that did not start says Not started', async () => {
+    mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+    const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
+    const stop = vi.fn().mockResolvedValue({ ok: true })
+    withVision(launch, stop)
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    await click(named(await menuOf(r.container, row(r.container, 'mcp')), 'Start browser'))
+    await act(async () => { await Promise.resolve() })
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(stop).not.toHaveBeenCalled()
+    expect(note(r.container)).toBe('Started')
+    launch.mockResolvedValue({ ok: false, error: 'Port 9222 is in use' })
+    await click(named(await menuOf(r.container, row(r.container, 'mcp')), 'Start browser'))
+    await act(async () => { await Promise.resolve() })
+    expect(launch).toHaveBeenCalledTimes(2)
+    expect(note(r.container)).toBe('Not started')
+  })
+
+  it('Stop browser runs the store\'s stop once and says Stopped; one that failed says Not stopped', async () => {
+    mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+    const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
+    const stop = vi.fn().mockResolvedValue({ ok: true })
+    withVision(launch, stop)
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    await click(named(await menuOf(r.container, row(r.container, 'mcp')), 'Stop browser'))
+    await act(async () => { await Promise.resolve() })
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(launch).not.toHaveBeenCalled()
+    expect(note(r.container)).toBe('Stopped')
+    stop.mockRejectedValue(new Error('gone'))
+    await click(named(await menuOf(r.container, row(r.container, 'mcp')), 'Stop browser'))
+    await act(async () => { await Promise.resolve() })
+    expect(stop).toHaveBeenCalledTimes(2)
+    expect(note(r.container)).toBe('Not stopped')
+  })
+
+  // A press that failed says its two words, and the whole reason when the
+  // note is pointed at (the tab toast's rule): the store's words for a Start
+  // (what main answered, else its own), the error's for a Stop. A press that
+  // worked, or one with no reason to give, has no title.
+  describe('the reason a browser press failed', () => {
+    const title = (c: HTMLElement) => c.querySelector('[data-testid="services-note"]')?.getAttribute('title')
+    const press = async (c: HTMLElement, label: 'Start browser' | 'Stop browser') => {
+      await click(named(await menuOf(c, row(c, 'mcp')), label))
+      await act(async () => { await Promise.resolve() })
+    }
+
+    it('Start: the answer\'s error, else the store\'s own words, else the rejection\'s; a Start that worked has none', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+      const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
+      withVision(launch, vi.fn().mockResolvedValue({ ok: true }))
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Started', null])
+      launch.mockResolvedValue({ ok: false, error: 'Port 9222 is in use' })
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'Port 9222 is in use'])
+      launch.mockResolvedValue({ ok: false })
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'Failed to launch browser'])
+      launch.mockRejectedValue(new Error('the app could not be reached'))
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'the app could not be reached'])
+      launch.mockResolvedValue({ ok: true, pid: 2 })
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Started', null])
+    })
+
+    it('Stop: the error\'s words; a Stop that worked has none', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+      const stop = vi.fn().mockRejectedValue(new Error('the browser would not close'))
+      withVision(vi.fn(), stop)
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await press(r.container, 'Stop browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not stopped', 'the browser would not close'])
+      stop.mockResolvedValue({ ok: true })
+      await press(r.container, 'Stop browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Stopped', null])
+    })
+
+    it('a note with a reason stays while it is pointed at, then fades as any note does', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+      withVision(vi.fn().mockResolvedValue({ ok: false, error: 'Port 9222 is in use' }), vi.fn())
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      const items = await menuOf(r.container, row(r.container, 'mcp'))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        await click(named(items, 'Start browser'))
+        await act(async () => { await Promise.resolve() })
+        const shown = () => r.container.querySelector('.svc-note')?.hasAttribute('data-on')
+        const el = r.container.querySelector('[data-testid="services-note"]') as HTMLElement
+        expect([note(r.container), shown()]).toEqual(['Not started', true])
+        await act(async () => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+        await act(async () => { vi.advanceTimersByTime(10_000) })
+        expect(shown()).toBe(true)
+        await act(async () => { el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
+        await act(async () => { vi.advanceTimersByTime(2_300) })
+        expect(shown()).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a press with no reason of its own to give has no title: a refused Relaunch', async () => {
+      restartMock.mockResolvedValue({ ok: false, reason: 'busy' })
+      const down = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'crashed' as ServiceState, lastError: { message: 'Port 43917 is in use', ts: 1 } }
+      mockApi({ capturedAt: 1, services: [down], log: [] })
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await click(row(r.container, 'mcp').querySelector('[data-fold="why"] .svc-act')!)
+      expect([note(r.container), title(r.container)]).toEqual(['Not relaunched', null])
+      restartMock.mockResolvedValue({ ok: true })
+    })
+  })
+
+  it('the MCP server\'s lines show under its own item: Show log lists them alone', async () => {
+    mockApi({
+      capturedAt: 1,
+      services: [hooksUp(), mcpUp()],
+      log: [
+        { ts: 1, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19334 pid=1' },
+        { ts: 2, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' },
+        { ts: 3, serviceId: 'mcp', level: 'warn', code: 'stopped', message: 'on port 19333' },
+      ],
+    })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    await click(named(await menuOf(r.container, row(r.container, 'mcp')), 'Show log'))
+    const evs = Array.from(r.container.querySelectorAll('[data-testid="services-log"] .svc-ev'))
+    expect(evs.map((e) => [e.getAttribute('data-item'), e.querySelector('.svc-ev-m')?.textContent])).toEqual([
+      ['svc:mcp', 'stopped on port 19333'],
+      ['svc:mcp', 'started on port 19333'],
+    ])
+    expect(r.container.querySelector('[data-log-scope]')?.textContent).toBe('MCP server')
+    await click(r.container.querySelector('[data-testid="services-view-simple"]') as HTMLElement)
   })
 })
 

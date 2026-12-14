@@ -556,9 +556,11 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(k).toMatch(/Two copies run from source at once/)
     expect(k).toMatch(/starting vision in one copy can close the browser the other copy opened/)
     expect(k).toMatch(/The installed app is not affected/)
-    // 2.1.3-beta.38: Start browser went with the Conductor MCP page.
-    expect(k).toMatch(/quit the other copy and restart this one/)
-    expect(k).not.toMatch(/Start browser/)
+    // 2.1.3-beta.38: Start browser went from the Conductor MCP page to the MCP
+    // server row's menu in Services, and the workaround says where.
+    expect(k).toMatch(/quit the other copy and press Start browser in the MCP server row's menu in Services/)
+    expect(k).not.toMatch(/restart this one/)
+    expect(k).not.toMatch(/Start browser on /)
     expect(k).not.toMatch(/another build beside the installed one/)
   })
 
@@ -4827,9 +4829,8 @@ describe('the Services overlay menus are named as they are drawn (MENU38)', () =
 
 // 2.1.3-beta.38: the Conductor MCP page became Agent tools. The Feature
 // Guide's tools card names the page and what it shows; the Start and Stop
-// browser buttons went with the old page, so a known issue says what the app
-// does on its own and the workaround, and nothing points at a button that is
-// gone.
+// browser buttons went with the old page to the Services MCP server row's
+// menu, and nothing points at a button on the page.
 describe('2.1.3-beta.38: the Agent tools page', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
@@ -4841,11 +4842,27 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(t).not.toContain('Toggle them in Settings')
   })
 
-  it('a known issue says Vision\'s browser has no Start or Stop, and the workaround', () => {
+  // The page's second PR (the Services events): Start browser and Stop
+  // browser are on the MCP server row's menu in Services, so the known issue
+  // and the What's New warning that said there were none are gone.
+  it('Vision\'s browser has Start and Stop again, on the MCP server row\'s menu; no known issue or warning says it has none', () => {
     const k = body('known-issues')
-    expect(k).toContain("Vision's browser has no Start or Stop button in 2.1.3-beta.38")
-    expect(k).toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
-    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on|press Start browser/)
+    expect(k).not.toContain('no Start or Stop button')
+    expect(k).not.toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
+    expect(body('services')).toContain("The MCP server row's menu also has Start browser and Stop browser, for Vision's browser:")
+    // A press that failed says why when its note is pointed at.
+    expect(body('services')).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped, and the reason shows when you point at that note.')
+    const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect((b38.warnings ?? []).join('\n')).not.toMatch(/Start or Stop/)
+    expect(b38.changes.map((c) => c.description).join('\n')).toContain('its menu has Start browser and Stop browser for Vision\'s browser')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on /)
+  })
+
+  it('the Services card names the MCP server row\'s Port, Up and Restarts, and the events the MCP server and This computer\'s card list', () => {
+    const s = body('services')
+    expect(s).toContain('The MCP server row keeps Port, Up (since its last start) and Restarts (its relaunches that worked).')
+    expect(s).toContain('The MCP server lists its own events there: each start, with its port; a start that failed, with its reason; Relaunch; and a stop.')
+    expect(s).toContain("This computer's card lists its session helper's: starting, ready, failed or not installed, with the reason, and off.")
   })
 
   // Only the page was renamed: where the guide says Conductor MCP it means

@@ -402,6 +402,15 @@ is short, the sections scroll under the overlay's head.
 - **A server that could not start** says why (for example *Port 19333 is in
   use*), and the MCP server has **Relaunch**, which starts it again without
   restarting the app.
+- **The MCP server row** shows **Port**, **Up** (since its last start) and
+  **Restarts** (its relaunches that worked) in Advanced. Its menu has **Start
+  browser** and **Stop browser** for Vision's browser: Start ends the one the
+  app started, if it still runs, and starts it again; Stop ends it for this
+  run. One that failed says Not started or Not stopped, and the reason shows
+  when you point at that note. The event log lists its starts with their port, a start that failed
+  and why, Relaunch and a stop, and, under This computer, the session
+  helper's own: starting, ready, failed or not installed with the reason, and
+  off.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
   `app.log` (**Open logs**, in the overlay's menu). An error box waiting for

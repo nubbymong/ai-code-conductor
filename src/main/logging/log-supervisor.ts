@@ -31,7 +31,7 @@
  *
  * No default export (project convention).
  */
-import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
+import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP } from '../../shared/service-health'
 import { IPC } from '../../shared/ipc-channels'
 import { Supervisor } from '../services/supervisor'
 import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
@@ -52,7 +52,6 @@ export interface LogSupervisorOptions {
   queryTimeoutMs?: number     // safety timeout per query so it can never hang (default 15 s)
 }
 
-const LOG_CAP = 200
 const DEFAULT_BUFFER_CAP_BYTES = 8 * 1024 * 1024
 const DEFAULT_QUERY_TIMEOUT_MS = 15_000
 // A rough byte estimate for the tiny lifecycle posts (run-start/run-end/
@@ -150,7 +149,7 @@ export class LogSupervisor {
 
   private appendLog(level: ServiceLogEntry['level'], code: string, message: string): void {
     this.log.push({ ts: this.now(), serviceId: SERVICE_ID.logging, level, code, message })
-    if (this.log.length > LOG_CAP) this.log.splice(0, this.log.length - LOG_CAP)
+    if (this.log.length > SERVICE_LOG_CAP) this.log.splice(0, this.log.length - SERVICE_LOG_CAP)
   }
 
   // Push the live snapshot to the renderer after every health mutation so the
