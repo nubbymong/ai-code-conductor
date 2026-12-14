@@ -573,6 +573,88 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
     expect(note(r.container)).toBe('Not stopped')
   })
 
+  // A press that failed says its two words, and the whole reason when the
+  // note is pointed at (the tab toast's rule): the store's words for a Start
+  // (what main answered, else its own), the error's for a Stop. A press that
+  // worked, or one with no reason to give, has no title.
+  describe('the reason a browser press failed', () => {
+    const title = (c: HTMLElement) => c.querySelector('[data-testid="services-note"]')?.getAttribute('title')
+    const press = async (c: HTMLElement, label: 'Start browser' | 'Stop browser') => {
+      await click(named(await menuOf(c, row(c, 'mcp')), label))
+      await act(async () => { await Promise.resolve() })
+    }
+
+    it('Start: the answer\'s error, else the store\'s own words, else the rejection\'s; a Start that worked has none', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+      const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
+      withVision(launch, vi.fn().mockResolvedValue({ ok: true }))
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Started', null])
+      launch.mockResolvedValue({ ok: false, error: 'Port 9222 is in use' })
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'Port 9222 is in use'])
+      launch.mockResolvedValue({ ok: false })
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'Failed to launch browser'])
+      launch.mockRejectedValue(new Error('the app could not be reached'))
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'the app could not be reached'])
+      launch.mockResolvedValue({ ok: true, pid: 2 })
+      await press(r.container, 'Start browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Started', null])
+    })
+
+    it('Stop: the error\'s words; a Stop that worked has none', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+      const stop = vi.fn().mockRejectedValue(new Error('the browser would not close'))
+      withVision(vi.fn(), stop)
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await press(r.container, 'Stop browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Not stopped', 'the browser would not close'])
+      stop.mockResolvedValue({ ok: true })
+      await press(r.container, 'Stop browser')
+      expect([note(r.container), title(r.container)]).toEqual(['Stopped', null])
+    })
+
+    it('a note with a reason stays while it is pointed at, then fades as any note does', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+      withVision(vi.fn().mockResolvedValue({ ok: false, error: 'Port 9222 is in use' }), vi.fn())
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      const items = await menuOf(r.container, row(r.container, 'mcp'))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        await click(named(items, 'Start browser'))
+        await act(async () => { await Promise.resolve() })
+        const shown = () => r.container.querySelector('.svc-note')?.hasAttribute('data-on')
+        const el = r.container.querySelector('[data-testid="services-note"]') as HTMLElement
+        expect([note(r.container), shown()]).toEqual(['Not started', true])
+        await act(async () => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+        await act(async () => { vi.advanceTimersByTime(10_000) })
+        expect(shown()).toBe(true)
+        await act(async () => { el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
+        await act(async () => { vi.advanceTimersByTime(2_300) })
+        expect(shown()).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a press with no reason of its own to give has no title: a refused Relaunch', async () => {
+      restartMock.mockResolvedValue({ ok: false, reason: 'busy' })
+      const down = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'crashed' as ServiceState, lastError: { message: 'Port 43917 is in use', ts: 1 } }
+      mockApi({ capturedAt: 1, services: [down], log: [] })
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await click(row(r.container, 'mcp').querySelector('[data-fold="why"] .svc-act')!)
+      expect([note(r.container), title(r.container)]).toEqual(['Not relaunched', null])
+      restartMock.mockResolvedValue({ ok: true })
+    })
+  })
+
   it('the MCP server\'s lines show under its own item: Show log lists them alone', async () => {
     mockApi({
       capturedAt: 1,
