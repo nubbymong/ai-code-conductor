@@ -67,6 +67,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.' },
       { type: 'improvement', description: 'New button opens on the kind you picked last, Prompt the first time. Shows in reads All configs or This config only, Where it runs shows only when there is a choice, and the line a button types is shown again. The notes list groups its notes under All configs and This config only.' },
       { type: 'feature', description: 'A button can show in Selected configs: pick them under More, Shows in.' },
+      { type: 'feature', description: 'A Command button can hold several secrets, each by name: write {secret:NAME} where its value goes.' },
       { type: 'fix', description: 'Compact, the Model pill and Plan mode now work in a Codex session on a model the app had not heard of, such as GPT-6.3-Astra, which the model list now has. The Model pill and the session card show the model and its reasoning level as Codex names them, and the usage chip says GitHub Copilot.' },
       { type: 'feature', description: 'The Codex model picker now also offers the models a signed-in Codex account\'s own list has, before your installed Codex carries them. That list is read in an account no session is open on, and its models are kept for 7 days; Privacy and data in the Feature Guide says when.' },
     ],

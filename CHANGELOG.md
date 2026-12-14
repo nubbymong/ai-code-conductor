@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, with the session helper on, the tray icon counts down the 30 minutes a held session waits for the app after a crash, and turns red in the last 5. A small notice says once when the app closes or stops answering, with Open app. Task Manager names each keeper AI Code Conductor session keeper. A Claude Code or Codex session now waits 30 minutes through an app update, not 2.
 - Claude Code and Codex sessions on this computer now start through the session helper by default, on a new install and on update. Turn it off in Settings, General (Claude Code and Codex sessions through the session helper); an off stays off. On Windows, the first time, one quiet notification from the tray says your sessions are kept there, and the tray turns amber when the app's window or page stops answering, its notice saying your sessions are safe.
 - A button can show in Selected configs: pick them under More, Shows in.
+- A Command button can hold several secrets, each by name: write {secret:NAME} where its value goes.
 - The Codex model picker now also offers the models a signed-in Codex account's own list has, before your installed Codex carries them. That list is read in an account no session is open on, and its models are kept for 7 days; Privacy and data in the Feature Guide says when.
 
 ### Changed
