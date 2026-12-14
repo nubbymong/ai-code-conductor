@@ -152,6 +152,45 @@ page and its channel, is merged; see 2026-12-14-b38-agent-tools-page.md).
   (8), `2e5e88250` green; the guide's sentence about that reason `326abd88b`
   red (1), `111992dc1` green (the user guide says the same).
 
+### At the beta.38 merge (merge 49686669f, no conflicts)
+
+- The recheck's three NITs. A faded note gave its old reason when its blank
+  spot was pointed at: its title and hover handlers are now set only while
+  it shows (red `cb9ad86e7`, green `075bd17dd`). A failed Stop browser's
+  reason began with Electron's "Error invoking remote method 'vision:stop':
+  Error: ": the panel strips it with the regexes githubStore's refusalText
+  uses (red `afa30b672`, green `4ec1a01ea`). The two supervisors edited
+  outside the file list (the one cap): accepted with the stated reason, as
+  the import and one constant with no change of behaviour, untouched on the
+  aggregate since the base.
+- Open point 2 closed. vision-manager.ts's breaker line says to use Start
+  browser in the MCP server row's menu in Services, and vision:launch logs
+  one plain line when a launch fails, "[vision] Start browser failed:" and
+  the reason it answers to the window (red `b23df11e4`, the breaker test on
+  win32 and linux and a new vision:launch case; green `6b6dcecd3`).
+- Host screenshots, a privacy regression from PR 1, fixed here. PR 1 took
+  the switch away, so fetch_host_screenshot followed the master alone and a
+  saved hostTransfer false was not read: a user who had turned it off got
+  it back at the update, with only a What's New warning. Owner rules: a
+  hardening makes a feature safe and never removes it, and an upgrade keeps
+  what betas and stable stored. Main reads the key again: the server
+  registers the tool under hostTransfer and the master (toolOn), the list a
+  launch is given offers it the same way (providers/codex/conductor-tools.ts),
+  so a saved off refuses it on both routes, on this computer and on another
+  machine, as before PR 1 (not registered; a call gets the server's own
+  "Tool fetch_host_screenshot not found"), and a missing key keeps it on.
+  hostTransfer is back in the settings type and defaults (on). The Agent
+  tools page's Vision row has the switch, a camera mark then the switch,
+  before Vision's own (a state, no sentence, as the review switches), writing
+  hostTransfer through writeConductorToolSwitch and greyed with the master
+  off. Settings and onboarding keep no row: the page is the one place. The
+  beta.38 warning and the guide's "Host screenshots has no switch of its
+  own" are gone; the Agent tools line and the tools card say the Vision row
+  has it, and the 2.0.0 What's New line lists host screenshots again. Red
+  `1265586cb` (7: page 3, defaults 1, server and list 2, guide 1), green
+  `99d639baf`. Pictures of the Agent tools page (step-vision.jpg and the
+  README shots) predate the switch: owed to the next shots run.
+
 ### Cited lines that moved
 
 The brief's citations held: the known issue at app-knowledge.ts 501, the
@@ -170,3 +209,13 @@ vision:stop): nothing new can start or stop a browser. The keeper and the
 manager only keep a log of what they already do; the registry passes it on
 the existing serviceHealth channel. None of: a new IPC channel, PTY argv,
 credential or keychain code, the updater, webPreferences, a dependency bump.
+
+ADR-009 note (the beta.38 merge): Host screenshots' gate is main. The
+Conductor MCP server registers fetch_host_screenshot for a connection only
+while the master and the saved hostTransfer are on (conductor-mcp-server.ts
+createServer, toolOn('hostTransfer')), read per connection from one checked
+settings read, and a launch's list offers it under the same rule; the
+Agent tools page only writes the key, and a renderer that never wrote it
+leaves the tool on, as before PR 1. vision-handlers.ts (an IPC handler)
+gains one log line on a failed launch, the reason it already returns to the
+window; no new channel, argument or answer.
