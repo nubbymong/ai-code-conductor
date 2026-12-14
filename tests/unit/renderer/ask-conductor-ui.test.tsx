@@ -334,7 +334,12 @@ describe('a revive clears what a restart clears (P4.3)', () => {
   })
   afterEach(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) })
 
-  it('the fields a restart clears are cleared by a revive too, across a change of assistant and on the same one', async () => {
+  // The lane's open point (b), at the beta.38 merge: the revive's list had
+  // fallen behind the restart's (the footer reading, the reported level, a
+  // helper tab's not-shown reasons, the sandbox screen), and the test held
+  // only the fields STALE seeds. Every field the restart clears is now
+  // seeded, so a field added to the restart is held here at once.
+  it('every field a restart clears, each seeded stale, is cleared by a revive too, across a change of assistant and on the same one', async () => {
     const live = makeSession({ id: 'ask', kind: 'ask', label: 'Ask Conductor', provider: 'claude', ...STALE })
     useSessionStore.setState({ sessions: [live], activeSessionId: 'ask', renamingSessionId: null })
     const [restarted] = await recordAdds(() => {
@@ -348,13 +353,15 @@ describe('a revive clears what a restart clears (P4.3)', () => {
     })
     const cleared = Object.keys(restarted).filter((k) => (restarted as any)[k] === undefined && k !== 'askPrompt')
     expect(cleared.length, 'the restart clears fields').toBeGreaterThan(10)
+    // Each one stale on the tab that is revived, not only those STALE names.
+    const stale = Object.fromEntries(cleared.map((k) => [k, (STALE as any)[k] ?? `stale ${k}`])) as Partial<Session>
 
     // Claude Code tab, Codex now the only one on (a change of assistant); then
     // the same assistant.
     for (const settings of [{ claudeEnabled: false, codexEnabled: true, codexAnswered: true }, {}]) {
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...settings } as never })
       askConductor._resetAskLaunchForTest()
-      useSessionStore.setState({ sessions: [{ ...live, ptyExited: true }], activeSessionId: null, renamingSessionId: null })
+      useSessionStore.setState({ sessions: [{ ...live, ...stale, ptyExited: true }], activeSessionId: null, renamingSessionId: null })
       const [revived] = await recordAdds(() => askConductor.launchAskConductor('again?'))
       const label = JSON.stringify(settings)
       expect(revived, label).toBeDefined()
