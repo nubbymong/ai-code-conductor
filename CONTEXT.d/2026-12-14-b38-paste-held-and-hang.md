@@ -106,6 +106,10 @@ smaller points; each is fixed in a commit of its own on top:
   (bf7b3b0a7).
 - The real-window hang test tells Windows' word from the span (d6a5dce4a;
   Part B above).
+- An account switch interrupted the fixer partway through this round; it
+  resumed and finished the points above, and the recheck after it passed
+  with one NIT (the beta.31 copy pin's comment gave no Linux scope),
+  settled at the beta.38 merge.
 
 **ADR-009.** The tray change is in the helper binary (helper/src/tray.rs:
 the hang rule, and window_answers now also calls IsHungAppWindow, user32,
