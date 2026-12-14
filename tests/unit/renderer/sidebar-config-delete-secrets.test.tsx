@@ -20,7 +20,7 @@ import { act } from 'react'
 import { commandSecretKey } from '../../../src/shared/command-secret'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const settings: any = { configPanelPinned: false, theme: 'dark', keyboardShortcuts: undefined, sessionsPanelDefaultTab: 'saved', quickStartCollapsed: false, codexEnabled: true }
+const settings: any = { configPanelPinned: false, theme: 'dark', keyboardShortcuts: undefined, sessionsPanelDefaultTab: 'saved', quickStartCollapsed: false }
 const SETTINGS_STATE: any = { settings, updateSettings: () => {}, isLoaded: true }
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const useSettingsStore: any = (sel: any) => sel(SETTINGS_STATE)
