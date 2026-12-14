@@ -14,7 +14,10 @@ the same as Claude.
   (`RolloutReadState.allowanceReported`: a counted token_count, by the carry
   mark, carrying rate_limits or a reply's counts) and `withAllowance` puts on
   the update `allowanceReported` and `allowanceCredits` (a copy of the three
-  validated fields, or null when the report gives none to show). A status
+  validated fields, or null when the report gives none to show). A later
+  report that says "none now" with no window and no plan is no reading, yet
+  it ends the figure an earlier one gave (`codexCreditsStatement`, read by
+  the rollout merge). A status
   from another machine (`remote-status.ts`) with the conversation's token
   totals and no five-hour or weekly window sets the mark; never credits.
 - **The strip (2.3).** "credits: 1,250" or "credits: Unlimited" where
@@ -36,11 +39,13 @@ the same as Claude.
   and gains Claude's refresh (same glyph, `cap-mini`, "Refresh auth
   status"), which re-checks both sign-ins:
   `providerAccountActions.checkSignIn` (`codex login status`) and
-  `useCodexWebStore.refresh`; held while they run, and with nothing to
-  check. Pick a conversation is a chip choice in the Restart warning
-  (`restartFlowStore.setPick`), offered where the caret was: a harness whose
-  plain Restart opens no list (`restartPicksConversation`), on a tab its
-  machine does not keep. Menu 14 is retired in the one-menu guards.
+  `useCodexWebStore.refresh`; held while they run, and not drawn when the tab
+  has no account of this computer to check. Pick a conversation is a chip
+  choice in the Restart warning (`restartFlowStore.setPick`), offered where
+  the caret was: a harness whose plain Restart opens no list
+  (`restartPicksConversation`), on a tab its machine does not keep; pressed
+  while on, and then the only place that says so. Menu 14 is retired in the
+  one-menu guards.
 - **Texts (2.6).** One changelog line; the Feature Guide (status line, Codex,
   known issues), the restart tip, the Codex card, Hello Codex, the showcase
   page, the user guide and the README no longer point at a caret. No README
@@ -69,9 +74,27 @@ the same as Claude.
   and the mark cannot say "explicit", so an explicit pick would not reach
   Claude Code's list without a main change. Claude's Restart stays as it
   is: a parity gap, the other way round.
-- **The bottom bar.** The account pill at the foot of the window still waits
-  (its placeholder) for an account whose report has no window, and does not
-  show credits.
+- **The bottom bar. OWED in 2.1.3 (not dropped).** The account pill at the
+  foot of the window (MultiAccountStatusline.tsx, its pending placeholder at
+  :736-743) still waits for ever for an account whose report has credits and
+  no window, and shows no credits. Owed: the bar takes `allowanceReported`
+  and `allowanceCredits` the way the strip does (the same one rule for "a
+  window left out is not coming"). The file is not this lane's.
+
+### Review round (one fix round, new commits on top)
+
+An independent review of the lane found nothing above minor. Fixed: the
+Ask revive's list of what a new run clears (`PREVIOUS_RUN_CLEARED`,
+askConductor.ts, outside the lane's list: it must clear whatever a restart
+clears) now holds `allowanceReported` and `allowanceCredits`, and the
+parity test's fixture holds both with values, so the test covers them; a
+restart's clear of both is pinned; the strip reads the report mark and the
+credits only on a Codex session (`accountReported`, SessionStatusStrip.tsx),
+so a frame on another provider's tab cannot end its waiting meters; a later "none now"
+report with no window and no plan ends an earlier figure; the warning no
+longer says "pick a conversation" twice (the head says it only on a tab with
+no such choice); the Codex refresh is not drawn when there is nothing to
+check; a header comment, a blank line and a test title were corrected.
 
 ### Lines that moved from the plan's citations
 
@@ -95,10 +118,18 @@ not check by name. A test pins that a frame cannot set the credits there.
 Betas skip the adversarial pass (owner rule); this is the note for the
 pre-stable round. Main side: rate-limits.ts, telemetry.ts, types.ts,
 remote-status.ts, app-server-client.ts, usage.ts. A status frame from another
-machine is untrusted input: its keys are cut to a keep-list, the mark is
-main's own reading of a count, and its credits are never read (nested, so the
-shape filter drops them from any host, helper or file payload; tests pin
-both). No IPC channel and no preload line are added: the two fields ride the
+machine is untrusted input: its keys are cut to a keep-list, and its credits
+are never read (nested, so the shape filter drops them from any host, helper
+or file payload; tests pin both). The report mark is different: it is a
+scalar, so on the Codex helper path it is main's own reading of a count, but
+on the sentinel path (a Claude helper tab's frame, an SSH sentinel, a file)
+any host or file payload can carry `allowanceReported` for its own tab. The
+strip reads it only on a Codex session (`accountReported`), and all it can
+do there is end that tab's own waiting meters and show "Limits: not
+reported"; the pre-stable round should list this place beside the others.
+(The gate is the strip's, not the subscription's: the subscription and
+usage-parts.tsx carry no provider name, which the provider-name ratchet and
+the WP1 gate both count.) No IPC channel and no preload line are added: the two fields ride the
 existing `statusline:update` payload. The header refresh calls two existing
 checks (`providerAccounts.refreshStatus`, `codexWeb.status`). No PTY argv
 change: the warning's pick uses the existing `pickConversation` path.
