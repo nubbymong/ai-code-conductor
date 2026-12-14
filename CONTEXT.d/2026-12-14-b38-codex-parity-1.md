@@ -22,7 +22,9 @@ where Codex's -c starts refusing keys to the release that drew it.
   run on another machine until Codex there has reported a model. A list
   that lets no name pass reads no footer (fail closed).
 - **Levels.** The footer's `persistent` level and its `fast` / `flex` tier
-  (Codex 0.177.4 status_surfaces.rs) are read as Codex draws them.
+  (Codex 0.177.4 status_surfaces.rs) are read as Codex draws them. This is
+  a change to the footer's SHAPE, beyond the brief's "only the model
+  names": see the ADR-009 note.
 - **Names and level shown.** codexFooterReading gives the footer's model,
   level and Plan mode. The status strip reads it once a second for the one
   shown live Codex session and keeps it on the session record (runtime only,
@@ -54,10 +56,27 @@ where Codex's -c starts refusing keys to the release that drew it.
 
 ### Defaults taken
 
-Every open owner question took its default: the pill shows the level after
-the name in the muted colour Claude's pill uses for its part after the
-name; `persistent` is read but not offered in the pickers (they are the
-picker lane's); the remote rule after a report stays strict.
+The brief's two open owner questions, each built with its stated default:
+
+- **"I would keep it": which thing?** Both readings are honoured. The
+  Copilot chip is kept and relabelled GitHub Copilot: this PR (5886c12eb).
+  Pick a conversation is kept and moves from the header's caret into the
+  Restart warning, and only the caret goes, replaced by Claude's refresh
+  button: PR 2 carries that. If the owner meant the caret itself, it stays
+  and the refresh is added beside it.
+- **The official live list needs an account's sign-in.** `codex debug
+  models` (without --bundled) run in a signed-in Codex account's own folder
+  only while nothing is open on it, bound as the usage read is (ADR-022),
+  recorded in a new ADR; the bundled list stays as the offline fallback.
+  Its cost: an account that always has a tab open is never read. Reading
+  beside an open session is not taken without the owner's word. Not built
+  in this part (see Gaps).
+
+The lane's own smaller defaults: the pill shows the level after the name
+in the muted colour Claude's pill uses for its part after the name, and no
+level after "Default" (as Claude's pill shows none without a model);
+`persistent` is read but not offered in the pickers (they are the picker
+lane's); the remote rule after a report stays strict.
 
 ### Source read (openai/codex, raw files at the release tags)
 
@@ -79,7 +98,8 @@ picker lane's); the remote rule after a report stays strict.
 - cli/src/main.rs run_debug_models_command (0.177.4 lines 2245-2287): without
   --bundled the CLI asks the models manager for the account's list
   (models-manager manager.rs: online if not cached, a 300 s cache; signed
-  out, the bundled list with no network). This is the source part 2 reads.
+  out, the bundled list with no network). This is the source part 1.2 reads
+  (the live list; part 2 is credits and the header).
 
 ### The -c table: each key the app keeps on -c, at four tags
 
@@ -124,8 +144,43 @@ file and its -c checks no key. No launch line changes.
   or the installed Codex's bundled list has it (the gate types into it
   anyway on this computer).
 - The Codex card no longer reads Claude's model field as a Codex source.
-- tests/e2e/session-strip-1280.spec.ts still has an old "Copilot" chip
-  layout probe (not run in CI).
+- The 1280 px strip layout probe (tests/e2e/session-strip-1280.spec.ts)
+  now draws the chip as "GitHub Copilot 8.1k/20k", as the app does, about
+  seven characters wider than the "Copilot" it measured. It was not run:
+  CI does not run it and the build PC runs no Playwright. Its assertions
+  are relative to the chip's own width, so they are expected to hold, but
+  that the strip still fits at 1280 px with the wider chip is unproven
+  until the probe next runs.
+
+### Step 1.9, the newest tested version: why it waits
+
+The condition is met (the 0.177.4 rc legs are green on Windows, macOS and
+Linux in CI run 49240226541), but CODEX_MAX_TESTED_VERSION stays 0.177.1.
+The -c route record (tests/fixtures/cli-config-routes.json) holds four
+releases in four roles, read at their tags, and its test requires the
+max-tested role to be the constant; 0.177.4 already fills the
+newest-published role (published 2026-12-12, the newest stable release on
+14 Dec 2026), so a raise now would put one release in two roles, which the
+record's per-version key answers and its help-capture rule (the newest
+tested from its CI capture, the newest published by identical sources)
+do not hold. The raise lands with the next stable Codex release after
+0.177.4: that release is read into the record as newest-published and
+0.177.4 moves to max-tested, with 0.177.4's help taken from run
+49240226541's help-capture artifact; in the same commit the constant, the
+Feature Guide's "tested with Codex up to version 0.177.1", the too-new
+pins of tests/wp1/cli-discovery.test.ts and app-server-read.test.ts, and
+the codex-model-registry test's comment move. Until then the snapshot
+(resources/codex-model-catalogue.json) carries 0.177.4 in its cliVersions
+for GPT-6.3-Astra alone, read ahead of being the newest tested.
+
+### Commit history this part leaves
+
+- Commits e3d474fe4 to 4018face3 fail two architecture guards (the R1
+  provider boundary and the provider-name ratchet) that 7b7b0f1e0 fixes:
+  a bisect can land on a red commit there. Squash-merging avoids it.
+- 5886c12eb's message credits "The owner, 14 Dec 2026" with a paraphrase
+  that is not the owner's words; the owner's words are those quoted at the
+  top of this entry. Commits are never amended, so it stays.
 
 ### ADR-009 note
 
@@ -135,8 +190,35 @@ src/shared/codex-screen.ts, src/renderer/lib/codexComposer.ts,
 src/main/providers/codex/composer-submit.ts, src/main/providers/codex/
 session-screen.ts and src/main/providers/types.ts (types only), and the
 remote helper's typing gate (src/main/remote-helper/index.ts tabModels,
-which now reads the registry's names). The gate's place and shape checks
-are unchanged and pinned; a name reaches a pattern only escaped and bounded.
-No IPC, preload, argv, credential, updater or webPreferences change: the -c
-line moved in the conformance control, the record, comments and Sentinel's
-words only. Not touched: the SSH statusline blast radius.
+which now reads the registry's names).
+
+What the pre-stable round should read:
+
+- **The model names a footer may carry (the brief's change).** On this
+  computer the window's rule is the listed names (every name the
+  registry's Codex rows go by, and the tab's own) plus a name on no list in
+  the any-model shape (one or two words). Main's door (session-screen.ts
+  footerModelsOf: null) and the Watchdog take any model in that one- or
+  two-word shape. So the two are not exactly equal: a LISTED name of three
+  or more words passes the window's gate (Compact, the Model pill, Plan
+  mode's reading) and not main's door (prompt buttons, broadcast, canvas
+  notes) on the same terminal. No listed Codex name has three words today.
+  A name reaches a pattern only escaped, at most 64 characters of the
+  model charset and single spaces.
+- **The footer's SHAPE also changed (beyond the brief).** d22232876 adds
+  the level word `persistent` to FOOTER_EFFORTS and an optional lower-case
+  tier word, `fast` or `flex`, once, only after the level, in the shared
+  footerRe. That widens the shape for EVERY reader of it: the window,
+  main's composer door and the Watchdog's send gate (both null models),
+  and the remote helper's check. Why: Codex 0.177.4 draws `{model}
+  {label}{tier}` (status_surfaces.rs :1087-1095, the tier in lower case)
+  and lists Persistent (openai_models.rs :89); without them a footer Codex
+  really draws reads as no prompt. What still refuses (pinned in
+  codex-screen-footer-model.test.ts): a tier with no level, a tier in
+  capitals, a tier twice, any other word in the tier's place, a footer not
+  the one row under the composer, no composer, a hint or warning row, a
+  blocking prompt, a running turn, an ended run. The place checks are
+  unchanged.
+- No IPC, preload, argv, credential, updater or webPreferences change: the
+  -c line moved in the conformance control, the record, comments and
+  Sentinel's words only. Not touched: the SSH statusline blast radius.
