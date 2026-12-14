@@ -9,6 +9,7 @@ import {
   HELP_CAPTURES, normaliseCapture, formatCapture, parseCapture, compareCapture, parseFeaturesList,
   argvShape, flagsMissingFromHelp, helpNamesSubcommand, disabledFeatures, expectedVersion,
   REVIEWED_HELP_DIFFERENCES, RUN_PATH_NAMES, withRunPaths, expectedOnPlatform, withoutLastStdoutLine,
+  OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
   type Capture,
 } from './codex-conformance-lib'
 import { codexCommandLine, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex'
@@ -303,5 +304,60 @@ describe('the help differences reviewed per OS (P4.10)', () => {
       exit: 0, stdout: `x ${RUN_PATH_NAMES.tmp}\n`, stderr: `${RUN_PATH_NAMES.home} and ${RUN_PATH_NAMES.tmp}/other\n`,
     })
     expect(withRunPaths(c, { home: '', tmp: '' })).toEqual(c)
+  })
+})
+
+// 2.1.3-beta.38 (the -c lane): the control key the conformance run puts beside
+// the app's own, and the stderr line it reports. Both proven here on made-up
+// runs before the CI job relies on them (verify the verifier).
+describe('the -c control key: on no legacy list, refused from 0.177.0 and taken before it', () => {
+  const REFUSAL = 'Error: unknown configuration field `ccc_not_a_legacy_field` for -c/--config. Use a dedicated flag or set the key in config.toml.'
+  it('the key is on no list the app knows of, and the list begins at 0.177.0', () => {
+    expect(OFF_LIST_KEY).toBe('ccc_not_a_legacy_field')
+    expect(LEGACY_LIST_FROM_VERSION).toBe('0.177.0')
+  })
+
+  it('from 0.177.0: exit non-zero with the CLI\'s words is as expected; taken, or failed without the words, is a problem', () => {
+    for (const version of ['0.177.0', '0.177.1', '0.177.4', '0.178.0']) {
+      expect(offListKeyProblem(version, { exitCode: 1, stderr: REFUSAL }), version).toBeNull()
+      expect(offListKeyProblem(version, { exitCode: 1, stderr: `WARNING: proceeding, even though we could not create PATH aliases: x\n${REFUSAL}` }), version).toBeNull()
+      expect(offListKeyProblem(version, { exitCode: 0, stderr: '' }), version).toMatch(/was taken \(exit 0\)/)
+      expect(offListKeyProblem(version, { exitCode: 1, stderr: 'Error: the config is broken' }), version).toMatch(/without the CLI's words/)
+      expect(offListKeyProblem(version, { exitCode: null, stderr: '' }), version).toMatch(/without the CLI's words/)
+    }
+  })
+
+  it('before 0.177.0 (no list): exit 0 is as expected; a refusal is a problem', () => {
+    for (const version of ['0.153.4', '0.155.1', '0.176.9']) {
+      expect(offListKeyProblem(version, { exitCode: 0, stderr: '' }), version).toBeNull()
+      expect(offListKeyProblem(version, { exitCode: 1, stderr: REFUSAL }), version).toMatch(/was refused \(exit 1\) before 0\.177\.0/)
+    }
+  })
+
+  it('prove-red: the other class\'s expectation is a problem on each version the run covers', () => {
+    expect(offListKeyProblem('0.153.4', { exitCode: 1, stderr: REFUSAL })).not.toBeNull()
+    expect(offListKeyProblem('0.177.4', { exitCode: 0, stderr: '' })).not.toBeNull()
+  })
+})
+
+describe('stderrSaid: the CLI\'s stderr for the log, its known PATH-alias line left out', () => {
+  const A = 'WARNING: proceeding, even though we could not create PATH aliases: Cannot create helper binaries because the home folder resolves to "/tmp/ccc-vitest-27e3424a-vQokSs/ccc-conformance-home-jjKMpJ" under the system temporary directory "/tmp/ccc-vitest-27e3424a-vQokSs". Set the home folder to an existing writable directory outside the system temporary directory, so the CLI can make its helper binaries there and put them on the path.'
+  const B = 'WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir "/tmp/ccc-vitest-249a1cbc-bTpv1K" (codex_home: AbsolutePathBuf("/tmp/ccc-vitest-249a1cbc-bTpv1K/ccc-conformance-home-nU9s0R"))'
+  it('that line, in either form it takes, is not said, and the line after it is', () => {
+    expect(A.length).toBeGreaterThan(300)
+    expect(stderrSaid(A + '\n')).toBe('')
+    expect(stderrSaid(B + '\r\n')).toBe('')
+    expect(stderrSaid(`${A}\nError: unknown configuration field \`x\` for -c/--config.\n`)).toBe('Error: unknown configuration field `x` for -c/--config.')
+    expect(stderrSaid(`Error: first\n${B}\nsecond`)).toBe('Error: first second')
+  })
+
+  it('anything else is said on one line, cut at 300 characters; an empty stderr says nothing', () => {
+    expect(stderrSaid('')).toBe('')
+    expect(stderrSaid('  \n  ')).toBe('')
+    expect(stderrSaid('line one\n   line   two\n')).toBe('line one line two')
+    expect(stderrSaid('x'.repeat(500))).toHaveLength(300)
+    expect(stderrSaid('x'.repeat(500), 40)).toHaveLength(40)
+    // A line that only mentions the warning is not the warning.
+    expect(stderrSaid('note: WARNING: proceeding, even though we could not create PATH aliases: y')).toContain('note:')
   })
 })
