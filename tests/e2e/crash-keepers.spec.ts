@@ -26,6 +26,14 @@
  * app killed with SIGKILL, the next start's Resume prompt offers each tab,
  * and each comes back on its own account after Resume.
  *
+ * 2.1.3-beta.38 (RECP3 PR 3, the local default): with nothing saved (the
+ * setting absent, as a new install has it), each tab's session is in a
+ * keeper (its record and its holder): the first Windows test starts that
+ * way, and the macOS and Linux check runs a third time that way; the Paste
+ * e2e job builds the helper and puts it beside out/main for this, as the
+ * Snap e2e job does. The shared seed (seedCleanConfig) saves the route off
+ * by name; each mode here sets its own.
+ *
  * Each reading is one `[crash-keepers]` line and is kept in
  * crash-keepers-readings.json under CRASH_E2E_OUT (default
  * test-results/crash-keepers). No pull request or push runs it.
@@ -112,8 +120,15 @@ async function launchAt(dataDir: string, tag: string, env: Record<string, string
   return { app, page }
 }
 
+/**
+ * How a start has agent sessions through the session helper: saved on, saved
+ * off (past the one-time move to the default, so it stays off), or nothing
+ * saved (2.1.3-beta.38: the default, on).
+ */
+type Route = 'on' | 'off' | 'default'
+
 /** The two tabs to resume, each on its account, and the two accounts (no sign-in: the fake CLI reads none). */
-function seed(dataDir: string, agentsThroughHelper: boolean): void {
+function seed(dataDir: string, route: Route): void {
   const work = path.join(dataDir, 'work')
   fs.mkdirSync(work, { recursive: true })
   const resources = path.join(dataDir, 'resources')
@@ -131,8 +146,11 @@ function seed(dataDir: string, agentsThroughHelper: boolean): void {
   for (const id of [ACCOUNT_A, ACCOUNT_B]) fs.mkdirSync(path.join(profiles, id, '.claude'), { recursive: true })
   const settingsFile = path.join(config, 'settings.json')
   const settings = readJson(settingsFile) ?? {}
-  // The Settings switch for agent sessions through the session helper (session-helper/app-wiring.ts).
-  fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, ...(agentsThroughHelper ? { agentSessionsThroughHelper: true } : {}) }, null, 2))
+  // The Settings switch for agent sessions through the session helper
+  // (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING, AGENT_DEFAULT_ON_GUARD).
+  const { agentSessionsThroughHelper: _route, agentHelperDefaultOnMigrated: _moved, ...rest } = settings
+  const saved = route === 'on' ? { agentSessionsThroughHelper: true } : route === 'off' ? { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true } : {}
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...rest, ...saved }, null, 2))
   const sessions = [[TAB_A, ACCOUNT_A, '#89b4fa'], [TAB_B, ACCOUNT_B, '#a6e3a1']].map(([id, profileId, color]) => ({
     id, label: LABEL[id], workingDirectory: work, color, sessionType: 'local', provider: 'claude', profileId,
   }))
@@ -317,14 +335,14 @@ async function cleanUp(tag?: string): Promise<void> {
 }
 
 /** Run 1: the two tabs resumed and shown, each held with its record; answers the keepers and the CLI log. */
-async function firstRun(): Promise<{ dataDir: string; keepers: Keeper[]; log: string; env: Record<string, string> }> {
+async function firstRun(route: Route = 'on'): Promise<{ dataDir: string; keepers: Keeper[]; log: string; env: Record<string, string> }> {
   if (!fs.existsSync(FAKE_CLI)) throw new Error(`the fake CLI is not where the job builds it: ${FAKE_CLI}`)
   const version = spawnSync(FAKE_CLI, ['--version'], { encoding: 'utf8', timeout: 30_000, input: '', env: { AICC_FAKE_CLI_AS: 'claude', PATH: process.env.PATH ?? '', SystemRoot: SYSTEM_ROOT } })
   expect(String(version.stdout ?? '').trim(), 'the fake CLI the job built has a Claude Code mode').toBe(VERSION_LINE)
   let env: Record<string, string> = {}
   let log = ''
   const ctx = await launchIsolatedApp({
-    seedExtra: (dir) => seed(dir, true),
+    seedExtra: (dir) => seed(dir, route),
     env: (dir) => {
       log = path.join(dir, 'fake-cli.jsonl')
       env = { PATH: `${fakeCliBin(dir)}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: log }
@@ -352,12 +370,18 @@ async function crashAndWait(keepers: Keeper[]): Promise<void> {
 test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)', () => {
   test.skip(!IS_WIN, 'the dispatched Snap e2e job runs it on the Windows runner (the session helper takes over on Windows)')
 
-  test('two sessions on two accounts: the same holders run 150 s after a crash, and each tab takes its own back with no new CLI and no prompt', async () => {
+  // 2.1.3-beta.38 (RECP3 PR 3, the local default): this one starts with
+  // nothing saved, so each session is in a keeper because of the default
+  // alone; the other two save the route on.
+  test('nothing saved: two sessions on two accounts, each in a keeper; the same holders run 150 s after a crash, and each tab takes its own back with no new CLI and no prompt', async () => {
     test.setTimeout(480_000)
     try {
-      const run = await firstRun()
+      const run = await firstRun('default')
       record('first-run', run.keepers)
       expect(run.keepers.map((k) => [k.tab, k.account])).toEqual([[TAB_A, ACCOUNT_A], [TAB_B, ACCOUNT_B]])
+      // The window saved the one-time move to the default: on, with its guard.
+      const saved = readJson(path.join(run.dataDir, 'resources', 'CONFIG', 'settings.json')) ?? {}
+      expect({ route: saved.agentSessionsThroughHelper, moved: saved.agentHelperDefaultOnMigrated }).toEqual({ route: true, moved: true })
       const starts = cliStarts(run.log).length
       await crashAndWait(run.keepers)
       current.next = await launchAt(run.dataDir, 'next', run.env)
@@ -437,19 +461,28 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
   test.skip(IS_WIN, 'the dispatched Paste e2e job runs it on its macOS and Linux runners')
 
   // Every install, the route on or off (2.1.3-beta.38 fix round 1: both
-  // states, and each tab's own account checked after the resume).
-  for (const routeOn of [false, true]) {
-    test(`agent sessions through the helper ${routeOn ? 'on' : 'off'}: two tabs resumed and shown, the app killed with SIGKILL, the next start's prompt offers each tab, and each comes back on its own account`, async () => {
+  // states, and each tab's own account checked after the resume), and with
+  // nothing saved (RECP3 PR 3: the default, on), where each tab's session is
+  // first seen in a keeper.
+  for (const route of ['off', 'on', 'default'] as const) {
+    test(`agent sessions through the helper ${route === 'default' ? 'with nothing saved' : route}: two tabs resumed and shown${route === 'default' ? ', each in a keeper' : ''}, the app killed with SIGKILL, the next start's prompt offers each tab, and each comes back on its own account`, async () => {
       test.setTimeout(240_000)
       try {
         let env: Record<string, string> = {}
         noteRunningBefore()
         const ctx = await launchIsolatedApp({
-          seedExtra: (dir) => seed(dir, routeOn),
+          seedExtra: (dir) => seed(dir, route),
           env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
         })
         current.ctx = ctx
         await resumeAndShow(ctx.page)
+        if (route === 'default') {
+          // Nothing saved: the session helper holds each tab's session (the
+          // job put the helper beside out/main), with its record and account.
+          const keepers = await keepersOf(ctx.dataDir, 60_000)
+          record(`default-keepers-${process.platform}`, keepers.map((k) => ({ tab: k.tab, account: k.account })))
+          expect(keepers.map((k) => [k.tab, k.account])).toEqual([[TAB_A, ACCOUNT_A], [TAB_B, ACCOUNT_B]])
+        }
         const stateFile = path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json')
         const savedSet = () => {
           const saved = readJson(stateFile)
@@ -473,12 +506,12 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           const set = savedSet()
           return set.savedAt > before.savedAt && TAB_A in set.accounts && TAB_B in set.accounts ? set : null
         })
-        record(`resumed-${process.platform}-route-${routeOn ? 'on' : 'off'}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]], accounts: after.accounts })
+        record(`resumed-${process.platform}-route-${route}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]], accounts: after.accounts })
         expect(after.accounts).toEqual({ [TAB_A]: ACCOUNT_A, [TAB_B]: ACCOUNT_B })
       } catch (e) {
         throw withHelperState(e)
       } finally {
-        await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)
+        await cleanUp(`${process.platform}-route-${route}`)
       }
     })
   }
