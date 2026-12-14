@@ -291,7 +291,7 @@ and moveCommand clears the list.
 
 PR 2 is SECURITY-SENSITIVE: `src/main/command-secrets.ts` decides which
 button secrets enter a shell's environment (credential code, on the
-`pty:spawn` path, `ipc/pty-handlers.ts:1597`). For the one round before
+`pty:spawn` path, `ipc/pty-handlers.ts:1615`). For the one round before
 stable:
 
 - The rule moved to `src/shared/command-shows-in.ts`; main calls it on the
