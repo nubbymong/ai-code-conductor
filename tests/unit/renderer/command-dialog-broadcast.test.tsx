@@ -93,7 +93,7 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     newPrompt({ configId: 'cfg' })
     expect(toggle().disabled).toBe(true)
     expect(hint()).toBe('All configs only')
-    expect(hintTitle()).toBe('Only a Global button can go to every open session.')
+    expect(hintTitle()).toBe('Only a button that shows in All configs can go to every open session.')
     act(() => { byTest('command-scope-global')!.click() })
     expect(toggle().disabled).toBe(false)
   })

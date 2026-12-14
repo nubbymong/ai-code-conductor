@@ -52,6 +52,7 @@ import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
@@ -1753,9 +1754,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           testId="confirm-scope"
           title={confirm.band === 'global' ? `Show "${confirmCmd.label}" in every config?` : `Keep "${confirmCmd.label}" only in this config?`}
           body={confirm.band === 'global'
-            ? <>It becomes <b>Global</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this computer, not only this config's.</> : null}</>
-            : <>It becomes <b>Session</b>-only: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
-          actions={[{ label: confirm.band === 'global' ? 'Make Global' : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
+            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this computer, not only this config's.</> : null}</>
+            : <>It shows in <b>{SHOWS_IN_WORDS.config}</b>: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
+          actions={[{ label: confirm.band === 'global' ? `Show in ${SHOWS_IN_WORDS.global}` : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
             store.moveCommand(confirm.commandId, confirm.beforeId, confirm.band, configId)
             // A drop onto a section of the other band files it there only now (D7).
             if (confirm.sectionId) store.setCommandSection(confirm.commandId, confirm.sectionId)

@@ -17,6 +17,7 @@
 import type { CustomCommand, CommandSection, CommandReviewReason } from '../stores/commandStore'
 import { bandMembers } from './command-bands'
 import { COMMAND_SECRET_TOKEN } from '../../shared/command-secret'
+import { SHOWS_IN_WORDS } from './shows-in-words'
 
 export const COMMAND_UPGRADE_VERSION = 1
 
@@ -308,8 +309,8 @@ export const REVIEW_WORDS: Readonly<Record<CommandReviewReason, string>> = Objec
 export function describeReviewReason(reason: CommandReviewReason): string {
   switch (reason) {
     case 'secret-like-arg': return 'An argument looks like a token or password. Store it as a secret so it never reaches your shell history.'
-    case 'prompt-inert-on-shell-configs': return 'This Global button sends a prompt, so it cannot run in your terminal-only sessions; it sits in their "more" list, greyed.'
-    case 'section-dissolved': return 'Its section was named "Global" and has been merged into the Global band.'
+    case 'prompt-inert-on-shell-configs': return `This button shows in ${SHOWS_IN_WORDS.global} and sends a prompt, so it cannot run in your terminal-only sessions; it sits in their "more" list, greyed.`
+    case 'section-dissolved': return `Its section was named "Global" and has been merged into the ${SHOWS_IN_WORDS.global} buttons.`
     // #86 (2.1.1): the partner shell of an SSH session moved to the host. A
     // button tagged for it was written when the partner ran on this
     // computer; the id is stored, so it stays, and the words say what is true

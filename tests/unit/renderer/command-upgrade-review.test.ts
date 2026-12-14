@@ -230,6 +230,15 @@ describe('reviewCommandsForUpgrade -- tagged, never changed', () => {
     expect(words).toContain('This computer')
     expect(words).not.toMatch(/this PC/i)
   })
+  // 2.1.3-beta.38: where a button shows is said All configs or This config
+  // only; the one "Global" left is the user's own section name, quoted.
+  it('the reasons say All configs, never Global, but for a section the user named "Global"', () => {
+    expect(describeReviewReason('prompt-inert-on-shell-configs')).toContain('All configs')
+    expect(describeReviewReason('prompt-inert-on-shell-configs')).not.toMatch(/Global|Session/)
+    const dissolved = describeReviewReason('section-dissolved')
+    expect(dissolved).toContain('All configs')
+    expect(dissolved.replace('"Global"', '')).not.toMatch(/Global|Session/)
+  })
   it('every reason has words for the user', () => {
     for (const r of ['secret-like-arg', 'prompt-inert-on-shell-configs', 'section-dissolved', 'ssh-partner-is-local'] as const)
       expect(describeReviewReason(r).length).toBeGreaterThan(20)

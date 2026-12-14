@@ -424,7 +424,7 @@ describe('the one-off rule: broadcastBlocker without its Global line (#450)', ()
 
   it('the Global line is the only difference: a Session prompt is blocked for the option and free for the one-off', () => {
     const session = { ...SIMPLE, scope: 'config' as const }
-    expect(broadcastBlocker(session)).toBe('Only a Global button can go to every open session.')
+    expect(broadcastBlocker(session)).toBe('Only a button that shows in All configs can go to every open session.')
     expect(oneOffBroadcastBlocker(session)).toBeNull()
     // Where the option's rule says no for another reason, the one-off says the same.
     for (const cmd of [{ ...SIMPLE, kind: 'shell' as const }, { ...SIMPLE, defaultArgs: ['x'] }, { ...SIMPLE, hasSecretArg: true }]) {
