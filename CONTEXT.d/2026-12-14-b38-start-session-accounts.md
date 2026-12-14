@@ -141,7 +141,10 @@ properties this lane keeps:
 
 SSH status line blast radius: none.
 
-Paths touched of the ADR-009 kinds: the renderer account choice (account-profile selection, no secret handling), covered by properties 1-3 above; no IPC, preload, MCP server, PTY argv, credential store, updater or webPreferences change.
+Paths touched of the ADR-009 kinds: the renderer account choice
+(account-profile selection, no secret handling), covered by properties 1-3
+above; no IPC, preload, MCP server, PTY argv, credential store, updater or
+webPreferences change.
 
 ### Owed
 
