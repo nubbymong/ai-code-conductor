@@ -571,6 +571,15 @@ describe('the Codex model pill on a live session (P3.8 round 1)', () => {
     mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: undefined, codexOptions: { permissionsPreset: 'standard' } })]
     show()
     expect(pill()!.textContent).toBe('Default')
+    // As Claude's pill (hasModelLabel): no model named, no level after
+    // "Default", even with the config's level or a reported one.
+    mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: undefined, codexOptions: { reasoningEffort: 'high', permissionsPreset: 'standard' } })]
+    show()
+    expect(pill()!.textContent).toBe('Default')
+    expect(pill()!.querySelector('span')).toBeNull()
+    mockSessions = [liveCodex({ modelName: undefined, reasoningEffort: 'max', codexOptions: { permissionsPreset: 'standard' } })]
+    show()
+    expect(pill()!.textContent).toBe('Default')
   })
 
   // CXF38: the card reads the pill's rule, but shows a level only from a live

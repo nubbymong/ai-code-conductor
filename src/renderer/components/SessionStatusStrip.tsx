@@ -131,7 +131,8 @@ type CodexPreset = typeof CODEX_PRESETS[number]
  * CXF38 (2.1.3-beta.38): the name and the level are codexModelShown's (the
  * footer's, else the reported, else the config's), drawn with the Claude
  * pill's parts: the name, then the level muted after it; `level` is null when
- * the status line's showEffort is off, as on Claude's.
+ * the status line's showEffort is off, or when no model is named (the pill
+ * reads "Default"), as on Claude's (hasModelLabel).
  */
 function CodexModelPill({ sessionId, name, level, onMachine }: { sessionId: string; name: string; level: string | null; onMachine: boolean }) {
   const [note, setNote] = React.useState<string | null>(null)
@@ -1001,7 +1002,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                   sessionId={session.id}
                   onMachine={codexOnAnotherMachine(session)}
                   name={codexShown.name ?? 'Default'}
-                  level={sl.showEffort ? codexShown.level : null}
+                  level={sl.showEffort && codexShown.name ? codexShown.level : null}
                 />
               ) : (
                 <CodexModelDropdown
