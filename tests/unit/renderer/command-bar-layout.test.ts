@@ -119,6 +119,15 @@ describe('applicability -- computed, never stored', () => {
     // Command buttons v1: this computer's partner of the same tab takes it.
     expect(inapplicability(cmd({ id: 'l', target: 'partner', hasSecretArg: true, place: 'here' }), ssh)).toBeNull()
   })
+  it('named secrets only (2.1.3-beta.38): greyed where a secret cannot arrive, as the unnamed one is', () => {
+    const named = { kind: 'shell' as const, secrets: [{ id: 'bb22', name: 'API' }] }
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', ...named }), ssh)?.reason).toBe('this computer only')
+    expect(inapplicability(cmd({ id: 'n', target: 'claude', ...named }), sessionCapabilities({ provider: 'claude', sessionType: 'ssh', shellOnly: true, configId: 'cfg' } as never))?.reason).toBe('this computer only')
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', ...named }), local)).toBeNull()
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', place: 'here', ...named }), ssh)).toBeNull()
+    // An entry that is no secret (an id that fails the id rule) does not grey it.
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', kind: 'shell', secrets: [{ id: 'not safe', name: 'API' }] }), ssh)).toBeNull()
+  })
   it('a page button always applies', () => {
     expect(inapplicability(cmd({ id: 'pg', kind: 'page', pageUrl: 'http://x' }), term)).toBeNull()
   })

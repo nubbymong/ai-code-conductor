@@ -311,6 +311,11 @@ describe('Compact on: the marks that matter stay, in the corners', () => {
     expect(c.getAttribute('title')).toBe('Deploy · This computer')
   })
 
+  it('a button holding named secrets only (2.1.3-beta.38) wears the secret mark too', () => {
+    const c = drawChip({ id: 'n', label: 'Fetch', prompt: 'fetch --key {secret:KEY}', scope: 'global', kind: 'shell', target: 'partner', secrets: [{ id: 'bb22', name: 'KEY' }] }, near)
+    expect(byTestId('command-corner-secret', c), 'the secret mark').not.toBeNull()
+  })
+
   it('a button that sends to every open session: the all mark top left, named as the pill is, in place of the pill', () => {
     const c = drawChip({ id: 'a', label: 'Review all', prompt: 'review', scope: 'global', kind: 'prompt', target: 'claude', broadcast: true }, near)
     const all = byTestId('command-corner-all', c)!
