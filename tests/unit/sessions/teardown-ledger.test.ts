@@ -41,7 +41,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { parse } from '@babel/parser'
+// The one store counter (the session contract's lock reads it too).
+import { moduleStores } from '../architecture/module-stores'
 
 interface StandIn {
   file: string; args: string[]; writes: string[]; kills: number
@@ -1010,23 +1011,6 @@ describe('the order of a teardown: the first release of each named call, as on t
     expect(order, 'nothing is killed').not.toContain('kill')
   })
 })
-
-/** The names of a source text's top-level \`const|let|var x = new Map|Set|WeakMap|WeakSet(...)\`, from its syntax tree: a type annotation that holds an '=', a \`new\` on the next line, a cast or an \`export\` are all counted. */
-function moduleStores(text: string): string[] {
-  type Node = { type: string; [k: string]: unknown }
-  const unwrap = (e: Node): Node => (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression', 'TSTypeAssertion'].includes(e.type) ? unwrap(e.expression as Node) : e)
-  const out: string[] = []
-  for (const top of parse(text, { sourceType: 'module', plugins: ['typescript'] }).program.body as unknown as Node[]) {
-    const decl = top.type === 'ExportNamedDeclaration' ? (top.declaration as Node | null) : top
-    if (decl?.type !== 'VariableDeclaration') continue
-    for (const d of decl.declarations as Array<{ id: Node; init: Node | null }>) {
-      const init = d.init && unwrap(d.init)
-      const callee = init?.type === 'NewExpression' ? (init.callee as Node) : null
-      if (callee?.type === 'Identifier' && ['Map', 'Set', 'WeakMap', 'WeakSet'].includes(callee.name as string) && d.id.type === 'Identifier') out.push(d.id.name as string)
-    }
-  }
-  return out
-}
 
 describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
