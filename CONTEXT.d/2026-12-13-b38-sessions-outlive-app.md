@@ -381,8 +381,11 @@ the real window, when its desktop lets the screen be read, into the
 helper-windows artifact (notice-closed.png, notice-stall.png).
 
 Cost: while the app is closed the tray wakes about 13 times a minute, before
-and after (a look every CLOSED_LOOK, 5 s, and one at each minute's edge);
-the notice reads at those looks and adds no timer. While the app runs and
+and after (a look every CLOSED_LOOK, 5 s, and one at each minute's edge;
+next_look did not change); the notice reads at those looks and adds no
+timer. A closure now lasts up to 30 minutes, not the keepers' old two, so
+one closure costs up to about 390 wakes where it cost about 26; the tray
+ends with the last held session, as before. While the app runs and
 answers there is no timed wake, before and after; a stall adds the one wake
 at SETTLE it had. The window costs nothing until the first notice; then one
 hidden window, two static controls, two buttons, four fonts and a brush.
