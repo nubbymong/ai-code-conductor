@@ -1118,7 +1118,7 @@ export async function startMcpServer(
     // master off, so this connection is registered no tool at all.
     const { tools: toolSwitches, settings: savedSettings } = readConductorToolSettings()
     const toolsMaster = toolSwitches.master
-    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'canvas') =>
+    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer' | 'canvas') =>
       toolsMaster && toolSwitches.switches !== null && toolSwitches.switches[k] !== false
 
     // Diagnostics (opt-in, verbose-gated): wrap server.tool ONCE so every tool
@@ -1208,10 +1208,10 @@ export async function startMcpServer(
     // Returns an image from the host's screenshots dir as inline MCP image content.
     // Used by Snap and image paste in BOTH local and SSH sessions.
     // SSH sessions reach the MCP server via the existing reverse tunnel.
-    // 2.1.3-beta.38 (the Agent tools page has no row for it): under the master
-    // alone. A saved hostTransfer false is no longer read; the tool goes with
-    // the old SSH path in 2.1.3-beta.39.
-    if (toolsMaster) server.tool(
+    // Under Host screenshots (hostTransfer), under the master: a saved off is
+    // read, so the tool is not registered for that user. This is the gate;
+    // the Agent tools page's Vision row only writes the key (2.1.3-beta.38).
+    if (toolOn('hostTransfer')) server.tool(
       'fetch_host_screenshot',
       'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. For a session on the usual SSH path the Conductor app saves an image paste or a Snap here for a short time, then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
       {

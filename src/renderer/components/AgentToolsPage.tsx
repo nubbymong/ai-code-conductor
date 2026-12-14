@@ -43,6 +43,7 @@ export const AGENT_TOOLS_READ_MS = 10_000
 
 const ROWS: readonly AgentToolRow[] = AGENT_TOOL_ROW_KEYS
 const NAMES: Readonly<Record<AgentToolRow, string>> = { vision: 'Vision', canvas: 'Agent Canvas', review: 'Code review' }
+const HOST_SCREENSHOTS = 'Host screenshots'
 
 const icon = (children: React.ReactNode) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="block" style={{ color: 'var(--text-muted)' }}>{children}</svg>
@@ -51,6 +52,22 @@ const ICONS: Readonly<Record<AgentToolRow, React.ReactNode>> = {
   vision: icon(<><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></>),
   canvas: icon(<><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M7 8h6" /><path d="M7 11.5h9" /><path d="M9 21l3-4 3 4" /></>),
   review: icon(<><path d="M9 18l-6-6 6-6" /><path d="M15 6l6 6-6 6" /></>),
+}
+
+/** Host screenshots (the fetch_host_screenshot tool), one more switch in the
+ *  Vision row and in no other place: drawn as a review switch is, a mark then
+ *  the switch, a state and no sentence. It writes the key Settings and
+ *  onboarding wrote (hostTransfer), through the one writer; main reads that
+ *  key and is the gate (the beta.38 merge of the Agent tools PR 2). */
+function HostScreenshotsSwitch({ on }: { on: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5" title={HOST_SCREENSHOTS} data-testid="host-screenshots-switch">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="block" style={{ color: 'var(--text-muted)' }}>
+        <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
+      </svg>
+      <ToggleSwitch state={on ? 'on' : 'off'} onToggle={() => { void writeConductorToolSwitch('hostTransfer', !on) }} label={HOST_SCREENSHOTS} />
+    </span>
+  )
 }
 
 /** A machine using a tool: its name, its mark, its sessions there. */
@@ -180,6 +197,7 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
                     {using[row].map((m) => <MachineChip key={m.key} m={m} />)}
                   </span>
                   <span className="flex items-center justify-end gap-3 min-w-0">
+                    {row === 'vision' ? <HostScreenshotsSwitch on={tools.hostTransfer !== false} /> : null}
                     {row === 'review'
                       ? <ReviewSwitches />
                       : <ToggleSwitch state={tools[row] !== false ? 'on' : 'off'} onToggle={() => { void writeConductorToolSwitch(row, tools[row] === false) }} label={NAMES[row]} title={NAMES[row]} />}

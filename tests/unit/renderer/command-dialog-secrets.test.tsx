@@ -45,7 +45,7 @@ const { sessionCapabilities } = await import('../../../src/renderer/lib/session-
 const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
 const { secretsRideWords, widenedSecretReach } = await import('../../../src/renderer/lib/command-secret-save')
 
-const near =sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
+const near = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 
 /** A Command button on this computer with named secrets only. */
 const NAMED = { id: 'aa11', label: 'Fetch', prompt: 'fetch --api {secret:API} --db {secret:DB}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] }

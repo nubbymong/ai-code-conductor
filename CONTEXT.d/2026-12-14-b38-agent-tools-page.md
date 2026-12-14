@@ -77,6 +77,11 @@ another machine is given offers it the same way. Each place keeps the name
 hostTransfer in a comment for the tool's deletion with the old SSH path in
 2.1.3-beta.39. What's New says it as a warning.
 
+Undone at the Agent tools PR 2 merge into beta.38, as a privacy regression:
+main reads a saved hostTransfer false again, the switch is in the page's
+Vision row, and the warning is gone (2026-12-14-b38-agent-tools-services.md,
+"At the beta.38 merge").
+
 ### Pictures
 
 `step-vision.jpg` and `step-vision-mac.jpg` show the old page. The Agent

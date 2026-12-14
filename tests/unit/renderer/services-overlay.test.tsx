@@ -362,6 +362,39 @@ describe('Advanced: every item open, and the second column', () => {
     await click(c.querySelector('[data-testid="services-view-simple"]'))
   })
 
+  // 2.1.3-beta.38 (Agent tools and Services events): the Session helper row
+  // has a log of its own now (one line each time its state changes); it is
+  // This computer's card, so its lines are that card's. Its Up is the one the
+  // holders report (a real start time), and no Restarts: nobody counts one.
+  it('the Session helper row\'s lines are This computer\'s: its card lists them alone; its figures are Up, Errors and Report, never Restarts', async () => {
+    mockApi({
+      diag: {
+        ...DIAG,
+        log: [
+          ...DIAG.log,
+          { ts: NOW - 20_000, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'starting' },
+          { ts: NOW - 10_000, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'ready' },
+          { ts: NOW - 5_000, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' },
+        ],
+      },
+    })
+    const c = await render()
+    await click(c.querySelector('[data-testid="services-view-advanced"]'))
+    await click(card(c, 'this-computer'))
+    const adv = c.querySelector('[data-testid="services-advanced"]') as HTMLElement
+    const evs = Array.from(adv.querySelectorAll('[data-testid="services-log"] .svc-ev'))
+    expect(evs.map((e) => e.getAttribute('data-item'))).toEqual(['helper:this-computer', 'helper:this-computer', 'helper:this-computer'])
+    expect(evs.map((e) => text(e.querySelector('.svc-ev-m')))).toEqual([
+      'helper-state ready',
+      'helper-state starting',
+      'helper-report This computer: first report, 4 sessions held',
+    ])
+    const local = card(c, 'this-computer')
+    expect(Array.from(local.querySelectorAll('.svc-more .svc-kv .svc-k')).map((k) => k.textContent)).toEqual(['Up', 'Errors', 'Report'])
+    expect(text(local)).not.toMatch(/Restarts/)
+    await click(c.querySelector('[data-testid="services-view-simple"]'))
+  })
+
   it('the history chart: two paths in a 120 by 16 box, the newest sample at the right edge, a missing one breaking the line', async () => {
     mockApi()
     const c = await render()

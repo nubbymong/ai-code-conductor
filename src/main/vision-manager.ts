@@ -735,7 +735,7 @@ function relaunchBackoffMs(): number {
  *  DISABLES auto-relaunch after MAX_RELAUNCH_ATTEMPTS consecutive failures, so a
  *  crash-looping browser can never spawn-storm or (with the now non-blocking
  *  kills) churn in the background. The breaker resets when a connection is
- *  restored (resetVisionRelaunchBreaker) or the user manually Starts vision.
+ *  restored (resetVisionRelaunchBreaker) or the user presses Start browser.
  *  Returns whether a relaunch was attempted. Exported for tests. */
 export function maybeAutoRelaunchBrowser(debugPort: number): boolean {
   const cfg = globalConfig
@@ -747,7 +747,7 @@ export function maybeAutoRelaunchBrowser(debugPort: number): boolean {
   relaunchAttempts += 1
   if (relaunchAttempts > MAX_RELAUNCH_ATTEMPTS) {
     relaunchDisabled = true
-    logInfo(`[vision] Browser on port ${debugPort} keeps dying after ${MAX_RELAUNCH_ATTEMPTS} attempts — auto-relaunch disabled. Use Start in the Vision panel to retry.`)
+    logInfo(`[vision] Browser on port ${debugPort} keeps dying after ${MAX_RELAUNCH_ATTEMPTS} attempts — auto-relaunch disabled. Use Start browser in the MCP server row's menu in Services to retry.`)
     return false
   }
   logInfo(`[vision] Browser gone on port ${debugPort} — auto-relaunching (attempt ${relaunchAttempts}/${MAX_RELAUNCH_ATTEMPTS})`)

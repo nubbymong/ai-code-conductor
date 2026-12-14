@@ -89,8 +89,8 @@ count it.
     (`sayLaunch`, :1039; the first say of each fact wins, and a say of machine
     'local' is refused):
     - `spawnPlainPty` and `spawnAgentPty` say 'local' (`session-helper/manager.ts`
-      :3693, :3706);
-    - the manager's `track` says 'local-helper' (:2247);
+      :4209, :4222);
+    - the manager's `track` says 'local-helper' (:2431);
     - the take-over says 'local-helper' (`pty-manager.ts` :5569);
     - `remoteHelperPty` says 'remote-helper' (index.ts :894) and the machine
       its start resolved (:1048; the sign-in start at :1827). It answers for

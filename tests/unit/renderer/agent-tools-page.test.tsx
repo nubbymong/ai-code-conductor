@@ -224,7 +224,7 @@ describe('the switches', () => {
     await render()
     act(() => { (q('[role="switch"][aria-label="Agent tools"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorToolsEnabled: false })
-    act(() => { (row('vision').querySelector('[role="switch"]') as HTMLButtonElement).click() })
+    act(() => { (row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } })
     act(() => { (row('canvas').querySelector('[role="switch"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, canvas: false } })
@@ -242,7 +242,7 @@ describe('the switches', () => {
     })
     useSettingsStore.setState({ updateSettings: applying } as never)
     await render()
-    const vision = row('vision').querySelector('[role="switch"]') as HTMLButtonElement
+    const vision = row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement
     const canvas = row('canvas').querySelector('[role="switch"]') as HTMLButtonElement
     const claude = row('review').querySelector('[role="switch"][aria-label="Claude review"]') as HTMLButtonElement
     act(() => { vision.click(); canvas.click(); claude.click() })
@@ -286,6 +286,60 @@ describe('the switches', () => {
     expect(container.textContent).not.toContain('Claude Code is off')
     act(() => { sw.click() })
     expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  // The beta.38 merge of the Agent tools PR 2: Host screenshots keeps its
+  // switch, here and nowhere else, as one more switch in the Vision row. It is
+  // drawn as a review switch is (a mark, then the switch; a state, no
+  // sentence), before Vision's own, and writes the key Settings wrote
+  // (hostTransfer) through the one writer. Main reads that key; the page only
+  // writes it.
+  it('the Vision row has Host screenshots: its mark, then its switch, before Vision\'s own, writing hostTransfer', async () => {
+    await render()
+    const pair = row('vision').querySelector('[data-testid="host-screenshots-switch"]') as HTMLElement
+    expect(pair).toBeTruthy()
+    expect(pair.title).toBe('Host screenshots')
+    const sw = pair.querySelector('[role="switch"]') as HTMLButtonElement
+    expect(sw.getAttribute('aria-label')).toBe('Host screenshots')
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    const mark = pair.querySelector('svg')!
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
+    expect(mark.compareDocumentPosition(sw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect([...row('vision').querySelectorAll('[role="switch"]')].map((x) => x.getAttribute('aria-label'))).toEqual(['Host screenshots', 'Vision'])
+    act(() => { sw.click() })
+    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } })
+    expect((DEFAULT_CONDUCTOR_TOOLS as Record<string, boolean>).hostTransfer).toBe(true)
+  })
+
+  it('Host screenshots is greyed with the master off, as the other switches are', async () => {
+    setup({ conductorToolsEnabled: false })
+    await render()
+    const list = q('[data-testid="agent-tools-list"]')!
+    const pair = q('[data-testid="host-screenshots-switch"]')
+    expect(pair).toBeTruthy()
+    expect(list.contains(pair)).toBe(true)
+    expect(list.hasAttribute('inert')).toBe(true)
+    expect(list.className).toContain('opacity-40')
+  })
+
+  // An upgrade keeps what betas and stable stored: an off saved in Settings or
+  // onboarding (to beta.37) reads off here, and a press of another switch
+  // writes it back off. A stored file with no key keeps the old default, on.
+  it('an upgrade from a stored hostTransfer false stays false, and another switch\'s press keeps it', async () => {
+    const applying = vi.fn((u: Record<string, unknown>) => {
+      useSettingsStore.setState((st) => ({ settings: { ...st.settings, ...u } }) as never)
+      return Promise.resolve()
+    })
+    useSettingsStore.getState().hydrate({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } } as never)
+    useSettingsStore.setState({ updateSettings: applying } as never)
+    expect((useSettingsStore.getState().settings.conductorTools as Record<string, boolean>).hostTransfer).toBe(false)
+    await render()
+    const sw = q('[data-testid="host-screenshots-switch"] [role="switch"]')
+    expect(sw?.getAttribute('aria-checked')).toBe('false')
+    act(() => { (row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement).click() })
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, hostTransfer: false })
+    useSettingsStore.getState().hydrate({ conductorTools: { vision: true } } as never)
+    expect((useSettingsStore.getState().settings.conductorTools as Record<string, boolean>).hostTransfer).toBe(true)
   })
 })
 

@@ -708,6 +708,10 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
       expect(attempts).toBe(4)
       _clearRelaunchCooldownForTest()
       expect(maybeAutoRelaunchBrowser(9222)).toBe(false) // breaker tripped
+      // 2.1.3-beta.38: the Vision panel is gone; its Start is Start browser in
+      // the MCP server row's menu in Services, and the log says so.
+      expect(logged(/keeps dying.*Start browser in the MCP server row's menu in Services/)).toBe(true)
+      expect(logged(/Vision panel/)).toBe(false)
       _clearRelaunchCooldownForTest()
       expect(maybeAutoRelaunchBrowser(9222)).toBe(false) // still off
       _resetAutoRelaunchForTest() // Start / a reconnect re-arms it

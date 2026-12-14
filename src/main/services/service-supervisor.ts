@@ -9,7 +9,7 @@
  */
 import { HooksGatewayProxy } from './hooks-gateway-proxy'
 import { Supervisor } from './supervisor'
-import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
+import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP } from '../../shared/service-health'
 import { IPC } from '../../shared/ipc-channels'
 import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
 import type { ChildTransport, FromChildMessage } from './service-transport'
@@ -32,8 +32,6 @@ export interface ServiceSupervisorOptions {
   // Also handed to the in-process gateway on fail-open so discovery survives.
   onTranscriptPath?: (sessionId: string, path: string) => void
 }
-
-const LOG_CAP = 200
 
 /** What the row shows while no child is up: no process id, no uptime and no
  *  event-loop stalls of its own. A child's figures are never carried over to
@@ -85,7 +83,7 @@ export class ServiceSupervisor {
 
   private appendLog(level: ServiceLogEntry['level'], code: string, message: string): void {
     this.log.push({ ts: this.now(), serviceId: SERVICE_ID.hooks, level, code, message })
-    if (this.log.length > LOG_CAP) this.log.splice(0, this.log.length - LOG_CAP)
+    if (this.log.length > SERVICE_LOG_CAP) this.log.splice(0, this.log.length - SERVICE_LOG_CAP)
   }
 
   // Push the live diagnostics snapshot to the renderer. Called after every
@@ -149,7 +147,7 @@ export class ServiceSupervisor {
       this.pushHealth()
     } else if (m.type === 'log') {
       this.log.push(m.entry)
-      if (this.log.length > LOG_CAP) this.log.splice(0, this.log.length - LOG_CAP)
+      if (this.log.length > SERVICE_LOG_CAP) this.log.splice(0, this.log.length - SERVICE_LOG_CAP)
       this.pushHealth()
     } else if (m.type === 'bind-failed') {
       // A replaced child's late bind failure is not the current child's. It is

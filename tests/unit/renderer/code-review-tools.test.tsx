@@ -543,14 +543,16 @@ describe('reviewToolView', () => {
 })
 
 describe('Built-in Tools section', () => {
-  // 2.1.3-beta.38 (the Agent tools page): Host screenshots has no switch
-  // any more (the tool follows the master alone until it goes in beta.39),
-  // and no saved key of its own.
-  it('has no Host screenshots row, and the defaults no hostTransfer key', () => {
+  // 2.1.3-beta.38: Host screenshots has its switch on the Agent tools page
+  // alone (its Vision row), so Settings has no row for it; its saved key,
+  // hostTransfer, stays in the defaults, on, so an off a user saved is still
+  // read (the beta.38 merge of the Agent tools PR 2).
+  it('has no Host screenshots row (the Agent tools page is its one place), and the defaults keep hostTransfer on', () => {
     setup()
     render(React.createElement(BuiltinToolsSection, { settings: useSettingsStore.getState().settings, save: vi.fn(), onOpenAccounts }))
     expect(q('builtin-tools-list')!.textContent).not.toMatch(/Host screenshots/)
-    expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual(['canvas', 'claudeReview', 'codexReview', 'vision'])
+    expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual(['canvas', 'claudeReview', 'codexReview', 'hostTransfer', 'vision'])
+    expect((DEFAULT_CONDUCTOR_TOOLS as Record<string, boolean>).hostTransfer).toBe(true)
   })
 
   // One writer for the four tool keys (settingsStore writeConductorToolSwitch),
