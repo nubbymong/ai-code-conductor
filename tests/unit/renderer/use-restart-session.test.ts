@@ -216,6 +216,29 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(stored!.usageBuckets).toBeUndefined()
   })
 
+  // CXF38 part 2 (2.1.3-beta.38): the account's report mark and its credits
+  // are the run's. An account switch goes through this same restart: left
+  // behind, the last account's credits would stay on the strip and its mark
+  // would stop the new account's waiting meters.
+  it("restart() drops the last run's account report mark and credits (an account switch goes through it)", () => {
+    const session = makeSession({
+      sessionType: 'local',
+      shellOnly: false,
+      provider: 'codex',
+      allowanceReported: true,
+      allowanceCredits: { hasCredits: true, unlimited: false, balance: 5 },
+    })
+    useSessionStore.getState().addSession(session)
+
+    renderHarness(session)
+    act(() => { capturedActions!.restart() })
+
+    const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
+    expect(stored).toBeDefined()
+    expect(stored!.allowanceReported).toBeUndefined()
+    expect(stored!.allowanceCredits).toBeUndefined()
+  })
+
   it('restart() does NOT call markSessionForResumePicker for shell sessions', () => {
     const session = makeSession({ sessionType: 'local', shellOnly: true })
     useSessionStore.getState().addSession(session)
