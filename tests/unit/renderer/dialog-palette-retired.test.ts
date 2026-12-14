@@ -135,7 +135,9 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   // components/CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud
   // agents is retired (replaced in 2.2), and its page, menu and all, is now
   // one line of text, so the file is policed in full.
-  'components/ScreenshotButton.tsx': { max: 5, what: 'the dropdown menu' },
+  // Snap's menu is the one menu part's since 2.1.3-beta.38: the hits are the
+  // Snap button's own classes.
+  'components/ScreenshotButton.tsx': { max: 5, what: 'the Snap button\'s own classes' },
   // components/MultiAccountStatusline.tsx left this list in 2.1.3-beta.31
   // (#534, lane L14): its three hits were the dots' colour tokens, which moved
   // to components/usage-dots.tsx, so the file is policed in full now.
