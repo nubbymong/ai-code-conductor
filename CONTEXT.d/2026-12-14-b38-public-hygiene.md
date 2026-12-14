@@ -34,8 +34,8 @@ parts, so the file passes its own rules. Three rules:
    `.claude/skills/`, `build/`, `resources/` or `package.json` holds one.
 2. The closed list, each file at its exact count, with its reason in the
    test (below).
-3. One ceiling, `OTHER_LINES_CEILING = 5133`, for every other tracked file
-   together. It only goes down; PR 2 takes it to zero and deletes the rule.
+3. One ceiling, `OTHER_LINES_CEILING = 5133` (5132 from the beta.38
+   merge, below), for every other tracked file together. It only goes down; PR 2 takes it to zero and deletes the rule.
 
 It runs git, so it is on the host-safe list of
 `tests/unit/meta/host-quarantine-allowlist.json` with its reason.
@@ -223,7 +223,40 @@ of it.
 - The guard's ceiling is the count on the aggregate tip `45c38ead2` merged
   in. If the aggregate moves again before this merges, the merge is counted
   again and the constant set to the count on that tip; a lane that turns the
-  aggregate red on the guard fixes its own new line.
+  aggregate red on the guard fixes its own new line. (Done at the beta.38
+  merge, below.)
 - The installer guard's app-builder-lib pin is red on this PC only: the
   shared local install has 26.15.3, the lockfile 26.18.0. CI installs from
   the lockfile.
+
+### At the beta.38 merge
+
+Merged into the beta.38 aggregate after the Codex parity PR 2, with no
+conflict: seven files changed on both sides (the strip, the tips, the
+training steps and four tests) merged apart, each keeping the aggregate's
+content with this lane's one-line rewrite on top.
+
+The count on the merged tree was 5133 against the ceiling's 5133. The
+Codex parity merge brought one reference in, a comment it moved from
+useRestartSession.ts into the new run's cleared list (`NEW_RUN_CLEARED`,
+sessionStore.ts, the comment over `autoCompactLevel`); it now says its
+subject in plain words alone. The count is 5132, in 1,706 other files
+(5,180 lines in 1,717 files in all), and `OTHER_LINES_CEILING` is set to
+it: lowered, never raised.
+
+The recheck's two NITs, fixed on top of the merge:
+- `ci.yml`, the logind leg's comment: "Then (its review) a real Claude
+  Code tab there" lost its bracket, which had named the ticket whose
+  review added the check. The lane's added lines hold no other bracket
+  left with only "its", "it", "item N of it" or "part N of it".
+- The guard: a URL in JSX text, outside any quote, is code. The same file
+  without the condition that a comment's `//` stands first or after a space
+  fails that case; with it, all 15 tests pass.
+
+The WP1 gate is green on the merged tree: the manifest's predicate and
+path digests and its 1,284 matched paths are those committed, so the
+lane's test titles moved no legacy Codex row. No file:line this fragment,
+the other beta.38 fragments or ADR-040 to ADR-053 cite in a file this lane
+changed has moved: the lane changes no file's line count but the host
+quarantine allowlist's (four lines, which nothing cites), and none of
+the cited lines is one it rewrote.
