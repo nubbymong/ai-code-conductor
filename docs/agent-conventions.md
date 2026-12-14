@@ -61,7 +61,9 @@ npm run test:e2e     # Playwright
   (`tests/unit/architecture/session-contract-lock.test.ts`, ADR-050): a new
   map or set keyed by a tab's id anywhere in main fails it unless it is held,
   and so does a new call in the pty:kill handler after the close, in
-  `endRun` or in `finishSession`, or a new fixed row. What cannot move yet is
+  `endRun` or in `finishSession`, a new fixed row, or a new door named after
+  the second provider on the core's or the launch bindings' interfaces (name
+  it for what it does, for any provider). What cannot move yet is
   on its one list, `tests/wp1/session-contract.json`, whose numbers only go
   down: raising one is a change a reviewer sees.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
