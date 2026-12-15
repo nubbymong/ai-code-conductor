@@ -49,7 +49,10 @@
  * (the part the app controls, for every control and for the stuck case), the
  * whole quit under 15000 ms (a runner-slowness ceiling, printed with its
  * reading); a quit whose event time was not read fails: it is never passed
- * unjudged.
+ * unjudged. The stuck case's whole quit stays under 5000 ms too, as it was
+ * before this lane: the quit guard ends that process itself, at the 'quit'
+ * event, so no shutdown of Electron's is left to be slow (58 runs, the longest
+ * 640 ms), and the app's promise stays checked from the request to the end.
  *
  * The same lane read two reds of this file as races of the spec, not of the
  * app (from the lines the runs kept and the code that writes them; neither
@@ -67,7 +70,10 @@
  * 250 ms), and that run read the log drive busy just before the quit. The
  * stuck case now waits (at most 5 s) for the log drive to be idle, reads its
  * state, and requires the line when it was idle; when it was not, the quit is
- * still judged and the missing line is recorded with that reading.
+ * still judged and the missing line is recorded with that reading. The guard
+ * words its line by how many drives it counts ("a drive does not answer",
+ * "2 drives do not answer", "a drive is slow to answer"), so the line is found
+ * by its ending (quitGuardLines), never by one count.
  *
  * In a relaunched app each click goes through clickOrRead (launch-stall.ts):
  * a click Playwright cannot finish (Input.dispatchMouseEvent never
@@ -88,8 +94,8 @@ import { test, expect, _electron as electron, type ElectronApplication, type Loc
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { holdOpsProblem } from './helpers/hang-ops'
-import { localEvidenceScrub, scrubEvidence, scrubValue } from './helpers/launch-evidence'
-import { clickOrRead } from './helpers/launch-stall'
+import { localEvidenceScrub, scrubEvidence } from './helpers/launch-evidence'
+import { clickKept } from './helpers/launch-stall'
 import {
   appLogFromQuit, armQuitStamp, cpuBusyPct, cpuTimesOf, parseQuitStamp, quitProblems, quitReading, type CpuTimes, type QuitReading,
 } from './helpers/quit-reading'
@@ -182,8 +188,10 @@ function hardKill(app: ElectronApplication | undefined): void {
  *  stamps its time to a file in the data folder and to the output), the event to
  *  the end of the process, and the machine's busy share over the quit. The wait
  *  for the process's end is at most `ms`; its tree is killed after that (then
- *  quitMs is null). */
-async function readQuit(app: ElectronApplication, dataDir: string, ms: number): Promise<QuitReading> {
+ *  quitMs is null). `ready` is awaited after the hook is armed and just before
+ *  the request is timed and sent: a reading that must be the last thing before
+ *  the quit (the log drive's state) is taken there. */
+async function readQuit(app: ElectronApplication, dataDir: string, ms: number, ready?: () => Promise<void>): Promise<QuitReading> {
   const child = app.process()
   const stampFile = path.join(dataDir, 'quit-event.txt')
   let output = ''
@@ -195,6 +203,7 @@ async function readQuit(app: ElectronApplication, dataDir: string, ms: number): 
   } catch (err) {
     armed = `not armed: ${String((err as Error)?.message ?? err).replace(/\s+/g, ' ').slice(0, 120)}`
   }
+  await ready?.()
   const cpu0 = cpuTimesOf(os.cpus())
   const t0 = Date.now()
   const ended = new Promise<number>((resolve) => {
@@ -242,15 +251,10 @@ const holdMain = (app: ElectronApplication, ms: number, file: string): Promise<v
   }, 0)
 }), { ms, file })
 
-/** One click in a relaunched app: clickOrRead (launch-stall.ts). A click Playwright cannot finish is read, logged and made through the DOM; its
+/** One click in a relaunched app: clickKept (launch-stall.ts). A click Playwright cannot finish is read, logged and made through the DOM; its
  *  readings are kept (scrubbed) and attached to the test's report. `effect` fails unless the click did what it is for. */
 async function click(dataDir: string, locator: Locator, label: string, effect: () => Promise<unknown>): Promise<void> {
-  const scrub = scrubFor(dataDir)
-  const out = await clickOrRead(locator, label, effect, { scrub: (text) => scrubEvidence(text, scrub) })
-  if (out.via !== 'dom click') return
-  const kept = scrubValue(out.readings, scrub)
-  record(`click-stall-${label}`, kept)
-  await test.info().attach(`click-stall-${label}`, { body: JSON.stringify(kept, null, 2), contentType: 'application/json' })
+  await clickKept(locator, label, effect, { dataDir, repoRoot: REPO_ROOT, record, attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }) })
 }
 
 /** One Claude Code tab to restore, on the shown stand-in (tab-toast.spec.ts's). */
@@ -513,23 +517,32 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       // 49544405308 read that drive busy just before its quit and found no line
       // (quitMs 443). So wait, at most 5 s, for the drive to be idle, and read
       // its state: the line is required when it was idle, and the quit is judged
-      // whichever it was.
+      // whichever it was. The wait is readQuit's `ready` step, the last thing
+      // before the request, so the one gap left is a log write that starts after
+      // that read and is still in flight 250 ms later at the quit event (the
+      // event came 25 to 173 ms after the request in the runs read); the kept
+      // reading and app.log would show it.
       const logDrive = driveOf(third.dataDir)
-      const waitedFrom = Date.now()
       let logDriveState = state.drives.find((d) => d.drive === logDrive) ?? null
-      while (!(logDriveState?.ok && !logDriveState.busy) && Date.now() - waitedFrom < 5_000) {
-        await sleep(50)
-        const s = await hangState(third.app)
-        logDriveState = s?.drives.find((d) => d.drive === logDrive) ?? logDriveState
-      }
+      let logDriveWaitedMs = 0
+      stuckQuit = await readQuit(third.app, third.dataDir, 60_000, async () => {
+        const waitedFrom = Date.now()
+        while (!(logDriveState?.ok && !logDriveState.busy) && Date.now() - waitedFrom < 5_000) {
+          await sleep(50)
+          const s = await hangState(third.app)
+          logDriveState = s?.drives.find((d) => d.drive === logDrive) ?? logDriveState
+        }
+        logDriveWaitedMs = Date.now() - waitedFrom
+      })
       const logDriveIdle = !!logDriveState && logDriveState.ok && !logDriveState.busy
-      stuckExtra = { logDrive, logDriveBeforeQuit: logDriveState, logDriveIdleBeforeQuit: logDriveIdle, logDriveWaitedMs: Date.now() - waitedFrom }
-      stuckQuit = await readQuit(third.app, third.dataDir, 60_000)
+      stuckExtra = { logDrive, logDriveBeforeQuit: logDriveState, logDriveIdleBeforeQuit: logDriveIdle, logDriveWaitedMs }
       const stuckLog = appLogText(third.dataDir)
       stuckTail = quitLogTail(third.dataDir, stuckLog)
-      expect(quitProblems(stuckQuit), 'the app ends by itself after a quit while a drive does not answer, its quit event within 5 s of the request, the whole quit within 15 s').toEqual([])
-      // The quit guard said why, in app.log, before it ended the process.
-      const said = stuckLog.split('\n').filter((l) => l.includes('[freeze] a drive does not answer at the quit'))
+      // The quit guard ends this process itself, at the quit event: its whole quit is held to the app's own 5 s, not the controls' 15 s ceiling.
+      expect(quitProblems(stuckQuit, { endsItself: true }), 'the app ends by itself after a quit while a drive does not answer, its quit event and the whole quit within 5 s of the request').toEqual([])
+      // The quit guard said why, in app.log, before it ended the process. Its wording follows the count of drives it saw stuck or late ("a drive
+      // does not answer", "2 drives do not answer", "a drive is slow to answer"), so it is found by its ending, as the controls' lines are.
+      const said = quitGuardLines(stuckLog)
       record('quit-guard-line', said.map((l) => l.replace(/^\[[^\]]*\] /, '')))
       if (logDriveIdle) expect(said, 'the log folder\'s drive was idle before the quit, so the guard said why in app.log').toHaveLength(1)
       else expect(said.length, `the log folder's drive was not idle before the quit (${JSON.stringify(logDriveState)}), so the guard writes no line, or one`).toBeLessThanOrEqual(1)

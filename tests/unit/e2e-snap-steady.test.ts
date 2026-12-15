@@ -20,12 +20,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
-  clickOrRead, clickWords, countFrames, domClick, readClickPage,
-  type ClickReadings, type ClickTarget,
+  CLICK_ACTIONABLE_MS, CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
+  clickKept, clickOrRead, clickWords, countFrames, domClick, readClickPage,
+  type ClickKeep, type ClickReadings, type ClickTarget,
 } from '../e2e/helpers/launch-stall'
 import {
-  QUIT_EVENT_BOUND_MS, QUIT_EXIT_CEILING_MS, appLogFromQuit, armQuitStamp, cpuBusyPct, cpuTimesOf, parseQuitStamp, quitProblems, quitReading,
+  QUIT_EVENT_BOUND_MS, QUIT_EXIT_CEILING_MS, QUIT_STAMP_LINE, QUIT_STUCK_BOUND_MS, appLogFromQuit, armQuitStamp, cpuBusyPct, cpuTimesOf, parseQuitStamp, quitProblems, quitReading,
 } from '../e2e/helpers/quit-reading'
 
 /** Fake setTimeout and Date only: promises still settle on their own. */
@@ -132,6 +132,18 @@ describe('clickOrRead: a click that answers changes nothing', () => {
     expect(f.evaluates).toEqual([])
   })
 
+  it('an effect that fails with a TIMEOUT of its own is never read as a click stall: thrown as it is, no reading, no line, no DOM click', async () => {
+    // The shape Playwright's expect(...) gives a wait that ran out (name TimeoutError, "Timeout 15000ms exceeded"): the same shape a click's own timeout has.
+    const effectTimeout = Object.assign(new Error('expect(locator).toHaveCount(0)\n\nTimeout 15000ms exceeded.'), { name: 'TimeoutError' })
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options) } })
+    const log = vi.fn()
+    await expect(clickOrRead(f.target, 'x', async () => { throw effectTimeout }, { log })).rejects.toBe(effectTimeout)
+    expect(f.clicks).toHaveLength(1)
+    expect(f.pageReads).toEqual([])
+    expect(f.evaluates).toEqual([])
+    expect(log).not.toHaveBeenCalled()
+  })
+
   it('a click that fails for another reason than its timeout (a strict-mode violation, a closed page) is thrown as it is: no reading, no DOM click', async () => {
     const failure = new Error("locator.click: Error: strict mode violation: getByTestId('x') resolved to 2 elements")
     const f = fakeTarget({ click: async () => { throw failure } })
@@ -201,13 +213,14 @@ describe('clickOrRead: a click that does not finish', () => {
     expect(effect).toHaveBeenCalledTimes(1)
   })
 
-  it('a timeout while the click still waited on the element (never reached "performing click action") is read the same way and the line says where it stopped', async () => {
+  it('a click stopped at "performing click action" is the input stall: the line says where it stopped, and the click is not tried again', async () => {
     const el = fakeEl()
     stubPage((): unknown => el)
     const log = vi.fn()
-    const f = fakeTarget({ click: async () => { throw timeoutError('waiting for element to be visible, enabled and stable') } }, el)
+    const f = fakeTarget({}, el)
     await clickOrRead(f.target, 'x', async () => undefined, { log })
-    expect(String(log.mock.calls[0][0])).toContain('stopped at: waiting for element to be visible, enabled and stable')
+    expect(String(log.mock.calls[0][0])).toContain('stopped at: performing click action')
+    expect(f.clicks).toHaveLength(1)
   })
 
   it('no reading can hang it: a page that does not answer comes back as no answer at the readings\' limit, and the DOM click still runs', async () => {
@@ -251,6 +264,121 @@ describe('clickOrRead: a click that does not finish', () => {
     const failing = await clickOrRead(fakeTarget({}, el).target, 'x', async () => { throw new Error('C:\\Users\\someone\\gone') }, { log: vi.fn(), scrub: (t) => t.replace('someone', '<user>') }).then(() => null, (e: unknown) => e as Error)
     expect(failing!.message).toContain('<user>')
     expect(failing!.message).not.toContain('someone')
+  })
+})
+
+describe('clickOrRead: a click that still waits to be allowed to click is not an input stall', () => {
+  const WAITING = 'waiting for element to be visible, enabled and stable'
+  beforeEach(() => { fakeClock(); stubPage((): unknown => undefined) })
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it('is tried again, as Playwright re-checks the element from the start, with no reading, no line and no DOM click, and clicks when the element is ready', async () => {
+    const effect = vi.fn(async () => undefined)
+    const log = vi.fn()
+    let tries = 0
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 3) throw timeoutError(WAITING) } })
+    const out = await clickOrRead(f.target, 'resume', effect, { log })
+    expect(out.via).toBe('click')
+    expect(f.clicks).toEqual([{ timeout: CLICK_LIMIT_MS }, { timeout: CLICK_LIMIT_MS }, { timeout: CLICK_LIMIT_MS }])
+    expect(effect).toHaveBeenCalledTimes(1)
+    expect(f.pageReads).toEqual([])
+    expect(f.evaluates).toEqual([])
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('is tried again when an overlay covers the element (the call log ends at "retrying click action" after an earlier "performing click action"), and not read as an input stall', async () => {
+    const covered = timeoutError('performing click action\n  -   <div class="overlay"> intercepts pointer events\n  - retrying click action')
+    const log = vi.fn()
+    let tries = 0
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 2) throw covered } })
+    expect((await clickOrRead(f.target, 'x', async () => undefined, { log })).via).toBe('click')
+    expect(f.clicks).toHaveLength(2)
+    expect(log).not.toHaveBeenCalled()
+    expect(f.evaluates).toEqual([])
+  })
+
+  it('gives up at CLICK_ACTIONABLE_MS with the click\'s own timeout error as Playwright threw it (the element was never clickable: that is the test\'s failure, as before), and makes no DOM click', async () => {
+    expect(CLICK_ACTIONABLE_MS).toBe(60_000)
+    const errors: Error[] = []
+    const log = vi.fn()
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); vi.advanceTimersByTime(CLICK_LIMIT_MS); const e = timeoutError(WAITING); errors.push(e); throw e } })
+    const thrown = await clickOrRead(f.target, 'x', async () => undefined, { log }).then(() => null, (e: unknown) => e)
+    expect(thrown).toBe(errors[errors.length - 1])
+    expect(f.clicks).toHaveLength(CLICK_ACTIONABLE_MS / CLICK_LIMIT_MS)
+    expect(errors).toHaveLength(CLICK_ACTIONABLE_MS / CLICK_LIMIT_MS)
+    expect(f.evaluates).toEqual([])
+    expect(f.pageReads).toEqual([])
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('a click that was delivered and then waited on a navigation is thrown at once and never clicked again (a second click would repeat what the first did)', async () => {
+    const delivered = timeoutError('performing click action\n  -   waiting for scheduled navigations to finish')
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); throw delivered } })
+    await expect(clickOrRead(f.target, 'x', async () => undefined, { log: vi.fn() })).rejects.toBe(delivered)
+    expect(f.clicks).toHaveLength(1)
+    expect(f.evaluates).toEqual([])
+  })
+
+  it('a stall after some waiting is still read as the input stall: the first try waited, the second stopped at "performing click action"', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const log = vi.fn()
+    let tries = 0
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); throw timeoutError(tries < 2 ? WAITING : 'performing click action') } }, el)
+    const out = await clickOrRead(f.target, 'x', async () => undefined, { log })
+    expect(out.via).toBe('dom click')
+    expect(f.clicks).toHaveLength(2)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(el.click).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('clickKept: what a stalled click leaves, scrubbed, in the readings and on the report', () => {
+  const DATA = 'F:\\scratch\\ccc-data-1'
+  beforeEach(() => { fakeClock() })
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+  function keepOf(over: Partial<ClickKeep> = {}): { keep: ClickKeep; recorded: Array<[string, unknown]>; attached: Array<[string, string]>; log: ReturnType<typeof vi.fn> } {
+    const recorded: Array<[string, unknown]> = []
+    const attached: Array<[string, string]> = []
+    const log = vi.fn()
+    return { recorded, attached, log, keep: { dataDir: DATA, repoRoot: 'F:\\scratch\\repo', record: (k, v) => { recorded.push([k, v]) }, attach: async (n, b) => { attached.push([n, b]) }, log, ...over } }
+  }
+
+  it('a click that answers records nothing and attaches nothing', async () => {
+    const k = keepOf()
+    const f = fakeTarget({ click: async () => undefined })
+    await clickKept(f.target, 'resume', async () => undefined, k.keep)
+    expect(k.recorded).toEqual([])
+    expect(k.attached).toEqual([])
+    expect(k.log).not.toHaveBeenCalled()
+  })
+
+  it('a click made through the DOM records click-stall-<label> plus the spec\'s suffix, attaches click-stall-<label> as JSON, and the data folder is in neither the readings, the attachment nor the line', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const k = keepOf({ keySuffix: '-win32' })
+    const f = fakeTarget({
+      page: () => ({ evaluate: async (fn) => (fn === readClickPage ? { visibility: 'visible', hasFocus: true, dialogs: [`Open ${DATA}\\work`] } : FRAMES) }),
+    }, el)
+    await clickKept(f.target, 'resume-sessions-dont-open', async () => undefined, k.keep)
+    expect(k.recorded.map(([key]) => key)).toEqual(['click-stall-resume-sessions-dont-open-win32'])
+    expect(k.attached.map(([name]) => name)).toEqual(['click-stall-resume-sessions-dont-open'])
+    const body = k.attached[0][1]
+    expect(JSON.parse(body)).toEqual(k.recorded[0][1])
+    expect(JSON.parse(body)).toMatchObject({ label: 'resume-sessions-dont-open', stoppedAt: 'performing click action' })
+    for (const text of [body, JSON.stringify(k.recorded[0][1]), String(k.log.mock.calls[0][0])]) {
+      expect(text).not.toContain('ccc-data-1')
+      expect(text).toContain('<data>')
+    }
+    expect(k.log).toHaveBeenCalledTimes(1)
+  })
+
+  it('without a suffix the readings key is click-stall-<label>', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const k = keepOf()
+    await clickKept(fakeTarget({}, el).target, 'x', async () => undefined, k.keep)
+    expect(k.recorded.map(([key]) => key)).toEqual(['click-stall-x'])
   })
 })
 
@@ -375,6 +503,33 @@ describe('quit-reading: what a hang record quit keeps, and what it judges', () =
     expect(quitProblems({ ...base, quitMs: 300 })).toEqual([expect.stringContaining('not read')])
   })
 
+  it('a quit with a drive that does not answer ends at the quit event itself (the quit guard kills the process there): its whole quit is held to the app\'s own 5 s too, not to the controls\' 15 s ceiling', () => {
+    expect(QUIT_STUCK_BOUND_MS).toBe(5_000)
+    const ok = { quitMs: 233, msToQuitEvent: 173, msQuitToExit: 60, cpuBusyPct: 100, stampFrom: 'file' as const, armed: 'file+stdout' }
+    expect(quitProblems(ok, { endsItself: true })).toEqual([])
+    expect(quitProblems({ ...ok, quitMs: 4_999, msQuitToExit: 4_826 }, { endsItself: true })).toEqual([])
+    const slow = quitProblems({ ...ok, quitMs: 5_000, msQuitToExit: 4_827 }, { endsItself: true })
+    expect(slow).toHaveLength(1)
+    expect(slow[0]).toContain('5000 ms')
+    expect(slow[0]).toContain('ends its own process')
+    // One problem, not two, however far over; a control's quit of the same length is within its ceiling.
+    expect(quitProblems({ ...ok, quitMs: 20_000, msQuitToExit: 19_827 }, { endsItself: true })).toHaveLength(1)
+    expect(quitProblems({ ...ok, quitMs: 5_000, msQuitToExit: 4_827 })).toEqual([])
+    // The event bound still applies, and a process that did not end is still a problem.
+    expect(quitProblems({ ...ok, msToQuitEvent: 5_000 }, { endsItself: true })).toEqual([expect.stringContaining('quit event came 5000 ms')])
+    expect(quitProblems({ ...ok, quitMs: null, msQuitToExit: null }, { endsItself: true })).toEqual([expect.stringContaining('did not end by itself')])
+  })
+
+  it('the stamp line is one text in both directions: what the hook writes starts with QUIT_STAMP_LINE and parseQuitStamp reads exactly that', () => {
+    expect(parseQuitStamp(null, `${QUIT_STAMP_LINE}1797351363301\n`)).toEqual({ at: 1_797_351_363_301, from: 'stdout' })
+    expect(parseQuitStamp(null, '[ccc-e2e] quit-event-other 1797351363301\n')).toBeNull()
+    const out: string[] = []
+    const electron = { app: { prependOnceListener: (_e: 'quit', fn: () => void) => { out.push('armed'); fn() } } }
+    armQuitStamp(electron, 'f', { stdout: { write: (t: string) => { out.push(t) } } })
+    expect(out[1].startsWith(QUIT_STAMP_LINE)).toBe(true)
+    expect(parseQuitStamp(null, out[1])).toMatchObject({ from: 'stdout' })
+  })
+
   it('parseQuitStamp: the time the hook wrote in the file, else the last quit-event line of the app\'s output; none for neither', () => {
     expect(parseQuitStamp('1797351363300', '')).toEqual({ at: 1_797_351_363_300, from: 'file' })
     expect(parseQuitStamp(null, 'noise\n[ccc-e2e] quit-event 1797351363301\n')).toEqual({ at: 1_797_351_363_301, from: 'stdout' })
@@ -448,7 +603,9 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     const c = code(hang)
     expect(c).not.toContain('timedQuit')
     expect(c.match(/readQuit\(/g)).toHaveLength(4)
-    expect(c).toContain('quitProblems(stuckQuit)')
+    // The stuck case also holds its whole quit to the app's 5 s (the guard ends the process itself); the controls get the 15 s ceiling.
+    expect(c).toContain('quitProblems(stuckQuit, { endsItself: true })')
+    expect(c.match(/quitProblems\(/g)).toHaveLength(2)
     expect(c).toContain('controls.flatMap((c, i) => quitProblems(c)')
     expect(c).not.toMatch(/toBeLessThan\(5_000\)/)
     expect(hang).toContain("from './helpers/quit-reading'")
@@ -478,18 +635,35 @@ describe('the two specs use them (read as text: they run only in the dispatched 
   it('hang-record: the stuck case waits at most 5 s for the log folder\'s drive to be idle and requires the guard\'s line when it was; when it was not, the missing line is kept with that reading', () => {
     const c = code(hang)
     expect(c).toContain('Date.now() - waitedFrom < 5_000')
+    // The wait is readQuit's `ready` step: after the hook is armed, just before the request is timed and sent, so the read is the last thing before the quit.
+    expect(c).toContain('readQuit(third.app, third.dataDir, 60_000, async () => {')
+    expect(c.indexOf('await ready?.()')).toBeGreaterThan(c.indexOf('armed = await app.evaluate(armQuitStamp, stampFile)'))
+    expect(c.indexOf('await ready?.()')).toBeLessThan(c.indexOf('const cpu0 = cpuTimesOf(os.cpus())'))
     expect(c).toContain('logDriveIdleBeforeQuit: logDriveIdle')
-    expect(c).toContain("if (logDriveIdle) expect(said, ")
-    expect(c).toContain('toHaveLength(1)')
-    expect(c).toContain('toBeLessThanOrEqual(1)')
+    expect(c).toMatch(/if \(logDriveIdle\) expect\(said, [^\n]*\)\.toHaveLength\(1\)\n\s*else expect\(said\.length, [^\n]*\)\.toBeLessThanOrEqual\(1\)/)
+  })
+
+  it('hang-record: the stuck case finds the guard\'s line by the same wording as the controls (quitGuardLines), whatever the count of drives it names: "a drive does", "2 drives do", "a drive is slow"', () => {
+    const c = code(hang)
+    expect(c).toContain('const said = quitGuardLines(stuckLog)')
+    // The guard's wording changes with how many drives are stuck or late (freeze-watchdog.ts quitGuard); no one wording is looked for by itself.
+    expect(c).not.toContain("l.includes('[freeze] a drive does not answer at the quit')")
+    expect(c.match(/quitGuardLines\(/g)).toHaveLength(3)
+    const re = /\[freeze\] .* at the quit: the app ends its own process/
+    expect(c).toContain('/' + re.source + '/.test(l)')
+    for (const line of ['[freeze] a drive does not answer at the quit: the app ends its own process', '[freeze] 2 drives do not answer at the quit: the app ends its own process', '[freeze] a drive is slow to answer at the quit: the app ends its own process', '[freeze] 3 drives are slow to answer at the quit: the app ends its own process']) expect(line, line).toMatch(re)
   })
 
   it('hang-record and crash-keepers: no click is made with a bare locator.click; each goes through clickOrRead with an effect', () => {
     for (const [name, src] of [['hang-record', hang], ['crash-keepers', crash]] as const) {
       const c = code(src)
       expect(c, name).not.toMatch(/\.click\(/)
-      expect(c, name).toMatch(/clickOrRead\(locator, label, effect, \{ scrub:/)
-      expect(src, name).toContain("import { clickOrRead } from './helpers/launch-stall'")
+      expect(c, name).not.toContain('clickOrRead(')
+      expect(c, name).toMatch(/clickKept\(locator, label, effect, \{/)
+      expect(c.match(/clickKept\(/g), name).toHaveLength(1)
+      expect(src, name).toContain("import { clickKept } from './helpers/launch-stall'")
+      // One shared helper: neither spec carries its own copy of the scrub, record and attach.
+      expect(c, name).not.toContain('scrubValue(')
     }
     const dont = code(crash).split('\n').filter((l) => l.includes("'resume-sessions-dont-open'"))
     expect(dont).toHaveLength(1)

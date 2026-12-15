@@ -54,7 +54,7 @@
  * crash-keepers-readings.json under CRASH_E2E_OUT (default
  * test-results/crash-keepers). No pull request or push runs it.
  *
- * 2.1.3-beta.39 (SNAP39): every click goes through clickOrRead
+ * 2.1.3-beta.39 (SNAP39): every click goes through clickKept (clickOrRead)
  * (helpers/launch-stall.ts), bounded at 10 s with its effect asserted. A click
  * Playwright cannot finish, as in run 49615652130 (the Don't open click after
  * the relaunch: Input.dispatchMouseEvent never acknowledged), is read and
@@ -67,8 +67,7 @@ import { spawnSync } from 'node:child_process'
 import { test, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
-import { localEvidenceScrub, scrubEvidence, scrubValue } from './helpers/launch-evidence'
-import { clickOrRead } from './helpers/launch-stall'
+import { clickKept } from './helpers/launch-stall'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -222,19 +221,17 @@ async function screenOf(page: Page, tag: string): Promise<string> {
 const REPO_ROOT = path.resolve(__dirname, '../..')
 
 /**
- * One click in the app the spec started (2.1.3-beta.39, lane SNAP39), through clickOrRead (launch-stall.ts): bounded at 10 s, and a click
+ * One click in the app the spec started (2.1.3-beta.39, lane SNAP39), through clickKept (launch-stall.ts): bounded at 10 s, and a click
  * Playwright cannot finish (Input.dispatchMouseEvent never acknowledged: CI run 49615652130 stopped here, at the Don't open click after
  * launchAt's relaunch, with the element visible, enabled and stable and then 30 s of nothing) is read once, logged as one `[click-stall]`
  * line, and made through the DOM. `effect` fails unless the click did what it is for, so a click that did nothing still fails. Every click of
  * this spec goes through it; none is made with a bare locator.click.
  */
 async function click(locator: Locator, label: string, effect: () => Promise<unknown>): Promise<void> {
-  const scrub = localEvidenceScrub(current.ctx?.dataDir, REPO_ROOT)
-  const out = await clickOrRead(locator, label, effect, { scrub: (text) => scrubEvidence(text, scrub) })
-  if (out.via !== 'dom click') return
-  const kept = scrubValue(out.readings, scrub)
-  record(`click-stall-${label}-${process.platform}`, kept)
-  await test.info().attach(`click-stall-${label}`, { body: JSON.stringify(kept, null, 2), contentType: 'application/json' })
+  await clickKept(locator, label, effect, {
+    dataDir: current.ctx?.dataDir, repoRoot: REPO_ROOT, record, keySuffix: `-${process.platform}`,
+    attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }),
+  })
 }
 
 /** Show each tab, so each starts (a restored tab starts, or takes its kept session over, once shown). */

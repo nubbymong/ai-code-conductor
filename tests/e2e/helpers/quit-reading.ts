@@ -20,7 +20,11 @@
  *     controls): under QUIT_EVENT_BOUND_MS (5 s), as before;
  *   - msQuitToExit: the `quit` event to the process's end;
  *   - quitMs: the request to the process's end: under QUIT_EXIT_CEILING_MS (15 s),
- *     a runner-slowness ceiling that is printed with the reading each time.
+ *     a runner-slowness ceiling that is printed with the reading each time. The
+ *     quit with a drive that does not answer is the exception: the quit guard
+ *     ends the process itself, at the `quit` event, so no shutdown of Electron's
+ *     is left to be slow, and its whole quit stays under the app's own 5 s
+ *     (QUIT_STUCK_BOUND_MS), as it was before this lane.
  * A quit whose `quit` event time was not read is a problem, never a pass: the
  * bound cannot be judged, and none is loosened without its reading.
  */
@@ -29,6 +33,8 @@
 export const QUIT_EVENT_BOUND_MS = 5_000
 /** The ceiling on the request to the process's end: a slow runner's, not the app's promise. */
 export const QUIT_EXIT_CEILING_MS = 15_000
+/** The bound on the whole quit with a drive that does not answer: the app's promise (it ends within 5 s), as the process is ended by the app itself. */
+export const QUIT_STUCK_BOUND_MS = 5_000
 
 /** One os.cpus() reading, every core summed: the idle ticks and all of them. */
 export interface CpuTimes { idle: number; total: number }
@@ -51,8 +57,10 @@ export function cpuBusyPct(before: CpuTimes, after: CpuTimes): number | null {
   return Math.round(((total - (after.idle - before.idle)) / total) * 1000) / 10
 }
 
-/** The line the app's quit hook writes to its output; the time follows. */
+/** The line the app's quit hook writes to its output; the time follows. armQuitStamp has the same text inline (it must be self-contained, as
+ *  Playwright sends it as source text); the unit test pins that what it writes starts with this. */
 export const QUIT_STAMP_LINE = '[ccc-e2e] quit-event '
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** What armQuitStamp uses of the process it runs in. */
 export interface QuitHost {
@@ -93,7 +101,7 @@ export function parseQuitStamp(fileText: string | null, stdoutText: string): { a
   const fromFile = /^\s*(\d{10,})\s*$/.exec(fileText ?? '')
   if (fromFile) return { at: Number(fromFile[1]), from: 'file' }
   let last: RegExpExecArray | null = null
-  for (const m of stdoutText.matchAll(/\[ccc-e2e\] quit-event (\d{10,})/g)) last = m
+  for (const m of stdoutText.matchAll(new RegExp(`${escapeRegExp(QUIT_STAMP_LINE)}(\\d{10,})`, 'g'))) last = m
   return last ? { at: Number(last[1]), from: 'stdout' } : null
 }
 
@@ -125,13 +133,18 @@ export function quitReading(i: { t0: number; exitAt: number | null; stamp: { at:
   }
 }
 
-/** Why a quit is not a pass, each as a sentence; none: it is. */
-export function quitProblems(r: QuitReading): string[] {
+/** Why a quit is not a pass, each as a sentence; none: it is. `endsItself`: the quit with a drive that does not answer, where the app ends its own
+ *  process at the quit event, so the whole quit is held to the app's 5 s and not to the runner-slowness ceiling. */
+export function quitProblems(r: QuitReading, opts: { endsItself?: boolean } = {}): string[] {
   const out: string[] = []
   if (r.quitMs === null) out.push('the process did not end by itself within the wait')
   if (r.msToQuitEvent === null) out.push(`the quit event's time was not read (${r.armed}), so the app's 5 s promise cannot be judged`)
   else if (r.msToQuitEvent >= QUIT_EVENT_BOUND_MS) out.push(`the quit event came ${r.msToQuitEvent} ms after the request, over the app's own bound of ${QUIT_EVENT_BOUND_MS} ms`)
-  if (r.quitMs !== null && r.quitMs >= QUIT_EXIT_CEILING_MS) out.push(`the process ended ${r.quitMs} ms after the request (the quit event at ${r.msToQuitEvent ?? 'an unread time'} ms), over the runner-slowness ceiling of ${QUIT_EXIT_CEILING_MS} ms`)
+  if (r.quitMs !== null) {
+    const seen = `the process ended ${r.quitMs} ms after the request (the quit event at ${r.msToQuitEvent ?? 'an unread time'} ms)`
+    if (opts.endsItself && r.quitMs >= QUIT_STUCK_BOUND_MS) out.push(`${seen}, over the ${QUIT_STUCK_BOUND_MS} ms the app promises for a quit with a drive that does not answer (the app ends its own process at the quit event)`)
+    else if (!opts.endsItself && r.quitMs >= QUIT_EXIT_CEILING_MS) out.push(`${seen}, over the runner-slowness ceiling of ${QUIT_EXIT_CEILING_MS} ms`)
+  }
   return out
 }
 

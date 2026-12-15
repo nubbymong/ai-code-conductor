@@ -59,6 +59,7 @@
 import { execFile } from 'child_process'
 import fs from 'fs'
 import path from 'path'
+import { localEvidenceScrub, scrubEvidence, scrubValue } from './launch-evidence'
 
 /** The step a press that does not answer is recorded as (the launch probe's step). */
 export const STALL_STEP = 'escape unanswered'
@@ -498,17 +499,30 @@ export async function settleStall(err: LaunchStallError, keep: StallCalls['keep'
  * The spec's own relaunch (`launchAt`) has no launch-stall guard, so none of them left readings.
  *
  * clickOrRead tries the click with CLICK_LIMIT_MS. A click that answers is as before (its effect is asserted, as the caller always did). A
- * click that runs out its limit, or does not even answer Playwright's own timeout, is read once (the renderer's round trip, document.hasFocus,
- * the visible dialogs' text, the frames), logged as ONE line naming the sightings, and then made through the DOM (el.click() in the page,
- * after the checks Playwright's click makes before it sends input: visible, enabled, the element at its own centre). Whatever way the click
- * was made, the caller's `effect` is asserted after it: a DOM click that does nothing fails the test, with the label. A click that fails
- * for any other reason (a strict-mode violation, a closed page) is thrown as it was.
+ * click whose own call log stops at `performing click action` (the input was sent and never acknowledged), or that does not even answer
+ * Playwright's own timeout, is the stall: it is read once (the renderer's round trip, document.hasFocus, the visible dialogs' text, the
+ * frames), logged as ONE line naming the sightings, and then made through the DOM (el.click() in the page, after the checks Playwright's click
+ * makes before it sends input: visible, enabled, the element at its own centre). Whatever way the click was made, the caller's `effect` is
+ * asserted after it: a DOM click that does nothing fails the test, with the label. A click that fails for any other reason (a strict-mode
+ * violation, a closed page) is thrown as it was.
+ *
+ * A click that timed out BEFORE the input was sent (its call log ends at `waiting for element to be visible, enabled and stable`, or at an
+ * overlay's `intercepts pointer events` and `retrying click action`) is not the stall: Playwright was still waiting for the element, as it
+ * would have with no limit at all, and the limit would otherwise turn a slow start of the relaunched app into a DOM click that skips the
+ * wait. It is tried again (each try re-checks the element from the start) until CLICK_ACTIONABLE_MS has passed since the first try, then the
+ * last try's own timeout error is thrown as it came. A click that was delivered and then waited on a navigation is thrown at once, never
+ * clicked again.
  *
  * What the DevTools input path does is not changed or explained here: the stall itself stays an open upstream behaviour. This only stops it
  * from deciding a test, and leaves the reading each time. */
 
 /** How long a click in a relaunched app may take before the page is read and the click is made through the DOM. */
 export const CLICK_LIMIT_MS = 10_000
+/** How long a click may wait, over all its tries, to be allowed to click (the element visible, enabled, stable and not covered) before its own
+ *  timeout is thrown as it came. Not an input stall: no click had been sent. More than the longest wait a spec gives an element to show. */
+export const CLICK_ACTIONABLE_MS = 60_000
+/** The call log's line of a click whose input was sent: a stall here is the input stall. */
+const CLICK_SENT = 'performing click action'
 /** What a click stall's line says it is the same as. */
 export const CLICK_SIGHTINGS = 'the same input class as the escape-stall sightings (CONTEXT.d/2026-12-13-b38-escape-stall.md: CI runs 49179581682 and 49182963557, then 49266003946, 49286116892, 49468174757 and 49615652130)'
 
@@ -540,6 +554,8 @@ export interface ClickOptions {
   /** Put through the line and every error thrown, as what is kept goes into a public artifact. None: as is. */
   scrub?: (text: string) => string
   limitMs?: number
+  /** How long a click may wait to be allowed to click before its timeout is thrown (default CLICK_ACTIONABLE_MS). */
+  actionableMs?: number
 }
 
 /** How many dialogs the line names, and how much of each. */
@@ -548,15 +564,11 @@ const CLICK_DIALOG_WORDS = 120
 
 /** What the page says of itself (readClickPage) in words: `page visible, hasFocus true, dialog "Resume previous sessions"`; '' for an answer of another shape. */
 function clickPageWords(value: unknown): string {
-  const page = value as { visibility?: unknown; hasFocus?: unknown; dialogs?: unknown } | null | undefined
-  if (typeof page?.visibility !== 'string') return ''
-  const parts = [`page ${page.visibility}`]
-  if (typeof page.hasFocus === 'boolean') parts.push(`hasFocus ${page.hasFocus}`)
-  if (Array.isArray(page.dialogs)) {
-    const texts = page.dialogs.filter((d): d is string => typeof d === 'string')
-    parts.push(texts.length === 0 ? 'no dialog open' : texts.slice(0, CLICK_DIALOGS_NAMED).map((d) => `dialog "${d.slice(0, CLICK_DIALOG_WORDS)}"`).join(' | '))
-  }
-  return parts.join(', ')
+  const words = pageWords(value)
+  const dialogs = (value as { dialogs?: unknown } | null | undefined)?.dialogs
+  if (!words || !Array.isArray(dialogs)) return words
+  const texts = dialogs.filter((d): d is string => typeof d === 'string')
+  return `${words}, ${texts.length === 0 ? 'no dialog open' : texts.slice(0, CLICK_DIALOGS_NAMED).map((d) => `dialog "${d.slice(0, CLICK_DIALOG_WORDS)}"`).join(' | ')}`
 }
 
 /** The click stall's readings on one line: which click and where it stopped, the renderer's round trip with its page state and dialog text, the
@@ -578,11 +590,34 @@ function isClickTimeout(err: unknown): boolean {
   return e?.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(String(e?.message ?? ''))
 }
 
-/** The last line of a timeout's call log (`performing click action`), cut; `no call log` when it has none. */
-function stoppedAtOf(err: unknown): string {
+/** The lines of a timeout's call log, each without its dash; none when the error has no call log. */
+function callLogOf(err: unknown): string[] {
   const lines = String((err as { message?: unknown } | null | undefined)?.message ?? err).split(/\r?\n/).map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean)
   const at = lines.indexOf('Call log:')
-  return (at >= 0 ? lines.slice(at + 1).pop() : undefined)?.slice(0, 80) ?? 'no call log'
+  return at >= 0 ? lines.slice(at + 1) : []
+}
+
+/** What one try of the click came to. `delivered`: the call log shows the input went through (a navigation is waited on after `performing click action`). */
+type ClickTry = { kind: 'answered' } | { kind: 'no answer' } | { kind: 'timeout'; error: unknown; stoppedAt: string; delivered: boolean }
+
+/** One click with `limitMs`, and whether it answered, ran out its own timeout (and where its call log stopped), or did not even do that in time
+ *  (limit plus the readings' limit). An error that is not a timeout is thrown as it is. */
+async function tryClick(target: ClickTarget, limitMs: number): Promise<ClickTry> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const pending = Promise.resolve().then(() => target.click({ timeout: limitMs }))
+  // A click that settles after the race is lost is never an unhandled rejection.
+  pending.catch(() => {})
+  const late = new Promise<'no answer'>((resolve) => { timer = setTimeout(() => resolve('no answer'), limitMs + READING_LIMIT_MS) })
+  try {
+    return (await Promise.race([pending.then(() => 'answered' as const), late])) === 'answered' ? { kind: 'answered' } : { kind: 'no answer' }
+  } catch (err) {
+    if (!isClickTimeout(err)) throw err
+    const log = callLogOf(err)
+    const sent = log.lastIndexOf(CLICK_SENT)
+    return { kind: 'timeout', error: err, stoppedAt: log[log.length - 1]?.slice(0, 80) ?? 'no call log', delivered: sent >= 0 && log.slice(sent + 1).some((l) => /navigation/i.test(l)) }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
@@ -597,26 +632,21 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
     if (!scrub) return text
     try { return scrub(text) } catch { return '[scrub failed]' }
   }
+  const actionableMs = opts.actionableMs ?? CLICK_ACTIONABLE_MS
   const t0 = Date.now()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const pending = Promise.resolve().then(() => target.click({ timeout: limitMs }))
-  // A click that settles after the race is lost is never an unhandled rejection.
-  pending.catch(() => {})
-  const late = new Promise<'no answer'>((resolve) => { timer = setTimeout(() => resolve('no answer'), limitMs + READING_LIMIT_MS) })
-  let stoppedAt: string | undefined
-  try {
-    const first = await Promise.race([pending.then(() => 'answered' as const), late])
-    if (first === 'no answer') stoppedAt = 'no answer'
-  } catch (err) {
-    if (!isClickTimeout(err)) throw err
-    stoppedAt = stoppedAtOf(err)
-  } finally {
-    clearTimeout(timer)
-  }
-  if (stoppedAt === undefined) {
-    // Outside the try above: an effect that fails with a timeout of its own is never read as the click's.
-    await effect()
-    return { via: 'click', ms: Date.now() - t0 }
+  let stoppedAt = ''
+  for (;;) {
+    const tried = await tryClick(target, limitMs)
+    if (tried.kind === 'answered') {
+      // Outside tryClick's try: an effect that fails with a timeout of its own is never read as the click's.
+      await effect()
+      return { via: 'click', ms: Date.now() - t0 }
+    }
+    if (tried.kind === 'no answer') { stoppedAt = 'no answer'; break }
+    // The input was sent and never acknowledged (or the error has no call log to say otherwise): the stall.
+    if (tried.stoppedAt === CLICK_SENT || tried.stoppedAt === 'no call log') { stoppedAt = tried.stoppedAt; break }
+    // Still waiting for the element, or past the click and waiting on a navigation: not the stall. Try again, or give the timeout as it came.
+    if (tried.delivered || Date.now() - t0 >= actionableMs) throw tried.error
   }
   const at = new Date().toISOString()
   const [renderer, frames] = await Promise.all([
@@ -636,6 +666,34 @@ export async function clickOrRead(target: ClickTarget, label: string, effect: ()
     throw new Error(clean(`${head}, the DOM click ran, and its effect did not follow: ${oneLine(err, 600)}`))
   }
   return { via: 'dom click', ms: Date.now() - t0, readings }
+}
+
+/** Where clickKept keeps what a stalled click read, and for which app. */
+export interface ClickKeep {
+  /** The app's data folder, for the scrub of what is kept (the readings go into a public artifact). */
+  dataDir: string | undefined
+  /** The repo's folder, for the same scrub. */
+  repoRoot: string
+  /** The spec's readings (its record()): called once for a click made through the DOM. */
+  record(key: string, value: unknown): void
+  /** The test's report (test.info().attach), given the readings as JSON. */
+  attach(name: string, body: string): Promise<unknown> | unknown
+  /** Added to the readings key (crash-keepers' `-${process.platform}`); the attachment's name has none. */
+  keySuffix?: string
+  /** Where clickOrRead's one line goes (default console.log). */
+  log?: (line: string) => void
+}
+
+/** clickOrRead for a spec: the line, the errors and what is kept are scrubbed (the data folder, the repo, the account the runner runs as), and
+ *  a click made through the DOM leaves its readings as `click-stall-<label>` in the spec's readings and on the test's report. A click that
+ *  answers leaves nothing. Both specs that relaunch the app (crash-keepers, hang-record) click through this one. */
+export async function clickKept(target: ClickTarget, label: string, effect: () => Promise<unknown> | unknown, keep: ClickKeep): Promise<void> {
+  const scrub = localEvidenceScrub(keep.dataDir, keep.repoRoot)
+  const out = await clickOrRead(target, label, effect, { scrub: (text) => scrubEvidence(text, scrub), log: keep.log })
+  if (out.via !== 'dom click') return
+  const kept = scrubValue(out.readings, scrub)
+  keep.record(`click-stall-${label}${keep.keySuffix ?? ''}`, kept)
+  await keep.attach(`click-stall-${label}`, JSON.stringify(kept, null, 2))
 }
 
 /* The watches and readers below run in the page (page.evaluate) or in main (app.evaluate): Playwright sends each as its source text, so each is
