@@ -96,18 +96,20 @@ describe('unified tab keyboard cycling', () => {
 describe('the tab chords while a modal holds the overlay count', () => {
   it('Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+2 change no tab, and are taken (not left to the field in front)', () => {
     const release = usePaneOcclusionStore.getState().acquireOverlay()
-    const seen: boolean[] = []
-    const spy = (e: KeyboardEvent) => { seen.push(e.defaultPrevented) }
-    window.addEventListener('keydown', spy)
+    const taken: boolean[] = []
+    const chord = (key: string, shiftKey = false) => {
+      const ev = new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey, bubbles: true, cancelable: true })
+      act(() => { window.dispatchEvent(ev) })
+      taken.push(ev.defaultPrevented)
+    }
     try {
       expect(activeTab()).toBe('session:s1')
-      press('Tab')
-      press('Tab', { ctrl: true, shift: true })
-      press('2')
+      chord('Tab')
+      chord('Tab', true)
+      chord('2')
       expect(activeTab()).toBe('session:s1')
-      expect(seen).toEqual([true, true, true])
+      expect(taken).toEqual([true, true, true])
     } finally {
-      window.removeEventListener('keydown', spy)
       release()
     }
   })

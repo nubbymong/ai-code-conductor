@@ -9,6 +9,7 @@ import { captureGlyphDiagnostic } from '../utils/glyphDiagnostic'
 import { requestResync } from '../components/terminal/repaintRegistry'
 import { pasteImageFromOutside } from '../utils/imagePaste'
 import { useAppMetaStore } from '../stores/appMetaStore'
+import { usePaneOcclusionStore } from '../stores/paneOcclusionStore'
 import { deriveOnboarding } from '../onboarding/gate'
 import { useHelloCodexStore } from '../onboarding/hello-codex-open'
 import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
@@ -99,7 +100,14 @@ export function useKeyboardShortcuts(
       const withCtrl = (binding: string | undefined): boolean => !!binding && binding.split('+').includes('Ctrl')
       const isNext = matchesShortcut(e, shortcuts.nextSession)
       const isPrev = matchesShortcut(e, shortcuts.prevSession)
+      // A page that is hidden has everything it drew inside it hidden, but not
+      // what it portalled onto document.body (a modal): that would stay on
+      // screen over another tab, with its Escape and focus trap let go. So the
+      // chords wait while a modal holds the overlay count; they are still taken,
+      // so the key does not reach the field in front. Close it first.
+      const overlayHeld = usePaneOcclusionStore.getState().overlays > 0
       if ((isNext && withCtrl(shortcuts.nextSession) === captured) || (isPrev && withCtrl(shortcuts.prevSession) === captured)) {
+        if (overlayHeld) return true
         const tabs = buildTabs()
         const idx = activeTabIndex(tabs)
         if (tabs.length > 1 && idx >= 0) {
@@ -109,6 +117,7 @@ export function useKeyboardShortcuts(
         return true
       }
       if (captured && e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key >= '1' && e.key <= '9') {
+        if (overlayHeld) return true
         const idx = parseInt(e.key) - 1
         const tabs = buildTabs()
         if (idx < tabs.length) activateTab(tabs[idx])
