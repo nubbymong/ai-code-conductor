@@ -65,15 +65,17 @@ gave them, and in the test.
 
 - PR 1's six: `docs/wp1/evidence/ci-matrix.md` 2 (its sha256 in
   `tests/wp1/traceability.json`); `docs/wp1/evidence/claude-settings-isolation-2026-09-21.md`
-  15 (a dated evidence record); `helper/probes/p19-record.cjs` 2,
+  15 (the brief froze it as pinned evidence, but no tracked file records its
+  hash: see the points left open); `helper/probes/p19-record.cjs` 2,
   `helper/probes/c7-scenarios.json` 1, `helper/probes/h74-scenarios.json` 1
   (their sha256 in recorded screens); `helper/probes/p11-probe.cjs` 1 (its
   sha256 in ADR-030).
 - New: `src/main/statusline-watcher.ts` 5 and
-  `src/main/providers/claude/ssh-shim.ts` 5. Both are in the SSH statusline
-  blast radius, where a change, a comment included, waits for the live SSH
-  matrix (AGENTS.md). This lane ran no live matrix and touched no radius file
-  but `src/main/pty-manager.ts`, comment lines only, as its brief allowed.
+  `src/main/providers/claude/ssh-shim.ts` 5. The lane's brief gave it no
+  edit to either: of the SSH status line files it lists as out of reach
+  unless the scope gives them, the scope names only `src/main/pty-manager.ts`
+  (comment lines only, which this lane rewrote). Neither file records a hash.
+  The next change given one rewrites its five lines and lowers the count.
 
 ### Proof, per commit and over the whole range
 
@@ -96,7 +98,8 @@ gave them, and in the test.
   its own with its four gate tests run.
 - CSS: equal with comments dropped. Markdown: prose, 8 docs files and the
   373 records.
-- No test title changed. No file got longer: 55 files are one to three lines
+- No test title changed in the sweep (the fix round below renamed one case
+  of the guard itself). No file got longer: 55 files are one to three lines
   shorter (40 before the records, 15 in them). `src/main/pty-manager.ts`
   stays at 6,954 lines, so `PTY_MANAGER_LINE_CAP` stays 6954.
 - Each text-reading test that names a changed file ran green after its
@@ -110,6 +113,29 @@ gave them, and in the test.
 Environmental, not this lane: `installer-branding-guard.test.ts` reads
 electron-builder's version from the shared `node_modules` junction, which is
 older than the lock; CI installs from the lock.
+
+### Fix round, after the independent review
+
+- The two SSH status line files are frozen for the reason that holds (the
+  brief gave the lane no edit to them), in the guard and above; the old
+  reason pointed at a live check the repository has retired.
+- Twelve places a line-based deletion had left broken (mostly a reference
+  that began a line, the word leading into it left on the line above) read
+  as sentences again, each rewritten in place: nine in code and tests
+  (`askpass.ts` twice, `tabViewKeys.ts`, `useSwitchAccount.ts`,
+  `machine-reason-words.ts`, three unit tests and the remote password live
+  test; 12 lines in 8 files), and three in records (the
+  update-keeps-held-terminals, crash-resume-newest and context-meter review
+  fragments). A pointer into a review finding with no subject goes whole, as
+  the sweep did elsewhere. Found by the review and by a scratch scan of
+  every change block for a joining word left before a cut.
+- The guard's first case is named for what it asserts, and a new case (with
+  its in-memory twin) holds every listed file to a reason that is not empty.
+  Red first: with one reason emptied the guard passed all 12 cases; with the
+  new case it fails 1 of 14, and the twin fails 1 of 14 when `unexplained()`
+  returns nothing.
+- Proof for the round: the eight code and test files are equal under
+  esbuild with comments dropped; no file is longer or shorter but the guard.
 
 ### Defaults taken
 
@@ -134,15 +160,30 @@ under `src/main/remote-helper/`); credential code
 and the session helper (`helper/src/`, its tests and probes). Proof: every
 TypeScript and JavaScript file among them is equal under esbuild with
 comments dropped, and every Rust file has the same code lines with comment
-lines dropped. No code token changed.
+lines dropped. No code token changed, except two string literals in two
+probe scripts under `helper/probes/` that never ship (Proof, above). The fix
+round edits comments in `src/main/remote-helper/askpass.ts` again, with the
+same proof.
 
 ### Points left open
 
 - The WP1 ledger is edited in its own commit. The brief also names it as the
   orchestrator's file; if that commit is dropped, the ledger goes on the
   frozen list at 354 lines.
-- The two SSH statusline files stay frozen until a lane that runs the live
-  SSH matrix rewrites their ten comment lines.
+- The two SSH status line files stay frozen until a change is given them;
+  the orchestrator can give a follow-up both files (ten comment lines, the
+  same in-place rewrite and proof).
+- The brief froze the WP1 settings-isolation evidence as pinned by its
+  sha256, but no tracked file records that hash (raw, LF and CRLF checked;
+  `tests/wp1/traceability.json` has no record for it). The orchestrator
+  chooses: rewrite its 15 lines in a droppable commit of their own and take
+  it off the frozen list, or keep it frozen as the brief said.
+- The records are rewritten in two commits: the sweep's last commit and the
+  fix round's records commit on top of it, which is the branch's last and
+  must go with it. If both are dropped, this fragment's records counts ("to
+  0") and its claim need the 681 record lines added back; the revert brings
+  back the guard's dated-record exemption, and merges with the guard as it
+  is now with no conflict (checked).
 - One commit message (the helper's) says six frozen probe files keep their
   bytes; four of the six frozen files are probes.
 
