@@ -98,7 +98,7 @@ instance of it. You can run many sessions from the same config.
   shell ends. A container that is not running says *Stopped*, with *Retry*; one
   that is not there says *Not found*, with *Edit config*; a Windows container
   says *Not supported*, and an engine the machine cannot run says *No engine*,
-  with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never read for it. A config whose container
+  with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
   valid*, with *Edit config*. A config with an *After connecting, run* command
   of its own beside the container keeps the usual SSH path for now (the command

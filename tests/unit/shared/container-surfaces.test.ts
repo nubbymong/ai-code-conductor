@@ -253,7 +253,7 @@ describe('the review of PR 4: the sudo and containers tip, the saved password, a
 
   it('the threat model names that the engine folders also feed sudo\'s engine lookup where sudo keeps the caller\'s PATH, and the ADR\'s Linux claim is true of the facts as well as the execs', () => {
     const model = flat(readFileSync(resolve(__dirname, '../../../docs/remote/helper-threat-model.md'), 'utf8'))
-    expect(model).toContain('the same folder list also feeds sudo\'s own lookup of the engine, on a machine whose sudo keeps the caller\'s PATH')
+    expect(model).toContain('same folder list also feeds sudo\'s own lookup of the engine, on a machine whose sudo keeps the caller\'s PATH')
     const adr = flat(readFileSync(resolve(__dirname, '../../../architecture/decisions/2026-12-15-adr-054-a-container-is-an-entry-under-its-machine.md'), 'utf8'))
     expect(adr).toContain('the facts script adds the folders only where uname says Darwin')
     expect(adr).toContain('also feeds sudo\'s own lookup of the engine')
