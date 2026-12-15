@@ -368,6 +368,12 @@ export interface CanvasAwaitingReview {
 export interface CanvasCompletion {
   at: string
   by: 'user' | 'agent'
+  /** Written only by Close on a Paused canvas (CANV39 PR 4): the canvas was filed
+   *  as it stood, and Reopen undoes it. Read by the Library model; the store's
+   *  loader keeps only `at` and `by` until PR 4 teaches it these. */
+  closedFrom?: 'paused'
+  /** The session that closed it. */
+  closedBy?: string
 }
 
 /** What the renderer holds per session (IPC `canvas:getState` result). */
@@ -2625,4 +2631,161 @@ export interface SemanticSnapshot {
   capturedAt: string
   viewport: { width: number; height: number; dpr: number }
   root: SnapshotNode
+}
+
+// ── The Library model (2.1.3-beta.39, CANV39 PR 1) ─────────────────────────
+//
+// What the project Library SHOWS, derived in main from the canvas and review
+// stores by src/main/canvas/library-model.ts and handed to the renderer, which
+// only draws it. One state per row, from one union, derived in one place: the
+// 45 values the stores hold today fold into six row states, and nothing stored
+// changes (no migration; an older build reads every record as before).
+
+/**
+ * ONE STATE PER CANVAS, the only one a screen reads. Derived by
+ * `deriveRowState` (library-model.ts) from the record, its rounds and notes,
+ * the asking session and the liveness oracle; never stored.
+ *
+ *  - needs-you: a version waits for the user's decision (an open version, an
+ *    open question count is a field of it);
+ *  - with-agent: the agent owes the next move (a live round, a rejection not
+ *    signed off, a decision on its way: `delivered` says whether it arrived);
+ *  - nothing-owed: unfinished, and nobody owes anything (approved and not
+ *    signed off, show-and-tell only, archived only, or closed: the anchor was
+ *    dismissed by a forced Mark complete and the canvas reopened, so nobody
+ *    approved it);
+ *  - paused: unfinished and its owner session has ended (Paused is not stored);
+ *  - signed-off: the canvas was completed (by the user, or by the agent on the
+ *    user's word, or closed from Paused);
+ *  - not-listed: not the asking session's to see; never drawn.
+ */
+export type CanvasRowState =
+  | { kind: 'needs-you'; versionId: string; openQuestions: number }
+  | { kind: 'with-agent'; versionId: string; openNotes: number; answeredNotes: number; delivered: boolean }
+  | { kind: 'nothing-owed'; versionId: string; anchor: 'approved' | 'shown' | 'archived' | 'closed' }
+  | { kind: 'paused'; was: 'needs-you' | 'with-agent' | 'nothing-owed'; openQuestions: number; canResume: boolean }
+  | { kind: 'signed-off'; by: 'user' | 'agent'; closedFrom?: 'paused'; onRejection: boolean; viewOnly: boolean }
+  | { kind: 'not-listed'; why: 'draft-only' | 'held-by-a-live-session' | 'other-project' }
+
+/** How a state word is painted. Quiet states are the default and say nothing
+ *  loud; only the ones that ask something of the user carry colour. */
+export type CanvasRowTone = 'attention' | 'agent' | 'bad' | 'quiet'
+
+/** The word a row wears for its state, and its tone. Absent (null) when the
+ *  state says nothing: a Paused row (its fold says it) and a Signed off row
+ *  that was not closed on a rejection. */
+export interface CanvasRowWord {
+  word: string
+  tone: CanvasRowTone
+}
+
+/** What a joined canvas came to, in the three words a thread part wears. */
+export type CanvasPartOutcome = 'approved' | 'rejected' | 'open'
+
+/** One CANVAS of a subject that holds more than one (a returning subject starts
+ *  a new canvas, and its versions restart). Newest first on its row. */
+export interface CanvasModelPart {
+  canvasId: string
+  state: CanvasRowState
+  outcome: CanvasPartOutcome
+  /** 'Approved' | 'Rejected' | 'Open', from the outcome. */
+  word: string
+  kind: LibraryRowKind
+  versionLabel: string
+  versionUp: boolean
+  lastActivity: string
+  /** 'D Mon' in the asking time zone. */
+  date: string
+  canResume: boolean
+  /** Completed and not this session's, or joined history (not the row's head)
+   *  that is unfinished and that this session could resume but opens read-only
+   *  (it can take it over with Resume). */
+  viewOnly: boolean
+  owned: boolean
+  expectedOwnerSessionId: string
+}
+
+/** One ROW of the front page: a subject, addressed by its head canvas. */
+export interface CanvasModelRow {
+  subjectKey: string
+  /** The head canvas: the subject's newest by last activity. Every action on
+   *  the row names this canvas. */
+  canvasId: string
+  title: string
+  kind: LibraryRowKind
+  /** 'v3', or 'build 5' for a test pack. */
+  versionLabel: string
+  /** True above v1 and above build 1: the label is brighter. */
+  versionUp: boolean
+  state: CanvasRowState
+  /** The word and tone for `state` (rowWordOf), or null when it says nothing. */
+  word: CanvasRowWord | null
+  age: string
+  lastActivity: string
+  /** The date group of a Signed off row; null elsewhere (In progress, the
+   *  approved plan, No project). */
+  group: string | null
+  /** The head canvas is this session's. */
+  owned: boolean
+  canResume: boolean
+  viewOnly: boolean
+  /** The owner the row was listed with: Resume and Close compare against it. */
+  expectedOwnerSessionId: string
+  /** Named only when it differs from the asking session's config. */
+  configName?: string
+  /** How many canvases the subject holds (1 when it is not joined). */
+  threadCount: number
+  /** Each canvas of the subject, newest first, when it holds more than one. */
+  parts: CanvasModelPart[]
+}
+
+/** One date group of Signed off. */
+export interface CanvasModelGroup {
+  label: string
+  /** Only Today and Last 7 days are open. */
+  open: boolean
+  canvases: number
+  rows: number
+  items: CanvasModelRow[]
+}
+
+export interface CanvasLibraryModel {
+  scope: { projectName?: string; projectPath?: string; configName?: string }
+  inProgress: { items: CanvasModelRow[]; owned: number; paused: number }
+  approvedPlan: CanvasModelRow | null
+  signedOff: {
+    canvases: number
+    rows: number
+    kinds: { mockups: number; plans: number; packs: number }
+    thisSession: { canvases: number; rows: number }
+    groups: CanvasModelGroup[]
+    /** Rows past the cap that did not fit. */
+    notShown: number
+  }
+  noProject: { canvases: number; rows: number; items: CanvasModelRow[] }
+  /** Distinct configs among the project's listed canvases. */
+  configsInProject: number
+  /** The counts the real-store check and the fixture check assert. */
+  facts: {
+    records: number
+    /** Canvases listed in the project (In progress and Signed off). */
+    visible: number
+    draftOnly: number
+    excludedOtherProject: number
+    heldByLiveSession: number
+    canResume: number
+    /** Completed canvases listed here that this session does not own. */
+    viewOnly: number
+    /** Signed off subjects that hold more than one canvas, and their canvases. */
+    joinedSubjects: number
+    joinedCanvases: number
+  }
+}
+
+/** What the model reads of one canvas: the store's own state and the two
+ *  stamps `CanvasState` leaves out. */
+export interface CanvasModelRecord extends CanvasState {
+  createdAt: string
+  /** The project the canvas was born in. Never rewritten. */
+  cwd?: string
 }
