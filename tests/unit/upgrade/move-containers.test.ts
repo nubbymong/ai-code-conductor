@@ -61,6 +61,8 @@ function computer(opts: { configs: unknown[]; machines?: unknown[]; mark?: strin
 }
 const names = (m: { list(): Array<{ containers?: Array<{ name: string }> }> }, i = 0): string[] | undefined => m.list()[i]?.containers?.map((e) => e.name)
 const markOf = (c: { mark: { text: string | null } }): MoveRecord => JSON.parse(c.mark.text!) as MoveRecord
+/** Lets anything the pass started in the background run, so "no ssh" is held for later work too, not only for the call. */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 30))
 
 describe('a machine added through the update page gets its entries in the same step', () => {
   it('PREPARE then ADD of the seed\'s Linux machine: its record holds ccc-test and web, as the field map says', async () => {
@@ -144,13 +146,23 @@ describe('a machine added later from a config gets that config\'s entry', () => 
 describe('a computer that ran beta.38\'s move: one silent pass writes the entries for machines already added', () => {
   const configs = (): unknown[] => [sshConfig('a-docker', L1, { postCommand: 'docker exec -it ccc-test bash', dockerContainer: 'ccc-test' }), sshConfig('b-runtime', L1, runtime('web', { sudo: true })), sshConfig('c-plain', L1)]
 
-  it('writes the entries, then the mark\'s containers flag, with no page and no ssh', () => {
+  it('writes the entries, then the mark\'s containers flag, with no page and no ssh', async () => {
     const c = computer({ configs: configs(), machines: [record()], mark: beta38Mark() })
     expect(c.start().plan()).toEqual({ due: false, rows: [], left: [] })
+    await settle()
     expect(names(c.m)).toEqual(['ccc-test', 'web'])
     expect(c.m.list()[0].containers![1]).toMatchObject({ name: 'web', sudo: true })
     expect(markOf(c)).toEqual({ ...JSON.parse(beta38Mark()), containers: true })
     expect(c.ssh.calls).toHaveLength(0)
+  })
+
+  it('the records written hold the six fields of an entry and no secret, id or folder, read raw and not through the reader', () => {
+    const cfgs = [sshConfig('a', L1, { ...runtime('web', { sudo: true, containerDir: '/work/app' }), hasSudoPassword: true, hasPassword: true })]
+    const c = computer({ configs: cfgs, machines: [record()], mark: beta38Mark() })
+    c.start().plan()
+    const raw = (c.store.value as { machines: Array<{ containers: Array<Record<string, unknown>> }> }).machines[0].containers
+    expect(raw.map((e) => Object.keys(e).sort())).toEqual([['addedAt', 'engine', 'mode', 'name', 'shell', 'sudo']])
+    expect(JSON.stringify(c.store.value)).not.toMatch(/password|secret|\/work\/app/i)
   })
 
   it('the pass runs once: the next start writes nothing and does not read the old files', () => {
@@ -215,9 +227,10 @@ describe('a computer that ran beta.38\'s move: one silent pass writes the entrie
 })
 
 describe('a start with no mark', () => {
-  it('nothing to ask (every machine already added): the entries are written, then the mark with the flag', () => {
+  it('nothing to ask (every machine already added): the entries are written, then the mark with the flag', async () => {
     const c = computer({ configs: [sshConfig('a', L1, runtime('web'))], machines: [record()] })
     expect(c.start().plan().due).toBe(false)
+    await settle()
     expect(names(c.m)).toEqual(['web'])
     expect(markOf(c)).toMatchObject({ v: 1, version: '2.1.3-beta.39', at: 99, asked: false, containers: true })
     expect(c.ssh.calls).toHaveLength(0)
