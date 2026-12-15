@@ -20,6 +20,7 @@ vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFo
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { DEFAULT_SHORTCUTS } = await import('../../../src/renderer/utils/shortcuts')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
@@ -85,5 +86,38 @@ describe('unified tab keyboard cycling', () => {
   it('Ctrl+3 jumps to the third tab (the page tab)', () => {
     press('3')
     expect(activeTab()).toBe('page:tokenomics')
+  })
+})
+
+// What a page portals onto document.body is not hidden with the page, though
+// its effects are let go (activity-probe.test.tsx, fact 3): a page hidden under
+// a modal would leave a dialog on screen that hears nothing. So the chords do
+// nothing while an overlay is held; the modal's own Escape or Cancel comes first.
+describe('the tab chords while a modal holds the overlay count', () => {
+  it('Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+2 change no tab, and are taken (not left to the field in front)', () => {
+    const release = usePaneOcclusionStore.getState().acquireOverlay()
+    const seen: boolean[] = []
+    const spy = (e: KeyboardEvent) => { seen.push(e.defaultPrevented) }
+    window.addEventListener('keydown', spy)
+    try {
+      expect(activeTab()).toBe('session:s1')
+      press('Tab')
+      press('Tab', { ctrl: true, shift: true })
+      press('2')
+      expect(activeTab()).toBe('session:s1')
+      expect(seen).toEqual([true, true, true])
+    } finally {
+      window.removeEventListener('keydown', spy)
+      release()
+    }
+  })
+
+  it('they work again once the modal is gone', () => {
+    const release = usePaneOcclusionStore.getState().acquireOverlay()
+    press('Tab')
+    expect(activeTab()).toBe('session:s1')
+    release()
+    press('Tab')
+    expect(activeTab()).toBe('session:s2')
   })
 })
