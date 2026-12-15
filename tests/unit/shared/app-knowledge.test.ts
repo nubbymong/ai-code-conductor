@@ -191,7 +191,7 @@ describe('app knowledge after P3.12', () => {
   it('says the Logs page indexes Codex conversations, each from its own account folder, with the per-config switch', () => {
     expect(body('codex')).toMatch(/The Logs page indexes a local Codex session's conversation as it does a Claude session's/)
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
-    expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session group turns it off for that config/)
+    expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
     expect(body('pages')).toMatch(/Logs is a full chat-transcript viewer over your Claude and Codex sessions/)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
@@ -616,7 +616,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(codex).toMatch(/the models your installed Codex offers, permission presets/)
     expect(codex).toMatch(/Your installed Codex's own \*\*model list\*\*/)
     expect(codex).not.toMatch(/the supported Codex versions offer|The supported Codex versions' \*\*model list\*\*/)
-    expect(readme).toMatch(/the models your installed Codex offers in the model dropdown/)
+    expect(readme).toMatch(/the models your installed Codex offers in the Model menu/)
     expect(readme).not.toMatch(/the supported Codex versions offer/)
     expect(stepText('logs')).toMatch(/a local Codex session's conversation \(from its Codex account's sessions folder\)/)
     expect(stepText('logs')).not.toMatch(/tool calls, and thinking/)
@@ -4653,7 +4653,7 @@ describe('a Codex account held because its sign-in is already another account he
 // Mutation to prove this can fail: the guide's sentences as they were.
 describe('a Terminal only tab on another machine opens in its config\'s remote folder', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
-  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Remote directory empty, or set it to ~, on such a config. With an After connecting, run command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
+  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Folder empty, or set it to ~, on such a config. With an After connecting, run command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
 
   it('the Feature Guide says so on the usual SSH path and through the session helper', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')

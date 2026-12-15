@@ -31,8 +31,9 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    or both. Choosing Codex adds a **Set up Codex** page (see
    [Installing or updating Codex](#installing-or-updating-codex) and
    [Codex accounts](#codex-accounts)).
-3. Create a **saved config** — a reusable launch template (working directory,
-   account, model, provider, options). Configs live in the sidebar.
+3. Create a **saved config** in the config editor (the sidebar's + New, then
+   Config) — a reusable launch template (machine, folder, account, model,
+   harness, options). Configs live in the sidebar.
 4. Click a config to start a **session**. Each session is a live terminal running
    Claude Code (or a plain shell / SSH / Codex, depending on the config).
 
@@ -571,8 +572,8 @@ The Feature Guide's known issues say which tabs get it at the end of the turn.
 
 ### Extra CLI arguments, and channels
 
-A Claude Code config's **Extra CLI arguments** field (in the session dialog,
-under **Session startup**) adds options to the `claude` command, after the
+A Claude Code config's **Extra CLI arguments** field (in the config editor,
+under **More**, in **Startup**) adds options to the `claude` command, after the
 app's own. Start with an option. Each of Claude Code's options is either
 taken, with its value checked, or refused with its own reason under the
 field; other options, such as `--verbose`, `--add-dir=docs` or
@@ -606,7 +607,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   says why.
 - **Refused**, each with its own reason under the field. An option the app
   sets from a control of its own names that control (`--model` is
-  **Starting model**, `--permission-mode` is **Permission mode**, `--resume`
+  **Model**, `--permission-mode` is **Permissions**, `--resume`
   is the resume list); one that would not be a conversation in the tab,
   such as `--print`, says to run it in a **Terminal only** tab; one to do
   once, such as `--fork-session`, says a saved config would do it again at
@@ -904,7 +905,7 @@ Claude and Codex.
   conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
-  the tick in the session dialog or just before the session starts. A code
+  the tick in the config editor or just before the session starts. A code
   review, which nobody is there to confirm, never runs on it.
 - CCC never signs in to it. If it is signed out, run `codex login` in a
   terminal, then **Check sign-in** in its details. **Sign in again** is not
@@ -913,8 +914,8 @@ Claude and Codex.
   for everything else on this computer that uses it, while archiving only
   forgets it in CCC, and the archive confirmation says archiving is final.
 
-To start a Codex session, open **New saved config** (the sidebar's + New, then
-Config), choose the **Codex** card and an account. The default account is
+To start a Codex session, open **New config** (the sidebar's + New, then
+Config), choose the **Codex** tab and an account. The default account is
 listed first, an account you confirm at each launch says so, and an account
 signed in a different way or as another account cannot be picked until you
 confirm it (see *Sign-in recovery* below).

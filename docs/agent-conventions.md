@@ -98,6 +98,17 @@ npm run test:e2e     # Playwright
   `lib/shows-in-words.ts`'s words (All configs, This config only), never
   re-derived; a layer that picks one of several places ticks the current one
   and leaves it with nothing to run.
+- **One config editor, every config field in one closed table.** A saved config is
+  made and edited in `components/ConfigEditor.tsx` and nowhere else.
+  `components/config-editor/places.ts` is a `Record` over every leaf of
+  `TerminalConfig`: a field is set by one row of the editor or is *carried*
+  (stored, round-tripped, set by no row, with where it is written said beside
+  it). Add a field to the type and the typecheck fails until the table names its
+  row; `tests/unit/renderer/config-editor-fields.test.tsx` holds it again, and
+  a row a harness draws is that harness's own `configForm` member, so the editor
+  never compares a provider name (ADR-056). A machine is picked from the Machine
+  tray, never typed; secrets leave through `utils/configSecrets.ts` and their
+  results are checked.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.

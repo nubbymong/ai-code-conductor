@@ -156,7 +156,7 @@ describe('the remote Codex preview is named as one, in the app on every system',
   }
 
   it('no surface still says the preview is in the app on Windows only, or that Codex there runs on Linux only', () => {
-    for (const file of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/codex-art.tsx', 'src/renderer/onboarding/AssistantsStep.tsx', 'src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/onboarding/showcase-pages.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
+    for (const file of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/codex-art.tsx', 'src/renderer/onboarding/AssistantsStep.tsx', 'src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/onboarding/showcase-pages.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
       expect(read(file), file).not.toMatch(/a preview in the app on Windows|in a Windows preview|\(Windows preview\)|In the app on Windows, SSH|\(Windows, a preview|\*\*off by default\*\* \(Windows\)/)
     }
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
