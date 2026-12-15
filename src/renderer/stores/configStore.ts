@@ -34,6 +34,7 @@ export interface TerminalConfig {
     postCommand?: string      // Command to run after SSH connects (e.g., docker exec)
     hasSudoPassword?: boolean // Whether sudo password is needed for postCommand
     dockerContainer?: string  // Docker container name (enables docker cp for screenshots)
+    containerRef?: string     // 2.1.3-beta.39: a container under the config's machine (SshConfig.containerRef)
     runtime?: SshRuntime      // item e: structured container runtime (supersedes free-text docker postCommand)
     detachable?: boolean      // item 1: "Detachable" persistent tmux session (default ON; only false disables)
     remoteOs?: 'auto' | 'unix' | 'windows'  // item 3: remote OS (windows = prototype Windows setup path)

@@ -261,6 +261,7 @@ export interface ElectronAPI {
         remotePath: string
         postCommand?: string
         dockerContainer?: string
+        containerRef?: string
         /** item e: structured container runtime (main rebuilds it from the
          *  saved config via spawn-credential-binding; the request's copy is
          *  informational only). */

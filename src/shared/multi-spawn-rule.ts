@@ -114,7 +114,7 @@ export const PARTNER_HERE_ONLY_MESSAGE = "This computer's partner terminal runs 
  *  (#86): no post-connect command and no container runtime (the partner is a
  *  plain shell on the host itself), no reconnect flag (a partner never
  *  reattaches), and its own persistence setting, which is always off. */
-const NOT_THE_PARTNERS = new Set(['postCommand', 'runtime', 'dockerContainer', 'reconnect', 'detachable'])
+const NOT_THE_PARTNERS = new Set(['postCommand', 'runtime', 'dockerContainer', 'containerRef', 'reconnect', 'detachable'])
 
 /** What every ssh block has; the rest is carried as it is. */
 interface SshBlockLike {
@@ -125,7 +125,7 @@ interface SshBlockLike {
 }
 
 export type PartnerSsh<T extends SshBlockLike> =
-  Omit<T, 'postCommand' | 'runtime' | 'dockerContainer' | 'reconnect' | 'detachable'> & { detachable: false }
+  Omit<T, 'postCommand' | 'runtime' | 'dockerContainer' | 'containerRef' | 'reconnect' | 'detachable'> & { detachable: false }
 
 /**
  * The ssh block the partner shell of an SSH session connects with (#86): the

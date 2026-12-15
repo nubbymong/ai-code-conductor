@@ -30,7 +30,7 @@ export type TransportBadgeKind = 'none' | 'container' | 'persistent' | 'ssh'
 /** The SSH fields any of these surfaces actually has — a saved config's
  *  `sshConfig` and a live session's `sshConfig` are the same shape, and both
  *  reach us off a JSON file, so nothing here trusts a field's declared type. */
-export type SshBadgeInput = Partial<Pick<SshConfig, 'runtime' | 'postCommand' | 'dockerContainer' | 'detachable'>>
+export type SshBadgeInput = Partial<Pick<SshConfig, 'runtime' | 'postCommand' | 'dockerContainer' | 'containerRef' | 'detachable'>>
 
 /**
  * The runtime main would actually use, including the #572 legacy fallback: a
@@ -46,6 +46,11 @@ function legacyContainerName(ssh?: SshBadgeInput): string {
   return typeof ssh?.dockerContainer === 'string' ? ssh.dockerContainer.trim() : ''
 }
 
+/** 2.1.3-beta.39 (containers under machines): the container a config names under its machine; '' where none. */
+function containerRefName(ssh?: SshBadgeInput): string {
+  return typeof ssh?.containerRef === 'string' ? ssh.containerRef.trim() : ''
+}
+
 /**
  * Does this SSH config/session run claude inside a container?
  *
@@ -56,7 +61,7 @@ function legacyContainerName(ssh?: SshBadgeInput): string {
  * must not claim a hop the session never takes).
  */
 export function isContainerSsh(ssh?: SshBadgeInput): boolean {
-  return isContainerRuntime(effectiveSshRuntime(ssh)) || legacyContainerName(ssh).length > 0
+  return isContainerRuntime(effectiveSshRuntime(ssh)) || legacyContainerName(ssh).length > 0 || containerRefName(ssh).length > 0
 }
 
 /** The container's name for the tooltip, or undefined when only the hop is
@@ -64,7 +69,7 @@ export function isContainerSsh(ssh?: SshBadgeInput): boolean {
 export function containerNameOf(ssh?: SshBadgeInput): string | undefined {
   const runtime = effectiveSshRuntime(ssh)
   const structured = isContainerRuntime(runtime) && typeof runtime?.container === 'string' ? runtime.container.trim() : ''
-  return structured || legacyContainerName(ssh) || undefined
+  return structured || containerRefName(ssh) || legacyContainerName(ssh) || undefined
 }
 
 /**

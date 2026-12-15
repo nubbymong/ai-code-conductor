@@ -171,7 +171,7 @@
  *
  * This file imports nothing of Electron.
  */
-import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { CONTAINER_NAME_RE, composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import type { HostPair } from './manifest'
@@ -561,6 +561,11 @@ function routeOf(i: RouteInput): Route {
   // A Runtime the app does not compose keeps the usual path, which refuses
   // every launch of it and says why, for any tab: the helper would start it
   // on the machine itself, outside the container it names.
+  // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine
+  // (sshConfig.containerRef). A name that reads is a container the helper does not enter yet, for a
+  // CLI tab and a Terminal only tab alike (the caller starts nothing on the usual path for it:
+  // CONTAINER_REF_WHY); one that does not read is a Runtime that does not read.
+  if (ssh.containerRef !== undefined) return today(typeof ssh.containerRef === 'string' && CONTAINER_NAME_RE.test(ssh.containerRef) ? 'container' : 'containerUnread')
   if (!composesEntry(ssh)) return today('containerUnread')
   const container = isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
   if (container && !i.shellOnly) return today('container')
@@ -699,6 +704,8 @@ function routeOf(i: RouteInput): Route {
  * and the entry never ran. Fixed text with no quote, percent sign or
  * backslash but printf's two line ends; printf is in every sh-family shell.
  */
+export const CONTAINER_REF_WHY = 'its config names a container on its machine, which the usual SSH path cannot enter'
+
 export const CONTAINER_LEFT = "printf '\\n[Back on the machine, outside the container.]\\n'"
 
 /**

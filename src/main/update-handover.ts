@@ -230,6 +230,7 @@ export function savedSshOf(configId: string | undefined, read: { configs: () => 
     remotePath: s.remotePath,
     ...(s.postCommand ? { postCommand: s.postCommand } : {}),
     ...(s.runtime ? { runtime: s.runtime } : {}),
+    ...(s.containerRef !== undefined ? { containerRef: s.containerRef } : {}),
     ...(s.detachable !== undefined ? { detachable: s.detachable } : {}),
     ...(s.remoteOs !== undefined ? { remoteOs: s.remoteOs } : {}),
   }
