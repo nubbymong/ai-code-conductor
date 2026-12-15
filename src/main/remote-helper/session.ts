@@ -135,6 +135,8 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
+import { routeStateLine } from '../../shared/remote-machines'
+import type { ContainerOpen, ContainerReason } from './container'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, noInboxWhy, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
 import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -1367,6 +1369,21 @@ export interface RemoteSessionOptions {
    *  that disagrees with the machine's record (jobReadingChange), so the
    *  record can be corrected. Absent: the tab's note and the log say it. */
   onJobReading?: (reading: WindowsJobReading) => void
+  /** 2.1.3-beta.39 (containers under machines): the tab runs in a container of `machine`. Its start opens the
+   *  container first (container.ts), then makes its launch again for the container's own record, which the
+   *  rest of the start runs from (`machine`, `plan` and `spec` above are the provisional ones a launch could
+   *  be made from before the container was read). Absent: a tab on the machine itself. */
+  container?: ContainerStart
+}
+
+/** What a tab in a container needs of its start (index.ts makes it from the route's container). */
+export interface ContainerStart {
+  /** Open the container: read it, start it where its entry says to, place the helper in it (container.ts openContainer). */
+  open(): Promise<ContainerOpen>
+  /** The launch the tab's program runs with, made for the container's own record. Throws where it cannot be made. */
+  rebuild(m: RemoteMachineRecord): { plan?: RemoteLaunchPlan; spec: LaunchSpec }
+  /** A refusal said on the tab as its state (index.ts: its toast, with the action's button). */
+  refused(reason: ContainerReason, why: string): void
 }
 
 /** 2.1.3-beta.30 (plan step L6.6): the job reading a Windows hold's exec
@@ -1555,7 +1572,15 @@ export class RemoteDriver implements HelperPtyDriver {
    *  event or status line comes, or SUDO_ANSWER_WINDOW_MS has passed. */
   private sudoLeft: { token: Buffer; secret: string; until: number } | undefined
 
-  constructor(private readonly o: RemoteSessionOptions) {
+  /** The options of the start. A tab in a container takes the container's own record, plan and spec once the container is opened (openContainer). */
+  private o: RemoteSessionOptions
+  /** A container tab's end of its session there (container.ts), once the container was opened. */
+  private releaseContainer: (() => void) | undefined
+  /** The words a container tab that started nothing says (its state). */
+  private containerRefused: string | undefined
+
+  constructor(o: RemoteSessionOptions) {
+    this.o = o
     if (o.sudo) this.sudoLeft = { token: Buffer.from(o.sudo.token, 'utf8'), secret: o.sudo.secret, until: Date.now() + SUDO_ANSWER_WINDOW_MS }
     this.current = { plan: o.plan, spec: o.spec }
     this.target = { host: o.machine.host, port: o.machine.port, user: o.machine.user }
@@ -1695,6 +1720,52 @@ export class RemoteDriver implements HelperPtyDriver {
    * written at its launch, are not written again (its end removes them).
    */
   async prepare(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
+    if (!this.o.container) return this.prepareHere(sid, label, abandoned)
+    await afterEnding(sid)
+    await this.openContainerTab(abandoned)
+    try {
+      return await this.prepareHere(sid, label, abandoned)
+    } catch (err) {
+      // The start failed after the container was opened: this tab's hold of it is let go.
+      this.dropContainer()
+      throw err
+    }
+  }
+
+  /** 2.1.3-beta.39 (containers under machines): open the container, then make the launch again for its record. */
+  private async openContainerTab(abandoned: () => boolean): Promise<void> {
+    const c = this.o.container
+    if (!c) return
+    if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
+    const r = await c.open()
+    if (!r.ok) {
+      // Its state, with the action that mends it (the route's map), and the words the tab's terminal says.
+      this.containerRefused = routeStateLine(r.reason)
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because ${r.why}`)
+      try { c.refused(r.reason, r.why) } catch { /* the toast is the app's own */ }
+      throw new NothingStartedError(r.why)
+    }
+    this.releaseContainer = r.release
+    if (abandoned()) { this.dropContainer(); throw new NothingStartedError('the tab was closed while it started') }
+    let made: { plan?: RemoteLaunchPlan; spec: LaunchSpec }
+    try {
+      made = c.rebuild(r.machine)
+    } catch (err) {
+      this.dropContainer()
+      throw err
+    }
+    this.o = { ...this.o, machine: r.machine, spec: made.spec, ...(made.plan ? { plan: made.plan } : {}), ...(this.o.cwdFallback !== undefined ? { cwdFallback: r.machine.home } : {}) }
+    this.current = { plan: made.plan, spec: made.spec }
+  }
+
+  /** This tab lets go of its container (once). */
+  private dropContainer(): void {
+    const release = this.releaseContainer
+    this.releaseContainer = undefined
+    try { release?.() } catch { /* the container's own */ }
+  }
+
+  private async prepareHere(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
     await afterEnding(sid)
     if (this.o.account) {
       const refused = await this.bindAccount(this.o.account)
@@ -2575,6 +2646,8 @@ export class RemoteDriver implements HelperPtyDriver {
 
   direct(): IPty {
     const m = this.o.machine
+    // 2.1.3-beta.39: a tab whose container could not be used says its state.
+    if (this.containerRefused) return new NoticePty(this.containerRefused, this.o.spec.cols, this.o.spec.rows)
     // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps.
     if (this.accountRefused) return new NoticePty(this.accountRefused.text, this.o.spec.cols, this.o.spec.rows)
     // A tab whose session the helper keeps never takes the usual path
@@ -2611,7 +2684,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const whole = done.catch(() => { /* ended either way */ })
       .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
-      .finally(() => this.closeAnchor())
+      .finally(() => { this.closeAnchor(); this.dropContainer() })
     endings.set(sid, whole)
     void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
   }

@@ -73,11 +73,11 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
+import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type ContainerRun, type PersistentStanding, type Route, type RouteReason } from './route'
+import { openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
-import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
@@ -1105,6 +1105,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows })
   }
   const m = route.machine
+  // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
+  // its machine until its container is opened (session.ts ContainerStart), and from the container's own then.
+  // Its config's own post-connect command and its folder are the ones in the container; its sudo password
+  // is the engine's, never answered into the container; it has no account on the machine, no review there,
+  // and no carried journals (named gaps, ADR-054).
+  const run = route.container
+  const mm = run ? provisionalRecord(m) : m
+  const sshHere: SSHOptions = run ? { ...ssh, remotePath: run.folder ?? '~', postCommand: run.postCommand, sudoPassword: undefined } : ssh
   // 2.1.3-beta.26: a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
@@ -1125,7 +1133,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     ? (marked ? keptShown : clockShown).has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
     : !persistent && clockShown.has(sessionId))
   // 2.1.3-beta.26: a plain terminal is its machine's login shell, with nothing of its provider.
-  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored)
+  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored, route.container)
   if (!provider?.remoteLaunch) return cannotTake(`its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`, marked ? MARKED_STEP.end : HELPER_ONLY_STEP.launch)
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
@@ -1147,18 +1155,19 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // the folder the conversation ran in (Claude Code) is handed it only for
     // a launch in that folder; a reconnect elsewhere carries on with the
     // newest one there, as before.
-    const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(ssh.remotePath, m.home)
+    const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(sshHere.remotePath, mm.home)
     if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
     const conversation = kept && sameFolder ? kept.id : undefined
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
-    const sudo = sudoAnswerOf(ssh, ssh.postCommand)
-    const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token)
+    const sudo = run ? undefined : sudoAnswerOf(ssh, ssh.postCommand)
+    const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
+      remoteLaunchOf(remote, machine, { ...options, ...(run ? { ssh: sshHere } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token)
+    const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
-    const accounts = remote.accounts?.()
+    const accounts = run ? undefined : remote.accounts?.()
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
@@ -1170,14 +1179,15 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     }
     pty = helperPtyOf(d, {
       appPtyId: sessionId,
-      machine: m,
+      machine: mm,
       installId: d.machines.installId(),
       runner: d.runner,
       spec: plan.spec,
       plan,
       kind,
+      ...(run ? { container: containerStartOf(d, win, sessionId, m, run, ssh.sudoPassword, (dm) => { const rebuilt = launchFor(dm); return { plan: rebuilt, spec: rebuilt.spec } }) } : {}),
       ...(anchored ? { anchored: true } : {}),
-      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
+      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
@@ -1189,7 +1199,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // before, resuming its conversation by id, carries that conversation's
     // workflow journals to the id the CLI goes on under there.
     const home = remote.companionHome
-    journalCarries.launched(sessionId, home ? {
+    journalCarries.launched(sessionId, home && !run ? {
       account: profileId ?? '',
       resumes: resumes ? conversation : undefined,
       carry: (from, folder, to) => carryOnMachine({ runner: d.runner, installId: d.machines.installId() }, m, home, folder, from, to),
@@ -1220,7 +1230,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
       : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
     : anchored ? ', held by a connection kept open for it' : ''
-  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}${pty.replacesKept ? ', its CLI launched again after its Restart on the machine' : ''}`)
+  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})${run ? `, in container ${run.entry.name}` : ''}, session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}${pty.replacesKept ? ', its CLI launched again after its Restart on the machine' : ''}`)
   // 2.1.3-beta.21: a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
   // there, in its folder there; never for the
@@ -1229,7 +1239,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // the session's (the tool host's unregister at the session's teardown);
   // whether the tool is offered is decided per connection, from the
   // machine's record.
-  if (remote.reviewsOnMachine === true) {
+  if (remote.reviewsOnMachine === true && !run) {
     const reviewCwd = remoteCwd(ssh.remotePath, m.home)
     if (!registerRemoteReviewSession(sessionId, { did: m.did, cwd: reviewCwd }, m.home)) {
       d.log(`[remote-helper] ${sessionId}: a review on its machine is NOT registered: its folder on ${m.host} resolves to the home folder or above it. Set a real project folder to enable review.`)
@@ -1302,7 +1312,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     letGoOf(sessionId, 'open', pty)
     // 2.1.3-beta.32 (lane L15): a session there ended, so an
     // earlier helper copy kept for it may go now (no user step).
-    sweepEarlierSoon(d, m.did)
+    if (!run) sweepEarlierSoon(d, m.did)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
@@ -1314,6 +1324,21 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     kill(signal)
   }
   return pty
+}
+
+/**
+ * 2.1.3-beta.39 (containers under machines): what a tab in a container hands its driver: open the container
+ * (container.ts: the machine's facts, the helper placed in it), make its launch again for the container's own
+ * record, and say a refusal as the tab's state. `password` is the config's saved sudo password, for the engine's
+ * sudo only: it goes to openContainer, which holds it in one closure and never copies it to a record.
+ */
+function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, host: RemoteMachineRecord, run: ContainerRun, password: string | undefined, build: ContainerStart['rebuild']): ContainerStart {
+  const cd: ContainerDeps = { ...d.machines.containerDeps(), log: d.log }
+  return {
+    open: () => openContainer(cd, host, run.entry, password),
+    rebuild: build,
+    refused: (reason, why) => sayRouteNote(win, sessionId, reason, why),
+  }
 }
 
 /** 2.1.3-beta.26: what a plain terminal through the helper
@@ -1332,9 +1357,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
  *  never enters one (its config's Runtime is not its). The text is the
  *  route's own (route.ts helperPostConnect), so the route reads the sudo it
  *  calls from what the tab runs. */
-export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>): PlainTerminal {
+export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand'>): PlainTerminal {
   const partner = isPartnerPtyId(sessionId)
-  const postCommand = helperPostConnect(ssh, !partner)
+  const postCommand = helperPostConnect(ssh)
   return { partner, ...(postCommand !== undefined ? { postCommand } : {}) }
 }
 
@@ -1369,12 +1394,11 @@ export interface PlainTerminalLaunch {
  * before the container's entry: such a config's folder is one inside the
  * container.
  */
-export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
+export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
   const plain = plainTerminalOf(sessionId, ssh)
   const sudo = sudoAnswerOf(ssh, plain.postCommand)
   const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
-  const entersContainer = !plain.partner && isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
-  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, entersContainer ? undefined : ssh.remotePath, cols, rows, sudoLaunch)
+  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch)
   return { plain, sudo, spec }
 }
 
@@ -1396,12 +1420,17 @@ export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, '
  * password through the helper (sudoAnswerOf; RemoteDriver.answerSudo), all
  * made by plainTerminalLaunchOf.
  */
-function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null, anchored = false): IPty | null {
+function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, host: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null, anchored = false, run?: ContainerRun): IPty | null {
   let plain: PlainTerminal
   let pty: RemoteHelperPty
   let sudo: { token: string; secret: string } | undefined
+  // 2.1.3-beta.39 (containers under machines): a Terminal only tab in a container is its login shell there,
+  // through the session helper placed in the container; its own post-connect command and its folder are
+  // the config's, its sudo password is the engine's (never the container's: no answer is made for it).
+  const m = run ? provisionalRecord(host) : host
+  const sshHere: Pick<SSHOptions, 'postCommand' | 'sudoPassword' | 'remotePath'> = run ? { ...(run.postCommand !== undefined ? { postCommand: run.postCommand } : {}), remotePath: run.folder ?? '~' } : ssh
   try {
-    const launch = plainTerminalLaunchOf(sessionId, ssh, m, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows)
+    const launch = plainTerminalLaunchOf(sessionId, sshHere, m, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows)
     plain = launch.plain
     sudo = launch.sudo
     const spec = launch.spec
@@ -1409,14 +1438,14 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     // folder, as the usual path's failed cd line left it (review fix round;
     // 2.1.3-beta.37: a Terminal only tab's too, now opened in its folder).
     // From an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), log: d.log })
+    const container = run ? containerStartOf(d, win, sessionId, host, run, ssh.sudoPassword, (mm) => ({ spec: plainTerminalLaunchOf(sessionId, sshHere, mm, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows).spec })) : undefined
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), ...(container ? { container } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.launch)
   }
-  const container = !plain.partner && isContainerRuntime(ssh.runtime)
-  const first = container ? (ssh.postCommand?.trim() ? 'its post-connect command and its container entry first' : 'its container entry first') : 'its post-connect command first'
-  const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab (${first}${sudo ? ', sudo answered with its saved sudo password' : ''})` : 'a Terminal only tab'
-  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
+  const where = run ? ` in container ${run.entry.name}` : ''
+  const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab${where} (its post-connect command first${sudo ? ', sudo answered with its saved sudo password' : ''})` : `a Terminal only tab${where}`
+  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${host.user}@${host.host}:${host.port} (${host.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
   setTransport(sessionId, 'open', pty)
   setTransport(sessionId, 'started', pty)
   // It holds nothing under tmux, whatever a restore said of it.
@@ -1833,12 +1862,13 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     // As a plain SSH tab: the sign-in ends with its tab, and no tmux question applies.
     // It never runs the config's post-connect command (below), so none of
     // that command's reasons (its login shell, a shell it opens, a sudo it
-    // does not call by name) holds it back; a legacy
-    // docker command is still read as the container it names.
-    const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
+    // does not call by name) holds it back. 2.1.3-beta.39 (containers under
+    // machines): it signs in on the machine itself, as the account is the
+    // machine's, so a config that runs in a container is read as the plain
+    // block it is under it (no Runtime, no container name).
     const machine = d.machines.findByTarget(ssh)
     sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
-    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine, bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
+    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime: undefined, containerRef: undefined }, shellOnly: false, machine, bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows, 'launch')
   }

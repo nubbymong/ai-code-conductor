@@ -35,6 +35,7 @@ import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
+import { sweepContainers } from '../remote-helper/container'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
@@ -112,6 +113,18 @@ export const REMOTE_ACTION_TIMEOUT_MS = 300_000
  *  the answer says "no answer" while Remove still runs, and the machine list
  *  forgets the machine as that Remove ends (its `forgotten` hook, wired below,
  *  which takes what the app keeps of the machine with it; lane L12a). */
+/** 2.1.3-beta.39 (containers under machines): the leftover sweep of one machine's containers (container.ts sweepContainers); never throws, never fails the Check or the Remove it rides on. */
+async function sweepContainersOf(m: RemoteMachines, did: string): Promise<void> {
+  const record = m.get(did)
+  if (!record?.containers?.length) return
+  try {
+    const s = await sweepContainers(m.containerDeps(), record)
+    if (s.removed > 0 || s.unread > 0) logInfo(`[remote-helper] containers of ${record.host}: ${s.checked} read, ${s.removed} swept, ${s.kept} in use, ${s.unread} not read`)
+  } catch (err) {
+    logWarn(`[remote-helper] the containers of ${record.host} were not swept (${(err as Error).message})`)
+  }
+}
+
 export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000
 /** A sign-out waits for its list of kept sessions, its read before, its one
  *  or two sign-outs (the machine's own sign-in and a folder left there) and
@@ -465,6 +478,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
     return codedRemote(await answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
       const r = await m.check(did)
+      // 2.1.3-beta.39 (containers under machines): a Check that passed also sweeps what a session left in a running container of the machine's entries.
+      if (r.ok) await sweepContainersOf(m, did)
       // 2.1.3-beta.20 section 3.1.6: a Check that passed reads the machine's accounts (the push carries them).
       if (r.ok) void readRemoteAccounts([did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after a Check were not read (${err.message})`))
       return r
@@ -592,6 +607,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // hook (where the list is made), as the machine leaves the list; not
     // here, where an answer past the wait says "no answer" while the Remove
     // still runs (2.1.3-beta.31, lane L12a).
-    return codedRemote(await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER)))
+    return codedRemote(await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, async () => {
+      // 2.1.3-beta.39: what a session left in a running container of the machine is removed before the machine goes.
+      await sweepContainersOf(m, did)
+      return m.remove(did, forget ? { forget: true } : {})
+    }, () => refuse(MACHINES_NO_ANSWER)))
   })
 }

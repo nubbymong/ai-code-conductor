@@ -116,8 +116,15 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   windowsSudo: { class: 'helper' },
   cleanUpUnread: { class: 'helper' },
   containerUnread: { class: 'refused' },
-  container: { class: 'notYet', lift: 'CONT: a CLI tab in a container through the session helper' },
-  windowsContainer: { class: 'notYet', lift: 'CONT: a container entry on a Windows machine' },
+  // 2.1.3-beta.39 (containers under machines): a container tab runs through the session helper placed in
+  // the container; each of these four starts nothing and says its state. The container's own facts are
+  // read at the start, so the first is given by the route (the machine keeps no entry of that name) and
+  // the other three by the start.
+  containerNotFound: { class: 'machine' },
+  containerStopped: { class: 'machine' },
+  containerNotSupported: { class: 'machine' },
+  containerNoEngine: { class: 'machine' },
+  windowsContainer: { class: 'notYet', lift: 'CON39: PR 4 lifts a container on a Windows machine, with Docker Desktop' },
   postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
   windowsPostCommandShell: { class: 'notYet', lift: 'WINPC: a post-connect command in any Windows ssh shell' },
   windowsGitBashCli: { class: 'notYet', lift: 'WINPC: the session helper starts the CLI after a Git Bash command itself' },
@@ -198,7 +205,10 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   windowsSudo: { state: 'Sudo asks in terminal', action: null },
   cleanUpUnread: { state: 'Not kept', action: null },
   containerUnread: { state: 'Runtime not valid', action: 'editConfig' },
-  container: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  containerNotFound: { state: 'Not found', action: 'editConfig' },
+  containerStopped: { state: 'Stopped', action: 'retry' },
+  containerNotSupported: { state: 'Not supported', action: null },
+  containerNoEngine: { state: 'No engine', action: 'check' },
   windowsContainer: { state: REMOTE_USUAL_PATH_STATE, action: null },
   postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
   windowsPostCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },

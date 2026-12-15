@@ -1582,6 +1582,8 @@ export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptNam
   // (its open point G1, with the helper's step L4.11). Its step L8.3 needs
   // neither paste stand-in script: a Windows machine's holder puts each
   // picture on that machine's clipboard (hostclip.rs), where both CLIs read it.
+  // 2.1.3-beta.39 (CON39 PR 4): a container on a Windows machine, with Docker Desktop.
+  container: 'CON39 PR 4: a container on a Windows machine',
   standin: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
   wlsock: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
 })
