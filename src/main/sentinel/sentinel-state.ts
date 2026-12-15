@@ -19,9 +19,9 @@ const ANALYSIS_ID = /^(cc|codex-update):/
  *  analysis raises warnings with a surface and no page tag (before beta.39,
  *  breaking changes: severity high, the same two), so no current finding has
  *  either shape; nothing ever closed the old ones, and they lit the page
- *  badges the panel had stopped listing. The gate is the panel's and the title-bar dot's own
- *  (findingReachesUser, with no context, as they call it): a finding the
- *  panel lists is never one of these. */
+ *  badges the panel had stopped listing. The gate is the panel's and the
+ *  title-bar dot's own (findingReachesUser, with no context, as they call
+ *  it): a finding the panel lists is never one of these. */
 export function isUnlistedLeftover(f: SentinelFinding): boolean {
   if (!f || f.status !== 'open' || typeof f.id !== 'string' || !ANALYSIS_ID.test(f.id)) return false
   if (findingReachesUser(f)) return false
