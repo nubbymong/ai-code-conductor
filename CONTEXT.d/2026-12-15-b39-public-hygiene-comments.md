@@ -150,21 +150,88 @@ older than the lock; CI installs from the lock.
 
 ### ADR-009 note (betas skip the pass; for the pre-stable round)
 
-Comments only, on these security-sensitive paths: the IPC handlers
-(`src/main/ipc/`, 20 files) and `src/preload/index.ts`;
-`src/main/conductor-mcp-server.ts`; PTY and remote argument building
-(`src/main/pty-manager.ts`, `src/main/claude-direct-launch.ts`, 23 files
-under `src/main/remote-helper/`); credential code
-(`src/main/credential-store.ts`, `src/main/remote-helper/askpass.ts`,
-`src/shared/command-secret.ts`, `helper/src/askpass.rs`); the updater
-(`src/main/github-update.ts`); the main window's setup (`src/main/index.ts`);
-and the session helper (`helper/src/`, its tests and probes). Proof: every
-TypeScript and JavaScript file among them is equal under esbuild with
-comments dropped, and every Rust file has the same code lines with comment
-lines dropped. No code token changed, except two string literals in two
-probe scripts under `helper/probes/` that never ship (Proof, above). The fix
-round edits comments in `src/main/remote-helper/askpass.ts` again, with the
-same proof.
+Every file under the ADR-009 path table that this lane touched had comment-only
+edits, proved byte-equal under esbuild with comments dropped (the Proof
+section: TypeScript and JavaScript files equal with comments dropped, Rust files
+with the same code lines once comment lines are dropped). No code token changed,
+except two string literals in two probe scripts under `helper/probes/` that
+never ship. The list below was made by matching the lane's changed files
+(`git diff --name-only 22528ba15 20247ee11`, 1,717 files) against the path
+table in `.claude/skills/adversarial-review/SKILL.md`, by name and then by
+content (the files that name `webPreferences`, a navigation handler, a
+keychain or a hash read). The fix round edits comments in
+`src/main/remote-helper/askpass.ts` again, with the same proof.
+
+- The renderer-to-main trust boundary: the IPC handlers (`src/main/ipc/`, 20
+  files), `src/preload/index.ts`, and `src/shared/ipc-channels.ts` (6
+  trailing comments on code lines, the code on each line unchanged).
+- The Conductor MCP server, the browser vision and the hooks gateway:
+  `src/main/conductor-mcp-server.ts`, `src/main/vision-manager.ts`,
+  `src/main/canvas-mcp-tool.ts`, `src/main/codex-review-mcp-tool.ts`,
+  `src/main/hooks/hooks-gateway.ts`, `src/main/services/hooks-gateway-proxy.ts`
+  and `src/main/services/hooks-host-core.ts`.
+- PTY and remote argument building: `src/main/pty-manager.ts` (2 trailing
+  comments on code lines), `src/main/claude-direct-launch.ts`,
+  `src/main/spawn-claude-command.ts`, `src/main/spawn-folders-ahead.ts`,
+  `src/main/sanitize-restored-spawn-options.ts`, `src/main/ssh-program.ts`,
+  `src/main/login-env.ts`, `src/main/providers/claude/spawn.ts`,
+  `src/main/providers/codex/local-launch.ts`, the two `remote-launch.ts` files,
+  `src/main/sessions/launch-bindings.ts`, `src/main/sessions/kept-launches.ts`,
+  `src/shared/container-command.ts`, `src/shared/extra-args.ts`, the 7 files
+  under `src/main/session-helper/`, 23 files under `src/main/remote-helper/`,
+  and the session helper itself (`helper/src/`, 20 files, its tests and
+  probes).
+- Credential, token and account-profile code: `src/main/credential-store.ts`,
+  `src/main/remote-helper/askpass.ts`, `src/shared/command-secret.ts`,
+  `helper/src/askpass.rs`, `src/main/account-profiles.ts`,
+  `src/main/account-auth-info.ts`, `src/main/account-web/sign-in.ts`,
+  `src/main/account-web/sign-in-link.ts`,
+  `src/main/claude-account-identity.ts`,
+  `src/main/provider-account-registry.ts`, `src/main/provider-accounts.ts`,
+  `src/main/session-accounts.ts`, `src/main/local-sign-in-tab.ts`,
+  `src/main/hooks/session-token-files.ts`,
+  `src/main/providers/core/accounts-service.ts`,
+  `src/main/github/github-config-store.ts`, `src/main/canvas/canvas-store.ts`,
+  `src/shared/account-auth.ts`, `src/shared/account-web-session.ts`,
+  `src/shared/remote-sign-in.ts` and `src/shared/host-accounts.ts`.
+- The updater and the checksum reads: `src/main/github-update.ts`,
+  `src/main/update-handover.ts`, `src/main/ipc/update-handlers.ts`,
+  `src/main/remote-helper/manifest.ts`, `scripts/verify-bundled-helper.mjs`,
+  `scripts/fetch-locked-arch-packages.mjs`,
+  `scripts/ci/windows-install-check.mjs` and `scripts/release-gate.mjs`.
+- Path resolution under the user-selected resources folder:
+  `src/main/data-paths.ts`, `src/main/dev-data-root.ts`,
+  `src/main/config-manager.ts`, `src/main/config-dir-follow.ts`,
+  `src/main/script-folders.ts`, `src/main/picture-save.ts` and
+  `src/main/pictures-sweep.ts`, among the other files in the diff that read or
+  write under it.
+- The main window's setup and the files that name `webPreferences` or a
+  navigation handler: `src/main/index.ts`, `src/main/account-web/sign-in-link.ts`
+  and `src/main/ipc/github-handlers.ts`.
+
+No file under `.github/workflows/` (the release signing steps) and no
+`package.json` (the dependency table) is in the lane's diff.
+
+### The aggregate run on the base: two red jobs, unproven
+
+The `ci.yml` dispatch on the aggregate at `e1d6ef5e0` (run 49468174757, with the
+Windows test parts and Snap e2e) had two red jobs. Both are recorded as runner
+timing failures that are not proven to be one, not as defects of this lane or
+of the base:
+
+- Test part 2 of 4 (windows-2025), job 152281648329:
+  `tests/unit/main/installer-nsis-behaviour.test.ts`, the case "installer pass:
+  closes this user's copies" failed with "ccc-probe-app.exe's window is up:
+  expected false to be true" (`startCopy`, a 10 s wait for the probe's ready
+  file).
+- Snap e2e (windows-2025), job 152281648381: `tests/e2e/hang-record.spec.ts:213`,
+  the known start stall (`LaunchStallError`, the escape unanswered); 4
+  hang-record tests did not run.
+
+The same tree family was green at run 49455740484. Neither failure is
+reproduced or explained by a code change in the lane, and neither is closed by
+a code change here: each stays unproven until a second reading on the same tree
+family.
 
 ### Points left open
 
