@@ -14,7 +14,7 @@
  *   post-connect shell the helper cannot wrap; the NOT-YET ones still start
  *   on the usual path, with their own reason (no longer the tmux one);
  * - a tab with no tmux there never has the field: a Windows machine, a
- *   helper-only tab (Codex), a plain terminal, a plain SSH tab, a kept tab,
+ *   helper-only tab, a plain terminal, a plain SSH tab, a kept tab,
  *   and a restored tab where logind reads `on`.
  */
 import { describe, it, expect } from 'vitest'
@@ -104,7 +104,7 @@ describe('every other rule still comes first', () => {
   })
 
   it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
-    expect(route({ ssh: { ...PERSISTENT, runtime: { type: 'docker', container: 'box' } } as SSHOptions })).toMatchObject({ via: 'today', reason: 'container' })
+    expect(route({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'box' } } as SSHOptions })).toMatchObject({ via: 'today', reason: 'container' })
     expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
     expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
@@ -126,7 +126,7 @@ describe('a tab with no tmux under it never has the field', () => {
     for (const standing of [OWN, RESTORED, CONFIG]) expect(route({ shellOnly: true, standing })).toEqual({ via: 'helper', machine: LINUX, kind: 'away' })
   })
 
-  it('a helper-only tab (Codex): it has no tmux session, so no standing holds it', () => {
+  it('a helper-only tab: it has no tmux session, so no standing holds it', () => {
     for (const standing of [OWN, RESTORED, CONFIG]) expect(route({ helperOnly: true, standing })).toEqual({ via: 'helper', machine: LINUX, kind: 'until-ended' })
   })
 

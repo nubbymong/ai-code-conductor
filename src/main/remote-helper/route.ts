@@ -164,8 +164,10 @@
  * (`sudoNotByName`, `windowsSudo`, `cleanUpUnread`) go through the helper
  * all the same, as a helper-only tab's did; and only a reason on the NOT-YET list
  * (REMOTE_NOT_YET: a shape the helper cannot run yet, an app that cannot
- * run a password sign-in, a session already under tmux) still starts on the
- * old path, as before, and says so on the tab every time. A config whose
+ * run a password sign-in) still starts on the old path, as before, and says
+ * so on the tab every time. 2.1.3-beta.39 (lane LEG39, PR 1): a session
+ * already under tmux is no longer one: the helper attaches to it (`tmux`
+ * on the route; ./tmux-reattach.ts). A config whose
  * machine is not added makes no exec: nothing is connected to, and nothing
  * installed, without the add flow's consent.
  *
@@ -180,9 +182,12 @@ import { hostFlavour } from './host-flavour'
 import { persistentTab } from '../../shared/ssh-persistent'
 import type { HolderKind } from './scripts'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
-import { REMOTE_ROUTE_REASONS, type RemoteRouteReason } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, type RemoteRouteReason, type RemoteUnderTmuxReason } from '../../shared/remote-machines'
 
 export { PASSWORD_SIGN_IN_ABSENT }
+
+/** The three standings that put a tab under tmux (PersistentStanding; shared/remote-machines.ts REMOTE_UNDER_TMUX_REASONS). */
+export type TmuxReason = RemoteUnderTmuxReason
 
 export type Route =
   | {
@@ -200,6 +205,15 @@ export type Route =
        *  with the away clock, not kept ("no re-attach"), and its next start
        *  carries on its conversation. */
       noReattach?: true
+      /** 2.1.3-beta.39 (lane LEG39, PR 1): the tab's session an earlier build
+       *  left running under tmux on its machine, or that may be (which
+       *  standing: the key REMOTE_ROUTE_STATES reads its state by, and its
+       *  words): the helper's holder first runs the fixed attach step
+       *  (./tmux-reattach.ts), and where no such session runs the tab starts
+       *  new through the helper. Always with the away clock and
+       *  `noReattach`: tmux keeps that session, never the helper. Absent: a
+       *  tab with no session under tmux. */
+      tmux?: { reason: TmuxReason; why: string }
       /** 2.1.3-beta.32 (lane L15): its machine has another
        *  session helper file than the one this build carries there. The tab
        *  waits while the app installs this build's (index.ts, helper-update.ts:
@@ -221,9 +235,8 @@ export type Route =
 export interface PersistentStanding {
   /** Kept by the helper: the saved record's remoteVia, or its last start this run. */
   marked: boolean
-  /** Its own session last started on the usual path this run (a Restart of
-   *  such a tab). Before, a tab restored with no mark read so
-   *  too; it is `restoredUnmarked` now. */
+  /** Its own session last started on the usual path this run, so that
+   *  session runs under tmux (2.1.3-beta.39: the helper attaches to it). */
   sessionUnderTmux: boolean
   /** A tab the last restore brought back with no mark, not
    *  started since: saved before beta.19, last started on the usual path,
@@ -231,7 +244,10 @@ export interface PersistentStanding {
    *  which leaves no mark, so the app cannot tell whether a session of it
    *  runs under tmux. Absent reads as false. */
   restoredUnmarked?: boolean
-  /** Its config has a registry tmux entry, or an open tab on the usual path. */
+  /** Its own session is in the left-running registry (a tmux entry with its
+   *  session id), or it is a Re-attach (index.ts reads both). Until
+   *  2.1.3-beta.39 any session of its config under tmux, or an open tab of it
+   *  on the usual path. */
   configUnderTmux: boolean
 }
 
@@ -280,12 +296,13 @@ export interface RouteInput {
   otherHelperFailed?: true
 }
 
-/** Why each tab takes the usual path, as the log line says it. */
+/** Why each tab takes the usual path (or starts nothing, or is attached to under tmux), as the log line says it. */
 export const ROUTE_WHY = {
-  sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
+  /** 2.1.3-beta.39: the three words of a tab under tmux (Route.tmux), said on its toast and in its log. */
+  sessionUnderTmux: 'this tab\'s session runs under tmux on its machine, left by an earlier start of it',
   /** A restored tab with no mark (PersistentStanding.restoredUnmarked). */
-  restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper',
-  configUnderTmux: 'its config has a session under tmux (left running, or open in another tab); End it to move this config to the helper',
+  restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so its session there may still run under tmux',
+  configUnderTmux: 'its config has a session left running under tmux on its machine',
   /** A machine whose logind reads `on` gives no reason:
    *  it takes the tab through the helper not kept (Route.noReattach). */
   cleanUpUnknown: 'its machine\'s last check did not read whether logind ends your processes when you log out; press Check on the Machines page',
@@ -525,8 +542,8 @@ function routeOf(i: RouteInput): Route {
   // (decided Q1): its note says the step that mends it.
   // 2.1.3-beta.38 (the remote cutover): no other tab has one to choose
   // either. A reason of class `notYet` (shared/remote-machines.ts
-  // REMOTE_ROUTE_REASONS: a shape the helper cannot run yet, or a session
-  // already under tmux) is the only one that still starts on the old path;
+  // REMOTE_ROUTE_REASONS: a shape the helper cannot run yet) is the only one
+  // that still starts on the old path;
   // any other starts nothing, and the tab says its state and action.
   const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end, detail?: string): Route => {
     const words = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
@@ -545,14 +562,20 @@ function routeOf(i: RouteInput): Route {
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
   // What the machine's last Check read of logind, where one is added.
   const cleanUp = i.machine ? logoutCleanUp(i.machine) : undefined
-  if (persistent && !marked) {
-    // A helper-only tab's own session never runs under tmux.
-    if (!helperOnly && i.standing?.sessionUnderTmux) return today('sessionUnderTmux')
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a tab whose session an earlier build
+  // left under tmux is attached to by the helper (Route.tmux), not sent to the
+  // usual path; every rule below still comes first. A helper-only tab's own
+  // session never runs under tmux, and a Windows machine has no tmux.
+  let tmux: { reason: TmuxReason; why: string } | undefined
+  if (persistent && !marked && !helperOnly && hostFlavour(i.machine) !== 'windows') {
+    const standing = i.standing
     // Where logind reads `on`, no session the app started
     // under tmux outlived the connection that started it, and the last
     // run's quit closed every one, so a restore names none there.
-    if (!helperOnly && i.standing?.restoredUnmarked === true && cleanUp !== 'on') return today('restoredUnmarked')
-    if (i.standing?.configUnderTmux) return today('configUnderTmux')
+    const reason: TmuxReason | null = standing?.sessionUnderTmux ? 'sessionUnderTmux'
+      : standing?.restoredUnmarked === true && cleanUp !== 'on' ? 'restoredUnmarked'
+        : standing?.configUnderTmux ? 'configUnderTmux' : null
+    if (reason) tmux = { reason, why: ROUTE_WHY[reason] }
   }
   // 2.1.3-beta.26: a Terminal only tab enters its container
   // through the helper, as a step in its login shell (index.ts
@@ -670,7 +693,10 @@ function routeOf(i: RouteInput): Route {
   // past a logout; a marked one is held there already, and its holder
   // answers for itself. A record no Check of this build wrote says nothing
   // either way: press Check.
-  if (persistent && !marked && cleanUp === 'unknown') return today('cleanUpUnknown')
+  // 2.1.3-beta.39: not for a tab under tmux, whose attach asks nothing of logind.
+  if (persistent && !marked && !tmux && cleanUp === 'unknown') return today('cleanUpUnknown')
+  // 2.1.3-beta.39: a tab under tmux: the away clock, not kept (tmux keeps its session), its holder anchored where logind reads `on`.
+  if (tmux) return { via: 'helper', machine: i.machine, kind: 'away', ...(cleanUp === 'on' ? { anchored: true as const } : {}), noReattach: true, tmux }
   // A machine whose logind gave the Check no
   // answer kept an SSH Persistent tab on the usual path, where tmux kept it;
   // a helper-only tab (Codex), which has none, went through the helper not

@@ -309,7 +309,7 @@ const REMOTE: Fam = {
     sessionEndings: 'gone', 'hooks helperRings': 'gone', 'hooks helperOverflowed': 'gone', 'hooks helperLostLogged': 'gone',
     // The tab's: forgetRemoteHelperTab, a close only.
     signInTabs: 'close', freshAsked: 'close', programRestarts: 'close', statusModels: 'close', promptsSeen: 'close',
-    lastPath: 'close', todayTabs: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
+    lastPath: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
     // The account a helper tab's session is open on (claude-account-identity.ts): T5's clearClaudeAccount.
     'identity remoteProfileBySession': 'end',
     // A review on its machine (remote-helper/review-sessions.ts): T3's unbindLaunchRegistrations, at the kill or the end.

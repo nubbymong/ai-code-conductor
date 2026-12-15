@@ -69,11 +69,13 @@ export function windowsCleanupCommand(sessionId: string): string {
   return `powershell -NoProfile -NonInteractive -Command "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))|node"`
 }
 
+/** Where the old session code looked for tmux, in its order (ssh-shim.ts buildRemoteTmuxKillCommand), each as a shell word: the last is double-quoted for its $HOME. The helper's re-attach (remote-helper/tmux-reattach.ts) asks the same places. */
+export const TMUX_LOCATIONS: readonly string[] = ['tmux', '/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux', '"$HOME/.claude/bin/tmux"']
+
 /** ssh-shim.ts buildRemoteTmuxKillCommand: the tmux session, through each tmux location, then its files. */
 export function tmuxKillCommand(sessionId: string): string {
   const target = quoteArgForShell(`=ccc-${safeSid(sessionId)}`, false)
-  const tmuxBins = ['tmux', '/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux', '"$HOME/.claude/bin/tmux"']
-  const kills = tmuxBins.map((b) => `${b} kill-session -t ${target} 2>/dev/null`).join('; ')
+  const kills = TMUX_LOCATIONS.map((b) => `${b} kill-session -t ${target} 2>/dev/null`).join('; ')
   return [kills, `rm -f ${sessionFileList(sessionId)} 2>/dev/null`, 'true'].join('; ')
 }
 
@@ -141,11 +143,15 @@ export interface EndDeps {
   timeoutMs?: number
 }
 
-/** Ends `left` through `config` (its saved config), on a Windows machine when `windows`. */
-export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: OldConfig, windows: boolean): Promise<EndOutcome> {
-  if (!left.old || !config.ssh || !leftDestinationAgrees(left, config)) return { kind: 'moved' }
-  const target: SshTarget = { host: config.ssh.host, port: config.ssh.port, user: config.ssh.user }
-  const { command, nonce } = endCommandOf(left.sessionId, config, windows, deps.nonce())
+/** What one End exec came to: not reached (its reason), or run (its exit status, its output, and the ssh's own failure if it had one). */
+type ExecEnd = { ran: false; why: string } | { ran: true; code: number | null; out: string; failure: string | null }
+
+/**
+ * One End exec: `command` to `target` over the runner's own ssh, signed in as
+ * Add's is (see the rules above). `ownPassword`: the press is from a config
+ * that keeps a password itself (the sign-in's lease option).
+ */
+async function execEnd(deps: EndDeps, target: SshTarget, command: string, ownPassword: boolean): Promise<ExecEnd> {
   const { runner } = deps
   let args: string[]
   let lease: Awaited<ReturnType<NonNullable<SshRunner['signIn']>['lease']>> = null
@@ -160,14 +166,14 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
     // them for a key's passphrase in the sign-in dialog, and a saved password
     // the machine refused earlier this run is tried again (askpass.ts retry).
     runner.signIn?.retry(target)
-    lease = runner.signIn ? await runner.signIn.lease(target, version, config.ssh.password ? { ownPassword: true } : {}) : null
+    lease = runner.signIn ? await runner.signIn.lease(target, version, ownPassword ? { ownPassword: true } : {}) : null
     const signIn = lease && !('keyOnly' in lease) ? lease : null
     args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   } catch (err) {
-    return { kind: 'notReached', why: (err as Error).message }
+    return { ran: false, why: (err as Error).message }
   }
   const signIn = lease && !('keyOnly' in lease) ? lease : null
-  return new Promise<EndOutcome>((resolve) => {
+  return new Promise<ExecEnd>((resolve) => {
     let out = ''
     let err = ''
     let timedOut = false
@@ -178,20 +184,14 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
       clearTimeout(timer)
       const note = signIn ? signIn.end({ code: code ?? 255, stderr: err }) : null
       const failure = notStarted ?? sshFailure({ code, stderr: err, timedOut, ...(note ? { signInNote: note } : {}) })
-      if (nonce !== null && endSudoSentinelIn(out, nonce)) {
-        const c = config.ssh!.container!
-        resolve({ kind: 'needsSudo', command: manualContainerStopCommand(left.sessionId, c.engine, c.name) ?? '' })
-        return
-      }
-      if (failure || code !== 0) { resolve({ kind: 'notReached', why: failure ?? `the end exited ${code}` }); return }
-      resolve({ kind: 'ended' })
+      resolve({ ran: true, code, out, failure })
     }
     let child: ReturnType<SshRunner['spawn']>
     try {
       child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(signIn?.env ?? {}) } })
     } catch (e) {
       settled = true
-      resolve({ kind: 'notReached', why: (e as Error).message })
+      resolve({ ran: false, why: (e as Error).message })
       return
     }
     const timer = setTimeout(() => { timedOut = true; try { child.kill() } catch { /* gone */ } }, deps.timeoutMs ?? EXEC_TIMEOUT_MS)
@@ -201,4 +201,34 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
     child.on('close', (code: number | null) => finish(code))
     try { child.stdin?.end() } catch { /* gone */ }
   })
+}
+
+/** Ends `left` through `config` (its saved config), on a Windows machine when `windows`. */
+export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: OldConfig, windows: boolean): Promise<EndOutcome> {
+  if (!left.old || !config.ssh || !leftDestinationAgrees(left, config)) return { kind: 'moved' }
+  const target: SshTarget = { host: config.ssh.host, port: config.ssh.port, user: config.ssh.user }
+  const { command, nonce } = endCommandOf(left.sessionId, config, windows, deps.nonce())
+  const r = await execEnd(deps, target, command, !!config.ssh.password)
+  if (!r.ran) return { kind: 'notReached', why: r.why }
+  if (nonce !== null && endSudoSentinelIn(r.out, nonce)) {
+    const c = config.ssh.container!
+    return { kind: 'needsSudo', command: manualContainerStopCommand(left.sessionId, c.engine, c.name) ?? '' }
+  }
+  if (r.failure || r.code !== 0) return { kind: 'notReached', why: r.failure ?? `the end exited ${r.code}` }
+  return { kind: 'ended' }
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 1): ends app session `sessionId`'s tmux
+ * session on `target`, a machine added to the app (the session helper's
+ * re-attach left a tab attached to it: remote-helper/tmux-reattach.ts), with
+ * the tab's files there; the same exec as the migration's End, signed in by
+ * the machine's own record. A POSIX machine only: a Windows machine has no
+ * tmux.
+ */
+export async function endTmuxSession(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, sessionId: string, target: SshTarget): Promise<EndOutcome> {
+  const r = await execEnd({ nonce: () => '', ...deps }, target, tmuxKillCommand(sessionId), false)
+  if (!r.ran) return { kind: 'notReached', why: r.why }
+  if (r.failure || r.code !== 0) return { kind: 'notReached', why: r.failure ?? `the end exited ${r.code}` }
+  return { kind: 'ended' }
 }

@@ -81,10 +81,14 @@ export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Cod
  *   mends it.
  * - `helper`: once a reason the tab went the old way; from the cutover it
  *   goes through the session helper all the same, and the difference is a
- *   known issue with its workaround in the Feature Guide. No rule gives it.
+ *   known issue with its workaround in the Feature Guide. Three of them
+ *   (REMOTE_UNDER_TMUX_REASONS) are given by a rule (route.ts Route.tmux):
+ *   the tab is attached to its session under tmux, in a state of its own.
+ *   No rule gives any other.
  * - `refused`: the old path refuses it too. Nothing starts.
- * - `notYet`: a shape the session helper cannot run yet, or a session that
- *   already runs under tmux. It starts on the old path, as before the
+ * - `notYet`: a shape the session helper cannot run yet. (Until
+ *   2.1.3-beta.39, a session that already runs under tmux was one.) It starts
+ *   on the old path, as before the
  *   cutover, with no switch and no choice, and says so on the tab every
  *   time. `lift` names the lane that moves it to the helper. The list can
  *   only shrink; the old path's deletion waits until it is empty.
@@ -124,10 +128,33 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   windowsCmdPercent: { class: 'notYet', lift: 'WINPC: a cmd.exe command with % expanded as typed' },
   postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
   password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
-  sessionUnderTmux: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
-  restoredUnmarked: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
-  configUnderTmux: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
+  // 2.1.3-beta.39 (lane LEG39, PR 1): lifted. The helper attaches to the session (remote-helper/tmux-reattach.ts).
+  sessionUnderTmux: { class: 'helper' },
+  restoredUnmarked: { class: 'helper' },
+  configUnderTmux: { class: 'helper' },
 } as const satisfies Record<string, RemoteRouteReasonRow>)
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): the reasons of a tab attached to its
+ *  session under tmux (route.ts Route.tmux): through the session helper, in
+ *  the state Under tmux, with the action End (the tab's own session, ended
+ *  where it runs). */
+export const REMOTE_UNDER_TMUX_REASONS = ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const
+
+/** One of REMOTE_UNDER_TMUX_REASONS. */
+export type RemoteUnderTmuxReason = (typeof REMOTE_UNDER_TMUX_REASONS)[number]
+
+/** Whether `reason` is one of REMOTE_UNDER_TMUX_REASONS. */
+export function isUnderTmuxReason(reason: RemoteRouteReason): reason is RemoteUnderTmuxReason {
+  return (REMOTE_UNDER_TMUX_REASONS as readonly string[]).includes(reason)
+}
+
+/** Whether a reason's note is about a tab that STARTED (on the usual path, a
+ *  NOT-YET reason; or attached to its session under tmux): its toast is an
+ *  info toast that goes once seen. A tab that started nothing keeps its
+ *  toast until its Restart. */
+export function routeNoteOfStartedTab(reason: RemoteRouteReason): boolean {
+  return REMOTE_ROUTE_REASONS[reason].class === 'notYet' || isUnderTmuxReason(reason)
+}
 
 /** A reason a remote tab's route gives (REMOTE_ROUTE_REASONS' keys). */
 export type RemoteRouteReason = keyof typeof REMOTE_ROUTE_REASONS
@@ -172,6 +199,9 @@ export interface RemoteRouteState {
  *  SSH path (the old code), and says so every time. */
 export const REMOTE_USUAL_PATH_STATE = 'Usual SSH path'
 
+/** The state of a tab attached to its session under tmux (REMOTE_UNDER_TMUX_REASONS). */
+export const REMOTE_UNDER_TMUX_STATE = 'Under tmux'
+
 /**
  * 2.1.3-beta.38 (the remote cutover, ADR-046): the ONE closed map from a
  * route reason's key to the state its tab shows, never read from a sentence.
@@ -181,8 +211,9 @@ export const REMOTE_USUAL_PATH_STATE = 'Usual SSH path'
  * page's SSH Persistent row where they name the same state
  * (machine-reason-words.ts, renderer/lib/update-handover.ts). One state has
  * one wording and one action (tests/unit/remote-helper/route-states.test.ts).
- * A `helper` reason is given by no rule (its tab goes through the helper all
- * the same); its state is for the surfaces that name the difference.
+ * A `helper` reason is given by no rule but the three under tmux (its tab
+ * goes through the helper all the same); its state is for the surfaces that
+ * name the difference.
  */
 export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<RemoteRouteState>>> = Object.freeze({
   notAdded: { state: 'Needs helper', action: 'install' },
@@ -206,12 +237,13 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   windowsCmdPercent: { state: REMOTE_USUAL_PATH_STATE, action: null },
   postCommandOpens: { state: REMOTE_USUAL_PATH_STATE, action: null },
   password: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  // This tab's own session under tmux: End it, and its next start moves.
-  sessionUnderTmux: { state: REMOTE_USUAL_PATH_STATE, action: 'end' },
-  restoredUnmarked: { state: REMOTE_USUAL_PATH_STATE, action: 'end' },
-  // Another tab's, or a left-running, session under tmux: ended where it is
-  // (its own tab's End, or the Remote resumable list's), not from this tab.
-  configUnderTmux: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  // 2.1.3-beta.39 (lane LEG39, PR 1): the tab is attached to its session
+  // under tmux (the helper's holder runs tmux's attach): End ends that
+  // session where it runs, and the tab's next start is a new session of the
+  // helper's.
+  sessionUnderTmux: { state: REMOTE_UNDER_TMUX_STATE, action: 'end' },
+  restoredUnmarked: { state: REMOTE_UNDER_TMUX_STATE, action: 'end' },
+  configUnderTmux: { state: REMOTE_UNDER_TMUX_STATE, action: 'end' },
 } satisfies Record<RemoteRouteReason, RemoteRouteState>)
 
 /** The line in the terminal of a tab that started nothing: its state, then
@@ -226,9 +258,11 @@ export function routeStateLine(reason: RemoteRouteReason): string {
 export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
 
 /** The sentence a reason's note carries (its toast's title): the usual SSH
- *  path's, for a NOT-YET start; a start-nothing one's otherwise. */
+ *  path's, for a NOT-YET start; the attach's, for a tab under tmux; a
+ *  start-nothing one's otherwise. */
 function routeSentenceOf(reason: RemoteRouteReason, why: string): string {
   const said = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
+  if (isUnderTmuxReason(reason)) return `This tab is attached to its session under tmux, because ${said}.`
   return REMOTE_ROUTE_REASONS[reason].class === 'notYet'
     ? `This tab took the usual SSH path, not the session helper, because ${said}.`
     : `This tab cannot start through the session helper now: ${said}.`

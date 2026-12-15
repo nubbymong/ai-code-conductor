@@ -35,7 +35,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { endRemoteTmuxTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { PLAIN_WRAPPER, RemoteHelperPty, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { CLIP_STAND_IN_WRAPPER, RemoteHelperPty, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { TMUX_ATTACHED_OSC, TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -106,7 +106,8 @@ function plugIn(): void {
   })
 }
 
-const recordLine = (holder: FakeHolder): string => JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })
+/** The holder's record, kept (`until-ended`) when the hold asked for that kind (its last value). */
+const recordLine = (holder: FakeHolder, kind: string): string => JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...(kind === 'until-ended' ? { away: null, lifetime: 'until-ended' } : {}) })
 
 function host(holder: FakeHolder): void {
   ssh.host = {
@@ -114,7 +115,7 @@ function host(holder: FakeHolder): void {
       const n = c.values[0]
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
-      if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder)}\n` }
+      if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder, c.values.at(-1) ?? '')}\n` }
       if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
@@ -135,13 +136,17 @@ const argv = (h: FakeHolder): string[] => (h.launch as { argv: string[] }).argv
 
 /** Starts tab `id` against a new holder and waits for its launch and attach. */
 async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; shown: () => string }> {
-  const holder = new FakeHolder(remoteSessionId(id), id, store)
+  const holder = new FakeHolder(remoteSessionId(id), id.slice(0, 40), store)
   host(holder)
   const pty = rhPty(win as never, id, { ssh: s, configId: 'cfg-rocky', ...extra }, 100, 30)
   expect(pty, `${id} goes through the helper`).not.toBeNull()
   let out = ''
   pty!.onData((d) => { out += d })
-  await until('the launch', () => holder.launch !== null && holder.attached !== null)
+  try {
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+  } catch (err) {
+    throw new Error(`${(err as Error).message}; the exec scripts: ${ssh.scripts().join(',')}; the log: ${logs.join(' | ')}`)
+  }
   return { holder, pty: pty!, shown: () => out }
 }
 
@@ -167,7 +172,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     const tab = await started(id)
     try {
       const a = argv(tab.holder)
-      expect(a.slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${PLAIN_WRAPPER}`])
+      expect(a.slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
       expect(a[4]).toBe(LINUX.claudePath)
       expect(a[5]).toBe('tab-restored_1')
       expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on dev@rocky.lan:22`) && l.includes('attaches to its session under tmux'))).toBe(true)
@@ -185,7 +190,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     registry = [left(id)]
     const tab = await started(id)
     try {
-      expect(argv(tab.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${PLAIN_WRAPPER}`])
+      expect(argv(tab.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
       expect(argv(tab.holder)[5]).toBe('tab-left-1')
     } finally {
       tab.pty.kill()
@@ -198,7 +203,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     registry = [left('tab-left-other')]
     const tab = await started(id)
     try {
-      expect(argv(tab.holder)[3]).toBe(PLAIN_WRAPPER)
+      expect(argv(tab.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
       expect(tab.pty.untilEnded).toBe(true)
     } finally {
       tab.pty.kill()
@@ -211,7 +216,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     registry = [left(id, { mux: 'helper', did: LINUX.did })]
     const tab = await started(id)
     try {
-      expect(argv(tab.holder)[3]).toBe(PLAIN_WRAPPER)
+      expect(argv(tab.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
     } finally {
       tab.pty.kill()
       forgetRemoteHelperTab(id)
@@ -221,7 +226,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
   it('a new tab: no step, as before', async () => {
     const fresh = await started('tab-plain-1')
     try {
-      expect(argv(fresh.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', PLAIN_WRAPPER])
+      expect(argv(fresh.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', CLIP_STAND_IN_WRAPPER])
       expect(fresh.pty.untilEnded).toBe(true)
     } finally {
       fresh.pty.kill()
@@ -233,7 +238,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     const id = 'tab-reattach-1'
     const tab = await started(id, { ...PERSISTENT, reconnect: true })
     try {
-      expect(argv(tab.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${PLAIN_WRAPPER}`])
+      expect(argv(tab.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
       expect(argv(tab.holder)[5]).toBe('tab-reattach-1')
     } finally {
       tab.pty.kill()
@@ -248,7 +253,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     forgetRemoteHelperTab(id, true)
     const again = await started(id, { ...PERSISTENT, reconnect: true })
     try {
-      expect(argv(again.holder)[3]).toBe(PLAIN_WRAPPER)
+      expect(argv(again.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
     } finally {
       again.pty.kill()
       forgetRemoteHelperTab(id)
@@ -260,7 +265,7 @@ describe('the launch of a tab whose session may run under tmux', () => {
     registry = [left(id)]
     const tab = await started(id)
     try {
-      expect(argv(tab.holder)[3]).toBe(PLAIN_WRAPPER)
+      expect(argv(tab.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
       expect(logs.some((l) => l.includes('under tmux'))).toBe(false)
     } finally {
       tab.pty.kill()
@@ -437,7 +442,7 @@ describe('Restart is End, then a new start through the helper that never attache
     expect(ssh.ends[0][ssh.ends[0].length - 1]).toContain("tmux kill-session -t '=ccc-tab-restart-1'")
     const again = await started(id)
     try {
-      expect(argv(again.holder)[3]).toBe(PLAIN_WRAPPER)
+      expect(argv(again.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
       expect(again.pty.untilEnded).toBe(true)
     } finally {
       again.pty.kill()
@@ -476,7 +481,7 @@ describe('Restart is End, then a new start through the helper that never attache
     }) as typeof ssh.spawn
     tab.pty.kill()
     forgetRemoteHelperTab(id, true)
-    const holder2 = new FakeHolder(remoteSessionId(id), id, store)
+    const holder2 = new FakeHolder(remoteSessionId(id), id.slice(0, 40), store)
     host(holder2)
     const pty2 = rhPty(win as never, id, { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)
     expect(pty2).not.toBeNull()

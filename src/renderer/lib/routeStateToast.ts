@@ -21,7 +21,7 @@
  * - Edit config: the config's editor, through the sidebar's one door
  *   (EDIT_CONFIG_EVENT: its guard for a config with a live session first).
  */
-import { REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, routeNoteFrom, type RemoteActionResult, type RemoteRouteAction } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_STATES, routeNoteFrom, routeNoteOfStartedTab, type RemoteActionResult, type RemoteRouteAction } from '../../shared/remote-machines'
 import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
 import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
@@ -93,7 +93,8 @@ export const routeNoteOrigin = (ptyId: string): string => `start:${ptyId}`
 
 /**
  * Main's route note for terminal `ptyId` (a tab's or its partner's), raised as
- * its tab's toast. A NOT-YET start (the usual SSH path) is an info note that
+ * its tab's toast. A NOT-YET start (the usual SSH path), or a tab attached to
+ * its session under tmux (2.1.3-beta.39), is an info note that
  * goes once it has been seen; a tab that started nothing keeps its toast
  * until a Restart of the tab resolves it. False for a note that does not lead
  * with a reason key, which the caller says as a plain start note.
@@ -105,16 +106,16 @@ export function sayRouteNote(ptyId: string, note: string, deps: RouteActionDeps 
   const tab = deps.getSession(tabId)
   if (!tab) return true
   const { state, action } = REMOTE_ROUTE_STATES[read.reason]
-  const notYet = REMOTE_ROUTE_REASONS[read.reason].class === 'notYet'
+  const started = routeNoteOfStartedTab(read.reason)
   const title = terminalNoteLine(read.sentence)
   const notice: TabNoticeInput = {
     text: state,
     ...(title ? { title } : {}),
-    tone: notYet ? 'info' : 'needs',
-    ms: notYet ? LAUNCH_NOTE_MS : null,
+    tone: started ? 'info' : 'needs',
+    ms: started ? LAUNCH_NOTE_MS : null,
     origin: routeNoteOrigin(ptyId),
     run: tabRunStamp(tab),
-    ...(notYet ? { queue: true, untilSeen: true } : {}),
+    ...(started ? { queue: true, untilSeen: true } : {}),
     ...(action ? { action: { label: REMOTE_ROUTE_ACTION_WORDS[action], run: routeActionRun(action, ptyId, deps) } } : {}),
   }
   usePasteHintStore.getState().notify(tabId, notice)
