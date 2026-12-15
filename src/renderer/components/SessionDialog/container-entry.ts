@@ -67,7 +67,7 @@ export function entryMake(did: string, name: string, form: RuntimeForm): Contain
  * The config's own runtime with what the form changed of the entry's four applied, and the rest
  * as the config had it: the launch still reads this runtime, so a change must reach it. A setting
  * the form still shows as the entry has it was not touched and is not moved (the config may have
- * had its own, which the entry's first-by-id rule did not take).
+ * had its own, which the merge rule did not take).
  */
 export function mirrorRuntime(kept: SshRuntime, found: EntryFound, form: RuntimeForm): SshRuntime {
   const shown = formOfEntry(found.entry)

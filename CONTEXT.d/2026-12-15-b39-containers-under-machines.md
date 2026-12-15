@@ -93,8 +93,13 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the entry says. Where the config's machine is added and keeps no entry for
   the name (`machineAt`, `entryMake`; a config made or renamed after the
   update), the save makes the entry through the same door. A door refusal
-  stops the save and is said in the dialog's validation line. A name over 255
-  characters holds Save.
+  of a change stops the save and is said in the dialog's validation line (a
+  change the entry did not take is not half saved); a make the door refuses (a
+  machine that keeps its 100 already) lets the config save, with its runtime
+  from the form as it always was. Convert holds the parsed docker line as the
+  config's own runtime, so a setting the user leaves alone stays as the line
+  had it, whatever the entry says, and a setting they change reaches both the
+  entry and the runtime. A name over 255 characters holds Save.
 - `containerRef` is read through one reader, `readContainerRef`
   (`container-entries.ts`: the name as written, nothing trimmed, 255 at most)
   by the route and the badge; the sign-in config pick and the usual-path
@@ -164,6 +169,24 @@ back.
 - NIT, old-data reads a docker line beside runtime host as a container
   (pre-existing): pinned in the field-map test, named above for PR 2.
 
+### The recheck's findings (1 MINOR, 3 NIT), folded at the merge into beta.39
+
+- MINOR, Convert wrote the runtime from the entry's values, not the line's (a
+  no-sudo line on a machine whose entry had sudo saved sudo:true, with no saved
+  sudo password; a bash line became sh): fixed. The parsed line is held as the
+  config's own runtime at Convert and used where the saved runtime was; three
+  tests, red before the fix (a no-sudo line beside a sudo entry keeps no sudo,
+  a sudo line with a folder and sh beside an entry with none keeps all three,
+  and a changed engine reaches both the entry and the runtime).
+- NIT, wording still describing the replaced first-by-id rule (the field map's
+  comment, the editor helper's comment, ADR-054 Decision 3): reworded.
+- NIT, a refused make held the whole config save (a machine that keeps its 100
+  entries refuses a 101st): a refused make now lets the config save as it
+  always did; a refused change still holds it. One test each way.
+- NIT, the sudo merge's rationale held only if PR 2's launch tries the engine
+  without sudo first: the field map's comment says so, and the PR 2 list below
+  carries it as a prerequisite.
+
 ### ADR-009 note
 
 Betas skip the adversarial pass; this lists, for the one at stable, each
@@ -192,7 +215,14 @@ security-sensitive path PR 1 touches, as what the code does:
 
 ### What PR 1 leaves for the next PRs
 
-- PR 2: the container tab through the session helper, probes first: the
+- PR 2: the container tab through the session helper, probes first. A
+  prerequisite for it: an entry's sudo:true must not refuse a config that ran
+  without sudo (the merge turns sudo on for a container where any config had
+  it, so a user in the docker group with no sudo rights would regress for a
+  config that never used sudo). Try the engine without sudo first, as PR 3's
+  detection does, or detect at the first helper start, before the Q2 default
+  (sudo -n, then the saved sudo password, then the dialog) is applied. The
+  rest of PR 2: the
   launch reading the entry (until then the editor writes a changed setting
   to the entry and to the config's own runtime; PR 2 removes the second
   write), the config naming "machine > container" (writing `containerRef`),

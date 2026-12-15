@@ -29,9 +29,10 @@
  * pass runs once and never writes over an entry, so the entry must be one every
  * config can run on: the engine is the first config's by id (two engines cannot
  * be merged), and sudo, start and sh are kept where ANY config has them (sudo
- * not needed is harmless where the engine answers without it, sudo needed and
- * left off is a refusal; start-if-stopped-then-join covers join; sh runs
- * wherever bash does). The others read through to it, and each one whose
+ * kept on is harmless only where the launch tries the engine without sudo
+ * first, which PR 2's launch must do (its prerequisite is in the lane's
+ * running log); sudo needed and left off is a refusal;
+ * start-if-stopped-then-join covers join; sh runs wherever bash does). The others read through to it, and each one whose
  * settings differ from it is one log line (never a name, a host or an id).
  *
  * Pure. It imports only what old-data.ts may (pinned by
@@ -89,7 +90,8 @@ export function containerMap(configs: readonly OldConfig[], at: number): Contain
   const named: Array<{ config: ContainerMapConfig; own: ContainerEntry }> = []
   const out: ContainerMap = { machines: [], configs: [], refused: [], log: [] }
   let over = 0
-  // The first config by id wins: the order is the ids', whatever order the file kept.
+  // The order is the ids', whatever order the file kept: the first config by id gives an entry its
+  // name and engine, and sudo, start and sh are merged over every config that names it (mergedEntry).
   const byId = configs.filter((c) => c.ssh !== null).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   for (const c of byId) {
     const ssh = c.ssh!

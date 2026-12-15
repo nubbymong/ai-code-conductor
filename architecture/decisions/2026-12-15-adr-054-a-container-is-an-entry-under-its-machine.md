@@ -57,13 +57,12 @@ with Docker Desktop) all need the machine to say which containers it has.
    the config's engine, mode, sudo and shell, grouped by machine and
    container name. A machine added in the update's move gets its entries in
    the same step as its record, a machine added later from a config gets
-   that config's, and a computer whose mark is beta.38's gets one silent
+   the entries of every saved config that reaches it, and a computer whose mark is beta.38's gets one silent
    pass for the machines already added (the mark gains a `containers`
    flag, written only once the entries are on the disk, so a failed write
    leaves the pass to run again). It writes records only: no ssh, no exec,
    nothing placed or started in a container, no entry written over one the
-   machine has. Nothing is ever added from what an engine lists. Every saved
-   config that reaches a machine contributes its containers. Two configs
+   machine has. Nothing is ever added from what an engine lists. Two configs
    that name one container with other settings give one entry the pass never
    writes over, so it is one both can run on: the engine is the first
    config's by id (two engines cannot be merged), and sudo, start and sh are
@@ -86,7 +85,10 @@ with Docker Desktop) all need the machine to say which containers it has.
    config had it, and its saved sudo password is kept whatever the entry
    says. Where the machine is added and keeps no entry for the container
    named (a config made or renamed after the update), the save makes the
-   entry through the same door.
+   entry through the same door. A change the door refuses holds the save (a
+   change the entry did not take is not half saved); a make it refuses (a
+   machine that keeps its 100 already) lets the config save as it always did,
+   since the launch reads the config's own runtime.
 
 ## Defaults taken for the brief's four open questions
 
