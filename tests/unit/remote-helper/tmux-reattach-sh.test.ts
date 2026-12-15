@@ -12,29 +12,39 @@
  *   (`=ccc-<name>`, quoted: zsh expands a bare `=word`), the options are set
  *   on that target only, the mark is printed once before the attach, the
  *   attach is made, and the launch ends there (status 0, the CLI never starts).
- * - No session (has-session fails): nothing is attached to, no mark is
- *   printed, and the CLI starts with its arguments whole (the name is the
- *   step's own argument and is gone from them).
- * - An attach that fails: the launch falls through to the CLI (fail-open toward
- *   running, as the old attach line did), after the mark.
+ * - No session (has-session fails at every location): nothing is attached to,
+ *   the none mark is printed, and the launch ends there (status 0): the CLI
+ *   never starts beside a session it could not attach to. The app, which reads
+ *   the mark, starts the tab again through the helper, kept as any new tab.
+ * - An attach that fails: the attached mark, then the none mark, and the
+ *   launch ends (the CLI never starts); the app takes the tab's tmux standing
+ *   back and starts it again.
  * - A name the gate made from an awkward id reaches tmux as one literal
  *   target and runs nothing.
+ * - Against a REAL tmux (where one is on the runner: the remote-helper-e2e
+ *   legs install it): a real session is found by its exact target, the options
+ *   and the wheel keys land on it (read back), the attach, which a runner with
+ *   no terminal cannot make, ends the launch with the none mark and no CLI,
+ *   the session still runs after it, and no session is none.
  *
  * Each run has only HOME, PATH and the stand-in's two answers (nothing of this
- * process's own environment). All of it is skipped where there is no /bin/sh
- * (Windows).
+ * process's own environment; the real-tmux rows add the PATH, a private
+ * TMUX_TMPDIR and TERM). All of it is skipped where there is no /bin/sh
+ * (Windows), and the real-tmux rows where there is no tmux.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { TMUX_ATTACHED_OSC, tmuxSidOf } from '../../../src/main/remote-helper/tmux-reattach'
+import { TMUX_ATTACHED_OSC, TMUX_NONE_OSC, tmuxSidOf } from '../../../src/main/remote-helper/tmux-reattach'
 import { remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 
 const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
 const SHELLS = POSIX ? ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/bin/zsh'].filter((s) => fs.existsSync(s)) : []
+/** A real tmux on this runner's PATH (the remote-helper-e2e legs install one). */
+const REAL_TMUX = POSIX && spawnSync('tmux', ['-V'], { encoding: 'utf8' }).status === 0
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -46,6 +56,8 @@ const MACHINE: RemoteMachineRecord = {
 
 /** A CLI that prints each of its arguments in <>. */
 const ALL = 'printf "<%s>" "$@"; echo'
+/** What the CLI printing its arguments would leave in the output: none of it may appear where the step ended the launch. */
+const CLI_RAN = '<one arg>'
 /** Arguments a quoting or a shift slip would change. */
 const AWKWARD = ['one arg', 'it\'s', '', 'a"b', '$HOME *', 'back\\slash', 'new\nline', '\'\'', '\'', 'trail\'', 'x\'y\'z']
 const PRINTED = `${AWKWARD.map((a) => `<${a}>`).join('')}\n`
@@ -99,18 +111,20 @@ describe.skipIf(!POSIX)('the tmux re-attach step on real shells (2.1.3-beta.39)'
         }
       })
 
-      it('no session: nothing is attached to, no mark, and the CLI starts with its arguments whole', () => {
+      it('no session: nothing is attached to, the none mark is all it says, and the launch ends: the CLI never starts', () => {
         const r = run(sh, 'tab-1', { has: 1, attach: 0 })
         expect(r.code).toBe(0)
-        expect(r.out).toBe(PRINTED)
+        expect(r.out).toBe(TMUX_NONE_OSC)
+        expect(r.out).not.toContain(CLI_RAN)
         expect(r.calls).toContain('has-session -t =ccc-tab-1')
-        expect(r.calls.some((c) => c.startsWith('attach'))).toBe(false)
+        expect(r.calls.some((c) => c.startsWith('attach') || c.startsWith('set-option'))).toBe(false)
       })
 
-      it('an attach that fails falls through to the CLI, after the mark', () => {
+      it('an attach that fails: the attached mark, then the none mark, and the launch ends: the CLI never starts beside the session', () => {
         const r = run(sh, 'tab-1', { has: 0, attach: 1 })
         expect(r.code).toBe(0)
-        expect(r.out).toBe(`${TMUX_ATTACHED_OSC}${PRINTED}`)
+        expect(r.out).toBe(`${TMUX_ATTACHED_OSC}${TMUX_NONE_OSC}`)
+        expect(r.out).not.toContain(CLI_RAN)
         expect(r.calls).toContain('attach -t =ccc-tab-1')
       })
 
@@ -123,6 +137,75 @@ describe.skipIf(!POSIX)('the tmux re-attach step on real shells (2.1.3-beta.39)'
         expect(name).toMatch(/^[A-Za-z0-9_-]+$/)
         expect(fs.existsSync(path.join(home, 'pwned'))).toBe(false)
         expect(fs.existsSync(path.join(home, 'x'))).toBe(false)
+      })
+    })
+  }
+})
+
+/** A short private folder for a real tmux's socket (a path under 100 characters, even on macOS). */
+function tmuxHome(): string {
+  return fs.mkdtempSync('/tmp/aicc-tmx-')
+}
+
+/** The step's launch for tab id `id` run under `sh` against the REAL tmux of `tmpdir`'s own server. */
+function runReal(sh: string, id: string, tmpdir: string): { code: number | null; out: string; err: string } {
+  const name = tmuxSidOf(id) as string
+  const spec = remoteLaunchSpec(MACHINE, { program: '/bin/sh', args: ['-c', ALL, 'cli', ...AWKWARD], env: {} }, {}, '~', 100, 30, undefined, undefined, undefined, name)
+  const r = spawnSync(sh, ['-c', ...spec.argv.slice(3)], { cwd: tmpdir, env: realEnv(tmpdir), encoding: 'utf8', timeout: 30_000 })
+  return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' }
+}
+
+function realEnv(tmpdir: string): Record<string, string> {
+  return { HOME: tmpdir, PATH: process.env.PATH ?? '/usr/bin:/bin', TMUX_TMPDIR: tmpdir, TERM: 'xterm-256color' }
+}
+
+/** One tmux call against the private server; null where it did not exit 0. */
+function tmuxOf(tmpdir: string, ...args: string[]): string | null {
+  const r = spawnSync('tmux', args, { cwd: tmpdir, env: realEnv(tmpdir), encoding: 'utf8', timeout: 20_000 })
+  return r.status === 0 ? (r.stdout ?? '') : null
+}
+
+describe.skipIf(!POSIX || !REAL_TMUX)('the tmux re-attach step against a real tmux (2.1.3-beta.39)', () => {
+  for (const sh of SHELLS) {
+    describe(sh, () => {
+      let tmpdir = ''
+      beforeEach(() => { tmpdir = tmuxHome() })
+      afterEach(() => {
+        tmuxOf(tmpdir, 'kill-server')
+        fs.rmSync(tmpdir, { recursive: true, force: true })
+      })
+
+      it('a session that runs is found by its one exact target and given the old attach line\'s options and wheel keys; the attach, which a runner with no terminal cannot make, ends the launch with the none mark and no CLI; the session still runs', () => {
+        const name = tmuxSidOf('tab-real-1') as string
+        expect(tmuxOf(tmpdir, 'new-session', '-d', '-s', `ccc-${name}`, '-x', '80', '-y', '24', 'sleep 300'), 'the stand-in session starts').not.toBeNull()
+        const r = runReal(sh, 'tab-real-1', tmpdir)
+        expect(r.code).toBe(0)
+        // Every tmux location that has the session printed the attached mark and failed its attach; the last word is the none mark, and the CLI never ran.
+        expect(r.out.startsWith(TMUX_ATTACHED_OSC)).toBe(true)
+        expect(r.out.endsWith(TMUX_NONE_OSC)).toBe(true)
+        expect(r.out.split(TMUX_ATTACHED_OSC).join('').split(TMUX_NONE_OSC).join('')).toBe('')
+        // The options landed on that session (read back through the exact target; each is one the default does not have), and the wheel keys on the root table.
+        expect(tmuxOf(tmpdir, 'show-options', '-t', `=ccc-${name}`, '-v', 'status')?.trim()).toBe('off')
+        expect(tmuxOf(tmpdir, 'show-options', '-t', `=ccc-${name}`, '-v', 'status-interval')?.trim()).toBe('0')
+        expect(tmuxOf(tmpdir, 'list-keys', '-T', 'root') ?? '').toContain('C-M-F12')
+        // It ended nothing: the session runs.
+        expect(tmuxOf(tmpdir, 'has-session', '-t', `=ccc-${name}`)).not.toBeNull()
+      })
+
+      it('a session of another name is none: the exact target does not match by prefix, and the launch ends with the none mark alone', () => {
+        const other = tmuxSidOf('tab-real-2-long') as string
+        expect(tmuxOf(tmpdir, 'new-session', '-d', '-s', `ccc-${other}`, '-x', '80', '-y', '24', 'sleep 300')).not.toBeNull()
+        const r = runReal(sh, 'tab-real-2', tmpdir)
+        expect(r.code).toBe(0)
+        expect(r.out).toBe(TMUX_NONE_OSC)
+        // Nothing of the other session was touched: it keeps the default status bar.
+        expect(tmuxOf(tmpdir, 'show-options', '-t', `=ccc-${other}`, '-v', 'status') ?? '').not.toContain('off')
+      })
+
+      it('no tmux server at all is none, too', () => {
+        const r = runReal(sh, 'tab-real-3', tmpdir)
+        expect(r.code).toBe(0)
+        expect(r.out).toBe(TMUX_NONE_OSC)
       })
     })
   }

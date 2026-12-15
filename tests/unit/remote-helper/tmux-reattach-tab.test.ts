@@ -12,7 +12,10 @@
  *   step's mark in its output, read across chunks, once): then its toast says
  *   Under tmux with End, and the window is told its session runs under tmux
  *   (its close dialog's End, its wheel). A tab whose session is gone says
- *   nothing and runs new through the helper;
+ *   nothing: its step says so (the none mark) and ends, and the app starts
+ *   the tab again through the helper, kept as any new tab is (main tells the
+ *   window, which starts it by its own Restart); an attach that fails after
+ *   the mark does the same and takes the tab's tmux standing back;
  * - End (the close dialog's, the toast's) ends the tmux session through the
  *   ender, over the machine's own sign-in, reading the tab as the call
  *   arrives (the renderer's kill follows at once); a tab with no session
@@ -34,13 +37,14 @@ import type { ChildProcess } from 'child_process'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteTmuxTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteTmuxTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, restoredTabStanding, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { CLIP_STAND_IN_WRAPPER, RemoteHelperPty, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
-import { TMUX_ATTACHED_OSC, TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
+import { TMUX_ATTACHED_OSC, TMUX_NONE_OSC, TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import { REMOTE_ROUTE_STATES, routeNoteFrom } from '../../../src/shared/remote-machines'
+import { IPC } from '../../../src/shared/ipc-channels'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { DetachedRemote } from '../../../src/shared/types'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -84,13 +88,15 @@ class EndingSsh extends FakeSsh {
 
 let store = ''
 let ssh: EndingSsh
-const machine: RemoteMachineRecord = LINUX
+let machine: RemoteMachineRecord = LINUX
 let registry: DetachedRemote[] = []
 let logs: string[] = []
 const sent: Array<[string, unknown]> = []
 const win = { webContents: { send: (ch: string, msg: unknown) => { sent.push([ch, msg]) } }, isDestroyed: () => false }
 const notes = (id: string): string[] => sent.filter(([ch]) => ch === `pty:usualPathNote:${id}`).map(([, m]) => String(m))
 const infos = (id: string): unknown[] => sent.filter(([ch]) => ch === `ssh:sessionInfo:${id}`).map(([, m]) => m)
+/** What main told the window to start tab `id` again for (the renderer's own Restart answers it). */
+const startsAgain = (id: string): unknown[] => sent.filter(([ch, m]) => ch === IPC.REMOTE_HELPER_UPDATE && (m as { sessionId?: string }).sessionId === id).map(([, m]) => m)
 
 function plugIn(): void {
   ssh = new EndingSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -153,6 +159,7 @@ async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<str
 const left = (sessionId: string, over: Partial<DetachedRemote> = {}): DetachedRemote => ({ sessionId, configId: 'cfg-rocky', host: 'rocky.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'tmux', label: 'Rocky', detachedAt: 1, ...over })
 
 beforeEach(() => {
+  machine = LINUX
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-tmux-tab-'))
   registerProvider(provider)
   registry = []
@@ -292,6 +299,8 @@ describe('the launch of a tab whose session may run under tmux', () => {
     try {
       expect(argv(tab.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
       expect(logs.some((l) => l.includes('under tmux'))).toBe(false)
+      // Nothing to attach to, so it is a new tab: kept until it is ended, as any new SSH Persistent tab is.
+      expect(tab.pty.untilEnded).toBe(true)
     } finally {
       tab.pty.kill()
       forgetRemoteHelperTab(id)
@@ -354,7 +363,7 @@ describe('the tab says it is under tmux once its session is attached', () => {
     }
   })
 
-  it('a tab whose session is gone (the step fell through to the new launch) says nothing: it runs new through the helper', async () => {
+  it('output with no mark in it (a CLI that started new) says nothing of tmux', async () => {
     const id = 'tab-mark-4'
     noteRestoredRemoteTabs([{ id }])
     const tab = await started(id)
@@ -377,6 +386,181 @@ describe('the tab says it is under tmux once its session is attached', () => {
       tab.holder.output('\x1b]7770;something-else\x07\x1b]7770;')
       await new Promise((r) => setTimeout(r, 50))
       expect(notes(id)).toEqual([])
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+})
+
+describe('a tab whose session is gone starts again, kept, with no step (the none mark)', () => {
+  it('a restored tab: the none mark makes main tell the window once to start it again; it says nothing of tmux, and its next start is kept', async () => {
+    const id = 'tab-none-1'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      expect(argv(tab.holder)[3]).toBe(`${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`)
+      // Where none of the tmux locations has the session the step says so and ends; the app hears it.
+      tab.holder.output(TMUX_NONE_OSC)
+      await until('the word to start again', () => startsAgain(id).length > 0)
+      expect(startsAgain(id)).toEqual([{ sessionId: id, state: 'again' }])
+      // A second mark (a screen drawn again, a retry) asks nothing more.
+      tab.holder.output(TMUX_NONE_OSC)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(startsAgain(id)).toHaveLength(1)
+      // It never said it was under tmux, and has no tmux session to end.
+      expect(notes(id)).toEqual([])
+      expect(infos(id)).not.toContainEqual({ tmuxPersistent: true })
+      expect(endRemoteTmuxTab(id)).toBeNull()
+    } finally {
+      tab.pty.kill()
+    }
+    // The renderer's own Restart answers it: the same tab, the same route, now a new tab's (nothing left under tmux): kept until it is ended, with no step and no Restart pressed by anyone.
+    forgetRemoteHelperTab(id, true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.ends, 'no tmux session to end: it was gone').toHaveLength(0)
+    const again = await started(id)
+    try {
+      expect(argv(again.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
+      expect(argv(again.holder).join(' ')).not.toContain(TMUX_REATTACH_STEP)
+      expect(again.pty.untilEnded, 'kept until it is ended, as any new SSH Persistent tab').toBe(true)
+      // It never asks again: nothing under tmux, so it carries no step and sends no word.
+      again.holder.output(TMUX_NONE_OSC)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(startsAgain(id)).toHaveLength(1)
+    } finally {
+      again.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('the none mark cut across two chunks is read too', async () => {
+    const id = 'tab-none-2'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_NONE_OSC.slice(0, 7))
+      await new Promise((r) => setTimeout(r, 30))
+      expect(startsAgain(id)).toEqual([])
+      tab.holder.output(TMUX_NONE_OSC.slice(7))
+      await until('the word to start again', () => startsAgain(id).length > 0)
+      expect(startsAgain(id)).toHaveLength(1)
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('a Re-attach whose session is gone: the same, and its next start is a new tab\'s, kept', async () => {
+    const id = 'tab-none-3'
+    registry = [left(id)]
+    const tab = await started(id, { ...PERSISTENT, reconnect: true })
+    try {
+      tab.holder.output(TMUX_NONE_OSC)
+      await until('the word to start again', () => startsAgain(id).length > 0)
+    } finally {
+      tab.pty.kill()
+    }
+    forgetRemoteHelperTab(id, true)
+    const again = await started(id)
+    try {
+      expect(argv(again.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
+      expect(again.pty.untilEnded).toBe(true)
+    } finally {
+      again.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('an attach that failed after the mark: the tab is not under tmux (the window is told so, End has nothing), and it starts again', async () => {
+    const id = 'tab-none-4'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      expect(endRemoteTmuxTab(id)).not.toBeNull()
+      tab.holder.output(TMUX_NONE_OSC)
+      await until('the word to start again', () => startsAgain(id).length > 0)
+      const told = infos(id)
+      expect(told[told.length - 1], 'the last word of the window').toEqual({ tmuxPersistent: false })
+      expect(endRemoteTmuxTab(id), 'a tab no longer attached has no tmux session to end').toBeNull()
+    } finally {
+      tab.pty.kill()
+    }
+    forgetRemoteHelperTab(id, true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.ends, 'its Restart ends no session: none is attached').toHaveLength(0)
+    const again = await started(id)
+    try {
+      expect(argv(again.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
+      expect(again.pty.untilEnded).toBe(true)
+    } finally {
+      again.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('an End the user pressed ends the attach too (a non-zero attach, the none mark after it): nothing starts again', async () => {
+    const id = 'tab-none-5'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'completed' })
+      tab.holder.output(TMUX_NONE_OSC)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(startsAgain(id), 'End asked for the end, so the tab\'s end is the answer').toEqual([])
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('a Restart of an attached tab ends the attach too: the none mark of the old pty starts nothing again', async () => {
+    const id = 'tab-none-6'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      forgetRemoteHelperTab(id, true)
+      tab.holder.output(TMUX_NONE_OSC)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(startsAgain(id)).toEqual([])
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('a tab that was never given the step (a new tab, a kept one) sends no word whatever its output says', async () => {
+    const id = 'tab-none-7'
+    const tab = await started(id)
+    try {
+      expect(argv(tab.holder)[3]).toBe(CLIP_STAND_IN_WRAPPER)
+      tab.holder.output(TMUX_NONE_OSC)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(startsAgain(id)).toEqual([])
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+})
+
+describe('a tab attached under tmux stays so where its machine ends logins', () => {
+  it('its start again attaches again whatever its machine\'s logind says: the attach is its own session\'s, so the restore notice says it re-attaches', async () => {
+    const id = 'tab-logind-1'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      // The machine's Check now reads logind ending the user's processes at logout.
+      machine = { ...LINUX, logind: { kill: 'yes', exclude: '', linger: 'no' } }
+      expect(restoredTabStanding(id, { ssh: PERSISTENT, configId: 'cfg-rocky', marked: false })).toBe('reattach')
     } finally {
       tab.pty.kill()
       forgetRemoteHelperTab(id)

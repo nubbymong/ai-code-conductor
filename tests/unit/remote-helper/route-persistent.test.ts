@@ -58,7 +58,7 @@ describe('route: an SSH Persistent tab, switch on', () => {
   // 2.1.3-beta.39 (lane LEG39, PR 1): the helper attaches to such a session
   // (tmux-reattach.ts); the tab is not kept by the helper, tmux keeps its session.
   const underTmux: Array<[string, Partial<RouteInput>, string]> = [
-    ['its config has a session left running under tmux', { standing: { ...NEW, configUnderTmux: true } }, ROUTE_WHY.configUnderTmux],
+    ['its own session was left running under tmux (a Re-attach, or its entry in the left-running list)', { standing: { ...NEW, configUnderTmux: true } }, ROUTE_WHY.configUnderTmux],
     ['its own session last started on the usual path this run (a Restart)', { standing: { ...NEW, sessionUnderTmux: true } }, ROUTE_WHY.sessionUnderTmux],
     // A restored tab with no mark has a reason of its own.
     ['the restore brought it back with no mark (a machine whose logind does not end processes at logout)', { standing: { ...NEW, restoredUnmarked: true } }, ROUTE_WHY.restoredUnmarked],
@@ -75,15 +75,15 @@ describe('route: an SSH Persistent tab, switch on', () => {
     expect(route({ machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'nothing', reason: 'cleanUpUnknown', why: ROUTE_WHY.cleanUpUnknown, step: HELPER_ONLY_STEP.cleanUpUnknown })
   })
 
-  it('the reason for a tab under tmux says where its session is', () => {
-    expect(ROUTE_WHY.sessionUnderTmux).toBe('this tab\'s session runs under tmux on its machine, left by an earlier start of it')
-  })
-
-  // A tab restored with no mark may have run through the
-  // helper not kept, which leaves no mark, so its reason says the app
-  // cannot tell, never that its session runs under tmux.
-  it('the reason for a tab restored with no mark says its session may run under tmux, never that it does', () => {
-    expect(ROUTE_WHY.restoredUnmarked).toBe('this tab came back from the last run with no mark of the session helper, so its session there may still run under tmux')
+  // The note of a tab under tmux goes out only once the attach is confirmed (index.ts: the step's
+  // mark), so its three reasons say what the tab IS: attached to its own session under tmux, and
+  // how the app came to attach it. None says "may" (a tab with no session there gets no note) and
+  // none says "its config" (each tab attaches to the session of its own id).
+  it('the reasons for a tab under tmux say the tab is attached to its own session there, and how it came to be', () => {
+    expect(ROUTE_WHY.sessionUnderTmux).toBe('this tab\'s own session was started under tmux, and still runs there')
+    expect(ROUTE_WHY.restoredUnmarked).toBe('this tab came back from the last run with no mark of the session helper, and its session there runs under tmux')
+    expect(ROUTE_WHY.configUnderTmux).toBe('this tab\'s own session was left running under tmux on its machine')
+    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) expect(ROUTE_WHY[k], k).not.toMatch(/\bmay\b|its config|End it/)
   })
 })
 

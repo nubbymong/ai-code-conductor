@@ -10,7 +10,10 @@
  *   refuses gets no step, and the tab starts new through the helper.
  * - The step's text, pinned: one exact target (`=ccc-<name>`, quoted: zsh
  *   expands a bare `=word`), the ender's own tmux locations, the options and
- *   the wheel keys the old attach line set, and the attach.
+ *   the wheel keys the old attach line set, and the attach. Where no location
+ *   attaches, the step says so (the none mark) and ends without starting the
+ *   CLI: the app starts the tab again through the helper, kept as any new tab.
+ * - The two marks main reads from the tab's output, across chunks.
  * - The launch table: the exact argv of each launch shape with the step, and
  *   the launch of every shape without it, unchanged.
  *
@@ -18,7 +21,7 @@
  * tmux-reattach-sh.test.ts (CI only).
  */
 import { describe, it, expect } from 'vitest'
-import { TMUX_ATTACHED_MARK, TMUX_REATTACH_STEP, TMUX_SID_RE, tmuxSidOf } from '../../../src/main/remote-helper/tmux-reattach'
+import { TMUX_ATTACHED_MARK, TMUX_ATTACHED_OSC, TMUX_NONE_MARK, TMUX_NONE_OSC, TMUX_REATTACH_STEP, TMUX_SID_RE, tmuxMarkScanner, tmuxSidOf } from '../../../src/main/remote-helper/tmux-reattach'
 import { CLIP_STAND_IN_WRAPPER, PLAIN_WRAPPER, POST_CONNECT_CLI_WRAPPER, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import { tmuxKillCommand } from '../../../src/main/upgrade/end-left-tmux'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -80,7 +83,7 @@ describe('the step\'s text, pinned', () => {
   it('attaches only a session that exists, leaves copy-mode first, and ends the launch only when the attach itself ended', () => {
     expect(TMUX_REATTACH_STEP).toContain('"$t" has-session -t "=ccc-$n" 2>/dev/null')
     expect(TMUX_REATTACH_STEP).toContain('"$t" send-keys -t "=ccc-$n:" -X cancel 2>/dev/null')
-    expect(TMUX_REATTACH_STEP).toMatch(/"\$t" attach -t "=ccc-\$n" && exit 0; fi; done$/)
+    expect(TMUX_REATTACH_STEP).toContain('"$t" attach -t "=ccc-$n" && exit 0; fi; done; ')
     // The mark goes out once, just before the attach, so the app knows the session is attached.
     expect(TMUX_REATTACH_STEP).toContain(`printf '\\033]7770;${TMUX_ATTACHED_MARK}\\007'; "$t" attach`)
   })
@@ -97,9 +100,58 @@ describe('the step\'s text, pinned', () => {
     expect(TMUX_REATTACH_STEP.lastIndexOf('bind -T root C-M-F12 copy-mode -e')).toBeGreaterThan(TMUX_REATTACH_STEP.lastIndexOf('bind -T copy-mode-vi'))
   })
 
-  it('is one line with no single quote but the mark\'s own, so it rides one argument of the launch', () => {
+  it('where no location attaches it says so and ends: the none mark, then exit 0, so the CLI never starts beside a session it could not attach to', () => {
+    expect(TMUX_REATTACH_STEP).toMatch(/done; printf '\\033\]7770;aicc-tmux-none\\007'; exit 0$/)
+    expect(TMUX_NONE_MARK).toBe('aicc-tmux-none')
+    expect(TMUX_NONE_OSC).toBe('\x1b]7770;aicc-tmux-none\x07')
+    // The none mark is printed only after the loop: no location printed it, so a session that attached never says it.
+    expect(TMUX_REATTACH_STEP.indexOf(TMUX_NONE_MARK)).toBeGreaterThan(TMUX_REATTACH_STEP.lastIndexOf('done'))
+    // Nothing in the step runs the CLI: the text after it is the launch's own, which an exit 0 never reaches.
+    expect(TMUX_REATTACH_STEP.endsWith('exit 0')).toBe(true)
+  })
+
+  it('is one line with no single quote but the marks\' own, so it rides one argument of the launch', () => {
     expect(TMUX_REATTACH_STEP).not.toContain('\n')
-    expect(TMUX_REATTACH_STEP.replace(/printf '[^']*'/, '')).not.toContain("'")
+    expect(TMUX_REATTACH_STEP.replace(/printf '[^']*'/g, '')).not.toContain("'")
+  })
+})
+
+describe('the marks main reads from the tab\'s output', () => {
+  it('each mark, whole in one chunk, is read once and in the order it stands', () => {
+    expect(tmuxMarkScanner()(`a${TMUX_ATTACHED_OSC}b`)).toEqual(['attached'])
+    expect(tmuxMarkScanner()(`a${TMUX_NONE_OSC}b`)).toEqual(['none'])
+    expect(tmuxMarkScanner()(`${TMUX_ATTACHED_OSC}${TMUX_ATTACHED_OSC}${TMUX_NONE_OSC}`)).toEqual(['attached', 'attached', 'none'])
+    expect(tmuxMarkScanner()(`${TMUX_NONE_OSC}x${TMUX_ATTACHED_OSC}`)).toEqual(['none', 'attached'])
+  })
+
+  it('a mark cut at any point across two chunks is read once, whichever chunk holds its end', () => {
+    for (const [osc, mark] of [[TMUX_ATTACHED_OSC, 'attached'], [TMUX_NONE_OSC, 'none']] as const) {
+      for (let cut = 1; cut < osc.length; cut++) {
+        const scan = tmuxMarkScanner()
+        const got = [...scan(`out${osc.slice(0, cut)}`), ...scan(`${osc.slice(cut)}more`)]
+        expect(got, `${mark} cut at ${cut}`).toEqual([mark])
+      }
+    }
+  })
+
+  it('a mark across three chunks is read, and the bytes kept for the next chunk never read a mark twice', () => {
+    const scan = tmuxMarkScanner()
+    const osc = TMUX_NONE_OSC
+    expect([...scan(osc.slice(0, 3)), ...scan(osc.slice(3, 9)), ...scan(osc.slice(9))]).toEqual(['none'])
+    // The chunk after the mark carries what the mark left behind, and finds nothing in it.
+    expect(scan('x')).toEqual([])
+    expect(scan(TMUX_ATTACHED_OSC.slice(0, 5))).toEqual([])
+    const whole = tmuxMarkScanner()
+    expect([...whole(TMUX_NONE_OSC), ...whole('a'), ...whole('b')]).toEqual(['none'])
+  })
+
+  it('output that merely holds the first bytes of a mark, or another private sequence, is no mark', () => {
+    const scan = tmuxMarkScanner()
+    expect(scan('\x1b]7770;something-else\x07\x1b]7770;')).toEqual([])
+    expect(scan(TMUX_ATTACHED_OSC.slice(0, -1))).toEqual([])
+    expect(scan(TMUX_NONE_OSC.slice(0, -1))).toEqual([])
+    expect(scan('plain text')).toEqual([])
+    expect(TMUX_ATTACHED_MARK).not.toBe(TMUX_NONE_MARK)
   })
 })
 

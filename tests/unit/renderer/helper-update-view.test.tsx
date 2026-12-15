@@ -122,6 +122,28 @@ describe('main\'s word on a tab\'s helper update', () => {
     expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
   })
 
+  it('again (2.1.3-beta.39: the tab\'s tmux session was gone): the tab\'s own Restart starts it again, nothing is said, and no machine is read again', async () => {
+    const load = vi.fn(async () => {})
+    const was = useHostAccountsStore.getState().load
+    useHostAccountsStore.setState({ load } as never)
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'again' }, deps())
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(restart.session).toHaveBeenCalledTimes(1)
+    expect(restart.session).toHaveBeenCalledWith(TAB)
+    expect(toastOf()).toBeUndefined()
+    expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
+    expect(load).not.toHaveBeenCalled()
+    useHostAccountsStore.setState({ load: was } as never)
+  })
+
+  it('again, with a tab already closed: nothing happens; a partner terminal starts again alone', () => {
+    helperUpdateNotice({ sessionId: 'gone', state: 'again' }, deps())
+    expect(restart.session).not.toHaveBeenCalled()
+    helperUpdateNotice({ sessionId: `tab-1${PARTNER_PTY_SUFFIX}`, state: 'again' }, deps())
+    expect(restart.partner).toHaveBeenCalledWith(TAB, 'session')
+    expect(restart.session).not.toHaveBeenCalled()
+  })
+
   it('updated: the machines every surface names are read again (the record changed), once', async () => {
     const load = vi.fn(async () => {})
     const was = useHostAccountsStore.getState().load

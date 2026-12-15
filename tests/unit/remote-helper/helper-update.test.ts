@@ -483,6 +483,8 @@ describe('the notice main sends is read strictly', () => {
   it('reads a state with its reason, and refuses what is off', () => {
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'failed', code: 'no-answer', data: 'x', unreachable: true })).toEqual({ sessionId: 't', state: 'failed', code: 'no-answer', data: 'x', unreachable: true })
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'updated', code: 'no-answer' })).toEqual({ sessionId: 't', state: 'updated' })
+    // 2.1.3-beta.39 (lane LEG39, PR 1): `again` is the tab starting again by its own Restart for a reason of its own (its tmux session was gone), with no update, no code and nothing else.
+    expect(readHelperUpdateNotice({ sessionId: 't', state: 'again', code: 'no-answer', data: 'x', unreachable: true })).toEqual({ sessionId: 't', state: 'again' })
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'other' })).toBeNull()
     expect(readHelperUpdateNotice({ sessionId: '', state: 'updated' })).toBeNull()
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'failed', code: 'not-a-code' })).toBeNull()
