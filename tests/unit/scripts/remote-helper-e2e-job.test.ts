@@ -898,7 +898,26 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     // The mode is put back in the row's finally and, for a row that died, in afterAll.
     const fin = row.slice(row.indexOf('} finally {'))
     expect(fin).toContain('sudo -n chmod ${was} ${SOCKET}')
-    expect(live.slice(live.indexOf('afterAll(() => {'), live.indexOf('afterEach(async')).toContain('sudo -n chmod ${socketMode} ${SOCKET}')
+    expect(live.slice(live.indexOf('afterAll(() => {'), live.indexOf('afterEach(async'))).toContain('sudo -n chmod ${socketMode} ${SOCKET}')
+  })
+
+  // 2.1.3-beta.39, PR 2's second round: the head the app sends (host-scripts.ts SUDO_STDIN_HEAD, imported, never copied) is
+  // run on this runner's real sudo and the login shell ssh runs it under, and so is the same script with its sudo -n last;
+  // both are read into sudo-readings.json (the second is read, not asserted: a real sudo decides for itself whether a ticket
+  // made for one parent is found from another).
+  it('has a row that runs the exec head the app sends on the real sudo, and reads the same script with its sudo -n last into the readings', () => {
+    const live = read('tests/live/remote-sudo.live.ts')
+    expect(live).toContain("import { SUDO_STDIN_HEAD } from '../../src/main/remote-helper/host-scripts'")
+    const row = live.slice(live.indexOf("it('the exec head on the real sudo"), live.indexOf("it('a wrong saved password"))
+    expect(row.length).toBeGreaterThan(400)
+    // The head as sent is asserted under /bin/sh and under bash; the last-sudo-n variants are readings only.
+    expect(row).toContain("['head-as-sent', SUDO_STDIN_HEAD, true]")
+    expect(row).toContain("['head-as-sent-under-bash', withBash(SUDO_STDIN_HEAD), true]")
+    expect(row).toContain("['head-with-last-sudo-n', lastSudoN(SUDO_STDIN_HEAD), false]")
+    expect(row).toContain("['head-with-last-sudo-n-under-bash', withBash(lastSudoN(SUDO_STDIN_HEAD)), false]")
+    expect(row).toContain("expect(got.out, name).toContain('HEAD-STATUS:0')")
+    expect(row).toContain("lastSudoN = (head: string): string => head.replace('; exit $?', '')")
+    expect(read('src/main/remote-helper/host-scripts.ts')).toContain('; exit $?')
   })
 
   // 2.1.3-beta.39, PR 2's second round (the independent review: the machine-side script's own file had never run, because

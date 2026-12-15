@@ -86,6 +86,7 @@ import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from 
 import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
 import { openContainer } from '../../src/main/remote-helper/container'
+import { SUDO_STDIN_HEAD } from '../../src/main/remote-helper/host-scripts'
 import type { ContainerEntry } from '../../src/shared/container-entries'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { legOf } from './host-tools'
@@ -360,9 +361,9 @@ describe('sudo and containers through the session helper', () => {
   // The engine run under sudo with the saved sudo password read through: the account cannot reach the engine
   // itself (its own rule lets it change the socket's mode, which is what the group gave it), so the open's
   // first two ways fail and the third, the password as the first line of each exec's input, is the one that
-  // runs. A ticket sudo made for one process is found by the later `sudo -n` of the same shell only when
-  // that shell is still the parent, so this row is the real sudo's answer to that, which the stand-ins of
-  // the unit tests cannot give (container-exec-head-sh.test.ts keys theirs on the parent too).
+  // runs. This row shows the way end to end on the real sudo. Whether a ticket made for one process is found
+  // by a later `sudo -n` of a process with another parent is a different question, which the row after it
+  // reads (the stand-ins of container-exec-head-sh.test.ts key their tickets on the parent).
   it('a Terminal only tab in the container with the account kept from the engine: the engine runs under sudo with the saved sudo password read through, the tab reads its marker, and the helper\'s folder goes', async () => {
     const id = 'e2e-sudo-box-stdin'
     inUse = 1
@@ -414,6 +415,36 @@ describe('sudo and containers through the session helper', () => {
     expect(restored).toContain('RESTORED:0')
     expect(restored.trim().split('\n').pop()).toBe(was)
     expect(socketMode).toBeNull()
+  })
+
+  // The head's ticket, read on this runner's real sudo and the real login shell ssh runs it under. The head as the app sends
+  // it ends `; exit $?`, so the shell stays the parent of both sudo calls whichever shell /bin/sh is: it must run the engine
+  // under /bin/sh and under bash (a bash from 5.1 runs a last command in place of its shell). The same script with its
+  // `sudo -n` as the last command is run under both as well and read into the readings, not asserted: whether a ticket made
+  // for one parent is found from another is for the real sudo to say (the stand-ins of container-exec-head-sh.test.ts decide
+  // it by construction), and /bin/sh here may not be a shell that runs a last command in place.
+  it('the exec head on the real sudo: the head as sent runs the engine with the saved password read through, under /bin/sh and under bash, and the same script with its sudo -n last is read into the readings', () => {
+    const run = (head: string): { code: number | null; out: string; err: string } => {
+      const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; ${head} docker ps -q; echo "HEAD-STATUS:$?"`), { input: Buffer.from(`${password}\n`, 'utf8'), env: sshEnv(process.env), timeout: 60_000 })
+      const raw = String(r.stdout ?? '').replace(/\r\n/g, '\n')
+      const at = raw.indexOf(`${OWN}\n`)
+      return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '', err: String(r.stderr ?? '').replace(/\r\n/g, '\n').slice(-400) }
+    }
+    const withBash = (head: string): string => head.replace('/bin/sh -c', 'bash -c')
+    const lastSudoN = (head: string): string => head.replace('; exit $?', '')
+    const variants: Array<[string, string, boolean]> = [
+      ['head-as-sent', SUDO_STDIN_HEAD, true],
+      ['head-as-sent-under-bash', withBash(SUDO_STDIN_HEAD), true],
+      ['head-with-last-sudo-n', lastSudoN(SUDO_STDIN_HEAD), false],
+      ['head-with-last-sudo-n-under-bash', withBash(lastSudoN(SUDO_STDIN_HEAD)), false],
+    ]
+    for (const [name, head, asserted] of variants) {
+      sshRun('sudo -K')
+      const got = run(head)
+      note(name, got)
+      if (asserted) expect(got.out, name).toContain('HEAD-STATUS:0')
+      if (password !== '') expect(JSON.stringify(got), name).not.toContain(password)
+    }
   })
 
   // An ask the app declines is asked in the
