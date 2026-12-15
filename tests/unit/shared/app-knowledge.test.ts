@@ -4893,6 +4893,17 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(asPage, 'Conductor MCP used as a page name').toEqual([])
   })
 
+  // 2.1.3-beta.39: Vision's switch governs its browser (on runs it, off stops
+  // it), and the guide the app answers from says so, in the services card (the
+  // browser's own rules) and the tools card (the switch's).
+  it('Vision on runs its browser and off stops it; Start browser says which switch is off', () => {
+    const s = body('services')
+    expect(s).toContain('(while Vision and Agent tools are on, the app starts it when it starts, and again when it stops, up to four times in a row)')
+    expect(s).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off')
+    expect(s).not.toContain('(the app starts it when it starts')
+    expect(body('tools')).toContain('Vision on runs its browser, and Vision off stops it (so does turning Agent tools off)')
+  })
+
   it('the rail pages list names Agent tools and what it shows', () => {
     const p = body('pages')
     expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch (the Agent Canvas is always on and has none).')

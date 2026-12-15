@@ -555,6 +555,17 @@ describe('Built-in Tools section', () => {
     expect((DEFAULT_CONDUCTOR_TOOLS as Record<string, boolean>).hostTransfer).toBe(true)
   })
 
+  // 2.1.3-beta.39: turning the master off stops Vision's browser at once (the
+  // Vision switch governs it), so "Applies to new sessions" alone is no longer
+  // the whole of what the master does.
+  it('the master\'s note says it also stops Vision\'s browser', () => {
+    setup()
+    render(React.createElement(BuiltinToolsSection, { settings: useSettingsStore.getState().settings, save: vi.fn(), onOpenAccounts }))
+    const note = q('builtin-tools-master')!.closest('label')!.textContent ?? ''
+    expect(note).toMatch(/Applies to new sessions/)
+    expect(note).toMatch(/turning it off also stops Vision's browser/)
+  })
+
   // One writer for the four tool keys (settingsStore writeConductorToolSwitch),
   // as on the Agent tools page: each merges over the store's settings as
   // they are now, never over the settings this section was drawn with.
