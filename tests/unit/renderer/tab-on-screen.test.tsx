@@ -815,7 +815,8 @@ describe('App.tsx marks every kept-mounted tab with the condition that shows it'
     expect(app).toContain('const pageShown = view === v')
     expect(app).toContain('<PageHost key={`page-pane:${v}`} shown={pageShown}>')
     expect(host).toContain("style={{ display: shown ? 'flex' : 'none' }}>")
-    expect(host).toContain("<Activity mode={shown ? 'visible' : 'hidden'}>")
+    // The Activity is hidden one step after the tab leaves the screen (a menu closes by its own rule first).
+    expect(host).toContain("<Activity mode={shown || !settled ? 'visible' : 'hidden'}>")
     expect(host).toContain('<TabOnScreen shown={shown}>{children}</TabOnScreen>')
   })
 

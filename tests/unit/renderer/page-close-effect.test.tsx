@@ -11,6 +11,10 @@
 // answer a page read after a hide and a show:
 //   - useAccountSessions' alive, and
 //   - AddMachinePanel's mounted.
+// The same two refs sit in the two Machines hooks (useRemoteMachines,
+// useThisComputer): an action the user started on the page (Check, the self
+// test, Remove ...) that is answered while the page is hidden must still end
+// its busy state, or the page is found stuck on "Checking" when it is shown.
 import React, { type ReactElement } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -40,12 +44,22 @@ const pa = {
   abandonSetup: vi.fn(ok),
 }
 let machinesState: unknown = { machines: [] }
+let answerCheck: (r: unknown) => void = () => {}
+let answerSelfTest: (r: unknown) => void = () => {}
+let answerRemove: (r: unknown) => void = () => {}
 const bridge = () => ({
   github: { oauthPoll, oauthCancel },
   providerAccounts: pa,
   machines: {
-    status: vi.fn(async () => ({ sessions: [] })),
-    remote: { sessions: vi.fn(async () => ({ machines: [] })), state: vi.fn(async () => machinesState) },
+    status: vi.fn(async () => ({ sessions: [], helper: { state: 'ready' } })),
+    tools: vi.fn(async () => ({ ok: true, reading: { at: 0, tools: [] } })),
+    runSelfTest: vi.fn(() => new Promise((resolve) => { answerSelfTest = resolve })),
+    remote: {
+      sessions: vi.fn(async () => ({ machines: [] })),
+      state: vi.fn(async () => machinesState),
+      check: vi.fn(() => new Promise((resolve) => { answerCheck = resolve })),
+      remove: vi.fn(() => new Promise((resolve) => { answerRemove = resolve })),
+    },
   },
   accounts: { sessions: vi.fn(async () => []) },
   config: { save: vi.fn().mockResolvedValue(undefined) },
@@ -57,6 +71,8 @@ const { default: OAuthDeviceFlow } = await import('../../../src/renderer/compone
 const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { useAccountSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
 const { AddMachinePanel } = await import('../../../src/renderer/components/machines/AddMachinePanel')
+const { useRemoteMachines } = await import('../../../src/renderer/components/machines/useRemoteMachines')
+const { useThisComputer } = await import('../../../src/renderer/components/machines/useThisComputer')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 
@@ -340,5 +356,88 @@ describe('usePageCloseEffect', () => {
     await show(<><Part tag="one" /><Part tag="two" /></>, false)
     await show(null, false)
     expect(closed.mock.calls.map((c) => c[0]).sort()).toEqual(['one', 'two'])
+  })
+})
+
+// ----------------------------------------------- Machines: an action answered while hidden
+describe('Machines: an action started on the page and answered while it is hidden', () => {
+  let remote: ReturnType<typeof useRemoteMachines>
+  let local: ReturnType<typeof useThisComputer>
+  function Probe() {
+    remote = useRemoteMachines(true)
+    local = useThisComputer(true)
+    return (
+      <div
+        data-testid="probe"
+        data-checking={[...remote.checking].join(',')}
+        data-busy={String(remote.busy)}
+        data-local-busy={String(local.busy)}
+        data-self-test={local.selfTest ? 'result' : ''}
+      />
+    )
+  }
+  const probe = () => q('probe')!.dataset
+
+  it('Check: no longer "checking" when the page is shown again', async () => {
+    await show(<Probe />, true)
+    await settle()
+    await act(async () => { void remote.check('d1') })
+    await settle()
+    expect(probe().checking).toBe('d1')
+
+    await show(<Probe />, false)
+    await settle()
+    await act(async () => { answerCheck({ ok: true, message: '' }) })
+    await settle()
+    await show(<Probe />, true)
+    await settle()
+    expect(probe().checking, 'the machine is not left on Checking').toBe('')
+  })
+
+  it('a machine action (remove, rename, sign out ...): the page is not left busy', async () => {
+    await show(<Probe />, true)
+    await settle()
+    let done = false
+    await act(async () => { void remote.remove('d1', false).then(() => { done = true }) })
+    await settle()
+    expect(probe().busy).toBe('true')
+
+    await show(<Probe />, false)
+    await settle()
+    await act(async () => { answerRemove({ ok: true, message: '' }) })
+    await settle()
+    await show(<Probe />, true)
+    await settle()
+    expect(done).toBe(true)
+    expect(probe().busy, 'every action on the page is not left disabled').toBe('false')
+  })
+
+  it('the self test: its busy state ends and its result is kept', async () => {
+    await show(<Probe />, true)
+    await settle()
+    await act(async () => { void local.runSelfTest() })
+    await settle()
+    expect(probe().localBusy).toBe('self-test')
+
+    await show(<Probe />, false)
+    await settle()
+    await act(async () => { answerSelfTest({ ok: true, at: 1, detailCode: 'self-test-ok', detail: 'fine' }) })
+    await settle()
+    await show(<Probe />, true)
+    await settle()
+    expect(probe().localBusy, 'not left running').toBe('null')
+    expect(probe().selfTest, 'the result it came back with').toBe('result')
+  })
+
+  it('closed while hidden, an answer that lands after the close touches nothing (no update on a part that is gone)', async () => {
+    await show(<Probe />, true)
+    await settle()
+    await act(async () => { void remote.check('d1') })
+    await show(<Probe />, false)
+    await show(null, false)
+    const errors = vi.mocked(console.error).mock.calls.length
+    await act(async () => { answerCheck({ ok: true, message: '' }) })
+    await settle()
+    expect(vi.mocked(console.error).mock.calls.length).toBe(errors)
   })
 })
