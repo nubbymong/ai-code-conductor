@@ -36,12 +36,14 @@ alpine container and a stopped one made for it). Run 49504329451 at
   Runtime container is the machine's entry of that name else an entry made
   from the Runtime, and a docker or podman exec line is read only when the
   config has no Runtime and is the way in, not a command (never run).
-- `routeSshTab` (`route.ts` :543; its rules are `routeOf` :557, the container's
-  return :729): a container tab is `via helper`, kind away
+- `routeSshTab` (`route.ts` :551; its rules are `routeOf` :565, the container's
+  return :740): a container tab is `via helper`, kind away
   (SSH Persistent CLI tab: `noReattach`), after the machine's own checks
-  (added, checked, helper, password), before the logind and tmux rules (the machine's
+  (added, checked, helper, password) and after the tmux return (a container
+  config under a tmux standing is attached to on its machine first: see "The
+  merge into the beta.39 aggregate"), before the logind rules (the machine's
   login shell is not the tab's). A Windows machine's container stays on the
-  NOT-YET list as `windowsContainer` (rule :669, `ROUTE_WHY` text :366, lift line
+  NOT-YET list as `windowsContainer` (rule :677, `ROUTE_WHY` text :374, lift line
   `CON39: PR 4 ...`). The machine's own helper hash mismatch (`otherHelper`)
   does not hold a container tab: it uses a helper placed in the container.
 - Four new reasons, each in `REMOTE_ROUTE_STATES` with existing actions only:
@@ -286,7 +288,9 @@ route tests is now a command that opens a shell (`su -`).
 
 ### ADR-009 note
 
-For the review round, what the code does (no pass was run, as for every beta):
+What the code does, for the pre-stable round (no adversarial pass was run: betas
+skip it, and it is carried onto the aggregate pull request's gate list, under
+"Open points"):
 
 - IPC and preload: no new channel and no new field in an existing one. The
   Check and Remove doors gain a sweep after their own work.
@@ -314,6 +318,12 @@ For the review round, what the code does (no pass was run, as for every beta):
 - A trust zone: the helper runs in a container as the container's user. It
   gets no sudo answer, no askpass, and no secret of the machine's; its folder
   is the container user's 0700 and is removed with the last tab.
+- A container config whose session an earlier build left under tmux is
+  attached to by a machine session (the aggregate's fix round, `index.ts`
+  `startThroughHelper`): that session is given no sudo answer and carries no
+  command of the config's, so the engine's saved password never reaches a
+  machine session (`tmux-reattach-tab.test.ts` pins it, red under a mutant that
+  gives the answer).
 
 ### Scope as shown (the matrix, plainly)
 
@@ -433,23 +443,62 @@ sudo rows failed on their words; both Linux legs red on those two files):
 
 ### The merge into the beta.39 aggregate
 
-- The route puts the container's return before the tmux rules (`route.ts`
-  `routeOf`): a config that runs in a container goes to its container route
-  under any tmux standing, with no `tmux` field. An attach on the machine that
-  found no session would start the CLI on the machine itself, outside the
-  container the config names. The cost: a container tab whose session an
-  earlier build left under tmux (a beta.38 SSH Persistent container tab) starts
-  a new session in the container, and the old one stays on the machine until it
-  is ended there. Recorded, not built;
-  `route-tmux.test.ts` pins the order.
+- The order, as first merged and as fixed. The merge put the container's return
+  before the tmux rules (`route.ts` `routeOf`) and gave a wrong reason: that an
+  attach which finds no session would start the CLI on the machine, outside its
+  container. It would not: the tmux lane's step comes first in the launch's
+  `-c` text and ends the launch with status 0, after an attach and on the none
+  mark (`tmux-reattach.ts` header; `session.ts` `remoteLaunchSpec`), so neither
+  the post-connect wrapper nor the CLI ever runs on that start. On the none mark
+  main starts the tab again with its path set to `clock` (`index.ts`, the marks'
+  reader), so no standing reads it as under tmux, and that start takes the
+  container route. The fix round after the merge puts the tmux return before
+  the container return, for a container config too: it is attached to on the
+  machine, first, under any of the three tmux standings.
+- What the merged order cost, and why it was fixed and not recorded. A 2.1.2 or
+  beta.38 SSH Persistent container tab whose CLI still ran under tmux is
+  restored with `resumes` true (`index.ts` `restoredTabs`), so the new session
+  in the container most likely resumed the same conversation (the saved id, or
+  the newest in its folder) while the old CLI kept writing to it under tmux; the
+  tab showed no Under tmux and no End for the old session. Stable upgraders and
+  beta upgraders alike were hit.
+- What the fix carries. `Route.tmux.containerConfig` marks the route (it has no
+  `container` field: the step is the machine's own). The launch of a container
+  config on that route carries the step alone: no command of the config's (a
+  docker line is the way into the container, never run on the machine), no sudo
+  answer (the saved sudo password is the engine's and never a machine session's),
+  no account read on the machine, no review there and no carried journals
+  (`index.ts` `startThroughHelper`, `apart`). The refusals that read the
+  container first still come first (not read, not found, its own command kept on
+  the usual path, a Windows machine). Pins: `route-tmux.test.ts` (each way a
+  config names its container, each standing, the start with no standing, the
+  anchored case, the tabs that have no tmux session) and
+  `tmux-reattach-tab.test.ts` (the step alone, no sudo capability asked, the
+  mark, End reaching the machine, and the start after the none mark reading its
+  container, never attaching again); the launch pin is red under a mutant that
+  gives the sudo answer and under one that keeps the config's command.
+- The user-facing surfaces need no container exception: What's New, the Feature
+  Guide's Remote sessions paragraph and the User Guide say that a tab whose
+  session an older version left under tmux is attached to, says Under tmux with
+  End, and starts new where none runs. That is true of a container config in
+  the fixed build.
 - The NOT-YET list is 9 keys on the merged tree: the tmux lane's 9 with
   `container` out and `containerPostCommand` in; the pin in
   `saved-shape-map.test.ts` says 9.
 
 ### Open points
 
-- Both reviews (spec compliance, code quality) are owed to separate reviewers,
-  after this round.
+- Both reviews are done, by separate reviewers: the lane went through an Opus
+  review, two rechecks and a Fable escalation (see the two rounds above), and the
+  merge's route order was re-checked by an integration check and fixed
+  (above). What is owed is the gate list of the aggregate pull request, below.
+- Gates carried onto the aggregate pull request. (1) The ADR-009 adversarial pass
+  for the saved sudo password's read-through (`container.sudoLine`, `ssh-exec`:
+  the password as the first line of an exec's input, held in a closure for the
+  tab's life, withheld from a machine session) and for the container exec
+  construction (`host-scripts`, `scripts`: the engine, the id and the fixed
+  script). Betas skip the pass, so it is for the pre-stable round. (2) The macOS
+  and ubuntu unit jobs green with the two real-sh files in them (below).
 - Q1 to Q4 are defaults taken, not answers, and two were not built as stated:
   Q2's sign-in dialog step (PR 3 builds the dialog, or the owner accepts the
   saved password), and Q4's machine-first post-connect command (held on the

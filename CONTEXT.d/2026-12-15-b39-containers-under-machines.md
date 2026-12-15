@@ -107,11 +107,11 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the type (`src/shared/types.ts` :88, and `ssh-options.ts`), the launch binding (taken from the SAVED config, never
   the request, and not by the partner's plain shell,
   `spawn-credential-binding.ts` :128), the update handover
-  (`update-handover.ts` :238), the route (`route.ts` :610, `containerTargetOf`: a
+  (`update-handover.ts` :238), the route (`route.ts` :618, `containerTargetOf`: a
   name that reads was `container` on the usual path in this PR and goes to the
   helper placed in the container since PR 2, one that does not is
   `containerUnread`), the guard that starts nothing on the usual path for it
-  (`index.ts` :1161, `CONTAINER_REF_WHY` `route.ts` :759), the badge (`transportBadge.ts`
+  (`index.ts` :1161, `CONTAINER_REF_WHY` `route.ts` :771), the badge (`transportBadge.ts`
   :52), the sign-in config pick (`hostAccounts.ts` :225), the partner block
   (`multi-spawn-rule.ts`) and the renderer's carriers (`useLaunchConfig.ts`,
   `session-persistence.ts`, the two stores' types, `electron.d.ts`).
