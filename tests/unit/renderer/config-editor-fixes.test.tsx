@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, BUILD_BOX, type Mounted, type Bridge } from '../../helpers/config-editor'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 
@@ -83,5 +84,40 @@ describe('FIX: Duplicate starts with no stored password, sudo password or secret
     const original = useConfigStore.getState().configs.find((x) => x.id === 'cfg-1')!
     expect(original.sshConfig?.hasPassword).toBe(true)
     expect(original.terminalOptions?.hasSecretArg).toBe(true)
+  })
+})
+
+describe('FIX: Settings\' Default Working Directory is a new config\'s Folder', () => {
+  const folderOf = (n: Mounted) => (n.el.querySelector('#config-editor-folder') as HTMLInputElement).value
+  const setDefault = (dir: string) => useSettingsStore.setState((s) => ({ settings: { ...s.settings, defaultWorkingDirectory: dir } }))
+  beforeEach(() => setDefault('C:\\work\\default'))
+  afterEach(() => setDefault(''))
+
+  it('a new config opens on it, and saves it as typed', async () => {
+    const n = await mount()
+    expect(folderOf(n)).toBe('C:\\work\\default')
+    n.type('field-name', 'Maps')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].workingDirectory).toBe('C:\\work\\default')
+  })
+
+  it('a new Terminal config opens on it too', async () => {
+    const n = await mount({ initialProvider: 'terminal' })
+    n.press('tab-terminal')
+    expect(folderOf(n)).toBe('C:\\work\\default')
+  })
+
+  it('an edit keeps its own folder, blank or not', async () => {
+    const n = await mount({ initial: savedConfig({ workingDirectory: '' }) })
+    expect(folderOf(n)).toBe('')
+    n.unmount()
+    const k = await mount({ initial: savedConfig({ workingDirectory: 'C:\\work\\maps' }) })
+    expect(folderOf(k)).toBe('C:\\work\\maps')
+  })
+
+  it('with no default set a new config\'s Folder is empty', async () => {
+    setDefault('')
+    const n = await mount()
+    expect(folderOf(n)).toBe('')
   })
 })
