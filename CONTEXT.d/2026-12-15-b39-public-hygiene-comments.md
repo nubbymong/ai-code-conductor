@@ -233,6 +233,16 @@ reproduced or explained by a code change in the lane, and neither is closed by
 a code change here: each stays unproven until a second reading on the same tree
 family.
 
+The second reading: the next `ci.yml` dispatch on the aggregate (run
+49487792411, attempt 1, with the Windows test parts and Snap e2e, at the
+aggregate after the harness definition PR 1 merge, `2046065da`) was green in
+full, including Test part 2 of 4 (windows-2025, job 152346694743) and Snap e2e
+(windows-2025, job 152346694674). Neither job was re-run. Two reds on one run
+and two greens on the next, where the only change between them is the harness
+definition's types, judge, claims and tests (no installer test, no Snap spec),
+is the reading of runner timing, as recorded; it does not prove it, and the
+start stall stays a known failure to watch.
+
 ### Points left open
 
 - The WP1 ledger is edited in its own commit. The brief also names it as the
