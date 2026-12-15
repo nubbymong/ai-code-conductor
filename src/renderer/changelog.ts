@@ -65,7 +65,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A dialog opened on a page (Add account, Add profile, the question before you sign out of a provider\'s own sign-in) now hides with its page when you switch tab and is back when you return. The identity editor in Settings, Accounts closes when you leave the page.' },
       { type: 'improvement', description: 'The Agent Canvas tools are always on while Agent tools are on. An Agent Canvas switch turned off in an earlier build no longer applies.' },
       { type: 'improvement', description: 'Turning Vision off now stops its browser, and turning it on starts it. Start browser in Services says when Vision or Agent tools is off.' },
-      { type: 'improvement', description: 'An off switch on the Agent tools page, in Settings and in the GitHub panel now has a thin ring, so it reads as off.' },
+      { type: 'improvement', description: 'An off switch on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel now has a thin ring, so it reads as off.' },
     ],
   },
   {

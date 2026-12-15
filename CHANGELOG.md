@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A finding from Sentinel's analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, which removes it for good (Re-run does not bring it back; Mute can be undone), and the arrow beside it shows what was found.
 - The Agent Canvas tools are always on while Agent tools are on. An Agent Canvas switch turned off in an earlier build no longer applies.
 - Turning Vision off now stops its browser, and turning it on starts it. Start browser in Services says when Vision or Agent tools is off.
-- An off switch on the Agent tools page, in Settings and in the GitHub panel now has a thin ring, so it reads as off.
+- An off switch on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel now has a thin ring, so it reads as off.
 
 ### Fixed
 - Tokenomics switched off in Settings now reads off in Services, with Off in Settings on its Restart, as the hooks gateway does. It read stopped, as if it had failed.
