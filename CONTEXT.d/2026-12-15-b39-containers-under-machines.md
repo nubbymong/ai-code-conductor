@@ -20,9 +20,9 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   secret; an entry with any other field is dropped whole and logged by its
   position (never by name). 100 entries a machine at most.
 - On the machine's record: `RemoteMachineRecord.containers`
-  (`src/main/remote-helper/machines.ts` :254), read by `readRecord` :615 and
-  `readContainersField` :682, kept through a Check by `withContainersOf`
-  :1504 (a Check builds the record afresh from its probe).
+  (`src/main/remote-helper/machines.ts` :255), read by `readRecord` :640 and
+  `readContainersField` :707, kept through a Check by `withContainersOf`
+  :1529 (a Check builds the record afresh from its probe).
 - The field map: `containerMap`
   (`src/shared/upgrade/container-map.ts` :87, `entryOf` :70, `mergedEntry` :77), over the
   old-data reader's output, never a second reader. Where each saved field
@@ -53,7 +53,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the save door, and the map; a config's longer name is refused in the map).
 - The answer: `RemoteMachineView.containers`
   (`src/shared/remote-machines.ts`), set in `views()`
-  (`machines.ts` :1719, inside `views()` at :1695): name, engine, sudo, mode, shell, image; never the
+  (`machines.ts` :1744, inside `views()` at :1720): name, engine, sudo, mode, shell, image; never the
   time, an id or a secret. Sudo is in it (the brief's list left it out)
   because today's editor shows it.
 - Picker rows: `pickerRows` (`src/shared/container-rows.ts` :45), with
@@ -64,16 +64,16 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   knows it; nothing polls. No screen draws it yet (PR 2 and PR 3 do).
 - The new channel `machines:remote:saveContainer`
   (`src/shared/ipc-channels.ts` :339; handler
-  `src/main/ipc/remote-machines-handlers.ts` :491; preload
+  `src/main/ipc/remote-machines-handlers.ts` :515; preload
   `src/preload/index.ts` :1777; the request reader
   `src/shared/container-save.ts` :28; `RemoteMachines.saveContainer`
-  `machines.ts` :2132). The request is exactly did, name, engine, mode, sudo
+  `machines.ts` :2164). The request is exactly did, name, engine, mode, sudo
   and shell; the app window only; anything else is refused whole before the
   list is asked.
-- The update: `RemoteMachines.containersFor` (`machines.ts` :1652) holds the
+- The update: `RemoteMachines.containersFor` (`machines.ts` :1677) holds the
   entries for a machine being added (the page's Install, a tab's Install,
   Connect) and writes them in the same step as the record;
-  `addContainers` :1677 adds those a record lacks and never writes one over;
+  `addContainers` :1702 adds those a record lacks and never writes one over;
   the silent pass is `containersPass` in `src/main/upgrade/move-engine.ts`
   :116 (the mark's flag is written by `markWritten` :103, once the pass's writes have landed), run at a start with no mark and once at a start whose mark has no
   `containers` flag (`move-record.ts` :45, `moveRecordRead` :49). It writes
@@ -107,10 +107,11 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the type (`src/shared/types.ts` :88, and `ssh-options.ts`), the launch binding (taken from the SAVED config, never
   the request, and not by the partner's plain shell,
   `spawn-credential-binding.ts` :128), the update handover
-  (`update-handover.ts` :233), the route (`route.ts` :600: a name that reads
-  is `container` on the usual path, one that does not is `containerUnread`),
-  the guard that starts nothing on the usual path for it (`index.ts` :1159,
-  `CONTAINER_REF_WHY` `route.ts` :742), the badge (`transportBadge.ts`
+  (`update-handover.ts` :238), the route (`route.ts` :610, `containerTargetOf`: a
+  name that reads was `container` on the usual path in this PR and goes to the
+  helper placed in the container since PR 2, one that does not is
+  `containerUnread`), the guard that starts nothing on the usual path for it
+  (`index.ts` :1161, `CONTAINER_REF_WHY` `route.ts` :759), the badge (`transportBadge.ts`
   :52), the sign-in config pick (`hostAccounts.ts` :225), the partner block
   (`multi-spawn-rule.ts`) and the renderer's carriers (`useLaunchConfig.ts`,
   `session-persistence.ts`, the two stores' types, `electron.d.ts`).
