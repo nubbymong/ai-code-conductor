@@ -44,7 +44,7 @@ const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: 
 const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
 /** The live files the Linux legs run, each on its leg's row (plan section 5.8): the seven checks and, from step L5.5, the no-CLI check. */
-const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
+const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-container', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
 
 // The helper's `run` request refuses an environment that names one variable
 // twice with the case ignored (helper/src/run.rs parse_request: "an environment
@@ -873,6 +873,45 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain('plainTerminalLaunchOf(id, ')
     expect(live).not.toMatch(/\bplainTerminalOf\(|\bremotePlainLaunchSpec\(/)
     expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
+  })
+
+  // 2.1.3-beta.39 (containers under machines, PR 2): the probes of the session
+  // helper inside a container, after the sudo check and its verdict, before the
+  // logind check and the upload.
+  it('then runs the container check: a running container and a stopped one of its own, its own live file, retries off, its own report that must show a pass', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const prov = step('Provision a running container and a stopped one for the container check')
+    const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
+    expect(prov.if).toBe('${{ !cancelled() }}')
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain("docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 1800'")
+    // The second one is made and never started: the check starts it itself.
+    expect(lines).toContain("docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 1800'")
+    const run = step('Run the container check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-container.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-container.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(run.env?.REMOTE_CONTAINER_RUNNING).toBe('aicc-e2e-probe')
+    expect(run.env?.REMOTE_CONTAINER_STOPPED).toBe('aicc-e2e-cold')
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_CONTAINER_RUNNING', 'REMOTE_CONTAINER_STOPPED', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT'])
+    const check = step('Fail the container check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-container.json')
+    expect(at('Provision a running container and a stopped one')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
+    expect(at('Run the container check on the machine')).toBeGreaterThan(at('Provision a running container and a stopped one'))
+    expect(at('Fail the container check when no test ran')).toBeGreaterThan(at('Run the container check on the machine'))
+    expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the container check when no test ran'))
+    const live = read('tests/live/remote-container.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_CONTAINER_RUNNING', 'REMOTE_CONTAINER_STOPPED']) expect(live).toContain(v)
+    // The summary lists it beside the others.
+    expect(String(step('List the checks the leg ran in its summary').run)).toContain("row 'container check' vitest-container.json")
   })
 
   // ADR-030 P3 on a clean-up host, its fallback: a machine

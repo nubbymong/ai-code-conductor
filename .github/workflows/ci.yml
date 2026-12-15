@@ -4056,6 +4056,45 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-sudo.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.39 (containers under machines, PR 2): the probes that come
+      # before any product code, on the session helper inside a container: an
+      # alpine one (sh only) that runs, and one made and never started. The
+      # check places the helper in each through the engine's exec with today's
+      # fixed scripts, sends 1 MB through exec both ways, drops an ssh under a
+      # holder and attaches again, shows the folder gone once the last session
+      # ends, and measures the seconds a start takes with placing. The two
+      # containers are the check's own: the sudo check's container is not
+      # touched. After the sudo check, and also when it was red.
+      - name: "Provision a running container and a stopped one for the container check"
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 1800'
+          docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 1800'
+          for i in $(seq 1 40); do [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-probe)" = true ] && break; sleep 0.5; done
+          [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-probe)" = true ] || { echo "::error::the container did not start"; exit 1; }
+          [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-cold)" = false ] || { echo "::error::the second container is not stopped"; exit 1; }
+
+      - name: "Run the container check on the machine"
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_CONTAINER_RUNNING: aicc-e2e-probe
+          REMOTE_CONTAINER_STOPPED: aicc-e2e-cold
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-container.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container.json"
+
+      - name: Fail the container check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-container.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # ADR-030 probe P3 on a clean-up host (FAIL, and its
       # decided fallback): a machine whose logind ends a login's processes
       # when that login ends. logind gets a drop-in with KillUserProcesses=yes
@@ -4326,6 +4365,7 @@ jobs:
             if [ -f "$OUT/extra-args-readings.json" ]; then echo "- the extra arguments readings (facts F13 and F14): $(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).readings || {}; console.log(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => /^f1[34]/.test(k)))))' "$OUT/extra-args-readings.json")"; fi
             row 'password check' vitest-password.json
             row 'sudo and container check' vitest-sudo.json
+            row 'container check' vitest-container.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
             row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
