@@ -42,7 +42,7 @@ describe('How remote tabs work (the sudo review)', () => {
     const p = REMOTE_ROUTE_POINTS[1]
     expect(p.startsWith('A Terminal only tab, and the partner terminal')).toBe(true)
     expect(p).toContain('a Terminal only tab whose config runs in a container is that container\'s login shell, and it ends when that shell ends.')
-    expect(p).toContain("A sudo a post-connect command calls by that name is answered with the config's saved sudo password, once, on a machine; for a container config the saved sudo password is the container engine's only, read by the machine's sudo and never passed into the container; a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal.")
+    expect(p).toContain("A sudo a post-connect command calls by that name is answered with the config's saved sudo password, once, on a machine; for a container config the saved sudo password is the container engine's only, read by the machine's sudo and goes nowhere else; a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal.")
     expect(p).not.toContain('or when its config saves a sudo password while the command calls no sudo by that name')
     expect(p).not.toContain('when its config saves a sudo password for it or')
   })

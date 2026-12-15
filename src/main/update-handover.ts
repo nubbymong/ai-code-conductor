@@ -51,6 +51,8 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   containerStopped: 'container',
   containerNotSupported: 'container',
   containerNoEngine: 'container',
+  containerSudo: 'sudoPassword',
+  containerPostCommand: 'postConnect',
   postCommandShell: 'postConnect',
   windowsPostCommandShell: 'postConnect',
   windowsGitBashCli: 'postConnect',

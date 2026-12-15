@@ -307,7 +307,11 @@ export const ROUTE_WHY = {
   containerNotFound: 'its config names a container its machine keeps no entry for',
   containerStopped: 'its container is not running, and its entry joins a running container',
   containerNotSupported: 'its container runs Windows, or no session helper of this build runs on its system and architecture',
-  containerNoEngine: 'its machine\'s container engine could not be run for it (not installed, not allowed for its user, or sudo asks a password that is not saved)',
+  containerNoEngine: 'its machine\'s container engine could not be run for it (not installed, not allowed for its user, or its sudo keeps no ticket between two commands)',
+  /** The machine's sudo is what stood in the way of the engine: it asked a password and the config saves none, or the one saved was refused. */
+  containerSudo: 'its machine\'s container engine needs sudo, and the config saves no sudo password the machine\'s sudo takes',
+  /** 2.1.3-beta.39 (owner question 4): 2.1.2 ran a container config's own command on the machine, then the container step. A session helper placed in a container has no machine session to run it in yet, so the config keeps the usual path, which does. */
+  containerPostCommand: 'its config runs a container and a post-connect command of its own, which the session helper does not run on the machine before the container step yet',
   /** 2.1.3-beta.26: a config whose Runtime the app does not
    *  compose (a container name or folder it refuses, or a Runtime of a kind
    *  it does not know: shared/container-command.ts composeRuntimeCommand),
@@ -450,7 +454,9 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   containerNotFound: 'name a container its machine keeps in its config, then Restart',
   containerStopped: 'start its container, then Restart',
   containerNotSupported: 'use a container that runs Linux, on a system and architecture this build carries a session helper for',
-  containerNoEngine: 'make its container engine usable for the machine\'s user (or save its sudo password), press Check on the Machines page, then Restart',
+  containerNoEngine: 'make its container engine usable for the machine\'s user, press Check on the Machines page, then Restart',
+  containerSudo: 'save the sudo password the machine\'s sudo takes in its config (Edit config), then Restart',
+  containerPostCommand: 'remove its config\'s post-connect command (or run it on the machine yourself first), then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
@@ -630,6 +636,12 @@ function routeOf(i: RouteInput): Route {
   const runsIn = container ? 'sh' as const : postConnectShell(i.machine)
   const windows = hostFlavour(i.machine) === 'windows'
   if (container && windows) return today('windowsContainer')
+  // Owner question 4: a container config's own command ran on the machine, then the container step, in 2.1.2. A tab through the
+  // session helper placed in the container has no machine session to run it in, so a config that reads its container from its
+  // Runtime and carries a command keeps the usual path, which does both, until a step of its own runs it on the machine first
+  // (the machine's text outside the closed list of fixed scripts, and a two-phase tab: its lift names them). A container named by a
+  // containerRef (nothing writes one yet) has no usual-path reading, so its command runs in the container's login shell.
+  if (container?.from === 'runtime' && postCommand) return today('containerPostCommand')
   if (postCommand && runsIn === undefined) return today(windows ? 'windowsPostCommandShell' : 'postCommandShell')
   // Lane L6's second fix round (review MAJOR F5(b)): Git Bash runs a
   // Terminal only tab's command; a CLI tab's keeps the usual path, since the

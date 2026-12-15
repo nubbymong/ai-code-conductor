@@ -1109,8 +1109,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   const m = route.machine
   // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
   // its machine until its container is opened (session.ts ContainerStart), and from the container's own then.
-  // Its config's own post-connect command and its folder are the ones in the container; its sudo password
-  // is the engine's, never answered into the container; it has no account on the machine, no review there,
+  // Its folder is the container's; its post-connect command is run in the container's shell only where its
+  // container is a containerRef's (a Runtime config with one keeps the usual path); its sudo password
+  // is the engine's, with no answer made for the container; it has no account on the machine, no review there,
   // and no carried journals (named gaps, ADR-054).
   const run = route.container
   const mm = run ? provisionalRecord(m) : m
@@ -1329,6 +1330,15 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
 }
 
 /**
+ * The sentence each provider's launch throws for a machine whose last Check found none of its program
+ * ("<name> was not found on its machine at its last Check (...)": providers/types.ts remoteCliNotFoundWhere,
+ * each provider's remote-launch.ts). A container tab reads it as the container's to mend, not the machine's.
+ * Matched here, not imported from a provider (a provider's files are not this folder's): a tripwire test
+ * (tests/unit/remote-helper/pty-manager-route-*.test.ts) calls each provider's real launch and asserts this matches what it throws.
+ */
+export const CLI_NOT_FOUND_RE = /^(.{1,40}) was not found on its machine at its last Check/
+
+/**
  * 2.1.3-beta.39 (containers under machines): what a tab in a container hands its driver: open the container
  * (container.ts: the machine's facts, the helper placed in it), make its launch again for the container's own
  * record, and say a refusal as the tab's state. `password` is the config's saved sudo password, for the engine's
@@ -1343,7 +1353,7 @@ function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: str
         return build(dm)
       } catch (err) {
         // The launch of the program the tab runs asks its record for the CLI, which the container may not have: the container's to install, never "its machine's last Check".
-        const missing = /^(.{1,40}) was not found on its machine at its last Check/.exec((err as Error).message ?? '')
+        const missing = CLI_NOT_FOUND_RE.exec((err as Error).message ?? '')
         if (missing) throw new ContainerRefusal('containerNotSupported', `its container has no ${missing[1]} on the PATH of its login shell; install it in the container, then start the tab again`)
         throw err
       }
@@ -1359,8 +1369,9 @@ function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: str
  *  2.1.3-beta.39 (containers under machines, one way in): a Terminal only
  *  tab whose config runs in a container is that container's login shell,
  *  through a session helper placed in the container (container.ts), and
- *  its post-connect command runs in that shell before its program; the
- *  entering step this said until then, and the line that said the tab was
+ *  its post-connect command (only a containerRef's config has one here: a
+ *  Runtime config with one keeps the usual path) runs in that shell before
+ *  its program; the entering step this said until then, and the line that said the tab was
  *  back on the machine, are gone. A partner terminal never enters one (its
  *  config's Runtime is not its). The text is the route's own (route.ts
  *  helperPostConnect), so the route reads the sudo it calls from what the

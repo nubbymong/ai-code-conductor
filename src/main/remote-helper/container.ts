@@ -27,16 +27,19 @@
  *   in it, named in the log and by leftoverContainers().
  * - The engine's sudo: the user's own rights first, then `sudo -n`, then (only
  *   where the config saves a sudo password) the password as the first line of
- *   the exec's input, read by the machine's own shell and handed to an
- *   auth-only `sudo -S -v`, the exec itself running under `sudo -n`
- *   (host-scripts.ts SUDO_STDIN_HEAD), so a sudo that asks nothing never
- *   leaves the line for the container to read. Each way is chosen by the
- *   container being found under it, never by the engine answering. The
- *   password is the config's, read at the start and held in memory by one
- *   closure that the tab's derived record points at (`container.sudoLine`,
- *   for the tab's life, never saved, serialised or sent over IPC); it is
- *   never a field of a saved machine record, never in a command, a log line
- *   or the container.
+ *   the exec's input, which the machine's own shell reads and hands to an
+ *   auth-only `sudo -S -v`, the exec itself running under `sudo -n` in the
+ *   same shell (host-scripts.ts SUDO_STDIN_HEAD); the container reads only
+ *   what follows that line. Each way is chosen by the container being found
+ *   under it, never by the engine answering. When none finds it the machine's
+ *   script says why in a word, and a state names it: no engine, the container
+ *   not there, a sudo that took no password (Needs sudo password: the config
+ *   saves none, or the saved one was refused; its mend is the config), or a
+ *   sudo that keeps no ticket between two commands. The password is the
+ *   config's, read at the start and held in memory by one closure that the
+ *   tab's derived record points at (`container.sudoLine`, for the tab's
+ *   life, never saved, serialised or sent over IPC); it is never a field of a
+ *   saved machine record, never in a command, a log line or the container.
  *
  * Imports no Electron module: the caller gives the ssh runner and the helper
  * files.
@@ -53,7 +56,7 @@ import { DID_RE } from './scripts'
 import type { RemoteRouteReason } from '../../shared/remote-machines'
 
 /** The reasons a start in a container refuses, each a reason key of the route's map (its state and action are REMOTE_ROUTE_STATES'). */
-export type ContainerReason = Extract<RemoteRouteReason, 'containerNotFound' | 'containerStopped' | 'containerNotSupported' | 'containerNoEngine'>
+export type ContainerReason = Extract<RemoteRouteReason, 'containerNotFound' | 'containerStopped' | 'containerNotSupported' | 'containerNoEngine' | 'containerSudo'>
 
 /**
  * A start in a container that cannot go on for a reason a state names, found after the container was opened (its
@@ -366,21 +369,31 @@ function refusedFacts(f: { ok: false; word: string | null; ssh?: string }, entry
   if (f.ssh !== undefined) throw new Error(`the machine could not be reached: ${f.ssh}`)
   switch (f.word) {
     case 'no-container': return { ok: false, reason: 'containerNotFound', why: 'its machine\'s engine has no container of that name' }
-    case 'no-engine': return { ok: false, reason: 'containerNoEngine', why: noEngineWhy(entry, asked) }
+    case 'no-engine': return { ok: false, reason: 'containerNoEngine', why: noEngineWhy(entry) }
+    case 'no-sudo': return { ok: false, reason: 'containerSudo', why: noSudoWhy(asked) }
+    case 'no-ticket': return { ok: false, reason: 'containerNoEngine', why: 'its machine\'s sudo keeps no ticket between two commands (its timestamp_timeout is 0), so a saved sudo password cannot start the engine there; give its user the engine\'s own rights, or a sudo rule that asks no password for the engine' }
     case 'cannot-start': return { ok: false, reason: 'containerStopped', why: 'its container could not be started' }
     default: throw new Error(`the machine did not answer about its container${f.word ? ` (${f.word})` : ''}`)
   }
 }
 
 /**
- * Why no way of running the engine worked, in the words that name what to change. Where the entry says sudo, the
- * machine's sudo is what stood in the way: with no saved sudo password it asked and nothing could answer (the sign-in
- * dialog answers only an ssh prompt, so a sudo prompt is not asked of you, and this says so), and with one saved it did
- * not take it. Where the entry says no sudo, the engine could not be run by its user and the entry may need sudo.
+ * Why the machine has no container engine to run, in the words that name what to change: where the entry says sudo,
+ * the engine or sudo is not installed there; where it says no sudo, the engine is not installed or its user may not
+ * run it (the entry may need sudo). A daemon that is down reads the same way (the engine is there and does not answer).
  */
-function noEngineWhy(entry: Pick<ContainerEntry, 'sudo'>, asked: 'plain' | 'n' | 'stdin'): string {
+function noEngineWhy(entry: Pick<ContainerEntry, 'sudo'>): string {
   if (!entry.sudo) return 'its machine\'s container engine could not be run for it'
-  if (asked === 'stdin') return 'its machine\'s container engine needs sudo here, and the saved sudo password was not taken'
+  return 'its machine\'s container engine, or its sudo, could not be run for it'
+}
+
+/**
+ * Why the machine's sudo stood in the way: with no saved sudo password it asked and nothing could answer (the sign-in
+ * dialog answers only an ssh prompt, so a sudo prompt is not asked of you, and this says so), and with one saved the
+ * machine's sudo did not take it. The config is what to edit, in both.
+ */
+function noSudoWhy(asked: 'plain' | 'n' | 'stdin'): string {
+  if (asked === 'stdin') return 'its machine\'s sudo did not take the config\'s saved sudo password'
   return 'its machine\'s container engine needs sudo here, and no sudo password is saved for this config'
 }
 

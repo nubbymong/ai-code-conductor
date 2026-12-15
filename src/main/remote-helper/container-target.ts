@@ -45,7 +45,7 @@ export type ContainerTarget =
       from: 'ref' | 'runtime' | 'line'
       /** The folder inside the container the config starts in; absent: the container user's home. */
       folder?: string
-      /** The config's own post-connect command, run in the container's login shell before its program; absent: none (or the docker line, which is the way in). */
+      /** The config's own post-connect command; absent: none (or the docker line, which is the way in). A config that reads its container from its Runtime and has one keeps the usual path (route.ts `containerPostCommand`), so it reaches the helper with one only by a `containerRef`, where it runs in the container's login shell before the program. */
       postCommand?: string
     }
 
