@@ -576,7 +576,7 @@ describe('the command', () => {
     ['a path segment', (fx) => (fx.canvases[0].canvas.cwd = 'C:\\work\\Moonbase')],
     ['a config name', (fx) => (fx.canvases[0].canvas.createdBy.sessionLabel = 'Walnut Setup')],
     ['a session id', (fx) => (fx.canvases[0].canvas.sessionId = 'b2c3d4e5f60718293a4b5c6d')],
-    ['a note', (fx) => (fx.canvases[1].reviews.annotations[0].note = 'Tangerine buttons need a lantern')],
+    ['a note', (fx) => (fx.canvases.find((c: any) => c.reviews).reviews.annotations[0].note = 'Tangerine buttons need a lantern')],
   ]
   for (const [name, seam] of seamCases) {
     it(`refuses with exit 2 and writes no file when ${name} survives`, () => {
@@ -589,7 +589,7 @@ describe('the command', () => {
   }
 
   it('refuses with exit 2 and writes no file when a word nobody minted survives (the positive check)', () => {
-    const r = runAnonymise({ ...base(), seam: (fx: any) => (fx.canvases[1].reviews.annotations[0].note = 'the box is bad') })
+    const r = runAnonymise({ ...base(), seam: (fx: any) => (fx.canvases.find((c: any) => c.reviews).reviews.annotations[0].note = 'the box is bad') })
     expect(r.code).toBe(2)
     expect(r.report.checks).toEqual({ negative: 'passed', positive: 'failed' })
     expect(fs.existsSync(base().out)).toBe(false)
