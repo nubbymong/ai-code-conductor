@@ -21,9 +21,11 @@ import React, { Profiler, useState, type ReactElement } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
 import type { ViewType } from '../../../src/renderer/types/views'
-import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
+import { PageHost, PageBody, type PageActions, type PageBodyProps } from '../../../src/renderer/components/PageHost'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -95,19 +97,16 @@ function touchAllStores() {
   }
 }
 
-// ------------------------------------------------------------- the page host
-// Today's host: a display toggle. (Replaced by components/PageHost.tsx in the
-// next commit; this file is red for exactly that.)
-function PageHost({ shown, children }: { shown: boolean; children: React.ReactNode }): ReactElement {
-  return (
-    <div style={{ display: shown ? 'flex' : 'none' }}>
-      <TabOnScreen shown={shown}>{children}</TabOnScreen>
-    </div>
-  )
-}
-
 // ----------------------------------------------------------------- the pages
 const noop = () => {}
+// What App hands every page body: made once, as App makes it.
+const ACTIONS: PageActions = {
+  onNavigateToSessions: noop, onOpenTokenomics: noop, onOpenMachine: noop, onJumpToSession: noop,
+  onLogsSessionConsumed: noop, onUpdateRequested: noop, onGuideCardShown: noop, onStartTour: noop,
+}
+const BODY: Omit<PageBodyProps, 'page' | 'shown'> = { actions: ACTIONS, logsSession: null, settingsTab: null, updateBusy: false, machineFocus: undefined, guideCard: null }
+/** The page body, as App renders it. */
+const element = (c: PageCase, shown: boolean): ReactElement => <PageBody {...BODY} {...c.props} page={c.page} shown={shown} />
 const DID = 'a'.repeat(32)
 const NOW = 1_800_000_000_000
 
@@ -127,8 +126,8 @@ const SLOTS = [{ slotKey: 'c1', configId: 'c1', configLabel: 'APP', accountEmail
 interface PageCase {
   page: Exclude<ViewType, 'sessions'>
   label: string
-  /** The page element, as App renders it. */
-  element: (shown: boolean) => ReactElement
+  /** What App hands the page body besides the page and whether it is shown. */
+  props?: Partial<PageBodyProps>
   /** What the bridge answers while this page runs. */
   answers?: Record<string, unknown>
   /** The one read the page makes again when it comes back (a bridge path), or null for a page that reads nothing. */
@@ -142,16 +141,6 @@ interface PageCase {
 const click = async (el: Element | undefined) => { await act(async () => { (el as HTMLElement).click() }) }
 
 async function buildCases(): Promise<PageCase[]> {
-  const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
-  const { default: GlobalLogsView } = await import('../../../src/renderer/components/GlobalLogsView')
-  const { default: InsightsPage } = await import('../../../src/renderer/components/InsightsPage')
-  const { default: CloudAgentsPage } = await import('../../../src/renderer/components/CloudAgentsPage')
-  const { default: TokenomicsPage } = await import('../../../src/renderer/components/TokenomicsPage')
-  const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
-  const { default: AgentToolsPage } = await import('../../../src/renderer/components/AgentToolsPage')
-  const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
-  const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
-  const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
   const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
   const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
   const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
@@ -174,7 +163,7 @@ async function buildCases(): Promise<PageCase[]> {
   }
   const settingsOn = (tab: string): PageCase => ({
     page: 'settings', label: `settings, ${tab}`, reads: tab === 'general' ? 'tokenomics.accounts' : null, seed: seedCommon,
-    element: () => <SettingsPage initialTab={tab as never} onNavigateToSessions={noop} onUpdateRequested={noop} updateBusy={false} />,
+    props: { settingsTab: tab as never },
   })
   return [
     settingsOn('general'),
@@ -184,18 +173,16 @@ async function buildCases(): Promise<PageCase[]> {
     {
       page: 'logs', label: 'logs, a transcript open', reads: 'logs2.listSlots', seed: seedCommon,
       answers: { 'logs2.listSlots': SLOTS, 'logs2.readMessages': [], 'logs2.turnSummary': [] },
-      element: () => <GlobalLogsView />,
       drive: async (c) => { await click(Array.from(c.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))) },
     },
-    { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false }, element: () => <InsightsPage onNavigateToSessions={noop} /> },
-    { page: 'cloud-agents', label: 'cloud agents', reads: null, element: () => <CloudAgentsPage /> },
+    { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false } },
+    { page: 'cloud-agents', label: 'cloud agents', reads: null },
     {
       page: 'tokenomics', label: 'tokenomics', reads: 'tokenomics.indexStatus', seed: seedCommon,
       answers: {
         'tokenomics.indexStatus': { firstIndexComplete: true, indexing: false, filesDone: 1, filesTotal: 1, eventsTotal: 1, lastIndexAt: 1 },
         'tokenomics.summary': TK_SUMMARY, 'tokenomics.sessions': { rows: [], nextCursor: null }, 'tokenomics.accounts': [],
       },
-      element: () => <TokenomicsPage />,
     },
     {
       page: 'machines', label: 'machines', reads: 'machines.remote.state', seed: seedCommon,
@@ -204,17 +191,14 @@ async function buildCases(): Promise<PageCase[]> {
         'machines.remote.state': REMOTE_STATE, 'machines.remote.sessions': { machines: [] }, 'machines.remote.accounts': { machines: [] },
         'accountProfiles.authInfo': [],
       },
-      element: (shown) => <MachinesPage active={shown} focusMachine={null} onClose={noop} />,
     },
     {
       page: 'vision', label: 'agent tools', reads: 'agentTools.inUse', seed: seedCommon,
       answers: { 'agentTools.inUse': { vision: ['loc-1'], canvas: [], review: [] }, 'machines.status': THIS_STATUS, 'machines.remote.state': REMOTE_STATE },
-      element: (shown) => <AgentToolsPage active={shown} onClose={noop} />,
     },
     {
       page: 'memory', label: 'memory', reads: 'memory.map', seed: seedCommon,
       answers: { 'memory.map': { ok: true, read: MEMORY_READ }, 'machines.remote.state': REMOTE_STATE, 'machines.remote.memory': { ok: true, read: MEMORY_READ } },
-      element: () => <MemoryPage onClose={noop} onJumpToSession={noop} />,
     },
     {
       page: 'accounts', label: 'accounts', reads: 'accountProfiles.list', seed: seedCommon,
@@ -222,9 +206,8 @@ async function buildCases(): Promise<PageCase[]> {
         'accountProfiles.list': [], 'accountProfiles.authInfo': [], 'accountUsage.lastKnown': [], 'accountUsage.fetchAllStream': undefined,
         'providerAccounts.usageStream': NEVER, 'machines.status': THIS_STATUS, 'machines.remote.sessions': { machines: [] }, 'machines.remote.state': REMOTE_STATE,
       },
-      element: () => <AccountsRoute onClose={noop} onNavigateToSessions={noop} onOpenTokenomics={noop} onOpenMachine={noop} />,
     },
-    { page: 'help', label: 'feature guide', reads: null, seed: seedCommon, element: () => <FeatureGuidePage onNavigateToSessions={noop} onStartTour={noop} onCardShown={noop} /> },
+    { page: 'help', label: 'feature guide', reads: null, seed: seedCommon },
   ]
 }
 
@@ -272,7 +255,7 @@ async function settle(ms = 5000) {
 /** The page in the host, in a Profiler that counts its commits. */
 const tree = (c: PageCase, shown: boolean) => (
   <PageHost shown={shown}>
-    <Profiler id={c.label} onRender={() => { commits++ }}>{c.element(shown)}</Profiler>
+    <Profiler id={c.label} onRender={() => { commits++ }}>{element(c, shown)}</Profiler>
   </PageHost>
 )
 
@@ -352,7 +335,7 @@ describe('a hidden page stays still when its parent re-renders', () => {
       return (
         <div data-n={n}>
           <PageHost shown={false}>
-            <Profiler id={c.label} onRender={() => { commits++ }}>{c.element(false)}</Profiler>
+            <Profiler id={c.label} onRender={() => { commits++ }}>{element(c, false)}</Profiler>
           </PageHost>
         </div>
       )
@@ -367,5 +350,29 @@ describe('a hidden page stays still when its parent re-renders', () => {
     await act(async () => { bump(); bump(); bump() })
     await settle(0)
     expect(commits - commitsFrom, `${c.label}: commits when the parent re-rendered`).toBe(0)
+  })
+})
+
+// App is too large to mount in jsdom, so what keeps a hidden page still there
+// is pinned as the other App wiring is: from its text.
+describe('App hands the page body props that do not change between App renders', () => {
+  const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
+  const body = /<PageBody\b[\s\S]*?\/>/.exec(app)?.[0] ?? ''
+
+  it('the page body is memoised', () => {
+    expect((PageBody as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for('react.memo'))
+  })
+
+  it('no prop of the page body is made again on every App render: no arrow, function, object or array literal', () => {
+    expect(body, 'the PageBody element in App.tsx').toContain('page={v}')
+    expect(body).not.toMatch(/=>|function\s*\(|=\{\{|=\{\[/)
+    // What App does hand it: the one actions object, and a value each page reads.
+    expect(body).toContain('actions={pageActions}')
+  })
+
+  it('the callbacks the page body is given are stable: setView, the update request and the actions object are made once', () => {
+    expect(app).toMatch(/const setView = useCallback\(\(v: ViewType\) => \{[\s\S]*?\}, \[\]\)/)
+    expect(app).toMatch(/const handleUpdateRequested = useCallback\(\(\) => \{[\s\S]*?\}, \[\]\)/)
+    expect(app).toMatch(/const pageActions = useMemo<PageActions>\(\(\) => \(\{[\s\S]*?\}\), \[setView, machineFocus\.open, handleUpdateRequested\]\)/)
   })
 })

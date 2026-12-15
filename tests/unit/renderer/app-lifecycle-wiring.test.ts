@@ -126,7 +126,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(noDiscard(saveApi.update.installAndRestart)).toBe(true)
     const noTabApi = { update: { installAndRestart: vi.fn(async () => true) } }
     const setCloseDialog = vi.fn()
-    const update = run<() => void>(namedArrow(APP, 'handleUpdateRequested'), {
+    // A useCallback with no dependencies: the arrow, and the call closed again.
+    const update = run<() => void>(`${namedArrow(APP, 'handleUpdateRequested')}, [])`, {
+      useCallback: (fn: unknown) => fn,
       useSessionStore: { getState: () => ({ sessions: [] }) },
       setCloseDialog, setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       window: { electronAPI: noTabApi },
@@ -568,7 +570,8 @@ describe('App tells Settings when an update is under way, and lets go of it when
     expect(busy(null, false, false), 'nothing under way').toBe(false)
     expect(busy('close', false, false), 'the plain close dialog').toBe(false)
     expect(busy(null, true, false), 'a plain close running').toBe(false)
-    expect(/<SettingsPage [^\n]*updateBusy=\{updateBusy\}/.test(APP), 'App hands updateBusy to SettingsPage').toBe(true)
+    expect(/<PageBody\b[^>]*updateBusy=\{v === 'settings' && updateBusy\}/.test(APP), 'App hands updateBusy to the Settings page body').toBe(true)
+    expect(/<SettingsPage [^\n]*updateBusy=\{updateBusy\}/.test(readSrc('src/renderer/components/PageHost.tsx')), 'the page body hands updateBusy to SettingsPage').toBe(true)
     const SETTINGS = readSrc('src/renderer/components/SettingsPage.tsx')
     expect(
       SETTINGS.includes('<CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />'),

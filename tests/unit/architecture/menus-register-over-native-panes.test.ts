@@ -837,11 +837,17 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
     for (const [k, why] of Object.entries(MOUNT_INDEPENDENT)) expect(why.trim().length, k).toBeGreaterThan(40)
   })
 
-  it('in App.tsx, nothing that draws a pinned component sits inside a kept-mounted tab (TabOnScreen, renderPage, renderSessions)', () => {
+  it('in App.tsx, nothing that draws a pinned component sits inside a kept-mounted tab (TabOnScreen, PageHost and its PageBody, renderSessions)', () => {
     const inTabs = new Set<string>()
     walk(programOf(join(RENDERER, 'App.tsx')).program, (n, ancestors) => {
-      if (n.type === 'JSXElement' && pascalNameOf(n) === 'TabOnScreen') for (const r of rendered(n)) inTabs.add(r)
-      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && (n.id.name === 'renderPage' || n.id.name === 'renderSessions') && n.init) {
+      if (n.type === 'JSXElement' && (pascalNameOf(n) === 'TabOnScreen' || pascalNameOf(n) === 'PageHost')) for (const r of rendered(n)) inTabs.add(r)
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.id.name === 'renderSessions' && n.init) {
+        for (const r of rendered(n.init)) inTabs.add(r)
+      }
+    })
+    // The pages themselves are drawn by PageBody (components/PageHost.tsx), which App mounts inside PageHost.
+    walk(programOf(join(RENDERER, 'components/PageHost.tsx')).program, (n) => {
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.id.name === 'PageBody' && n.init) {
         for (const r of rendered(n.init)) inTabs.add(r)
       }
     })
@@ -851,7 +857,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       .map((k) => [k, [...drawnBy(k.split('#')[1]).names].filter((n) => inTabs.has(n))] as const)
       .filter(([, hit]) => hit.length > 0)
       .map(([k, hit]) => `${k}: App draws ${hit.join(', ')} inside a tab`)
-    expect(inside, 'a component listed as outside every tab, or one that draws it, is mounted inside a TabOnScreen block or renderPage/renderSessions in App.tsx: move it out, or give it the on-screen check').toEqual([])
+    expect(inside, 'a component listed as outside every tab, or one that draws it, is mounted inside a TabOnScreen or PageHost block, PageBody or renderSessions in App.tsx: move it out, or give it the on-screen check').toEqual([])
   })
 
   it('every DRAWN_FROM pin names a KEYS_OUTSIDE_TABS entry, and the scan finds a drawn-from path for the ones that are mounted (a broken scan cannot pass empty)', () => {

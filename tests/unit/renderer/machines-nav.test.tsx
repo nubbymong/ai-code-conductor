@@ -74,9 +74,9 @@ describe('Machines in the nav rail', () => {
     // stop reading again when its tab comes back to the front; without `focusMachine` the
     // Accounts page's Open on a machine would show nothing (machines-focus.test.tsx); without
     // `onClose` the page header has no close cross (lane V2, review finding 6).
-    const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} focusMachine=\{machineFocus\.focus\} onClose=\{\(\) => setView\('sessions'\)\} \/>/)
-    expect(app).toMatch(/import MachinesPage from '\.\/components\/MachinesPage'/)
+    const host = readFileSync(resolve(__dirname, '../../../src/renderer/components/PageHost.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(host).toMatch(/case 'machines': return <MachinesPage active=\{shown\} focusMachine=\{machineFocus\} onClose=\{actions\.onNavigateToSessions\} \/>/)
+    expect(host).toMatch(/import MachinesPage from '\.\/MachinesPage'/)
   })
 })
 

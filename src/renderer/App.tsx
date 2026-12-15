@@ -27,14 +27,8 @@ import { setupClaudeMarkerHost } from './lib/claudePrompt'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import SettingsPage, { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
-import GlobalLogsView from './components/GlobalLogsView'
-import InsightsPage from './components/InsightsPage'
-import CloudAgentsPage from './components/CloudAgentsPage'
-import TokenomicsPage from './components/TokenomicsPage'
-import MachinesPage from './components/MachinesPage'
-import AgentToolsPage from './components/AgentToolsPage'
-import MemoryPage from './components/MemoryPage'
+import { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
+import { PageHost, PageBody, type PageActions } from './components/PageHost'
 import SetupDialog from './components/SetupDialog'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
 import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
@@ -50,9 +44,7 @@ import { useAddAccount } from './hooks/useAddAccount'
 import TrainingWalkthrough from './components/TrainingWalkthrough'
 import SessionDialog from './components/SessionDialog'
 import GuidedTour from './components/GuidedTour'
-import FeatureGuidePage from './components/FeatureGuidePage'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
-import { AccountsRoute } from './components/accounts/AccountsRoute'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
@@ -146,7 +138,9 @@ export default function App() {
   // active tab: 'sessions' means a session tab is active, any other value means
   // that page tab is active. Opening a page adds it here if not already open.
   const [openPageTabs, setOpenPageTabs] = useState<ViewType[]>([])
-  const setView = (v: ViewType) => {
+  // One function for the life of the window: the page pane hands it to pages
+  // that must not be given a new callback on every render (PageBody).
+  const setView = useCallback((v: ViewType) => {
     setViewRaw(v)
     if (v !== 'sessions') setOpenPageTabs((prev) => (prev.includes(v) ? prev : [...prev, v]))
     // Track view usage for the tips system. The map lives in the tips store
@@ -154,7 +148,7 @@ export default function App() {
     // would drift, and a drifted id gets its usage row deleted on next launch.
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
-  }
+  }, [])
   // A machine the Accounts page's Machines row asked the Machines page to
   // show (null: This computer). Forgotten when that tab is closed, so a tab
   // opened later opens on its default.
@@ -1055,7 +1049,7 @@ export default function App() {
   // update.installAndRestart() directly from a component: with sessions open the
   // restart must go through the 'update' close dialog so session state is saved
   // (and pending config writes flushed) first.
-  const handleUpdateRequested = () => {
+  const handleUpdateRequested = useCallback(() => {
     const state = useSessionStore.getState()
     if (state.sessions.length === 0) {
       setIsClosing(true)
@@ -1064,7 +1058,7 @@ export default function App() {
     } else {
       setCloseDialog('update')
     }
-  }
+  }, [])
 
   // Main process sends 'closeRequested' when window close is attempted
   useEffect(() => {
@@ -1094,26 +1088,18 @@ export default function App() {
     return () => unsub()
   }, [isClosing, pendingRestore])
 
-  // Render one page for a given view. Each open page tab renders its own
-  // instance, kept mounted (display-toggled) so it persists while another tab is
-  // active — the same way sessions stay alive.
-  const renderPage = (v: ViewType) => {
-    if (v === 'logs') return <GlobalLogsView initialSessionId={pendingLogsSessionId} onInitialSessionConsumed={() => setPendingLogsSessionId(null)} />
-    if (v === 'settings') return <SettingsPage initialTab={pendingSettingsTab ?? undefined} onNavigateToSessions={() => setView('sessions')} onUpdateRequested={handleUpdateRequested} updateBusy={updateBusy} />
-    if (v === 'insights') return <InsightsPage onNavigateToSessions={() => setView('sessions')} />
-    if (v === 'cloud-agents') return <CloudAgentsPage />
-    if (v === 'tokenomics') return <TokenomicsPage />
-    // The page stays mounted while another tab shows; `active` tells it to read again on its return.
-    if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} onClose={() => setView('sessions')} />
-    if (v === 'vision') return <AgentToolsPage active={view === 'vision'} onClose={() => setView('sessions')} />
-    if (v === 'memory') return <MemoryPage
-      onClose={() => setView('sessions')}
-      onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
-    />
-    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />
-    if (v === 'help') return <FeatureGuidePage openCard={guideCard} onCardShown={() => setGuideCard(null)} onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
-    return null
-  }
+  // What every page is handed (PageBody): one object, every member stable,
+  // so a page that is not on screen is not rendered again when App is.
+  const pageActions = useMemo<PageActions>(() => ({
+    onNavigateToSessions: () => setView('sessions'),
+    onOpenTokenomics: () => setView('tokenomics'),
+    onOpenMachine: machineFocus.open,
+    onJumpToSession: (sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') },
+    onLogsSessionConsumed: () => setPendingLogsSessionId(null),
+    onUpdateRequested: handleUpdateRequested,
+    onGuideCardShown: () => setGuideCard(null),
+    onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
+  }), [setView, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
   // active. The same condition tells TabOnScreen whether the session area is
@@ -1812,18 +1798,27 @@ export default function App() {
                     user sees the workbench while creating their first session.
                     (The old full-column GuidedConfigView is retired.) */}
                 <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
-                {/* Every open page tab is kept mounted and display-toggled, so
-                    switching to a session and back preserves its state — the same
-                    discipline the session list uses to keep PTYs alive. The one
-                    condition that shows a page also tells TabOnScreen it is on
-                    screen: a drawer or popover left open on a page the user
-                    switched away from holds no flag over a session's pane. */}
+                {/* Every open page tab is kept (PageHost): switching to a session
+                    and back preserves its state, but a page that is not on
+                    screen runs nothing. The one condition that shows a page also
+                    tells TabOnScreen it is on screen: a drawer or popover left
+                    open on a page the user switched away from holds no flag over
+                    a session's pane. */}
                 {openPageTabs.map((v) => {
                   const pageShown = view === v
                   return (
-                    <div key={`page-pane:${v}`} className="flex-1 flex flex-col min-h-0" style={{ display: pageShown ? 'flex' : 'none' }}>
-                      <TabOnScreen shown={pageShown}>{renderPage(v)}</TabOnScreen>
-                    </div>
+                    <PageHost key={`page-pane:${v}`} shown={pageShown}>
+                      <PageBody
+                        page={v}
+                        shown={pageShown}
+                        actions={pageActions}
+                        logsSession={v === 'logs' ? pendingLogsSessionId : null}
+                        settingsTab={v === 'settings' ? pendingSettingsTab : null}
+                        updateBusy={v === 'settings' && updateBusy}
+                        machineFocus={v === 'machines' ? machineFocus.focus : undefined}
+                        guideCard={v === 'help' ? guideCard : null}
+                      />
+                    </PageHost>
                   )
                 })}
               </div>
