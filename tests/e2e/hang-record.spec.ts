@@ -28,8 +28,8 @@
  *
  * 2.1.3-beta.39, lane SNAP39: what the quits keep, and where each is judged.
  * The app's promise is that a quit with a drive that does not answer ENDS
- * within 5 s. A hundred ci.yml runs (16 Dec 2026) had 180 control quits across
- * 60 Snap runs: median 205 ms, 11 above 1 s, 3 above 5 s (run 49590286151:
+ * within 5 s. A hundred ci.yml runs (the beta.39 investigation) had 180
+ * control quits across 60 Snap runs: median 205 ms, 11 above 1 s, 3 above 5 s (run 49590286151:
  * 471, 6617 and 6081 ms; b38 run 49364161138: 5691, 2881 and 1243 ms), the
  * values continuous (no fixed timeout). In 49590286151 the whole test ran
  * 30.8 s against 13.6 to 13.9 s and each launch and close cycle 5.9 s against

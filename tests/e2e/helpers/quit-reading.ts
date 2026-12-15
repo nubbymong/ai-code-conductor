@@ -5,7 +5,7 @@
  *
  * The app's promise is that a quit with a drive that does not answer ENDS within
  * 5 s. The quit's own time, from the request to the process's end, is more than
- * the app: a hundred ci.yml runs (16 Dec 2026) had 180 control quits with a
+ * the app: a hundred ci.yml runs (the beta.39 investigation) had 180 control quits with a
  * median of 205 ms, eleven above 1 s and three above 5 s (run 49590286151: 471,
  * 6617 and 6081 ms, in a window where the whole test ran 30.8 s against 13.6 to
  * 13.9 s and each launch and close cycle 5.9 s against 3.4 s: a slow runner). The
