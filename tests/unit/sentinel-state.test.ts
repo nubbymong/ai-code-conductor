@@ -443,7 +443,8 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
     for (const id of leftoverIds) expect(byId.get(id)?.status, id).toBe('dismissed')
     // Only the status changed: every other field of every finding, and every
     // other field of the state, is as the file had it.
-    const expected = { ...data, findings: data.findings.map((f) => (leftoverIds.includes(f.id) ? { ...f, status: 'dismissed' } : f)) }
+    // (SENT39: the two analysis findings of severity high, the stored breaking ones, load as warnings.)
+    const expected = { ...data, findings: data.findings.map((f) => (leftoverIds.includes(f.id) ? { ...f, status: 'dismissed' } : f.id === breaking.id || f.id === codexUpdate.id ? { ...f, severity: 'warn' } : f)) }
     expect(first.snapshot()).toEqual(expected)
     // Written, and the file agrees.
     const written = fs.readFileSync(stateFile(), 'utf-8')
@@ -510,7 +511,7 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
     // The premise: the text of two of each is one the panel's own gate hides.
     expect(all.filter((f) => !findingReachesUser(f))).toHaveLength(4)
     for (const f of all) {
-      expect(f.severity, f.id).toBe('high')
+      expect(f.severity, f.id).toBe('warn')
       expect(f.surface, f.id).toBeGreaterThanOrEqual(1)
       expect(f.affectedFeature, f.id).toBeUndefined()
       expect(isUnlistedLeftover(f), f.id).toBe(false)
@@ -647,5 +648,91 @@ describe('SentinelState: findings of a change the app handles are closed at load
     expect(vi.mocked(atomicWriteFileSync)).toHaveBeenCalledTimes(1)
     expect(s.snapshot().findings.map((f) => f.status)).toEqual(['dismissed', 'dismissed'])
     expect(byId(s).get(leftover.id)?.closedBy).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.39 (SENT39): the analysis reads release notes alone and cannot
+// see what the app depends on, so every analysis finding is a warning; breaking
+// is kept for what the app checks itself. A beta's file holds analysis findings
+// stored as severity high: an open or muted one loads as a warning, its status
+// kept, in the same pass and write as the other repairs. A check's own high
+// (a Codex older than the app supports, a Claude Code below a manifest minimum)
+// is never touched.
+describe('SentinelState: the stored analysis findings of severity high load as warnings (SENT39)', () => {
+  const stateFile = () => path.join(dir, 'sentinel', 'sentinel-state.json')
+  const high = (id: string, over: Record<string, unknown> = {}) => ({
+    id, kind: 'compat' as const, severity: 'high' as const, title: `Change ${id}`, evidence: `- A release note line for ${id}`,
+    badgeText: 'Something stops working.', surface: 1, status: 'open' as const, createdAt: 1_000, ...over,
+  })
+  const claudeOpen = high('cc:2.1.251:111111111111', { ccVersionFrom: '2.1.250', ccVersionTo: '2.1.251' })
+  const codexOpen = high('codex-update:0.160.0:222222222222', { provider: 'codex', ccVersionTo: '0.160.0' })
+  const claudeMuted = high('cc:2.1.250:333333333333', { status: 'muted' })
+  const codexMuted = high('codex-update:0.159.0:444444444444', { provider: 'codex', status: 'muted' })
+  const claudeDismissed = high('cc:2.1.249:555555555555', { status: 'dismissed' })
+  const codexApplied = high('codex-update:0.158.0:666666666666', { provider: 'codex', status: 'applied' })
+  const tooOld = high('codex-version:too-old:0.150.0', { provider: 'codex', title: 'Codex 0.150.0 is older than the app supports', surface: undefined })
+  const minimum = high('minver:cc-floor', { title: 'Claude Code is below the minimum', surface: undefined })
+  const fileOf = (findings: unknown[]) => ({
+    lastSeenCcVersion: '2.1.251', lastSeenCodexVersion: '0.160.0', highestCheckedCcVersion: '2.1.251', highestCheckedCodexVersion: '0.160.0',
+    analyzing: false, analyzingProvider: null, lastAnalysisAt: 2_000, lastAnalysisError: null, lastAnalysisFailed: false, lastAnalysisNote: null, findings,
+  })
+  const write = (data: unknown) => {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
+    fs.writeFileSync(stateFile(), JSON.stringify(data, null, 2))
+  }
+  const byId = (s: SentinelState) => new Map(s.snapshot().findings.map((f) => [f.id, f]))
+
+  it('a stored open and a stored muted analysis finding of severity high load as warn, their status kept', () => {
+    write(fileOf([claudeOpen, codexOpen, claudeMuted, codexMuted]))
+    const s = new SentinelState(dir)
+    for (const f of [claudeOpen, codexOpen, claudeMuted, codexMuted]) expect(byId(s).get(f.id), f.id).toEqual({ ...f, severity: 'warn' })
+    expect(JSON.parse(fs.readFileSync(stateFile(), 'utf-8')).findings.map((f: { severity: string }) => f.severity)).toEqual(['warn', 'warn', 'warn', 'warn'])
+  })
+
+  it('a check\'s own high is never touched: a Codex older than supported and a Claude Code below a manifest minimum stay breaking', () => {
+    write(fileOf([tooOld, minimum, claudeOpen]))
+    const s = new SentinelState(dir)
+    expect(byId(s).get(tooOld.id)).toEqual(tooOld)
+    expect(byId(s).get(minimum.id)).toEqual(minimum)
+    expect(byId(s).get(claudeOpen.id)?.severity).toBe('warn')
+  })
+
+  it('a dismissed or applied analysis finding is left as stored', () => {
+    write(fileOf([claudeDismissed, codexApplied]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const s = new SentinelState(dir)
+    expect(byId(s).get(claudeDismissed.id)).toEqual(claudeDismissed)
+    expect(byId(s).get(codexApplied.id)).toEqual(codexApplied)
+    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
+  })
+
+  it('the regrade is in the load\'s one write, with the other repairs; a second load writes nothing and changes nothing', () => {
+    const quoting = { ...codexOpen, id: 'codex-update:0.177.4:777777777777', evidence: '- Deprecated `-c` and `--config` and restricted them to legacy configuration keys. (#65357)', ccVersionTo: '0.177.4' }
+    write(fileOf([claudeOpen, codexMuted, quoting]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const first = new SentinelState(dir)
+    expect(vi.mocked(atomicWriteFileSync)).toHaveBeenCalledTimes(1)
+    expect(first.handledAtLoad).toBe(1)
+    expect(byId(first).get(claudeOpen.id)?.severity).toBe('warn')
+    expect(byId(first).get(codexMuted.id)).toMatchObject({ severity: 'warn', status: 'muted' })
+    expect(byId(first).get(quoting.id)).toMatchObject({ status: 'dismissed', closedBy: 'config-overrides-legacy-keys' })
+    const written = fs.readFileSync(stateFile(), 'utf-8')
+    const mtime = fs.statSync(stateFile()).mtimeMs
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const second = new SentinelState(dir)
+    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
+    expect(fs.readFileSync(stateFile(), 'utf-8')).toBe(written)
+    expect(fs.statSync(stateFile()).mtimeMs).toBe(mtime)
+    expect(second.snapshot()).toEqual(first.snapshot())
+  })
+
+  it('a finding that is not high is left alone: a warn analysis finding and a model notice', () => {
+    const warn = high('cc:2.1.247:999999999999', { severity: 'warn' })
+    const model = high('models:missing:x-1', { severity: 'warn', evidence: 'article' })
+    write(fileOf([warn, model]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const s = new SentinelState(dir)
+    expect(s.snapshot().findings).toEqual([warn, model])
+    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
   })
 })

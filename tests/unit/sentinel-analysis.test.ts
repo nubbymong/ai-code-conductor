@@ -35,13 +35,13 @@ describe('buildAnalysisPrompt', () => {
 })
 
 describe('parseAnalysisOutput', () => {
-  it('valid JSON -> high-severity compat findings with generated ids/status', () => {
+  it('valid JSON -> warning compat findings with generated ids/status (SENT39: the analysis reads the notes alone, so it never claims breaking)', () => {
     const f = parseAnalysisOutput(goodJson, '2.0.13', '2.1.0')!
     expect(f[0].id).toMatch(/^cc:2\.1\.0:[0-9a-f]{12}$/)
     expect(f[0].status).toBe('open')
     expect(f[0].ccVersionFrom).toBe('2.0.13')
     expect(f[0].kind).toBe('compat')
-    expect(f[0].severity).toBe('high')
+    expect(f[0].severity).toBe('warn')
     expect(f[0].surface).toBe(3)
     expect(f[0].badgeText).toBe('CCC statusline hook may not register under CC 2.1.0') // whatBreaks
   })
@@ -295,7 +295,7 @@ describe('the analysis of a Codex update (P3.9)', () => {
 
   it("a Codex update's findings have their own ids, are marked as Codex's and carry no Claude Code version", () => {
     const f = parseAnalysisOutput(goodJson, '0.155.1', '0.156.1', 'codex')!
-    expect(f[0]).toMatchObject({ provider: 'codex', kind: 'compat', severity: 'high', surface: 3, status: 'open' })
+    expect(f[0]).toMatchObject({ provider: 'codex', kind: 'compat', severity: 'warn', surface: 3, status: 'open' })
     expect(f[0].id).toMatch(/^codex-update:0\.156\.1:[0-9a-f]{12}$/)
     expect(f[0].ccVersionFrom).toBeUndefined()
     expect(f[0].ccVersionTo).toBeUndefined()
