@@ -106,11 +106,16 @@ export const ENGINE_FOLDERS: readonly string[] = Object.freeze([
 export const ENGINE_PATH_WORDS = `PATH="$PATH:${ENGINE_FOLDERS.join(':')}"`
 
 /**
- * The same list as the words before a Mac's container exec: `env` is a program, so any login shell the account has (the exec is parsed
- * by it, not by /bin/sh) takes it, where a leading `PATH=... docker` is sh's own form and csh, tcsh and an older fish do not. `env`
- * looks the engine up on the PATH it sets. Same list, no single quote, no backslash.
+ * The same list as the head before a Mac's container exec. The exec line is read by the account's own login shell (ssh runs
+ * `$SHELL -c <line>`), not by /bin/sh, and a login shell passes a single-quoted word through unchanged (sh, csh, tcsh, fish and the
+ * rest), so the assignment goes in one: a `/bin/sh -c '...' aicc` head, the shape of the sudo head (host-scripts.ts SUDO_STDIN_HEAD),
+ * that sets PATH and runs the rest of the line's words under it (`exec "$@"` looks the engine, or `sudo`, up on the PATH it set).
+ * Neither of the forms outside it is read the same everywhere: a leading `PATH=... docker` is sh's own, csh, tcsh and fish (before 3.1)
+ * take no `NAME=value command`; and `env "PATH=$PATH:..."` is expanded by the login shell before `env` runs, where csh and tcsh read
+ * `$PATH:/` as a variable with a modifier and stop (Bad : modifier in $), and PowerShell and nu read `$PATH` as their own. Same list as
+ * ENGINE_PATH_WORDS (no single quote, no backslash), so the head's one single-quoted word has none inside it.
  */
-export const ENGINE_ENV_WORDS = `env "PATH=$PATH:${ENGINE_FOLDERS.join(':')}"`
+export const ENGINE_PATH_HEAD = `/bin/sh -c '${ENGINE_PATH_WORDS}; export PATH; exec "$@"' aicc `
 
 /**
  * The machine-side `container` script's step that puts the folders on its PATH, and only where the machine's `uname -s` says Darwin. The

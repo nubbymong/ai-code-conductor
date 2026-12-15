@@ -11,7 +11,7 @@
  *
  * Pure: no files, no Electron.
  */
-import { CONTAINER_ID_RE, ENGINE_ENV_WORDS, ENGINE_PATH_WORDS, scriptCommand, scriptText, type ScriptName } from './scripts'
+import { CONTAINER_ID_RE, ENGINE_PATH_HEAD, ENGINE_PATH_WORDS, scriptCommand, scriptText, type ScriptName } from './scripts'
 import { hasWindowsScript, windowsContainerExecCommand, windowsContainerExecValues, windowsForm, windowsScriptCommand, WINDOWS_LATER, type StatusCarrier } from './scripts-windows'
 import { hostFlavour, type HostFlavour, type WindowsOuterShell } from './host-flavour'
 
@@ -43,11 +43,11 @@ export interface ScriptContainer {
    * sudo on a Windows machine: only `plain`.
    */
   readonly via?: { readonly outerShell?: WindowsOuterShell }
-  /** 2.1.3-beta.39 (PR 4): a Mac, whose non-login `/bin/sh -c` PATH does not hold the engine's usual folders: the exec says them (ENGINE_ENV_WORDS). */
+  /** 2.1.3-beta.39 (PR 4): a Mac, whose non-login `/bin/sh -c` PATH does not hold the engine's usual folders: the exec says them (ENGINE_PATH_HEAD). */
   readonly engineFolders?: true
 }
 
-export { CONTAINER_ID_RE, ENGINE_ENV_WORDS, ENGINE_PATH_WORDS }
+export { CONTAINER_ID_RE, ENGINE_PATH_HEAD, ENGINE_PATH_WORDS }
 
 /** What the table pick needs of a machine: its flavour (absent: POSIX) and,
  *  on Windows, its outer shell (absent: not read yet); and, for a tab in a
@@ -78,9 +78,9 @@ const SUDO_WORDS: Readonly<Record<ScriptContainer['sudo'], string>> = { plain: '
 /** The command that runs `inner` (a fixed script's command) inside container `c`, from a POSIX machine. Throws for a container the engine words do not take. */
 export function containerExecCommand(c: ScriptContainer, inner: string): string {
   if ((c.engine !== 'docker' && c.engine !== 'podman') || !CONTAINER_ID_RE.test(c.id) || !(c.sudo in SUDO_WORDS)) throw new Error('remote-helper container exec: the container is not one the session helper takes')
-  // A Mac's non-login sh does not hold the engine's usual folders (ENGINE_FOLDERS): the words before the engine's put them at the end of PATH
-  // (`env`, a program, so that the account's login shell, whatever it is, takes them).
-  return `${c.engineFolders ? `${ENGINE_ENV_WORDS} ` : ''}${SUDO_WORDS[c.sudo]}${c.engine} exec -i ${c.id} ${inner}`
+  // A Mac's non-login sh does not hold the engine's usual folders (ENGINE_FOLDERS): the head before the engine's words puts them at the end
+  // of PATH. It is a single-quoted /bin/sh script, so the account's login shell, whatever it is, passes it through unchanged.
+  return `${c.engineFolders ? ENGINE_PATH_HEAD : ''}${SUDO_WORDS[c.sudo]}${c.engine} exec -i ${c.id} ${inner}`
 }
 
 /** How an exec's end status is read: ssh's, as it is (POSIX); or, on a
