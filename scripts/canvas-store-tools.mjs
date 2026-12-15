@@ -782,6 +782,12 @@ function positiveProblems(fixture, minted) {
   return problems
 }
 
+/** The positive check alone, on a fixture file: the problems it finds, as kinds.
+ *  A reader of the committed file can run it with no source at hand. */
+export function positiveCheck(fixture) {
+  return positiveProblems(fixture, Array.isArray(fixture.words) ? fixture.words : [])
+}
+
 /** Every free-text string of an output: the fields that carry words the owner wrote. */
 function freeTextOf(fixture) {
   const out = [...(fixture.words ?? [])]

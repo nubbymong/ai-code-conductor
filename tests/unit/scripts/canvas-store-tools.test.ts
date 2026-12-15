@@ -29,6 +29,7 @@ import {
   asOfView,
   leakCheck,
   main,
+  positiveCheck,
   readStoreCopy,
   runAnonymise,
 } from '../../../scripts/canvas-store-tools.mjs'
@@ -453,6 +454,19 @@ describe('anonymiseStore: keeps every count and word structure, mints ids, leave
     const second = t[1].toLowerCase().split(/[^a-z]+/).filter(Boolean)
     // "Zebra Quasar Dashboard v2" and "zebra quasar dashboard, round 3".
     expect(first.slice(0, 3)).toEqual(second.slice(0, 3))
+  })
+})
+
+describe('positiveCheck: the positive check alone, on a fixture file', () => {
+  it('finds nothing on the anonymiser\'s output, and kinds (never values) on a tampered one', () => {
+    const source = asOfView(clone(syntheticStore()), AS_OF).store
+    const { fixture } = anonymiseStore(clone(source), { asOf: AS_OF, random })
+    expect(positiveCheck(fixture)).toEqual([])
+    fixture.canvases[0].canvas.title = 'a real title'
+    fixture.canvases[1].canvas.sessionId = 'not an id!'
+    const problems = positiveCheck(fixture)
+    expect(problems.length).toBeGreaterThanOrEqual(2)
+    for (const p of problems) expect(p).toMatch(/^[a-z-]+$/)
   })
 })
 
