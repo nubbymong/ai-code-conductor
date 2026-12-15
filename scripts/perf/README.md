@@ -40,7 +40,7 @@ window's own table.
 | `gen-sessions.cjs` | Writes N Claude sessions into the staging session state, the fake CLIs' `mode` (idle, busy or fill) and load knobs (`--load`), and one service off for an ablation. On its first run it keeps the seeded transcripts and databases, and it puts them back before every run, so no run starts from files an earlier run grew. |
 | `load-sidecar.cjs` | While busy, appends one transcript line per session every 5 s, so Tokenomics and session logging have work. It ends with the runner. |
 | `sample-processes.ps1` | Every 5 s: CPU cycles, CPU time, private bytes, working set, handles, threads and I/O counts per process (Win32_Process and QueryProcessCycleTime). Read-only. |
-| `cdp-sample.cjs` | The app window over CDP (raw WebSocket, no Playwright): Performance metrics over one held session, a renderer CPU profile, the `prefers-reduced-motion` A/B/A, the Services rows, and the Resume press at start-up. |
+| `cdp-sample.cjs` | The app window over CDP (raw WebSocket, no Playwright): Performance metrics over one held session, a renderer CPU profile, the `prefers-reduced-motion` A/B/A, the Services rows, a page opening (`page`), and the Resume press at start-up. |
 | `main-inspector.cjs` | The main process over its Node inspector: `app.getAppMetrics()` (it names each service worker by the serviceName it was forked with; their command lines are identical), which process draws which window, a main CPU profile, and the bundle's files for naming its frames. Electron runs Node's loop inside its own, so `performance.eventLoopUtilization()` reads zero in main; the profile's busy share is the main JS thread figure. |
 | `service-map.json` | Which main-process code is which service, by function name or the top-level function or class it sits in (main is bundled into `out/main/index.js` and chunks, but not minified). One row per Services registry row that runs in main, plus the other main-process work by name. |
 | `report.cjs` | Turns one or more results folders into `report.md` and `report.json`. With `--before` and `--after`, two builds side by side (`compare.md`). Runs anywhere. |
@@ -251,3 +251,31 @@ and give `report.cjs` both folders of a build for their spread.
   table says yes only when the page still read focused as the hold was let go.
 - The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
   back, the run records it and stops that N.
+
+## Reading a closed page (2.1.3-beta.39, TK1)
+
+Tokenomics does no work while its page is closed: no worker, no folder watch, no timer. Four
+readings show it, on the VM, with the installed app on the staging root and a few sessions that
+have transcripts. Each is one command or two, and none starts a session or changes a setting.
+
+```
+node cdp-sample.cjs page <view> <selector> <out.json>
+```
+
+clicks the rail's button for a page once (`<view>` is its name, as in `data-tour="nav-<view>"`),
+waits until `<selector>` is drawn, and writes the renderer's metrics and the Services rows before
+and after, with `ms` from the click to the part drawn and `found` (false when it never came up).
+For Tokenomics, `<view>` is `tokenomics` and a part that is drawn once the figures are in is
+`[data-testid="tk-rescan"]`. It never presses anything else, and leaves the page open.
+
+| Reading | Run | What it shows |
+| --- | --- | --- |
+| R1 closed | `node cdp-sample.cjs state`, then `window 60 r1.json` | The Tokenomics row stopped and `onDemand` (it reads Asleep in Services) with no pid, and the window's renderer and process figures with the page never opened. |
+| R2 opening | `page tokenomics '[data-testid="tk-rescan"]' r2.json` | What the open costs: the time to the part, and the Tokenomics row with a pid and running. |
+| R3 open | `window 60 r3.json` with the page still open | The worker watching: the steady cost of an open page. |
+| R4 closed again | open another page with `page <other view> <selector> r4a.json`, wait 70 s, `state`, then `window 60 r4.json` | The row stopped again with no pid (the worker lets go 60 s after the page does), and R1's figures back. |
+
+Compare R4 with R1 and R3 with R2: a closed page that still costs is a worker, a watcher or a
+timer left behind. The sampler of processes (`sample-processes.ps1`) over the same minutes shows
+the Tokenomics worker's own process appear at R2 and go at R4, which the Services row alone does
+not prove.
