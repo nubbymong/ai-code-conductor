@@ -550,6 +550,55 @@ describe('a page shown again keeps what the user had open', () => {
       delete (HTMLElement.prototype as any).scrollIntoView
     }
   })
+
+  // A link that names a Settings tab is a REQUEST, not a value: it counts every
+  // time it is used, so the same tab asked for again opens it again. App takes
+  // the ask back when the view leaves Settings (App.tsx), so the hidden page is
+  // handed nothing and the next use of the link hands the same tab again.
+  const askFor = (tab: string | null): PageCase => ({ ...CASES.find((x) => x.page === 'settings')!, props: { settingsTab: tab as never } })
+  const GITHUB_TAB = /GitHub integration|Loading GitHub config/
+  const GENERAL_TAB = 'Default Working Directory'
+  const ACCOUNTS_TAB = 'Resuming sessions'
+  const nav = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label)
+  /** The view leaves Settings: the page hides first, with the ask still handed; App takes the ask back after (a hidden page runs no effect for it). */
+  const leave = async (tab: string) => { await hide(askFor(tab)); await hide(askFor(null)) }
+  const seeded = async (c: PageCase) => {
+    const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
+    useGitHubStore.setState({ config: null })
+    await mountShown(c)
+  }
+
+  it('Settings: opened on a tab, the reader moves to another, the page is left, and the link asks for the first again: it shows the first', async () => {
+    await seeded(askFor('github'))
+    expect(container.textContent, 'opened on the tab the link named').toMatch(GITHUB_TAB)
+    await click(nav('General'))
+    expect(container.textContent, 'the reader moved to General').toContain(GENERAL_TAB)
+    expect(container.textContent).not.toMatch(GITHUB_TAB)
+
+    // The view leaves Settings, and once the page is hidden App takes the ask back. Then the same link is used again.
+    await leave('github')
+    await showAgain(askFor('github'))
+    expect(container.textContent, 'the link names GitHub').toMatch(GITHUB_TAB)
+    expect(container.textContent).not.toContain(GENERAL_TAB)
+  })
+
+  it('Settings: a show that carries no link changes nothing, and neither does one that names the tab again after a hide', async () => {
+    await seeded(askFor('github'))
+    await click(nav('General'))
+    await leave('github')
+    await showAgain(askFor(null))
+    expect(container.textContent, 'a plain show').toContain(GENERAL_TAB)
+    expect(container.textContent).not.toMatch(GITHUB_TAB)
+  })
+
+  it('Settings: a link that names another tab opens that one', async () => {
+    await seeded(askFor('github'))
+    await click(nav('General'))
+    await leave('github')
+    await showAgain(askFor('accounts'))
+    expect(container.textContent).toContain(ACCOUNTS_TAB)
+    expect(container.textContent).not.toContain(GENERAL_TAB)
+  })
 })
 
 describe('a hidden page stays still when its parent re-renders', () => {
