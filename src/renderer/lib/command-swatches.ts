@@ -4,9 +4,9 @@
  * created before this list existed keeps whatever hex it stored -- the picker
  * shows it as an extra swatch -- and nothing changes colour under anyone.
  *
- * Deliberately NOT `COLOR_SWATCHES` from SessionDialog: that legacy neon list
- * is shared with the screenshot button, notes and the project browser, and
- * re-pointing it would silently change all of them.
+ * Deliberately not the legacy neon list the session dialog used to export
+ * (gone with the dialog in 2.1.3-beta.39): the config editor draws the curated
+ * identity colours instead, and nothing here follows it.
  */
 export const COMMAND_SWATCHES: readonly string[] = [
   '#89B4FA', '#A6E3A1', '#F9E2AF', '#F38BA8',

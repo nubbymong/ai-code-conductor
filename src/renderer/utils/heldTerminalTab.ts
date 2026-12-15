@@ -25,7 +25,7 @@ export function showHeldTerminalTab(tab: MachineActionResult['tab']): boolean {
       createdAt: Date.now(),
       sessionType: 'local',
       shellOnly: true,
-      // The stored shape of a terminal-only session (see SessionDialog).
+      // The stored shape of a terminal-only session (see the config editor, ConfigEditor.tsx).
       provider: 'claude',
     })
   } else if (!exists) {

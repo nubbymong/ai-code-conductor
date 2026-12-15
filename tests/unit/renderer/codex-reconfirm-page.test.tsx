@@ -353,32 +353,29 @@ describe('App wiring', () => {
   })
 })
 
-describe('the session dialog while Codex is not set up (B)', () => {
-  const account = {
-    available: true, value: '', options: [], noAccount: true, askAck: false, ackLabel: '', ackChecked: false,
-    onChange: vi.fn(), onAckChange: vi.fn(),
-  }
+describe('the config editor while Codex is not set up (B)', () => {
+  // An edit of a Codex config: its tab stays, and its account row says what is wrong.
+  const initial = { id: 'c-b', provider: 'codex', label: 'Codex job', workingDirectory: 'C:\\proj', sessionType: 'local' }
 
-  async function renderFields(onOpenAccounts: () => void) {
-    const { CodexFormFields } = await import('../../../src/renderer/components/SessionDialog/CodexFormFields')
-    await act(async () => { root.render(<CodexFormFields value={{}} onChange={vi.fn()} onOpenAccounts={onOpenAccounts} account={account} />) })
+  async function renderEditor() {
+    const { composeRendererProviders } = await import('../../../src/renderer/providers')
+    composeRendererProviders()
+    const { default: ConfigEditor } = await import('../../../src/renderer/components/ConfigEditor')
+    await act(async () => { root.render(<ConfigEditor initial={initial as never} onConfirm={vi.fn()} onCancel={vi.fn()} />) })
     await flush()
   }
+  const state = () => document.querySelector('[data-ux-id="state-field-account"]')
 
-  it('says Codex is not set up, and its own words open Accounts, instead of asking for an account', async () => {
-    const open = vi.fn()
-    await renderFields(open)
-    expect(byTest('codex-not-set-up')!.textContent).toBe('Codex is not set up yet. Open Accounts to set it up.')
-    expect(byTest('codex-no-account')).toBeNull()
-    await act(async () => { byTest('codex-not-set-up')!.querySelector('button')!.click() })
-    expect(open).toHaveBeenCalledTimes(1)
+  it('says Codex is not set up, with the whole sentence on the hover, instead of asking for an account', async () => {
+    await renderEditor()
+    expect(state()!.textContent).toBe('Not set up')
+    expect(state()!.getAttribute('title')).toBe('Codex is not set up yet. Open Accounts to set it up.')
   })
 
-  it('once answered, the usual missing-account notice', async () => {
+  it('once answered, the usual missing-account state', async () => {
     const s = useProviderAccountsStore.getState().snapshot!
     useProviderAccountsStore.setState({ snapshot: { ...s, providers: [s.providers[0], { ...s.providers[1], preference: 'on' }] } })
-    await renderFields(vi.fn())
-    expect(byTest('codex-not-set-up')).toBeNull()
-    expect(byTest('codex-no-account')!.textContent).toBe('Sign in to Codex first. Open Accounts.')
+    await renderEditor()
+    expect(state()!.textContent).toBe('Sign in first')
   })
 })

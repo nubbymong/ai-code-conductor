@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { OPEN_MACHINES_EVENT } from '../../../src/renderer/components/machines/useMachineFocus'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, makeMachine, BUILD_BOX, type Mounted, type Bridge } from '../../helpers/config-editor'
 import { composeRendererProviders } from '../../../src/renderer/providers'
+import { PROVIDER_IDS } from '../../../src/shared/providers'
 
 composeRendererProviders()
 let m: Mounted | null = null
@@ -79,6 +80,17 @@ describe('SECRETS: the Terminal secret argument', () => {
     n.press(`machine-${BUILD_BOX.did}`)
     expect(n.ux('secret-arg')).toBeNull()
     await n.save()
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_argsecret')
+  })
+})
+
+describe('SECRETS: a Terminal config moved to a harness', () => {
+  it('deletes the secret argument that harness config would only orphan, and saves a harness config', async () => {
+    const n = await mount({ initial: term({ hasSecretArg: true }) })
+    n.press(`tab-${PROVIDER_IDS[0]}`)
+    await n.save()
+    const [config] = n.onConfirm.mock.calls[0]
+    expect(config.shellOnly).toBe(false)
     expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_argsecret')
   })
 })

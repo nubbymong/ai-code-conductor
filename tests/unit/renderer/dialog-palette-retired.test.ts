@@ -172,7 +172,7 @@ describe('#360 — the old palette is retired from every dialog in the tree', ()
     // allowlist version of this test missed entirely.
     for (const must of [
       'components/CanvasLibrary.tsx',
-      'components/SessionDialog.tsx',
+      'components/ConfigEditor.tsx',
       'components/ui/Dialog.tsx',
       'components/tokenomics/SessionDetailDrawer.tsx',
     ]) {

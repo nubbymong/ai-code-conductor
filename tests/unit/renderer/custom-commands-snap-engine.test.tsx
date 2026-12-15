@@ -26,7 +26,6 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 vi.mock('../../../src/renderer/stores/settingsStore', () => ({
   useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled: true }, updateSettings: vi.fn() }),
 }))
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ COLOR_SWATCHES: ['#00FFFF'], default: () => null }))
 vi.mock('../../../src/renderer/components/SettingsPage', () => ({
   Toggle: ({ on, onClick, label }: { on: boolean; onClick: () => void; label?: string }) =>
     React.createElement('button', { type: 'button', 'aria-pressed': on, 'aria-label': label, onClick }),

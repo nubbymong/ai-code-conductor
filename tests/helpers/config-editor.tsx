@@ -53,7 +53,8 @@ export function stubBridge(over: { picked?: string | null } = {}): Bridge {
     debug: { isEnabled: vi.fn().mockResolvedValue(false) },
     dialog: { openFolder: b.openFolder },
     credentials: { save: b.credentialsSave, delete: b.credentialsDelete },
-    machines: { remote: { saveContainer: b.saveContainer } },
+    // `accounts` answers a read: a store read with nothing to await leaves its in-flight guard set (the real bridge always has one).
+    machines: { remote: { saveContainer: b.saveContainer, accounts: vi.fn().mockResolvedValue({ machines: [] }) } },
   }
   ;(window as unknown as Record<string, unknown>).electronPlatform = 'win32'
   return b
@@ -78,13 +79,13 @@ export interface Mounted {
   unmount: () => void
 }
 
-export async function mountEditor(props: { initial?: Partial<TerminalConfig>; liveSessionCount?: number; initialProvider?: string; machines?: RemoteMachineView[] } = {}): Promise<Mounted> {
+export async function mountEditor(props: { initial?: Partial<TerminalConfig>; liveSessionCount?: number; initialProvider?: string; machines?: RemoteMachineView[]; loaded?: boolean } = {}): Promise<Mounted> {
   composeRendererProviders()
   const { default: ConfigEditor } = await import('../../src/renderer/components/ConfigEditor')
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root: Root = createRoot(el)
-  useHostAccountsStore.setState({ machines: props.machines ?? [], loaded: true })
+  useHostAccountsStore.setState({ machines: props.machines ?? [], loaded: props.loaded ?? true })
   const onConfirm = vi.fn(), onCancel = vi.fn(), onDuplicate = vi.fn(), onDelete = vi.fn()
   await act(async () => {
     root.render(React.createElement(ConfigEditor as React.ComponentType<Record<string, unknown>>, {

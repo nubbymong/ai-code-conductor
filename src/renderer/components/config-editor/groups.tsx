@@ -190,6 +190,8 @@ export function Groups(p: GroupsProps) {
   const setValue = (patch: Partial<NonNullable<typeof values>>) => update((x) => (x.harness === 'terminal' ? x : { ...x, values: { ...x.values, [x.harness]: { ...x.values[x.harness], ...patch } } }))
   const sudoNeeded = (d.runtime.type === 'container' && d.runtime.sudo) || d.postCommand.trim().length > 0
   const only = (id: string) => rows.has(id)
+  // With Claude Code off a Terminal config cannot choose Persistent, as the old Connection card could not be picked; one that has it can still leave it.
+  const persistentHeld = d.harness === 'terminal' && claudeOff && !d.detachable
 
   const body: Record<GroupId, React.ReactNode> = {
     permissions: (
@@ -301,12 +303,12 @@ export function Groups(p: GroupsProps) {
     session: (
       <>
         {only('session-persistent') && (
-          <MoreRow name="Persistent" uxId="session-persistent" disabled={d.harness === 'terminal' && claudeOff} title={d.harness === 'terminal' && claudeOff ? PERSISTENT_CLAUDE_OFF : 'Keeps the session running when you disconnect'}>
-            <Switch label="Persistent" checked={d.detachable} disabled={d.harness === 'terminal' && claudeOff} onChange={(on) => update((x) => ({ ...x, detachable: on }))} testId="session-persistent-switch" />
+          <MoreRow name="Persistent" uxId="session-persistent" disabled={persistentHeld} title={d.harness === 'terminal' && claudeOff ? PERSISTENT_CLAUDE_OFF : 'Keeps the session running when you disconnect'}>
+            <Switch label="Persistent" checked={d.detachable} disabled={persistentHeld} onChange={(on) => update((x) => ({ ...x, detachable: on }))} testId="session-persistent-switch" />
           </MoreRow>
         )}
         {only('session-multi-spawn') && (
-          <MoreRow name="Multi spawn" uxId="session-multi-spawn" title="Launch several copies of this config at once">
+          <MoreRow name="Multi spawn" uxId="session-multi-spawn" title="Allow Multi Spawn: launch several copies of this config at once">
             <Switch label="Multi spawn" checked={d.multi} onChange={(on) => update((x) => ({ ...x, multi: on }))} testId="allow-multi-spawn" />
           </MoreRow>
         )}
@@ -321,7 +323,7 @@ export function Groups(p: GroupsProps) {
           </MoreRow>
         )}
         {only('session-logs') && values && (
-          <MoreRow name="Index logs" uxId="session-logs" title="Lets you browse this session’s transcript inside the app">
+          <MoreRow name="Index logs" uxId="session-logs" title="Index conversation logs: turning it off stops indexing at once; turning it on applies to sessions started after it">
             <Switch label="Index logs" checked={values.logging} onChange={(on) => setValue({ logging: on })} testId="logging-enabled" />
           </MoreRow>
         )}

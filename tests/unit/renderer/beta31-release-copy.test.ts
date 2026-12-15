@@ -382,7 +382,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(p.shortText).toBe('Extra CLI arguments take seven checked options')
     expect(`${p.shortText} ${p.title}`).not.toMatch(/\bmore\b|\bnow\b/i)
     expect(flat(p.body)).not.toMatch(/\bnow take\b|\bnewly\b/)
-    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
+    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
     const body = flat(p.body)
     const [taken] = p.body.split('\n\n')[0].split(' Give a file or folder')
     const named = new Set([...taken.matchAll(/`--([a-z-]+)/g)].map((m) => m[1]))

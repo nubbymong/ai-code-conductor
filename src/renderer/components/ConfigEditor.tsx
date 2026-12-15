@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useConfigStore, type TerminalConfig } from '../stores/configStore'
 import { useRegistryStore } from '../stores/registryStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { forgetConfigAccount } from '../stores/configAccountsStore'
 import { trackUsage } from '../stores/tipsStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { buildLaunchSession, useLaunchGateSettings } from '../hooks/useLaunchConfig'
@@ -62,6 +63,10 @@ interface Props {
   onDelete?: () => void
 }
 
+/** What the Next start pill says on its hover: the sessions that run keep the settings they launched with (turning Index logs off still stops their indexing at once); an edit applies from now on; and the two things a restart after an edit does. */
+const liveNote = (n: number): string =>
+  `${n === 1 ? 'A session launched from this config is running.' : `${n} sessions launched from this config are running.`} They keep the settings they launched with (but turning Index logs off stops indexing them at once); your edits apply to sessions started from now on. Restarting a live SSH session after changing its connection details will be refused, and a restarted shell whose command line changed will run without its secret argument.`
+
 const colourName = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1).replace(/-/g, ' ')
 
 export default function ConfigEditor({ onConfirm, onCancel, initial, liveSessionCount = 0, initialProvider, onDuplicate, onDelete }: Props) {
@@ -84,7 +89,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   // The More fold: open on an edit, shut on a new config.
   const [more, setMore] = useState(isEdit)
   const saving = useRef(false)
-  const [refusal, setRefusal] = useState('')
+  const [refusal, setRefusal] = useState<Problem | null>(null)
 
   // The added machines: the Machines page's own store is read here when this opens, and the folder rule
   // says Checking until that read has answered (a read that fails ends the wait too).
@@ -160,14 +165,14 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     if (change) {
       if (saving.current) return
       saving.current = true
-      setRefusal('')
+      setRefusal(null)
       void window.electronAPI.machines.remote.saveContainer(change)
         .then((r) => {
           if (r.ok) { void Promise.resolve(useHostAccountsStore.getState().load({ force: true })).catch(() => undefined); submit(e, true) }
           else if (!entryFound) submit(e, true)
-          else setRefusal(r.message || 'Not saved')
+          else setRefusal({ row: 'container-save', word: 'Not saved', title: r.message || undefined })
         })
-        .catch(() => setRefusal('Not saved'))
+        .catch(() => setRefusal({ row: 'container-save', word: 'Not saved' }))
         .finally(() => { saving.current = false })
       return
     }
@@ -182,6 +187,8 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     // On an edit, delete any keychain entry that is NOT (re)saved. Gated only on "not saving", not on the config's
     // flag (which can lie); credentials.delete is idempotent. Runs on confirm, never before.
     if (initial?.id) {
+      // An account picked here is the config's from now on: its record lets go, so its next start takes the pick.
+      if (accountProvider && (d.accountPick !== null || d.machineAccountPick !== null)) void forgetConfigAccount(initial.id, accountProvider)
       if (out.drop.password) void window.electronAPI.credentials.delete(initial.id)
       if (out.drop.sudo) void window.electronAPI.credentials.delete(initial.id + '_sudo')
       if (out.drop.argSecret) void window.electronAPI.credentials.delete(initial.id + '_argsecret')
@@ -213,7 +220,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
       <form
         onSubmit={submit}
         className="nd-dlg cb-dlg ce-dlg border"
-        style={{ background: 'var(--surface-raised)', borderColor: 'var(--border-subtle)' }}
+        style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="config-editor-title"
@@ -292,7 +299,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 onAddMachine={() => openMachines()}
                 problems={probs}
               />
-              {refusal && <Pill problem={{ row: 'container-save', word: refusal }} tone="danger" />}
+              {refusal && <Pill problem={refusal} tone="danger" />}
 
               <div className="cb-field" data-ux-id="field-folder">
                 <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-folder">Folder</label><Pill problem={problemOf('field-folder')} tone="danger" /></div>
@@ -351,7 +358,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
             testId="config-editor-footer"
             uxId="footer"
           >
-            {isEdit && liveSessionCount > 0 && <span className="nd-state" data-ux-id="state-next-start" title="Applies to sessions started from now on">Next start</span>}
+            {isEdit && liveSessionCount > 0 && <span className="nd-state" data-ux-id="state-next-start" title={liveNote(liveSessionCount)}>Next start</span>}
             <NdButton onClick={onCancel} data-ux-id="btn-cancel" testId="config-editor-cancel">Cancel</NdButton>
             <NdButton go type="submit" disabled={held} data-ux-id="btn-save" testId="config-editor-submit">{isEdit ? 'Save' : 'Create'}</NdButton>
           </NdFooter>

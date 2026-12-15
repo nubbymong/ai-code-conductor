@@ -10,7 +10,7 @@ import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
-import SessionDialog, { type SessionDialogLaunchAck } from './SessionDialog'
+import ConfigEditor, { type ConfigEditorLaunchAck } from './ConfigEditor'
 import { grantLaunchAcknowledgement } from '../stores/launchAckStore'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { ViewType } from '../types/views'
@@ -534,7 +534,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: SessionDialogLaunchAck) => {
+  const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: ConfigEditorLaunchAck) => {
     const config: TerminalConfig = { ...data, id: generateId() }
     addConfig(config)
     // Same stamps as the guided first-config path (App.tsx): without them the
@@ -554,7 +554,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     }
     setShowNewDialog(false)
     const sessionId = launchFromConfig(config)
-    // The dialog's ticked "launch with the sign-in already on this computer"
+    // The editor's ticked "confirm sign-in"
     // covers exactly this launch, never a later one (launchAckStore).
     if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
   }
@@ -2298,18 +2298,21 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       })()}
 
       {showNewDialog && (
-        <SessionDialog
+        <ConfigEditor
           onConfirm={handleCreateConfig}
           onCancel={() => setShowNewDialog(false)}
         />
       )}
 
       {editingConfig && (
-        <SessionDialog
+        <ConfigEditor
           onConfirm={handleEditConfig}
           onCancel={() => setEditingConfig(null)}
           initial={editingConfig}
           liveSessionCount={runningCounts.get(editingConfig.id) ?? 0}
+          // The same two doors as the row menu's: the editor closes first, so nothing it holds is left to save.
+          onDuplicate={() => { const id = editingConfig.id; setEditingConfig(null); duplicateConfig(id); trackUsage('sessions.duplicate-config') }}
+          onDelete={() => { const id = editingConfig.id; setEditingConfig(null); void handleDeleteConfig(id) }}
         />
       )}
 

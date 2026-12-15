@@ -180,7 +180,7 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
     // 2.1.3-beta.31 (plan step L10.3): the dialog's rule now
     // reads the machine added at the target typed in the form too, so this
     // beta.30 sentence is history; its source pin follows the code.
-    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs,')
+    expect(read('src/renderer/components/config-editor/draft.ts')).toContain('configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)')
     expect(folders).toContain('with a sentence that names it, for example: The remote directory cannot hold & (U+0026).')
     expect(folders).toContain('A folder of dots alone (. or ..) is now refused')
     expect(folders).toContain('there a folder such as ~bob/x is now a folder named ~bob in your home folder, as the session helper reads it, not the home folder of a user named bob.')
@@ -589,7 +589,7 @@ describe('no surface promises a Remote OS setting or a drive-path folder the app
     // 2.1.3-beta.31 (plan steps L10.2 and L10.3): both rules
     // read the remote OS of the machine added at the config's target too
     // (shared/remote-os.ts); the pins follow the code.
-    expect(read('src/renderer/components/SessionDialog.tsx')).toContain('configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs,')
+    expect(read('src/renderer/components/config-editor/draft.ts')).toContain('configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)')
     expect(read('src/main/ipc/pty-handlers.ts')).toContain('const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === \'windows\')')
   })
 })

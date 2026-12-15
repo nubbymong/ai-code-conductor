@@ -23,12 +23,6 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-// CommandDialog only needs the swatch list from SessionDialog; the real module
-// drags in the whole config/registry/theme graph.
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({
-  COLOR_SWATCHES: ['#00FFFF', '#FF00FF', '#00FF7F'],
-  default: () => null,
-}))
 vi.mock('../../../src/renderer/stores/commandStore', () => ({
   useCommandStore: () => ({ sections: [], addSection: vi.fn() }),
 }))

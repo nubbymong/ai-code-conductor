@@ -59,7 +59,7 @@ describe('the words', () => {
   })
 
   it('the words name the setting by the label the config dialog shows', () => {
-    const dialog = readFileSync(resolve(ROOT, 'src/renderer/components/SessionDialog.tsx'), 'utf8')
+    const dialog = readFileSync(resolve(ROOT, 'src/renderer/components/config-editor/groups.tsx'), 'utf8')
     expect(dialog).toContain('Allow Multi Spawn')
     expect(alreadyRunningRefusalMessage('x')).toContain('Allow Multi Spawn')
   })

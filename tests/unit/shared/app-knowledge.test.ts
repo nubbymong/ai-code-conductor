@@ -4212,10 +4212,11 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     ]) expect(p.body).toContain(said)
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
     // Its focus hint names the dialog's own section and field.
-    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
-    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SessionDialog.tsx'), 'utf8')
-    expect(dialog).toContain("sectionHead('Session startup', 'Claude Code only'")
-    expect(dialog).toContain('>Extra CLI arguments</label>')
+    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
+    const groups = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'groups.tsx'), 'utf8')
+    const places = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'places.ts'), 'utf8')
+    expect(places).toMatch(/startup: 'Startup'/)
+    expect(groups).toContain('name="Arguments"')
   })
 
   it('every channel the tip gives as an example is one the rule takes', () => {

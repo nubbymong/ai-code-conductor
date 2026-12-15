@@ -143,7 +143,6 @@ describe('the remote Codex preview is named as one, in the app on every system',
     ['src/renderer/onboarding/showcase-pages.ts', 'and on another machine through the session helper as a preview.'],
     ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview, on another machine through the session helper'"],
     ['src/renderer/components/GuidedTour.tsx', 'Codex on another machine through the session helper, a preview'],
-    ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview).'],
     ['src/renderer/training-steps.ts', 'as a preview, on another machine through the session helper, on its Codex account'],
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.

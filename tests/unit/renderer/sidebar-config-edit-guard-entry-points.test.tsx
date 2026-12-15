@@ -60,7 +60,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
 })
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ markSessionForResumePicker: vi.fn() }))
 // The editor itself is a marker: the assertion is WHEN it appears, not what it shows.
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => React.createElement('div', { 'data-testid': 'config-editor' }) }))
 ;(globalThis as any).window.electronAPI = {
   update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') },
   github: { notifyFocusChanged: () => {} },
@@ -94,7 +94,7 @@ describe('Sidebar — every config-edit entry point goes through the #54 guard c
     act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
   const guard = () => q('[data-testid="config-edit-guard"]')
-  const editor = () => q('[data-testid="session-dialog"]')
+  const editor = () => q('[data-testid="config-editor"]')
   const click = (el: HTMLElement | null) => act(() => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   // 2.1.3-beta.33 lane SB (mockup v8): a row's Edit is its menu's, behind
   // More (and on right-click); the hover strip is gone.

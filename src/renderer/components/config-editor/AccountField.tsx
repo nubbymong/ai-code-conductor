@@ -15,12 +15,13 @@ import React, { useState } from 'react'
 import type { ProviderId } from '../../../shared/types'
 import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { Caret, MoreRow, Switch } from '../ui/DialogFormParts'
-import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
+import { useProviderAccountsStore, providerUnanswered, externalSignInRetiring } from '../../stores/providerAccountsStore'
+import { tryGetRendererProvider } from '../../providers/core'
 import { useConfigAccountsStore } from '../../stores/configAccountsStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { lastAccountFor } from '../../utils/configAccount'
 import { registryHostAccounts } from '../../utils/hostProviderAccounts'
-import { accountFieldState, defaultAccountId, machineAccountNotice, noticeText, providerTooOldText, accountEmail, NEEDS_ATTENTION } from '../../utils/launchAccount'
+import { accountFieldState, defaultAccountId, machineAccountNotice, noticeText, providerTooOldText, providerCliMissingText, accountEmail, NEEDS_ATTENTION, NOT_SET_UP } from '../../utils/launchAccount'
 import { startGroups, startMenu, StartRowParts } from '../switch-account/startRows'
 import { useRowColour } from '../switch-account/SwitchRows'
 import type { TerminalConfig } from '../../stores/configStore'
@@ -36,8 +37,10 @@ export interface AccountView {
   provider: ProviderId | null
   /** The id the row shows and a save writes (local); '' for none. */
   accountId: string
-  /** The id the machine's row shows and a save writes; '' for the machine's own sign-in. */
+  /** The id a save writes on a machine; '' for the machine's own sign-in. */
   machineAccountId: string
+  /** The id the machine's row shows: the account the config last ran on there when it can start, else the saved one. */
+  machineShownId: string
   /** The per-launch confirmation is asked for, and ticked. */
   askAck: boolean
   acked: boolean
@@ -47,9 +50,15 @@ export interface AccountView {
   holds: Problem | null
 }
 
-const NONE: AccountView = { drawn: false, provider: null, accountId: '', machineAccountId: '', askAck: false, acked: false, shown: null, holds: null }
+const NONE: AccountView = { drawn: false, provider: null, accountId: '', machineAccountId: '', machineShownId: '', askAck: false, acked: false, shown: null, holds: null }
 
 /** What the account row holds, from the draft and the stores. A hook: it reads the snapshot, the config accounts record and the machines. */
+/** The hover of the confirm row: whose sign-in it is, then the line every confirmation of a launch on it says (it is being retired). */
+function confirmHover(email: string | null | undefined, provider: ProviderId | null): string {
+  const name = (provider && tryGetRendererProvider(provider)?.displayName) || ''
+  return [email, externalSignInRetiring({ displayName: name })].filter(Boolean).join('. ')
+}
+
 export function useAccountView(d: Draft, providerOf: ProviderId | null, isEdit: boolean, initial: Partial<TerminalConfig> | undefined): AccountView {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const entries = useConfigAccountsStore((s) => s.entries)
@@ -73,7 +82,14 @@ export function useAccountView(d: Draft, providerOf: ProviderId | null, isEdit: 
     else if (noAccount) { shown = { row: 'field-account', word: 'Sign in first', title: 'Sign in on the Accounts page first' }; if (!isEdit) holds = shown }
     else if (acc.notice) { shown = { row: 'field-account', word: 'Needs attention', title: noticeText(acc.notice) }; if (!isEdit) holds = shown }
     else if (askAck && !acked) { shown = { row: 'field-account', word: 'Confirm sign-in', title: 'Confirm this sign-in for this launch' }; holds = shown }
-    return { drawn: true, provider, accountId, machineAccountId: '', askAck, acked, shown, holds }
+    // Two notes that hold nothing: the harness is not set up yet (the user has not said they use it; said in place of a missing account),
+    // and its CLI was not found on this computer. Both point at Settings, Accounts.
+    if (!tooOld && providerUnanswered(snapshot, provider)) shown = { row: 'field-account', word: 'Not set up', title: noticeText(NOT_SET_UP) }
+    else if (!shown) {
+      const missing = providerCliMissingText(snapshot, provider)
+      if (missing) shown = { row: 'field-account', word: 'Not found', title: `${missing}. Open Settings, Accounts to install it or check again.` }
+    }
+    return { drawn: true, provider, accountId, machineAccountId: '', machineShownId: '', askAck, acked, shown, holds }
   }
 
   // On a machine: the account it was saved on (while its list offers it), else the machine's own.
@@ -84,10 +100,12 @@ export function useAccountView(d: Draft, providerOf: ProviderId | null, isEdit: 
     ? lastAccountFor({ id: initial.id, provider, sessionType: 'ssh', sshConfig: { host: d.host.trim(), port: d.port, username: d.user.trim() || 'root' } }, { entries, machines: machineViews, profiles: [], snapshot })
     : undefined
   const fromSaved = savedOnMachine ?? (active.some((a) => a.id === initial?.providerAccountId) ? initial?.providerAccountId ?? '' : '')
-  const machineAccountId = d.machineAccountPick ?? (recorded && active.some((a) => a.id === recorded) ? recorded : undefined) ?? fromSaved
+  // What a save writes is the pick or the account stored; the record only changes what the row shows.
+  const machineAccountId = d.machineAccountPick ?? fromSaved
+  const machineShownId = d.machineAccountPick ?? (recorded && active.some((a) => a.id === recorded) ? recorded : undefined) ?? machineAccountId
   const notice = snapshot ? machineAccountNotice(snapshot, provider, machineAccountId || undefined) ?? (machineAccountId && !active.some((a) => a.id === machineAccountId) ? NEEDS_ATTENTION : null) : null
   const shown: Problem | null = notice ? { row: 'field-account', word: 'Needs attention', title: noticeText(notice) } : null
-  return { drawn: true, provider, accountId: '', machineAccountId, askAck: false, acked: false, shown, holds: null }
+  return { drawn: true, provider, accountId: '', machineAccountId, machineShownId, askAck: false, acked: false, shown, holds: null }
 }
 
 export function AccountField({ d, view, set, state }: {
@@ -122,14 +140,14 @@ export function AccountField({ d, view, set, state }: {
       .map((e): MenuEntry => ((e.kind === undefined || e.kind === 'item') && typeof e.testId === 'string' && blocked.has(e.testId.replace('account-launch-row-', '')) ? { ...e, why: 'Needs attention' } : e))
   } else {
     const listed = registryHostAccounts(snapshot, provider).filter((a) => a.active)
-    const stored = view.machineAccountId && !listed.some((a) => a.id === view.machineAccountId) ? [{ id: view.machineAccountId, name: 'Saved account' }] : []
+    const stored = view.machineShownId && !listed.some((a) => a.id === view.machineShownId) ? [{ id: view.machineShownId, name: 'Saved account' }] : []
     const all = [{ id: '', name: MACHINE_OWN_WORDS }, ...listed, ...stored]
-    const nameOf = all.find((a) => a.id === view.machineAccountId)?.name ?? MACHINE_OWN_WORDS
+    const nameOf = all.find((a) => a.id === view.machineShownId)?.name ?? MACHINE_OWN_WORDS
     control = <span className="ce-acct-name" data-user-text>{nameOf}</span>
     items = all.map((a): MenuEntry => ({
       id: a.id || MACHINE_OWN,
       label: a.name,
-      tick: a.id === view.machineAccountId,
+      tick: a.id === view.machineShownId,
       run: () => { set({ machineAccountPick: a.id }); setMenuAt(null) },
       testId: `account-launch-row-${a.id || MACHINE_OWN}`,
     }))
@@ -153,7 +171,7 @@ export function AccountField({ d, view, set, state }: {
         {menuAt && <ItemMenu label="Account" items={items} at={menuAt} onClose={() => setMenuAt(null)} testId="account-launch-menu" />}
       </div>
       {view.askAck && (
-        <MoreRow name="Confirm sign-in" uxId="account-confirm" title={accountEmail(snapshot?.accounts.find((a) => a.id === view.accountId)) ?? undefined}>
+        <MoreRow name="Confirm sign-in" uxId="account-confirm" title={confirmHover(accountEmail(snapshot?.accounts.find((a) => a.id === view.accountId)), view.provider)}>
           <Switch label="Confirm sign-in" checked={view.acked} onChange={(on) => set({ ackFor: on ? view.accountId : null })} testId="account-confirm-switch" />
         </MoreRow>
       )}

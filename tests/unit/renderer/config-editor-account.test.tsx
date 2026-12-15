@@ -113,6 +113,34 @@ describe('ACCOUNT: what holds a new config\'s launch', () => {
     expect(JSON.stringify(config)).not.toContain('"ack')
   })
 
+  it('the confirm row says on its hover that this sign-in is being retired; an account added in the app asks nothing', async () => {
+    const n = await ready()
+    expect(n.ux('account-confirm')).toBeNull()
+    n.press('field-account'); pick('acc-local')
+    const hover = n.ux('account-confirm')!.getAttribute('title')!
+    expect(hover).toContain('This sign-in is being retired: ')
+    expect(hover).toContain('make this one inactive and archive it') // the default of this computer is not a row yet
+    n.press('account-confirm')
+    await n.save()
+    expect(n.onConfirm).toHaveBeenCalledOnce()
+    n.press('field-account'); pick('acc-personal')
+    expect(n.ux('account-confirm')).toBeNull()
+  })
+
+  it('a snapshot that moves the default never carries the tick to the new default', async () => {
+    const other = { ...as(local), id: 'acc-local-2', identityId: 'id-ext' }
+    open([{ ...as(work), isProviderDefault: false }, { ...as(local), isProviderDefault: true }, other].map((a) => a))
+    const n = await ready()
+    n.press('account-confirm')
+    await n.save()
+    expect(n.onConfirm).toHaveBeenCalledOnce()
+    n.onConfirm.mockClear()
+    act(() => { open([{ ...as(work), isProviderDefault: false }, { ...as(local), isProviderDefault: false }, { ...other, isProviderDefault: true }]) })
+    await n.save()
+    expect(n.onConfirm).not.toHaveBeenCalled()
+    expect(n.state('field-account')).toBe('Confirm sign-in')
+  })
+
   it('a tick is for the account it was ticked on: moving to another asks nothing', async () => {
     const n = await ready()
     n.press('field-account'); pick('acc-local'); n.press('account-confirm')
