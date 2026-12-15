@@ -134,6 +134,12 @@ describe('The editor\'s Machine runtime fields with an entry under the machine',
     expect(q('runtime-sudo').checked).toBe(true)
   })
 
+  it('names the two modes in words, as the old dialog did: Exec into running, Start stopped', async () => {
+    await render(config())
+    const words = Array.from((q('runtime-mode') as HTMLSelectElement).options).map((o) => [o.value, o.textContent])
+    expect(words).toEqual([['exec', 'Exec into running'], ['start', 'Start stopped']])
+  })
+
   it('an untouched save sends nothing to the machine and leaves the config\'s runtime as it was', async () => {
     const onConfirm = await render(config({ containerDir: '/work/app' }))
     await submit()
