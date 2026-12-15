@@ -23,7 +23,7 @@ import * as path from 'path'
 import { ownerOnlyThroughHandle, sweepStaleFolders } from '../stale-folder-sweep'
 import { SentinelState } from './sentinel-state'
 import { makeObserver, type Observation } from './sentinel-observe'
-import { parseClaudeVersion, minVersionFindings, staleMinVersionFindingIds, type ManifestEntry } from './sentinel-version'
+import { parseClaudeVersion } from './sentinel-version'
 import { fetchChangelog, sliceChangelog } from './sentinel-changelog'
 import { fetchCodexReleaseNotes } from './sentinel-codex-changelog'
 import { runAnalysis, CLAUDE_ANALYSIS_ENV, createClaudeRetryWatch, claudeAnalysisOutcome, claudeSettingsTransportEnv, type HeadlessRunner } from './sentinel-analysis'
@@ -34,7 +34,8 @@ import {
   modelCoverageFindings, modelCheckFailedFinding, EXPECTED_MODEL_SET, codexModelCoverageFindings, CODEX_EXPECTED_MODEL_SET, type CodexLiveModelList,
   registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID,
 } from './sentinel-models'
-import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds, type SupportedVersions } from './sentinel-codex'
+import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds } from './sentinel-codex'
+import { supportedVersionsOf, testedVersionOf, versionCheckOf } from './supported-range'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
 import { readInstalledCodexModels, codexPickerListOf } from '../installed-codex-models'
@@ -46,10 +47,8 @@ import { isAccountFailure, versionStateOf } from '../../shared/sentinel-result'
 import { judgedShare, sentinelAutoOrder, type SentinelPickCandidate } from '../../shared/sentinel-account-pick'
 import { isAccountActive } from '../../shared/account-types'
 import { sentinelCodexAccountOffered, type ProviderInstallationView } from '../../shared/providers'
-import manifestJson from '../../../resources/sentinel-assumption-manifest.json'
 import { logInfo } from '../debug-logger'
 
-const manifest = manifestJson as unknown as ManifestEntry[]
 let state: SentinelState | null = null
 let observer: ((obs: Observation) => void) | null = null
 // The in-flight AI analysis, so a new run or a disable can abort it (kill tree).
@@ -404,19 +403,11 @@ function modelFigures(r: ReturnType<typeof evaluateModelCoverage>): Pick<Sentine
   return found > 0 ? { modelsFound: found, modelsKnown: r.covered.length } : { modelsFound: null, modelsKnown: null }
 }
 
-/** The range the Codex package says its managed flows support, or null. */
-async function codexSupportedVersions(): Promise<SupportedVersions | null> {
-  try {
-    const { tryGetProviderPackage } = await import('../providers/core')
-    const r = tryGetProviderPackage('codex')?.setup?.supportedVersions
-    return r && typeof r.minimum === 'string' && typeof r.maximumTested === 'string' ? { minimum: r.minimum, maximumTested: r.maximumTested } : null
-  } catch {
-    return null
-  }
-}
-
 /** Said when the installed Codex could not be checked on a Re-run. */
 export const CODEX_NOT_CHECKED = 'The installed Codex could not be checked, so its update was not analysed. Check it in Settings, Accounts, then use Re-run.'
+
+/** Claude Code's id, as the accounts service names its provider (the registry door for its version backstop). */
+const CLAUDE_ID: SentinelProvider = 'claude'
 
 /** Codex's id, as the accounts service names its provider. */
 const CODEX_ID: SentinelProvider = 'codex'
@@ -479,7 +470,7 @@ async function runCodexChecks(opts: { probe: boolean; fresh: boolean }): Promise
     }
     if (!installation) installation = codexInstallationNow(svc)
     if (state) {
-      for (const f of codexVersionFindings(installation, await codexSupportedVersions(), Date.now())) state.upsertFinding(f)
+      for (const f of codexVersionFindings(installation, supportedVersionsOf(CODEX_ID), Date.now())) state.upsertFinding(f)
       // 2.1.3-beta.37 (SENTVER): a too-old finding closes once its cause is
       // gone, and a newer-than-tested one an earlier version stored (and the
       // user unmuted since the start) closes here too. Open ones only.
@@ -924,23 +915,17 @@ async function analyzeOne(u: Update, signal: AbortSignal): Promise<AnalyzeOutcom
   return outcome ?? { ok: false, error: '', failed: false, code: null, account: null }
 }
 
-/** 2.1.3-beta.36 (lane SVS): each assistant's newest tested version, when its
- *  package declares one (Codex's maximumTested); else none, and the highest
- *  version Sentinel has checked stands in (no new constant: the Restart
- *  control's untested flag is left as it is). */
-const PACKAGE_TESTED: Record<SentinelProvider, () => Promise<string | null>> = {
-  claude: async () => null,
-  codex: async () => (await codexSupportedVersions())?.maximumTested ?? null,
-}
-
 /** An assistant's version fields for its record: what is installed, the
  *  newest tested, and the Version check's word. Its changes were analysed
  *  when the highest version checked has reached the one installed. */
-async function versionFields(h: SentinelProvider, installed: string | null): Promise<Pick<SentinelHarnessRecord, 'installed' | 'tested' | 'versionState'>> {
+function versionFields(h: SentinelProvider, installed: string | null): Pick<SentinelHarnessRecord, 'installed' | 'tested' | 'versionState'> {
   if (!state || !installed) return { installed, tested: null, versionState: null }
   const checked = state.highestChecked(h)
   const analysed = checked !== null && compareVersions(checked, installed) >= 0
-  const tested = (await PACKAGE_TESTED[h]().catch(() => null)) ?? checked
+  // 2.1.3-beta.36 (lane SVS): the newest tested version is the package's, when it declares one (supported-range.ts);
+  // else none, and the highest version Sentinel has checked stands in (no new constant: the Restart control's untested
+  // flag is left as it is).
+  const tested = testedVersionOf(h) ?? checked
   return { installed, tested, versionState: versionStateOf(installed, tested, analysed) }
 }
 
@@ -950,7 +935,7 @@ async function versionFields(h: SentinelProvider, installed: string | null): Pro
  *  could not run keeps the earlier time, and its row says not checked. */
 async function endCheck(h: SentinelProvider, installed: string | null, failed: SentinelFailCode | null, account: SentinelHarnessRecord['account'] | undefined): Promise<void> {
   if (!state) return
-  const fields = await versionFields(h, installed)
+  const fields = versionFields(h, installed)
   state.setHarness(h, { ...fields, running: false, failed, ...(failed === null ? { checkedAt: Date.now() } : {}), ...(account !== undefined ? { account } : {}) })
 }
 
@@ -1229,9 +1214,11 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
       await endCheck('claude', null, 'failed', choiceAccount(choice))
       return { update: null, run: begun }
     }
-    for (const f of minVersionFindings(version, manifest)) state.upsertFinding(f)
+    // The package's own backstop (HDEF39 PR 2: `setup.versionCheck`), asked of the registry.
+    const backstop = versionCheckOf(CLAUDE_ID)
+    for (const f of backstop?.raised(version) ?? []) state.upsertFinding(f)
     // 2.1.3-beta.37 (SENTVER): a minimum finding closes once Claude Code is past it.
-    state.retireOpen(staleMinVersionFindingIds(state.snapshot().findings, version, manifest))
+    state.retireOpen(backstop?.retired(state.snapshot().findings, version) ?? [])
     const update = updateAtStart(state, 'claude', version)
     // 2.1.3-beta.36 (lane SVS): its record, unless its analysis follows.
     if (!update) await endCheck('claude', version, null, choiceAccount(choice))

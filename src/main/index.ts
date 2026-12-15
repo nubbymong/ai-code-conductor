@@ -13,6 +13,7 @@ import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
 import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, getSshFlow } from './pty-manager'
 import { holdsCodexGatewayToken } from './sessions/launch-bindings'
+import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
 import { isRemoteHelperTab } from './remote-helper'
 import { atomicWriteFileSync } from './atomic-write'
@@ -144,7 +145,6 @@ import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
 import { initLogging, shutdownLogging, getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
 import { backfillCompanionDirsAsync, nodeFsCompanionDeps } from './logging/companion-dir'
-import { noteLocalClaudeTranscript, startLocalJournalCarries } from './sessions/local-journal-carries'
 import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cleanup'
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
 import { resolveHooksPort } from './hooks/hooks-types'
@@ -1198,7 +1198,7 @@ if (!gotTheLock) {
         bind: (sid, p) => {
           getTranscriptBinder()?.notifyTranscriptPath(sid, p)
           // A switched session's new id carries its workflow journals over.
-          noteLocalClaudeTranscript(sid, p)
+          carryTranscriptReported(sid, p)
         },
       })
     }
@@ -1366,10 +1366,6 @@ if (!gotTheLock) {
     // (its SessionStart hook) proves another session's inferred claim of it
     // wrong; the gateway hands the transcript path over before the event.
     onHookEvent((e) => { try { noteCodexHookEvent(e) } catch { /* a claim never breaks the feed */ } })
-    // beta.33 lane V5: the carry of a switched session's
-    // workflow journals hears the hooks' prompts (a session that stayed on the
-    // conversation it carried takes no copy at a later id).
-    startLocalJournalCarries()
     startJankDetector()
     // 2.1.3-beta.34 (freeze tracking), 2.1.3-beta.37 (crash recovery phase 1):
     // every build, never in a test (CCC_E2E_WATCHDOG=1 runs it in an e2e

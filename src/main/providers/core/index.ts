@@ -1,7 +1,7 @@
 // WP1 provider core (main): public entry point. Provider-neutral only; the
 // dependency-boundary test fails this package on any concrete-provider import.
 export type {
-  ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderAuthOperations, ProviderRealmOperations,
+  ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderVersionCheck, ProviderAuthOperations, ProviderRealmOperations,
   ProviderManagedLaunchOperations, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ProviderRemoteReview, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
   ProviderBackgroundOperations, BackgroundRunInput, BackgroundRunResult,
   ProviderInsightsOperations, InsightsRunInput, InsightsRunResult,

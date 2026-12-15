@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { parseClaudeVersion, compareSemver, minVersionFindings, staleMinVersionFindingIds } from '../../src/main/sentinel/sentinel-version'
+import { parseClaudeVersion, compareSemver } from '../../src/main/sentinel/sentinel-version'
+import { minVersionFindings, staleMinVersionFindingIds } from '../../src/main/providers/claude/version-check'
 import manifestJson from '../../resources/sentinel-assumption-manifest.json'
 
 describe('parseClaudeVersion', () => {

@@ -903,6 +903,17 @@ export interface ProviderLifecycle<Bind = unknown> {
   hookTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore): boolean
   /** A hook's event, after its transcript path. */
   hookEvent?(e: { sessionId?: unknown; event?: unknown; payload?: unknown }, core: LifecycleCore): void
+  /** The carry of a switched conversation's workflow journals (HDEF39 PR 2): a Switch Account that carried the
+   *  conversation goes on under a new id, and the old companion folder's journals are copied under it once the
+   *  new id is reported. The app tells every registered lifecycle that holds one: a launch of the tab (null: one
+   *  that runs no such session here), a transcript path its hooks or status line reported, and a close that is not a
+   *  Restart. A door never throws. The prompts a session that stayed on the conversation sends come through
+   *  `hookEvent`. */
+  switchCarry?: {
+    launched(sessionId: string, launch: { account: string; resumes: string | null | undefined } | null): void
+    reported(sessionId: string, transcriptPath: string): void
+    forget(sessionId: string): void
+  }
   /** The teardown's second part, the provider's half: its run's records go now; the answer, when it has a telemetry,
    *  stops it at that telemetry's place in the teardown. */
   unbindTelemetry?(sessionId: string, keptForUpdate: boolean, core: LifecycleCore): (() => void) | null

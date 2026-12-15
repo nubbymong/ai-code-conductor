@@ -72,7 +72,7 @@ import {
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
-import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
+import { carryForgotten } from '../sessions/carry-doors'
 import { noteConfigLaunch } from '../config-accounts'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
@@ -2020,7 +2020,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // is no longer one the profile's first reading holds.
     if (typeof sessionId === 'string') restoredTabsNotStarted.delete(sessionId)
     // A closed tab's switch carries nothing any more.
-    if (reason !== 'restart' && typeof sessionId === 'string') forgetLocalClaudeCarry(sessionId)
+    if (reason !== 'restart' && typeof sessionId === 'string') carryForgotten(sessionId)
   })
 
   // Resume restored these tabs, and a tab is shown and

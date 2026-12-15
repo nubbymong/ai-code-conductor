@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { getAllPricing, normalizeModelForPricing, registryFallbackPricing } from '../../../src/main/tokenomics/tk-pricing'
+import { getAllPricing, normalizeModelForPricing } from '../../../src/main/tokenomics/tk-pricing'
+import { registryFallbackPricing } from '../../../src/main/providers/claude/pricing'
 import { computeCodexCostUsd, priceForModel, codexCachedInputPer1M, codexPricingKeys } from '../../../src/main/providers/codex/pricing'
 import { parseClaudeUsageLine } from '../../../src/main/tokenomics/tk-parse'
 import { registerProviderPackage } from '../../../src/main/providers/core'
 import { createCodexPackage } from '../../../src/main/providers/codex'
+import { createClaudePackage } from '../../../src/main/providers/claude'
 
-// Tokenomics reads Codex's prices through the registered package (WP2 PR 4).
+// Tokenomics reads every harness's prices through the registered packages (WP2 PR 4; HDEF39 PR 2).
+registerProviderPackage(createClaudePackage())
 registerProviderPackage(createCodexPackage())
 
 describe('getAllPricing', () => {

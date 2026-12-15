@@ -35,8 +35,12 @@ vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPanes
 import * as profiles from '../../../src/main/account-profiles'
 import * as identity from '../../../src/main/claude-account-identity'
 import { registerAccountProfilesHandlers } from '../../../src/main/ipc/account-profiles-handlers'
-import { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest } from '../../../src/main/usage/account-usage'
+import { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest, setClaudeUsageRead } from '../../../src/main/usage/account-usage'
+import { claudeUsageRead } from '../../../src/main/providers/claude/usage-read'
 import { IPC } from '../../../src/shared/ipc-channels'
+
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+setClaudeUsageRead(claudeUsageRead)
 
 const {
   _setRootsForTest, createProfile, upsertProfile, getProfileConfigDir, getAccountIdentityDir,

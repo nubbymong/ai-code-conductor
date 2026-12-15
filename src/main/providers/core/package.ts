@@ -15,6 +15,7 @@ import type {
   SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
+import type { SentinelFinding } from '../../../shared/sentinel-types'
 import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
@@ -157,8 +158,16 @@ export interface ProviderSetupOperations {
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]
   /** The versions the app's managed flows support (P3.9: Sentinel names the
-   *  range in a version finding). Absent: the package states no range. */
-  readonly supportedVersions?: { minimum: string; maximumTested: string }
+   *  range in a version finding). Absent: the package states no range.
+   *  `maximumTested` absent: the package states no newest tested version, and
+   *  Sentinel's Version check goes by the highest version it has checked. */
+  readonly supportedVersions?: { minimum: string; maximumTested?: string }
+  /** Sentinel's deterministic backstop for the installed version (the sentinel
+   *  item of the harness checklist; HDEF39 PR 2): what the version alone says,
+   *  with no AI. Sentinel asks the registry for it and calls no function of its
+   *  own. Absent: the package states no floor of its own, and nothing is raised
+   *  from the version alone. */
+  readonly versionCheck?: ProviderVersionCheck
   /** Present when the CLI can list the models its own picker offers without
    *  a sign-in or the network (P3.9; the Codex model
    *  picker's list, and Sentinel's). It runs only the executable discovery
@@ -169,6 +178,16 @@ export interface ProviderSetupOperations {
    *  waiting. Absent: the CLI installs its own update, and a restart applies
    *  it with no install step (Claude Code). */
   readonly update?: ProviderLocalUpdate
+}
+
+/** What a package's backstop says of an installed version. Pure: it reads
+ *  nothing and sends nothing. */
+export interface ProviderVersionCheck {
+  /** The findings `installed` raises. */
+  raised(installed: string): SentinelFinding[]
+  /** The ids among `stored` (findings it raised before) whose cause `installed`
+   *  has put right: the caller closes the open ones. */
+  retired(stored: readonly SentinelFinding[], installed: string): string[]
 }
 
 /** 2.1.3-beta.34 (Restart session v2, D4 and D7): a CLI's update on this
@@ -580,8 +599,8 @@ export interface ProviderInsightsOperations {
  *  budget or a monthly allowance, a budget with its `budget` (the weeklyUsage
  *  item of the harness checklist; ProviderUsageAllowance). A harness with no
  *  allowance gives a reading with no window, and a key paid per use is the
- *  accounts view's per-token status, not a reading. The app does not read the
- *  kind yet. */
+ *  accounts view's per-token status, not a reading. The accounts service
+ *  carries the kind to the view; a view draws only the kinds it knows. */
 export type UsageReading = {
   buckets: UsageBucket[]
   /** Epoch ms of the report; null when unknown. */
@@ -669,6 +688,9 @@ export interface ModelPrice {
   inputPer1M: number
   cachedInputPer1M: number | null
   outputPer1M: number
+  /** What a cache write costs, when the harness bills one (Claude Code's);
+   *  absent: none, and Tokenomics counts none. */
+  cacheWritePer1M?: number
 }
 
 /** A package's model prices, for Tokenomics (WP2 PR 4: reached through the
@@ -676,6 +698,9 @@ export interface ModelPrice {
  *  LiteLLM price list the package prices, held by the package; the static
  *  table ships with it. Pure apart from `setLive`. */
 export interface ProviderPricingOperations {
+  /** The file the package's live prices are saved in, in the app's config
+   *  folder (a plain name): where Tokenomics keeps the day's copy. */
+  savedAs: string
   /** Every priced model once: the live list's and the table's. */
   keys(): string[]
   /** A model's price: the live list's, else the table's, else null. */
@@ -690,6 +715,11 @@ export interface ProviderPricingOperations {
   serialize(map: ReadonlyMap<string, ModelPrice>): unknown
   /** Replace the live list (null clears it). */
   setLive(map: ReadonlyMap<string, ModelPrice> | null): void
+  /** A fetched list that holds none of the package's models is still taken
+   *  and saved, so the day's window holds and the list is not fetched again
+   *  on every call. Absent: such a list changes nothing (the live prices and
+   *  the saved copy stay as they were). */
+  takesEmptyList?: boolean
   /** What a model's price is, when it is not per token: a plan's allowance, or
    *  none at all (a local model), which are declared, so Tokenomics shows the
    *  token counts with no price and never a price of zero (the tokenomics item
@@ -773,11 +803,14 @@ export interface ProviderPackage {
   readonly realms?: ProviderRealmOperations
   /** Present when the package reports its accounts' allowances (the
    *  `account.usage` capability's backing): Codex, once the registry's realms
-   *  are wired. Absent for a provider whose usage lives elsewhere (Claude). */
+   *  are wired, and Claude Code, once the composition root hands it the
+   *  usage figures (HDEF39 PR 2: `live` and `lastSeen` only, no fresh read of
+   *  its own). Absent where the ports are not handed over. */
   readonly usage?: ProviderUsageOperations
-  /** Present when the package prices its models for Tokenomics (Codex: the
-   *  OpenAI part of the shared price list and its static table). Absent for
-   *  a provider whose prices live elsewhere (Claude's, in tk-pricing). */
+  /** Present when the package prices its models for Tokenomics: its part of
+   *  the shared price list and its table (Claude Code's registry table, the
+   *  second harness's static one). Tokenomics reads every package's prices
+   *  through it and holds none. */
   readonly pricing?: ProviderPricingOperations
   /** Present when the provider's managed accounts each get an app-managed
    *  folder (Codex); absent for providers that keep their own (Claude). */

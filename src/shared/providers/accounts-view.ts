@@ -379,11 +379,26 @@ export type ProviderAccountUsageSource = 'live' | 'read' | 'last-seen'
  *  status (nothing is read), and a harness that has no allowance (a local
  *  model) gives a reading with no window, which the view words as no limits.
  *  A view draws only the kinds it knows and never shows a kind it does not know
- *  as zero (ADR-042, an unknown window is never zero). The app does not read a
- *  kind yet, and drawing `budget` is not built (it waits for a mockup): no
- *  harness gives one. */
+ *  as zero (ADR-042, an unknown window is never zero). The accounts service
+ *  carries a reading's kind to the view, and the Usage cell draws `windows`
+ *  (or none) and nothing for any other kind: drawing `budget` is not built (it
+ *  waits for a mockup), and no harness gives one yet. */
 export const PROVIDER_USAGE_KINDS = ['windows', 'budget'] as const
 export type ProviderUsageKind = (typeof PROVIDER_USAGE_KINDS)[number]
+
+declare const UNKNOWN_USAGE_KIND: unique symbol
+/** A kind of allowance this build does not know (a later build's, or a package
+ *  newer than the window): carried to the view by its name alone, so the view
+ *  draws nothing for it. Only `unknownUsageKind` makes one, so the allowance
+ *  type below holds it as a member of its own and no cast puts one in. */
+export type ProviderUnknownUsageKind = string & { readonly [UNKNOWN_USAGE_KIND]: true }
+
+/** `kind` as a kind this build does not know: a plain lower-case word that is
+ *  not one of the kinds it knows; else null. */
+export function unknownUsageKind(kind: unknown): ProviderUnknownUsageKind | null {
+  if (typeof kind !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(kind)) return null
+  return (PROVIDER_USAGE_KINDS as readonly string[]).includes(kind) ? null : (kind as ProviderUnknownUsageKind)
+}
 
 /** A money budget or monthly allowance: an amount used of an amount allowed. */
 export interface ProviderUsageBudget {
@@ -399,13 +414,14 @@ export interface ProviderUsageBudget {
 
 /** What kind of allowance a reading is, and the budget only with the kind that
  *  has one: a reading is windows (no kind, or `windows`) or a budget (`budget`,
- *  with its `budget`), and never a budget beside another kind. A package gives
- *  it on its usage reading (UsageReading, src/main/providers/core/package.ts);
- *  the accounts service is to carry it to the view, and does not yet: no
- *  reading gives one, so no view has one. */
+ *  with its `budget`), or a kind this build does not know (named alone), and
+ *  never a budget beside another kind. A package gives it on its usage reading
+ *  (UsageReading, src/main/providers/core/package.ts); the accounts service
+ *  carries it to the view (allowanceOfReading), and no reading gives one yet. */
 export type ProviderUsageAllowance =
   | { kind?: 'windows'; budget?: never }
   | { kind: 'budget'; budget: ProviderUsageBudget }
+  | { kind: ProviderUnknownUsageKind; budget?: never }
 
 export type ProviderAccountUsageView = {
   accountId: string

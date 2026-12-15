@@ -176,6 +176,8 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
 /** WP2 PR 4: Codex's model prices (pricing.ts), offered to Tokenomics through
  *  the registered package rather than by deep import. */
 const CODEX_PRICING: ProviderPricingOperations = {
+  savedAs: 'openai-model-pricing.json',
+  takesEmptyList: true,
   keys: () => codexPricingKeys(),
   price: (model) => priceForModel(model),
   cachedInputPer1M: (p) => codexCachedInputPer1M(p),
@@ -689,7 +691,7 @@ export const CODEX_HARNESS: HarnessClaim = {
   firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
-    icon: { builtIn: { file: 'src/renderer/components/sidebar/Badges.tsx', export: 'harnessGlyph' } },
+    icon: { members: ['descriptor.icon'] },
     launchLine: { members: ['session.buildSpawnCommand', 'setup.discover'] },
     options: CODEX_IN_APP_CODE,
     tab: {

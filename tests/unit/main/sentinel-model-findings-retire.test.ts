@@ -101,7 +101,8 @@ beforeEach(async () => {
   article.calls = 0
   spawnClaudeHeadless.mockClear()
 })
-afterEach(() => {
+afterEach(async () => {
+  ;(await import('../../../src/main/providers/core'))._resetProviderRegistryForTest()
   // TEST CLEANUP GUARD: only this suite's own state folder, by its prefix and parent.
   if (path.basename(dir).startsWith(PREFIX) && path.dirname(dir) === os.tmpdir()) fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -111,6 +112,11 @@ async function sentinel(findings: unknown[]) {
   fs.writeFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), JSON.stringify({ lastSeenCcVersion: null, analyzing: false, lastAnalysisAt: Date.parse('2026-10-11T00:27:49Z'), lastAnalysisError: null, findings }))
   const { _initRegistryForTest } = await import('../../../src/main/model-registry-service')
   _initRegistryForTest(dir)
+  // The Claude Code check asks the registry for its package's version backstop (HDEF39 PR 2: `setup.versionCheck`),
+  // so the real package is registered here, as the running app has it.
+  const core = await import('../../../src/main/providers/core')
+  core._resetProviderRegistryForTest()
+  core.registerProviderPackage((await import('../../../src/main/providers/claude')).createClaudePackage({ review: {} as never }))
   const mod = await import('../../../src/main/sentinel/index')
   mod.initSentinel(dir)
   return mod

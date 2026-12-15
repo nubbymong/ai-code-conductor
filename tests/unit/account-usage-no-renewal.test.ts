@@ -84,6 +84,8 @@ vi.mock('https', () => {
 })
 
 const usage = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const { fetchAccountUsage, setClaudeSignInProblem, _resetSnapshotsForTest, _resetUsageCheckerForTest } = usage
 
 const P = 'profile-nren01-a1b2c3'

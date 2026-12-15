@@ -106,6 +106,8 @@ const {
   _usageCheckerForTest, _resetUsageCheckerForTest, noteHelperTabSession, recordHelperTabUsage,
   setClaudeSignInProblem, setClaudeSignInProblems,
 } = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 // The page's grouping, as the renderer computes it from the reading.
 const { bandOf, usageRowEntry } = await import('../../src/renderer/utils/accountUsageGrid')
 

@@ -2,7 +2,7 @@ import React from 'react'
 import type { TerminalConfig } from '../../stores/configStore'
 import { Cap, CapLogo } from '../ui/Cap'
 import { DotsButton } from '../ui/ItemMenu'
-import { CardGlyph, ContainerGlyph, harnessGlyph, harnessName, PERSISTENT_TITLE, containerBadgeTitle } from './Badges'
+import { ContainerGlyph, HarnessGlyph, harnessName, PERSISTENT_TITLE, containerBadgeTitle } from './Badges'
 import type { PersistentKeeper } from './transportBadge'
 import { runningCountLabel } from './sessionsPanelState'
 import { MULTI_SPAWN_MAX_COUNT, resolveMultiSpawnCount, stepMultiSpawnCount } from '../../utils/multiSpawn'
@@ -202,7 +202,7 @@ export default function EntryRow(p: EntryRowProps) {
       <span className="sv-dot" aria-hidden data-testid={ids.dot} />
       <span className="q2-lead">
         <span className="q2-face q2-logo" role="img" aria-label={harnessName(p.harness)} title={harnessName(p.harness)} data-testid={`type-badge-${p.harness}`}>
-          <CardGlyph name={harnessGlyph(p.harness)} />
+          <HarnessGlyph harness={p.harness} />
         </span>
         <span className="q2-face q2-act" aria-hidden>
           {running

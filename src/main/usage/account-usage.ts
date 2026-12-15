@@ -51,7 +51,7 @@ import { heldProfileFor } from './remote-tab-usage'
 import { windowsAgainstHeld } from './reset-agreement'
 import { orphansOf } from './usage-repair'
 import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
-import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
+import { USAGE_HOST, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
 import type { ProviderAccountUsageView } from '../../shared/providers'
@@ -63,7 +63,9 @@ import { logInfo, logWarn } from '../debug-logger'
 
 export type { AccountUsage } from '../../shared/usage-types'
 
-interface StoredCreds {
+/** What a profile's credentials file says of its sign-in: read only, nothing in
+ *  the usage path writes it. */
+export interface UsageCredentials {
   token: string | null
   expiresAt: number
   /** The credentials file we actually read/parsed. Read only: nothing in the
@@ -75,94 +77,50 @@ interface StoredCreds {
   signedIn: boolean
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-/** Read a profile's access token + expiry + signed-in state from its isolated
- *  credentials file (falling back to global ~/.claude for the primary account).
- *  Read only: the refresh token is looked at for whether it is there, and is
- *  never kept.
- *  Retries a couple of times on a read/parse failure: Claude Code rewrites this
- *  file on its own token refresh, and a single read can catch it mid-write — a
- *  transient parse failure would otherwise masquerade as "not signed in". Async
- *  only for the retry backoff. Never throws. */
-async function readProfileToken(profileId: string, isPrimary: boolean): Promise<StoredCreds> {
-  const candidates = [path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json')]
-  if (isPrimary) candidates.push(path.join(os.homedir(), '.claude', '.credentials.json'))
-  let fileSeen = false
-  for (const p of candidates) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      let raw: string
-      try {
-        raw = fs.readFileSync(p, 'utf8')
-      } catch (e) {
-        // Missing at this path -> try the next candidate. Any other read error
-        // (e.g. a rename gap during Claude's refresh) gets one brief retry.
-        if ((e as NodeJS.ErrnoException)?.code === 'ENOENT' || attempt >= 2) break
-        await sleep(60)
-        continue
-      }
-      fileSeen = true
-      try {
-        const c = JSON.parse(raw) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown; expiresAt?: unknown } }
-        const oauth = c.claudeAiOauth
-        const token = typeof oauth?.accessToken === 'string' ? oauth.accessToken : null
-        const hasRefreshToken = typeof oauth?.refreshToken === 'string' && oauth.refreshToken.length > 0
-        const expiresAt = typeof oauth?.expiresAt === 'number' ? oauth.expiresAt : 0
-        return { token, expiresAt, credsPath: p, signedIn: !!token || hasRefreshToken }
-      } catch {
-        // Parsed nothing — likely caught the file mid-rewrite. Brief retry.
-        if (attempt < 2) await sleep(60)
-      }
-    }
-  }
-  // Never parsed a token. A credentials file that EXISTS but wouldn't parse is a
-  // transient read, not a sign-out, so keep signedIn true to avoid a false "Sign
-  // in"; only a genuinely absent file is treated as signed out.
-  return { token: null, expiresAt: 0, credsPath: null, signedIn: fileSeen }
-}
-
 export type RawResult =
   | { ok: true; data: unknown }
   | { ok: false; httpStatus: number | null; retryAfterMs: number | null }
 
-/** GET api.anthropic.com/api/oauth/usage with a bearer token. Resolves the
- *  parsed JSON, or an { httpStatus, retryAfterMs } marker on a non-2xx (so
- *  401 -> token lapsed, 429 -> the caller pauses the host, usage-rate-limit.ts;
- *  it is never sent again at once). */
-async function fetchUsageRaw(token: string): Promise<RawResult> {
-  const https = await import('https')
-  return new Promise((resolve) => {
-    const req = https.request(
-      {
-        hostname: USAGE_HOST,
-        path: '/api/oauth/usage',
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: 'Bearer ' + token,
-          'anthropic-beta': 'oauth-2025-04-20',
-          'User-Agent': 'claude-code/2.1.34',
-        },
-        timeout: 8000,
-      },
-      (res) => {
-        let body = ''
-        res.on('data', (c) => (body += c))
-        res.on('end', () => {
-          const status = res.statusCode ?? null
-          if (status && status >= 200 && status < 300) {
-            try { resolve({ ok: true, data: JSON.parse(body) }) }
-            catch { resolve({ ok: false, httpStatus: status, retryAfterMs: null }) }
-          } else {
-            resolve({ ok: false, httpStatus: status, retryAfterMs: parseRetryAfter(res.headers['retry-after'], Date.now()) })
-          }
-        })
-      },
-    )
-    req.on('error', () => resolve({ ok: false, httpStatus: null, retryAfterMs: null }))
-    req.on('timeout', () => { req.destroy(); resolve({ ok: false, httpStatus: null, retryAfterMs: null }) })
-    req.end()
-  })
+/** Claude Code's own read of Anthropic's usage (providers/claude/usage-read.ts;
+ *  HDEF39 PR 2): the access token an account's credentials file holds, and the
+ *  one GET to the usage host with it (401 -> token lapsed, 429 -> the caller
+ *  pauses the host, usage-rate-limit.ts). The composition root hands it over,
+ *  so this module holds neither a credentials read nor a request. */
+export interface ClaudeUsageRead {
+  token(profileId: string, isPrimary: boolean): Promise<UsageCredentials>
+  fetch(token: string): Promise<RawResult>
+}
+
+let claudeRead: ClaudeUsageRead | null = null
+let saidNoReader = false
+/** The composition root hands the package's reader over, once (null: none). */
+export function setClaudeUsageRead(read: ClaudeUsageRead | null): void {
+  claudeRead = read
+  saidNoReader = false
+}
+
+/** With no reader handed over (never in the running app) nothing is read and
+ *  nothing is sent; the log says so once, with no account named, so a wiring
+ *  that lost the reader is found by its line and not by a card that never fills. */
+function noReaderHandedOver(): void {
+  if (saidNoReader) return
+  saidNoReader = true
+  logWarn('[usage] the usage module was handed no usage reader (the composition root hands it over): no account\'s usage is read')
+}
+
+/** A profile's stored sign-in, read by the package's reader. With no reader
+ *  handed over nothing is known: not a sign-out. */
+async function storedSignIn(profileId: string, isPrimary: boolean): Promise<UsageCredentials> {
+  if (claudeRead) return claudeRead.token(profileId, isPrimary)
+  noReaderHandedOver()
+  return { token: null, expiresAt: 0, credsPath: null, signedIn: true }
+}
+
+/** One GET of the usage host with `token`, by the package's reader. */
+async function usageFromHost(token: string): Promise<RawResult> {
+  if (claudeRead) return claudeRead.fetch(token)
+  noReaderHandedOver()
+  return { ok: false, httpStatus: null, retryAfterMs: null }
 }
 
 /**
@@ -693,7 +651,7 @@ function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
   return more.length === 0 ? best : { buckets: [...best.buckets, ...more], fetchedAt: best.fetchedAt }
 }
 
-interface ShownFigure {
+export interface ShownFigure {
   buckets: UsageBucket[]
   fetchedAt: number
   credits?: CreditsInfo
@@ -729,6 +687,20 @@ function newestFigure(profileId: string): ShownFigure | undefined {
   return shown
 }
 
+/** The figure an open session delivered, live, with each window it does not
+ *  report taken from the profile's newest reading and the last fetched credits
+ *  beside it, or undefined with none open (the package's `live`: memory only). */
+export function liveUsageFigure(profileId: string): ShownFigure | undefined {
+  const live = openSessionFigure(profileId)
+  return live ? withLastCredits(profileId, live) : undefined
+}
+
+/** The newest reading the app holds for a profile, whatever brought it, or
+ *  undefined for none (the package's `lastSeen`: memory only). */
+export function lastSeenUsageFigure(profileId: string): ShownFigure | undefined {
+  return newestFigure(profileId)
+}
+
 /** An `ok` reading of a figure. */
 function okOf(base: AccountUsage, f: ShownFigure, extra: Partial<AccountUsage>): AccountUsage {
   const out: AccountUsage = { ...base, status: 'ok', buckets: f.buckets, fetchedAt: f.fetchedAt, ...extra }
@@ -748,7 +720,7 @@ function okOf(base: AccountUsage, f: ShownFigure, extra: Partial<AccountUsage>):
 async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: boolean): Promise<AccountUsage> {
   const live = openSessionFigure(profileId)
   if (live) return okOf(base, withLastCredits(profileId, live), { inSession: true, sessionReading: true, stale: false })
-  const creds = await readProfileToken(profileId, isPrimary)
+  const creds = await storedSignIn(profileId, isPrimary)
   if (!creds.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
   const figure = newestFigure(profileId)
   if (figure) return okOf(base, figure, { inSession: true, sessionReading: false, stale: true })
@@ -887,12 +859,12 @@ function noteReadFailed(httpStatus: number | null): void {
 
 /** A token within 60 s of its expiry is treated as unusable, so a request that
  *  would 401 is not spent. */
-function tokenUsableNow(creds: Pick<StoredCreds, 'token' | 'expiresAt'>): boolean {
+function tokenUsableNow(creds: Pick<UsageCredentials, 'token' | 'expiresAt'>): boolean {
   return !!creds.token && !(creds.expiresAt > 0 && creds.expiresAt < Date.now() + 60_000)
 }
 
 /** The credentials files a profile's sign-in is read from, in order: its own,
- *  then, for the primary, the user's own ~/.claude (as readProfileToken). */
+ *  then, for the primary, the user's own ~/.claude (as the package's usage read does: providers/claude/usage-read.ts). */
 function credentialFilesOf(profileId: string, isPrimary: boolean): string[] {
   const files = [path.join(getProfileConfigDir(profileId), '.claude', '.credentials.json')]
   if (isPrimary) files.push(path.join(os.homedir(), '.claude', '.credentials.json'))
@@ -1050,7 +1022,7 @@ async function readAccountUsage(profileId: string): Promise<AccountRead> {
 
   // Parked account: list it, but send nothing: a request for a card that only
   // needs to say "inactive" burns one against the rate limit. Return before
-  // readProfileToken/fetch so none of that runs.
+  // the stored sign-in read and the fetch so none of that runs.
   if (!active) return done({ ...base, status: 'inactive' })
 
   // An account a running session uses (plan P2): its usage
@@ -1059,7 +1031,7 @@ async function readAccountUsage(profileId: string): Promise<AccountRead> {
   // one has arrived yet (inSessionUsage).
   if (hasRunningSession(profileId)) return done(inSessionUsage(base, profileId, isPrimary))
 
-  const creds = await readProfileToken(profileId, isPrimary)
+  const creds = await storedSignIn(profileId, isPrimary)
   const signedIn = creds.signedIn
   const token = creds.token
   // 60s skew guard: a token within 60s of expiry is treated as unusable so we
@@ -1077,7 +1049,7 @@ async function readAccountUsage(profileId: string): Promise<AccountRead> {
   const tried = signedIn && tokenUsable && !!token
   if (signedIn && tokenUsable && token) {
     const t = token
-    fetched = await readUsageThroughPause(() => fetchUsageRaw(t))
+    fetched = await readUsageThroughPause(() => usageFromHost(t))
     // A rate limit has its one line for the pause (usage-rate-limit.ts);
     // any other failure one line per kind per run, naming no account.
     if (fetched && !fetched.ok && fetched.httpStatus !== 429) noteReadFailed(fetched.httpStatus)
@@ -1203,7 +1175,7 @@ function noReading(base: AccountUsage): AccountUsage {
  * no reading yet; with where it stands in the background check's queue.
  */
 async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boolean, queue: ReadonlyMap<string, CheckSchedule>, problems?: SignInProblemLookup): Promise<AccountUsage> {
-  const creds = await readProfileToken(profileId, isPrimary)
+  const creds = await storedSignIn(profileId, isPrimary)
   if (!creds.signedIn) return { ...base, status: 'needs-login', detail: USAGE_DETAIL_NOT_SIGNED_IN }
   const problem = signInProblemOf(profileId, problems)
   if (problem) return resolveUsageOutcome(base, { signedIn: true, tokenUsable: false, signInProblem: problem }, undefined)

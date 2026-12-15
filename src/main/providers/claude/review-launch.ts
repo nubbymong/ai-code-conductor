@@ -20,6 +20,7 @@ import { createClaudeReviewOperations } from './review'
 import type { ClaudeCliPorts } from './review'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION } from './managed-launch'
 import { claudeInstallRecipes } from './install-recipes'
+import { CLAUDE_VERSION_CHECK } from './version-check'
 import fs from 'node:fs'
 
 /** What the composition root hands the Claude package for reviews. */
@@ -154,7 +155,9 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
   return {
     executable: currentExecutable,
     // Anthropic's own install commands (ADR-024): the native installer, then npm.
-    setup: { discover, installRecipes: claudeInstallRecipes },
+    // The oldest version its managed flows are proven on, and no newest tested one (the app has never stated one for it).
+    // Sentinel's deterministic backstop for the installed version: the manifest's floors (version-check.ts).
+    setup: { discover, installRecipes: claudeInstallRecipes, supportedVersions: Object.freeze({ minimum: CLAUDE_MIN_MANAGED_CLI_VERSION }), versionCheck: CLAUDE_VERSION_CHECK },
     launch: {
       kinds: ['review'],
       async prepare(realm: RealmRef): Promise<LaunchPreparation | Refusal> {

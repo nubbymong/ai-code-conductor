@@ -21,7 +21,7 @@ import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
 import { headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
 import { Cap, CapAction, CapLogo, CapPart, CapSkeleton, type CapState } from './ui/Cap'
-import { CardGlyph } from './sidebar/Badges'
+import { CardGlyph, HarnessGlyph } from './sidebar/Badges'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { useGitHubStore } from '../stores/githubStore'
@@ -280,7 +280,7 @@ function SshAuthPending({ sessionId, watchdog }: { sessionId: string; watchdog: 
         {watchdog}
       </AiccGroup>
       <Cap label="Claude" testId="session-group-claude">
-        <CapLogo harness="claude"><CardGlyph name="h-claude" /></CapLogo>
+        <CapLogo harness="claude"><HarnessGlyph harness="claude" /></CapLogo>
         <CapPart name="claude.ai" s="wait" />
         <CapPart name="Claude Code" s="wait" />
       </Cap>
@@ -493,7 +493,7 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
   }
   return (
     <Cap label="Claude" testId="session-group-claude">
-      <CapLogo harness="claude"><CardGlyph name="h-claude" /></CapLogo>
+      <CapLogo harness="claude"><HarnessGlyph harness="claude" /></CapLogo>
       <CapPart
         name="claude.ai"
         s={aiS}
@@ -570,7 +570,7 @@ function CodexGroup({ session }: { session: Session }) {
   const cliWord = cli === 'signed-out' ? 'signed out' : cli === 'expired' ? 'expired' : cli === 'error' ? 'error' : undefined
   return (
     <Cap label="Codex" testId="session-group-codex">
-      <CapLogo harness="codex"><CardGlyph name="h-codex" /></CapLogo>
+      <CapLogo harness="codex"><HarnessGlyph harness="codex" /></CapLogo>
       {webId && (
         <CapPart
           name="chatgpt.com"
