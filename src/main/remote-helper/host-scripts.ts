@@ -11,8 +11,8 @@
  *
  * Pure: no files, no Electron.
  */
-import { scriptCommand, type ScriptName } from './scripts'
-import { hasWindowsScript, windowsForm, windowsScriptCommand, WINDOWS_LATER, type StatusCarrier } from './scripts-windows'
+import { CONTAINER_ID_RE, ENGINE_ENV_WORDS, ENGINE_PATH_WORDS, scriptCommand, scriptText, type ScriptName } from './scripts'
+import { hasWindowsScript, windowsContainerExecCommand, windowsContainerExecValues, windowsForm, windowsScriptCommand, WINDOWS_LATER, type StatusCarrier } from './scripts-windows'
 import { hostFlavour, type HostFlavour, type WindowsOuterShell } from './host-flavour'
 
 /**
@@ -35,10 +35,19 @@ export interface ScriptContainer {
   readonly sudo: 'plain' | 'n' | 'stdin'
   /** The password line for `stdin`: the password and a line end. Asked at each exec; never logged. */
   readonly sudoLine?: () => Buffer
+  /**
+   * 2.1.3-beta.39 (PR 4): the engine runs on a WINDOWS machine (Docker Desktop, or podman). The exec is the Windows table's
+   * (scripts-windows.ts windowsContainerExecText): a PowerShell command that starts the engine's `exec -i <id> /bin/sh -c` with a
+   * frame, and the fixed script's text as the FIRST LINE of the exec's standard input (`stdinHead`), where a POSIX machine's
+   * sudo password line goes. `outerShell` is the machine's ssh shell (the form table's row for the status carrier). There is no
+   * sudo on a Windows machine: only `plain`.
+   */
+  readonly via?: { readonly outerShell?: WindowsOuterShell }
+  /** 2.1.3-beta.39 (PR 4): a Mac, whose non-login `/bin/sh -c` PATH does not hold the engine's usual folders: the exec says them (ENGINE_ENV_WORDS). */
+  readonly engineFolders?: true
 }
 
-/** A container's id as the engines print it. */
-export const CONTAINER_ID_RE = /^[0-9a-f]{64}$/
+export { CONTAINER_ID_RE, ENGINE_ENV_WORDS, ENGINE_PATH_WORDS }
 
 /** What the table pick needs of a machine: its flavour (absent: POSIX) and,
  *  on Windows, its outer shell (absent: not read yet); and, for a tab in a
@@ -66,10 +75,12 @@ export const SUDO_STDIN_HEAD = `/bin/sh -c 'IFS= read -r p; { printf "%s" "$p"; 
 /** The words before a container exec by how the machine runs its engine. */
 const SUDO_WORDS: Readonly<Record<ScriptContainer['sudo'], string>> = { plain: '', n: 'sudo -n ', stdin: SUDO_STDIN_HEAD }
 
-/** The command that runs `inner` (a fixed script's command) inside container `c`. Throws for a container the engine words do not take. */
+/** The command that runs `inner` (a fixed script's command) inside container `c`, from a POSIX machine. Throws for a container the engine words do not take. */
 export function containerExecCommand(c: ScriptContainer, inner: string): string {
   if ((c.engine !== 'docker' && c.engine !== 'podman') || !CONTAINER_ID_RE.test(c.id) || !(c.sudo in SUDO_WORDS)) throw new Error('remote-helper container exec: the container is not one the session helper takes')
-  return `${SUDO_WORDS[c.sudo]}${c.engine} exec -i ${c.id} ${inner}`
+  // A Mac's non-login sh does not hold the engine's usual folders (ENGINE_FOLDERS): the words before the engine's put them at the end of PATH
+  // (`env`, a program, so that the account's login shell, whatever it is, takes them).
+  return `${c.engineFolders ? `${ENGINE_ENV_WORDS} ` : ''}${SUDO_WORDS[c.sudo]}${c.engine} exec -i ${c.id} ${inner}`
 }
 
 /** How an exec's end status is read: ssh's, as it is (POSIX); or, on a
@@ -86,12 +97,29 @@ export type ScriptStatusReading =
  * breaks its pattern, and when a Windows machine is asked for a script its
  * table does not have yet (WINDOWS_LATER names the step that adds it).
  */
-export function hostScriptCommand(name: ScriptName, values: readonly string[], host?: ScriptHost): { command: string; status: ScriptStatusReading } {
+export function hostScriptCommand(name: ScriptName, values: readonly string[], host?: ScriptHost): { command: string; status: ScriptStatusReading; stdinHead?: Buffer } {
   if (hostFlavour(host ?? {}) === 'posix') {
+    const via = host?.container?.via
+    if (host?.container && via) {
+      // 2.1.3-beta.39 (PR 4): the container is run from a Windows machine. The fixed script's values are checked as the sh table checks
+      // them (scriptCommand throws); its text is NOT in the command, which has a budget of its own: it is the first line of the exec's
+      // standard input (stdinHead), run by the container shell's frame. The facts script (`container`) is the machine's, never run in one.
+      const c = host.container
+      if (name === 'container') throw new Error('remote-helper container exec: the machine-side container script is not run in a container')
+      if (c.sudo !== 'plain' || c.sudoLine) throw new Error('remote-helper container exec: a container on a Windows machine takes no sudo')
+      if ((c.engine !== 'docker' && c.engine !== 'podman') || !CONTAINER_ID_RE.test(c.id)) throw new Error('remote-helper container exec: the container is not one the session helper takes')
+      scriptCommand(name, values)
+      const row = windowsForm(via.outerShell)
+      return {
+        command: windowsContainerExecCommand(windowsContainerExecValues(c.engine, c.id, name, values)),
+        status: { kind: 'windows', nonce: values[0], carrier: row.carrier },
+        stdinHead: Buffer.from(`${scriptText(name)}\n`, 'ascii'),
+      }
+    }
     const command = scriptCommand(name, values)
     return { command: host?.container ? containerExecCommand(host.container, command) : command, status: { kind: 'posix' } }
   }
-  if (host?.container) throw new Error('remote-helper container exec: a container is entered only from a POSIX machine in this build')
+  if (host?.container) throw new Error('remote-helper container exec: a container\'s own record is a POSIX one, which carries the Windows machine in via; the Windows table has no container of its own')
   if (!hasWindowsScript(name)) throw new Error(`remote-helper script ${name} has no Windows script in this build (${(WINDOWS_LATER as Record<string, string>)[name] ?? 'unknown'})`)
   // The row for the machine's outer shell names the status's carrier and the helper start's form (C1).
   const row = windowsForm(host?.outerShell)

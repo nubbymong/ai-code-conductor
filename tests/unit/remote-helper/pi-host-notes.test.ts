@@ -19,7 +19,7 @@
  *   and no script starts a listener.
  */
 import { describe, it, expect } from 'vitest'
-import { SCRIPT_NAMES, HOST_KEY_READS, SYSTEM_READS, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { SCRIPT_NAMES, ENGINE_PATH_WORDS, HOST_KEY_READS, SYSTEM_READS, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { execArgv } from '../../../src/main/remote-helper/ssh-exec'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
@@ -73,6 +73,9 @@ describe('the Pi\'s note 6: no privilege', () => {
       // is, for its card (SYSTEM_READS, held to reading only below).
       // 2.1.3-beta.32 (plan D40): and the machine's ssh host public keys (HOST_KEY_READS, reading only).
       if (name === 'probe') for (const read of [...SYSTEM_READS, ...HOST_KEY_READS]) t = t.split(read).join('')
+      // 2.1.3-beta.39 (CON39 PR 4): the container script names the container engine's usual install folders once, appended to PATH
+      // (ENGINE_FOLDERS: they are looked in for the engine's own program and read nothing; container-engine-folders.test.ts pins the list).
+      if (name === 'container') t = t.split(ENGINE_PATH_WORDS).join('')
       expect(t, name).not.toMatch(/\/(etc|var|opt|usr|root|srv|run)\//)
       if (name === 'remove') expect(t).toContain('rmdir -- "/tmp/aicc-$u"')
       else expect(t, name).not.toContain('/tmp')

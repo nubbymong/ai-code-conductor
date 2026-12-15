@@ -8,8 +8,8 @@
  *
  * The table: each container shape goes to the helper; a name the machine keeps
  * no entry for starts nothing (Not found); a name that does not read starts
- * nothing (Runtime not valid); a container on a Windows machine stays on the
- * usual path (PR 4 lifts it); a container route is never anchored and, for an
+ * nothing (Runtime not valid); a container on a Windows machine goes the same
+ * route (PR 4 lifted the usual path it kept); a container route is never anchored and, for an
  * SSH Persistent config, never re-attached (it is not kept by a logout).
  *
  * The file keeps its PR 1 name: its first cases (a name that does not read,
@@ -129,8 +129,8 @@ describe('route: a Runtime of type container', () => {
       expect(r).toMatchObject({ via: 'nothing', reason: 'containerPostCommand' })
     })
 
-    it('a Windows machine\'s container still says windowsContainer first', () => {
-      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'windowsContainer' })
+    it('a Windows machine\'s container with a command of its own keeps the usual path as any machine\'s does (PR 3 lifts it)', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
     })
 
     it('a machine not added, not checked, or a name that does not read says its own reason first', () => {
@@ -163,11 +163,15 @@ describe('route: a 2.1.2 docker exec line in the post-connect command', () => {
 })
 
 describe('route: the rest of a container tab\'s route', () => {
-  it('a Windows machine with a container stays on the usual path, in its own words', () => {
+  it('a Windows machine with a container takes the container route, as any machine does (2.1.3-beta.39 PR 4)', () => {
     for (const shellOnly of [true, false]) {
       const r = tab(withRef('maps-dev'), shellOnly, { machine: WINDOWS })
-      expect(r).toMatchObject({ via: 'today', reason: 'windowsContainer' })
+      expect(r).toMatchObject({ via: 'helper', kind: 'away', container: { entry: ENTRY, from: 'ref', folder: '~/work' } })
+      expect(r).not.toHaveProperty('reason')
     }
+    // A Windows machine whose last Check failed, or that carries no helper build, still says so first (its engine's exec is the machine's own helper-less ssh, but the machine is checked as any is).
+    expect(tab(withRef('maps-dev'), false, { machine: { ...WINDOWS, check: { at: 1, ok: false } } })).toMatchObject({ via: 'nothing', reason: 'notChecked' })
+    expect(tab(withRef('maps-dev'), false, { machine: WINDOWS, bundledSha256: () => null })).toMatchObject({ via: 'nothing', reason: 'noHelper' })
   })
 
   it('a config kept under tmux (SSH Persistent) takes the container route and is never re-attached', () => {

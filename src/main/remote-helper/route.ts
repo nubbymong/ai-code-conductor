@@ -148,10 +148,12 @@
  * command runs in its ssh shell, cmd.exe or Windows PowerShell
  * (postConnectShell), and the opens-a-shell rule reads it as that shell
  * does (post-connect-shape.ts windowsCommandOpensShell). Any other ssh shell
- * there keeps the usual path (`windowsPostCommandShell`), as does a
- * Terminal only tab's container entry (sh text: `windowsContainer`). A CLI
+ * there keeps the usual path (`windowsPostCommandShell`). A CLI
  * tab's command that cmd.exe would let take the CLI's start with it keeps
- * the usual path (`windowsCmdLine`).
+ * the usual path (`windowsCmdLine`). (A container entry on a Windows
+ * machine kept the usual path too until 2.1.3-beta.39, CON39 PR 4: its
+ * container is entered by the engine's own exec, run from the machine's own
+ * shell.)
  *
  * 2.1.3-beta.38 (the remote cutover, lane CUT38; the owner, 13 Dec 2026:
  * "the goal is to remove legacy methods from the app", "We should stick to
@@ -368,10 +370,6 @@ export const ROUTE_WHY = {
    *  (a .cmd) through cmd.exe by its own quoting. Named without the CLI's
    *  name: Claude Code's tab and the other CLI's read it alike. */
   windowsGitBashCli: 'its post-connect command would run in Git Bash, its Windows machine\'s ssh shell, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there in this preview',
-  /** 2.1.3-beta.30 (plan step L6.5; lane L6's fix round): a Terminal only
-   *  tab's container entry on a Windows machine. The entry the app composes
-   *  is sh text, which no Windows wrapper runs. */
-  windowsContainer: 'it enters a container, and the session helper enters none on a Windows machine in this preview',
   /** 2.1.3-beta.30 (plan C7, step L6.5): a CLI tab's post-connect command on
    *  a Windows machine whose ssh shell is cmd.exe, which cmd.exe would let
    *  take the CLI's start, on the same line after it, with it
@@ -497,7 +495,6 @@ export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
   windowsPostCommandShell: 'press Check on the Machines page, then Restart',
   windowsGitBashCli: 'remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell and press Check on the Machines page, then Restart',
-  windowsContainer: 'set its config\'s Runtime to On the host, then Restart',
   windowsCmdPercent: 'write its config\'s post-connect command without %, or remove it, then Restart',
   windowsCmdLine: 'make its config\'s post-connect command one line without rem, if, for or a label, with its quotes and brackets closed and each command and redirection whole, or remove it, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
@@ -674,7 +671,6 @@ function routeOf(i: RouteInput): Route {
   // A container's login shell is the container's, read when the tab starts (sh family; the start refuses another).
   const runsIn = container ? 'sh' as const : postConnectShell(i.machine)
   const windows = hostFlavour(i.machine) === 'windows'
-  if (container && windows) return today('windowsContainer')
   // Owner question 4: a container config's own command ran on the machine, then the container step, in 2.1.2. A tab through the
   // session helper placed in the container has no machine session to run it in, so a config that reads its container from its
   // Runtime and carries a command keeps the usual path, which does both, until a step of its own runs it on the machine first

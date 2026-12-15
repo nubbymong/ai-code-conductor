@@ -1139,8 +1139,9 @@ the machine is outside the fixed scripts). A container named by a
 program. A legacy docker or podman exec line in the command is the way in and
 is not run. A partner terminal never enters one. A Runtime the app does not compose (a
 container name or folder it refuses, a Runtime of a kind it does not know) is
-refused with its state, and a container on a Windows machine keeps the usual
-path (a later pull request's).
+refused with its state. A container on a Windows machine takes the same route
+(2.1.3-beta.39, CON39 PR 4): the `windowsContainer` reason is gone, and only a
+container config with a command of its own keeps the usual path.
 
 A config that saves a sudo password, whose own post-connect command calls no
 sudo by that name (`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
@@ -1457,11 +1458,12 @@ Tested under dash, bash, busybox sh and macOS sh (fixtures: ADR step R2).
 ## 14 Containers (R11)
 
 Built in 2.1.3-beta.39 (containers under machines, CON39 PR 2) for a Linux or
-Mac machine and a Linux container: a tab of a config that runs in a container
+Mac machine and a Linux container, and (PR 4) for a Windows machine with
+Docker Desktop and a Linux container: a tab of a config that runs in a container
 (a name saved under its machine, a Runtime, or a typed docker or podman exec
 line) runs through the session helper placed in that container. What it does
-not build is the last bullet. A container on a Windows machine (Docker
-Desktop) is a later pull request's.
+not build is the last bullet. What a Windows machine and a Mac do differently
+is the next-to-last two.
 
 - **Facts from the machine.** Before anything runs in a container, one fixed
   machine-side script (`container`, section 13) resolves the entry's name to
@@ -1522,6 +1524,46 @@ Desktop) is a later pull request's.
   the container asks in the terminal. A podman entry is keyed by its name alone,
   so two configs that name one container in the user's store and in root's
   share one entry.
+- **From a Windows machine (PR 4).** Two pieces. The machine-side `container`
+  script is on the closed script list and has a Windows row (the same
+  operations and refusals, `scripts-windows.ts`): it finds the engine by name
+  (`docker.exe` or `podman.exe`) in the absolute drive folders of the account's
+  `Path` and in Docker Desktop's own folder under the machine's Program Files,
+  never the current folder, runs it with no shell, and prints the id, state,
+  system and `sudo plain`; a state the engine cannot read is `no-container`, as
+  on the sh table. Its policy value is `plain` alone, because a Windows
+  machine has no sudo, so a saved sudo password is not used, not sent and not
+  logged (it still arrives with the start's options; this path puts it in no
+  command, no input and no log). The exec is a fixed exec wrapper around the
+  closed list's scripts, a fixed spec of its own beside the list (as the POSIX
+  exec's engine words are), in the same encoded form as every Windows exec,
+  always form 2 so the frame's double quotes survive Windows PowerShell 5.1,
+  that starts `<engine>.exe exec -i <id> /bin/sh -c
+  'IFS= read -r t; eval "$t"' aicc <values>`. The sh script's text does not
+  fit a Windows command (2900 characters) and is never in it: the app writes it
+  as the first line of the exec's input, in the place the sudo password's line
+  takes on a POSIX machine, and the container's shell reads that one line (a
+  byte at a time from a pipe) and runs it; the rest of the input (the upload,
+  the bridge frames) reaches the script untouched. The values the sh script
+  takes ride the wrapper's one input value, one to a line. The image, the
+  container's name and any text of the config are in no line of it. Shown by:
+  the commands run in the real Windows PowerShell against a stand-in engine
+  (CI, Windows legs), the frame on a real `sh` (CI), and the frame in a real
+  container through the real engine (Linux leg of the e2e job); a real Docker
+  Desktop on Windows is not shown by any job.
+- **On a Mac (PR 4).** A Mac's non-login `sh -c` has no engine folder on its
+  `PATH`, so the `container` script appends a fixed list (`ENGINE_FOLDERS`) to
+  it first: `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/podman/bin`,
+  `$HOME/.docker/bin` and Docker Desktop's own resources folder, after the
+  machine's own `PATH`, and only where the machine's `uname -s` says Darwin (the
+  script is one text for every POSIX machine, and a Linux machine's execs carry
+  no folders, so a Linux machine's facts must not find an engine its execs
+  could not run). The container exec of a Mac says the same list before the
+  engine's, as `env "PATH=$PATH:..."`: `env` is a program, so the account's login
+  shell takes it, csh, tcsh and an older fish included, where a leading
+  `PATH=... docker` is sh's own form. No text of a config, an entry or the
+  machine goes into either. A sudo that resets `PATH` may hide the engine from
+  `sudo -n`; that is named, not shown.
 - **Not built.** The shared-mount inspection (the mount list of the entry's
   container, and threat model 3.4's shared list applied to it), the
   container's own consent, and probe P5 (the removal run in every configured

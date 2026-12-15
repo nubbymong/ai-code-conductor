@@ -217,7 +217,8 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
     expect(m).toContain('Remote sessions through the session helper are a preview with no setting, in the app on Windows, macOS and Linux alike')
     expect(m).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
-    expect(m).toContain('Not through the helper yet is a config in a container on a Windows machine')
+    // 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the helper.
+    expect(m).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
     expect(m).not.toContain(', and Windows hosts.')
     expect(knowledge).not.toMatch(/a preview on Windows|from the Windows app|in the app on Windows only|on Windows, Other machines|Windows machines are not taken|a Windows machine is not taken/)
   })
@@ -338,7 +339,8 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
     const route = read('src/main/remote-helper/route.ts')
     expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
-    expect(route).toContain('windowsContainer: \'set its config\\\'s Runtime to On the host, then Restart\'')
+    // 2.1.3-beta.39 (containers under machines, PR 4): `windowsContainer` is lifted; the route holds no words for it.
+    expect(route).not.toContain('windowsContainer')
   })
 
   it('names the login names ssh refuses, and the rename that keeps the profile folder', () => {
@@ -541,7 +543,7 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     expect(adr).toContain('config to a Windows machine starts through the helper and showed its own sign-in screen on both Windows runners')
     // Each sentence as the code has it.
     const route = read('src/main/remote-helper/route.ts')
-    for (const key of ['windowsSudo', 'windowsContainer', 'windowsCmdPercent', 'windowsPostCommandShell', 'windowsShell']) {
+    for (const key of ['windowsSudo', 'windowsCmdPercent', 'windowsPostCommandShell', 'windowsShell']) {
       const said = new RegExp(`- \`${key}\`: "([^"]+)"`).exec(adr)?.[1]
       expect(said, key).toBeTruthy()
       expect(route, key).toContain(said!.replace(/'/g, '\\\''))

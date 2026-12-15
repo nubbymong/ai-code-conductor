@@ -1,7 +1,7 @@
 # ADR-054: A container is an entry under its machine; a config names "machine > container"
 
-- Status: Accepted (2.1.3-beta.39, lane CON39, PR 1), amended in PR 2 (the
-  last section). The four questions the brief left open took its stated
+- Status: Accepted (2.1.3-beta.39, lane CON39, PR 1), amended in PR 2 and PR 4
+  (the last two sections). The four questions the brief left open took its stated
   defaults (below); PR 2 built two of them differently from the default as
   stated, and says which.
 - Date: 2026-12-15
@@ -189,7 +189,8 @@ machine or a Mac, in a Linux container. Decisions:
    as host: it is an entry, and its line is consumed.
 5. **Where the editor's mirror stays.** The Runtime section still writes the
    config's own runtime beside the entry, because a container tab on a
-   Windows machine reads it; PR 4 removes the second write.
+   Windows machine reads it; PR 4 removes the second write. (PR 4 did not:
+   see the PR 4 amendment, point 4.)
 6. **The old End.** A tab the session helper runs has no target for the old
    End-remote exec (the config's runtime and saved sudo password would run a
    second way into the container by name); closing the tab lets go of its
@@ -210,3 +211,52 @@ machine or a Mac, in a Linux container. Decisions:
    run a Linux machine with Docker (x64 and arm64); a Mac with Docker Desktop,
    podman, and a Windows machine are built the same way or not built, and are
    not shown.
+
+## Amendment: a container on a Windows machine, and the Mac's engine lookup (PR 4)
+
+A config that runs in a container on a Windows machine with Docker Desktop
+(Linux containers) starts through the session helper, as on any machine.
+Decisions:
+
+1. **The route.** `windowsContainer` is off the NOT-YET list and out of the
+   route's reasons, its states and the update's map; a Windows machine with a
+   container takes the container route. The tmux route stays before it (a
+   Windows machine has none to take). `containerPostCommand` still keeps the
+   usual path for a config with a command of its own.
+2. **No sudo on Windows (question 2, on Windows).** The facts script takes the
+   policy `plain` alone and the exec wrapper no password: a saved sudo password
+   is not used, not sent and not logged for a Windows machine (it still arrives
+   with the start's options; no command, input or log of this path holds it), and a config's
+   `sudo` tick is not acted on there. A Windows container is refused as
+   Not supported.
+3. **One frame, not the script text in the command.** The sh scripts do not fit
+   a Windows command (2900 characters), so the exec is a small fixed PowerShell
+   wrapper (form 2, always) that starts `<engine>.exe exec -i <id> /bin/sh -c
+   'IFS= read -r t; eval "$t"' aicc <values>`, and the app writes the sh
+   script's text as the first line of the exec's input, in the place the sudo
+   password's line takes on a POSIX machine. Designs dropped: the text embedded
+   in PowerShell (it busts the budget), compressing it, a loader script left on
+   the host, PowerShell pumping standard input, and a change to the Rust
+   helper. The container side is PR 2's, unchanged.
+4. **The editor's mirror stays (not built, named).** PR 4 does not remove the
+   Runtime section's second write: a config with a command of its own beside a
+   Runtime still starts on the usual path from its own runtime
+   (`containerPostCommand`). It goes when PR 3 lifts that hold.
+5. **The Mac's engine lookup.** A Mac's non-login `sh -c` PATH has neither
+   `/usr/local/bin` nor `~/.docker/bin`, so the `container` script and the Mac's
+   container exec put a fixed list of install folders (`ENGINE_FOLDERS`) after
+   the machine's own PATH. No text of a config, an entry or the machine is in
+   the line. The `container` script is one text for every POSIX machine, so
+   the facts script adds the folders only where uname says Darwin (a test in
+   the script), and the exec carries them as `env "PATH=..."` on a Mac alone,
+   a program any login shell takes: a Linux machine's facts and execs are both
+   what they were, and cannot disagree. The list also feeds sudo's own lookup
+   of the engine on a machine whose sudo keeps the caller's PATH (named in the
+   threat model, 3.4, for the pre-stable round).
+6. **Scope as shown.** A Linux machine with Docker is run in CI on a real
+   engine (x64 and arm64). A Mac with Docker Desktop and a Windows machine with
+   Docker Desktop are NOT shown: no runner has an engine there. They are proven
+   by unit tests of the command forms, by CI-only runs of the real Windows
+   PowerShell and of a real `sh` against stand-in engines, and by the frame in a
+   real container on the Linux leg. The Feature Guide keeps a known issue for
+   them while they are not shown.

@@ -38,7 +38,8 @@ describe('password sign-in on the surfaces a user reads', () => {
       // Containers are not on the list as a whole any more (a Terminal only tab's goes through).
       // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
       // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too, so only a review off Linux x86-64 is on the list.
-      expect(text.startsWith('Not through the helper yet: a config in a container on a Windows machine (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
+      // 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the helper, so it leaves the list.
+      expect(text.startsWith('Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
       expect(text).toContain("A config that keeps a password signs in with it through the helper too: the app answers ssh's own password prompt for that machine, once for each connection, and only on a host key this computer already knows")
       expect(text).toContain("the app's folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer's ssh is older than OpenSSH 8.4")
       expect(text).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run')
@@ -59,7 +60,9 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
     // 2.1.3-beta.26: a Terminal only tab's container goes through the helper; a CLI's does not.
     // 2.1.3-beta.38 (the remote cutover, ADR-046): the container sentence says what each tab does.
-    expect(remote).toContain('Not through the helper yet is a config in a container on a Windows machine: a Claude Code tab takes the usual SSH path and says so, and a Codex session starts nothing and says what to change.')
+    // 2.1.3-beta.39 (PR 4): a container on a Windows machine goes through the helper; what a Windows machine does there is said instead.
+    expect(remote).not.toContain('Not through the helper yet is a config in a container')
+    expect(remote).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
     expect(remote).not.toContain('and Windows hosts.')
     // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.

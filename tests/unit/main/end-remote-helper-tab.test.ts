@@ -82,7 +82,7 @@ describe('ssh:endRemote of a container tab the session helper runs', () => {
     expect(endSshRemoteForRestart.mock.calls[0]).toEqual([SID, undefined])
   })
 
-  it('a tab the helper does not run (a Windows machine\'s container on the usual path, a left-running session) keeps its target, the runtime and the saved sudo password with it', async () => {
+  it('a tab the helper does not run (a container config with a command of its own on the usual path, a left-running session) keeps its target, the runtime and the saved sudo password with it', async () => {
     await endRemote({}, { sessionId: SID, configId: 'cfgA' })
     expect(endSshRemoteDetailed.mock.calls[0]).toEqual([SID, expect.objectContaining({ host: 'pi.local', runtime: IN_A_BOX.runtime, sudoPassword: 'sudo-A', password: 'pw-A' })])
   })

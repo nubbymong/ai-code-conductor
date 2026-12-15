@@ -732,7 +732,7 @@ export async function runScript(
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
-  const { command, status } = hostScriptCommand(script, values, opts.host)
+  const { command, status, stdinHead } = hostScriptCommand(script, values, opts.host)
   const version = await runner.version()
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, read once for this ssh.
   const keyFile = keyFileOf(runner, target)
@@ -826,10 +826,13 @@ export async function runScript(
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
     // 2.1.3-beta.39 (containers under machines): the engine's sudo password line comes first on a
     // container exec's input (host-scripts.ts ScriptContainer), where sudo reads it; never any other exec's.
-    const first = opts.host?.container?.sudo === 'stdin' ? opts.host.container.sudoLine?.() : undefined
+    // 2.1.3-beta.39 (PR 4): a container exec from a Windows machine reads the fixed script's text first (host-scripts.ts stdinHead), in the same place.
+    const first = stdinHead ?? (opts.host?.container?.sudo === 'stdin' ? opts.host.container.sudoLine?.() : undefined)
     const input = first ? (opts.stdin ? Buffer.concat([first, opts.stdin]) : first) : opts.stdin
-    if (input) child.stdin?.end(input)
-    else if (!opts.openWhen) child.stdin?.end()
+    // An exec held open for its answer (openWhen, no input of its own) keeps its standard input open after the first line.
+    if (opts.openWhen && !opts.stdin) { if (first) child.stdin?.write(first) }
+    else if (input) child.stdin?.end(input)
+    else child.stdin?.end()
   })
 }
 
@@ -1048,7 +1051,7 @@ export async function openScriptStream(
   timeoutMs: number,
   host?: ScriptHost,
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
-  const { command, status } = hostScriptCommand(script, values, host)
+  const { command, status, stdinHead } = hostScriptCommand(script, values, host)
   const version = await runner.version()
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, as runScript gives it.
   const keyFile = keyFileOf(runner, target)
@@ -1059,7 +1062,7 @@ export async function openScriptStream(
   try {
     child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
     // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
-    const first = host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined
+    const first = stdinHead ?? (host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined)
     if (first) child.stdin?.write(first)
   } catch (e) {
     lease?.end({ code: null, stderr: '' })

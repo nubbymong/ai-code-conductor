@@ -107,6 +107,8 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
   // 2.1.3-beta.33: a switched conversation's journals, loaded.
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+  // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container, the Windows machine's engine.
+  container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -127,6 +129,8 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', '-'],
   signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
   journals: [N, D, I, `c${'h'.repeat(127)}`, `C${'-'.repeat(254)}`, '7399B534-0D3C-4B55-9F2A-0123456789AB', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+  // The longest container name (255) and the longer engine word.
+  container: [N, D, I, 'inspect', 'podman', 'plain', `a${'-'.repeat(254)}`],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -365,9 +369,10 @@ describe('the table and the sh table', () => {
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
     // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1); its L8.3 needs neither
     // paste stand-in script (a Windows machine takes a picture through its clipboard), and the two say so.
-    // 2.1.3-beta.39: the container script (a Linux or Mac machine's container engine) has its Windows entry in a later pull request (Docker Desktop).
-    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['container', 'standin', 'wlsock'])
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe(n === 'container' ? 'CON39 PR 4: a container on a Windows machine' : 'none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    // 2.1.3-beta.39 (containers under machines, PR 4): the container script has its Windows entry (Docker Desktop's engine).
+    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe('none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    expect(WINDOWS_SCRIPT_NAMES).toContain('container')
     for (const n of ['field', 'accounts', 'account', 'signout']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     // Part 2 (L5.3, L5.5) has its entries.
     for (const n of ['install', 'commit', 'discard', 'version', 'selftest', 'remove', 'list', 'hold', 'anchor', 'bridge', 'unsession', 'sweep']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
@@ -450,6 +455,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
       // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
       memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
+      // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container; it starts no helper, so both forms are one text.
+      // The review's fix: a state the engine cannot read is no-container (as the sh table's), checked by the read's exit.
+      container: ['34cbf42b2d5c32c3bbc634ef0d3f2999ce7c17489231f79838899d3cbfeb501f', '34cbf42b2d5c32c3bbc634ef0d3f2999ce7c17489231f79838899d3cbfeb501f'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {

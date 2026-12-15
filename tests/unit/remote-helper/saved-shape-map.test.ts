@@ -295,20 +295,20 @@ const ROWS: Row[] = [
   // A container.
   // 2.1.3-beta.39 (containers under machines): a tab in a container, a CLI tab, the other assistant's and a Terminal only tab alike, goes
   // through the session helper placed in the container (`container` is the entry's name); a partner terminal beside it stays on the machine (its
-  // ssh block has no Runtime and no command); a machine's own state still comes first; a Windows machine's container is the usual path, PR 4's.
+  // ssh block has no Runtime and no command); a machine's own state still comes first; a Windows machine's container goes the same way (PR 4: Docker Desktop, Linux containers).
   r('runtime', 'cli', 'linuxOff', H('away', { container: 'web' })),
   r('runtime', 'cli', 'mac', H('away', { container: 'web' })),
   r('runtime', 'cli', 'none', NONE('notAdded')),
   r('runtime', 'cli', 'failed', NONE('notChecked')),
   r('runtime', 'cli', 'noBuild', NONE('noHelper')),
   r('runtime', 'cli', 'otherHelper', H('away', { container: 'web' })),
-  r('runtime', 'cli', 'winCmd', OLD('windowsContainer')),
+  r('runtime', 'cli', 'winCmd', H('away', { container: 'web' })),
   r('runtime', 'second', 'linuxOff', H('away', { container: 'web' })),
   r('runtime', 'terminal', 'linuxOff', H('away', { container: 'web' })),
   r('runtime', 'partner', 'linuxOff', H('away')),
   r('runtime', 'terminal', 'fish', H('away', { container: 'web' })),
-  r('runtime', 'terminal', 'winCmd', OLD('windowsContainer')),
-  r('runtime', 'second', 'winCmd', NONE('windowsContainer')),
+  r('runtime', 'terminal', 'winCmd', H('away', { container: 'web' })),
+  r('runtime', 'second', 'winCmd', H('away', { container: 'web' })),
   r('runtime', 'signIn', 'linuxOff', H('away')),
   // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): the usual path, which runs it so,
   // until a later step runs it on the machine before the container; the other assistant's tab starts nothing; a partner terminal and a sign-in tab are the machine's.
@@ -319,13 +319,13 @@ const ROWS: Row[] = [
   r('runtimeCmd', 'partner', 'linuxOff', H('away')),
   r('runtimeCmd', 'signIn', 'linuxOff', H('away')),
   r('runtimeCmd', 'cli', 'none', NONE('notAdded')),
-  r('runtimeCmd', 'cli', 'winCmd', OLD('windowsContainer')),
+  r('runtimeCmd', 'cli', 'winCmd', OLD('containerPostCommand')),
   r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
   r('docker', 'cli', 'linuxOff', H('away', { container: 'ccc-test' })),
   r('docker', 'cli', 'mac', H('away', { container: 'ccc-test' })),
-  r('docker', 'cli', 'winCmd', OLD('windowsContainer')),
+  r('docker', 'cli', 'winCmd', H('away', { container: 'ccc-test' })),
   r('docker', 'terminal', 'linuxOff', H('away', { container: 'ccc-test' })),
   r('docker', 'second', 'linuxOff', H('away', { container: 'ccc-test' })),
   r('docker', 'signIn', 'linuxOff', H('away')),
@@ -420,7 +420,6 @@ const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByNa
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
   containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): containers PR 3 lifts it: it runs the command there, then the container step',
-  windowsContainer: 'a tab in a container on a Windows machine (2.1.3-beta.39 PR 4 lifts it)',
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
   windowsGitBashCli: 'a CLI tab with a post-connect command on a Windows machine whose ssh shell is Git Bash',
@@ -445,8 +444,8 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 9: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stays 9.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(9)
+    // 9: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8.
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(8)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)

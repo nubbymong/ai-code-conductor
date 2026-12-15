@@ -4109,7 +4109,10 @@ jobs:
       # stand-in sudo and engine, and the head before every container exec
       # (host-scripts.ts SUDO_STDIN_HEAD) on each shell this runner has, against
       # a stand-in sudo whose ticket is keyed on its parent process, as a sudo
-      # with no terminal keys it. Both files are host quarantine ones (they
+      # with no terminal keys it. 2.1.3-beta.39 (CON39 PR 4): and the frame a
+      # Windows machine's container exec runs in the container's shell (the
+      # script's text is the exec's first input line), on this runner's sh. The
+      # files are host quarantine ones (they
       # start real shells), run here on CI only, and register a row for each
       # shell that is there, so the verdict counts no skipped row. After the
       # container check, before the logind check changes logind.
@@ -4118,7 +4121,7 @@ jobs:
         shell: bash
         env:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
-        run: npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"
+        run: npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts tests/unit/remote-helper/windows-container-frame-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"
 
       - name: Fail the container real-shell rows when no test ran, or one did not pass
         if: ${{ !cancelled() }}

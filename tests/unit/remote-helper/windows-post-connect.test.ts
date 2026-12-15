@@ -312,11 +312,10 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     }
   })
 
-  // 2.1.3-beta.39: a container on a POSIX machine is the helper's, in the container; on a Windows machine
-  // (Docker Desktop, Windows containers) it stays on the usual path until PR 4 of the lane.
-  it('a container on a Windows machine keeps the usual path, with words of its own; on a POSIX machine it goes through the helper in the container', () => {
-    for (const machine of [WINDOWS, WINDOWS_PS, { ...WINDOWS, outerShell: 'pwsh' as const }]) {
-      expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'windowsContainer', why: ROUTE_WHY.windowsContainer })
+  // 2.1.3-beta.39: a container is the helper's, in the container, on a POSIX machine and (PR 4: Docker Desktop, Linux containers) on a Windows one, whatever its ssh shell.
+  it('a container on a Windows machine goes through the helper in the container, as on a POSIX machine', () => {
+    for (const machine of [WINDOWS, WINDOWS_PS, { ...WINDOWS, outerShell: 'pwsh' as const }, { ...WINDOWS, outerShell: 'git-bash' as const }, { ...WINDOWS, outerShell: undefined }]) {
+      expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ ...helper(machine), container: expect.objectContaining({ entry: expect.objectContaining({ name: 'dev' }) }) })
     }
     expect(route({ shellOnly: true, machine: POSIX, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ ...helper(POSIX), container: expect.objectContaining({ entry: expect.objectContaining({ name: 'dev' }) }) })
   })
@@ -331,9 +330,10 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview')
     expect(ROUTE_WHY.windowsPostCommandShell).toBe('its Windows machine\'s record does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that shell')
     expect(HELPER_ONLY_STEP.windowsPostCommandShell).toBe('press Check on the Machines page, then Restart')
-    expect(ROUTE_WHY.windowsContainer).toBe('it enters a container, and the session helper enters none on a Windows machine in this preview')
-    expect(HELPER_ONLY_STEP.windowsContainer).toBe('set its config\'s Runtime to On the host, then Restart')
-    for (const w of [ROUTE_WHY.windowsPostCommandShell, HELPER_ONLY_STEP.windowsPostCommandShell, ROUTE_WHY.windowsContainer, HELPER_ONLY_STEP.windowsContainer]) {
+    // PR 4 lifted the Windows machine's container: it has no words of its own any more.
+    expect(Object.keys(ROUTE_WHY)).not.toContain('windowsContainer')
+    expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('windowsContainer')
+    for (const w of [ROUTE_WHY.windowsPostCommandShell, HELPER_ONLY_STEP.windowsPostCommandShell]) {
       expect(w).toMatch(/^[\x20-\x7e]+$/)
       expect(w).not.toMatch(/Claude Code|usual SSH path| - /)
     }

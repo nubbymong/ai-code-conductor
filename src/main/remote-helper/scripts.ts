@@ -87,6 +87,39 @@ import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
+/** A container's id as the engines print it: 64 lower-case hex. */
+export const CONTAINER_ID_RE = /^[0-9a-f]{64}$/
+
+/**
+ * Where a machine's container engine is usually installed when its PATH does not say (2.1.3-beta.39, PR 4): ssh runs a command
+ * on a Mac through a non-login `/bin/sh -c`, whose PATH is only the system's four folders, while Docker Desktop keeps `docker`
+ * in /usr/local/bin and in `.docker/bin` of the user's home (and in its application's own folder), Homebrew keeps it in
+ * /opt/homebrew/bin, and podman keeps its in /opt/podman/bin. A fixed list, never text of a config, an entry or a reading of
+ * the machine: `$HOME` is the machine's own variable, read by its own shell inside double quotes. The folders are appended
+ * AFTER the machine's own PATH, so an engine the machine's PATH names is still the one that runs.
+ */
+export const ENGINE_FOLDERS: readonly string[] = Object.freeze([
+  '/usr/local/bin', '/opt/homebrew/bin', '/opt/podman/bin', '$HOME/.docker/bin', '/Applications/Docker.app/Contents/Resources/bin',
+])
+
+/** The one assignment that appends ENGINE_FOLDERS to PATH: no single quote, no backslash, no line end (scriptTextProblem). */
+export const ENGINE_PATH_WORDS = `PATH="$PATH:${ENGINE_FOLDERS.join(':')}"`
+
+/**
+ * The same list as the words before a Mac's container exec: `env` is a program, so any login shell the account has (the exec is parsed
+ * by it, not by /bin/sh) takes it, where a leading `PATH=... docker` is sh's own form and csh, tcsh and an older fish do not. `env`
+ * looks the engine up on the PATH it sets. Same list, no single quote, no backslash.
+ */
+export const ENGINE_ENV_WORDS = `env "PATH=$PATH:${ENGINE_FOLDERS.join(':')}"`
+
+/**
+ * The machine-side `container` script's step that puts the folders on its PATH, and only where the machine's `uname -s` says Darwin. The
+ * script is one text for every POSIX machine, while the execs that follow it carry the folders on a Mac alone (host-scripts.ts
+ * containerExecCommand): a Linux machine's facts must not find an engine its execs could not run (a 127 and a generic start error, where
+ * the facts should have said No engine). A machine with no uname on its PATH is not read as a Mac.
+ */
+export const ENGINE_FOLDERS_STEP = `case "$(uname -s 2>/dev/null)" in Darwin) ${ENGINE_PATH_WORDS}; export PATH;; esac`
+
 /** The container script's operations, engines and sudo policies (a closed set of words, never text of a config). */
 export const CONTAINER_OPERATION_RE = /^(inspect|start)$/
 export const CONTAINER_ENGINE_RE = /^(docker|podman)$/
@@ -924,6 +957,8 @@ const SPECS = {
       { name: 'container name', re: CONTAINER_SCRIPT_NAME_RE },
     ],
     text: join([
+      // 2.1.3-beta.39 (PR 4): the engine's usual folders after the machine's own PATH, on a Mac alone (its non-login sh holds neither /usr/local/bin nor ~/.docker/bin).
+      ENGINE_FOLDERS_STEP,
       'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
       'r() { echo "AICC-RESULT $N $*"; }',
       'no() { r end refused "$1"; exit 0; }',

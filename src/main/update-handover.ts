@@ -56,7 +56,6 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   postCommandShell: 'postConnect',
   windowsPostCommandShell: 'postConnect',
   windowsGitBashCli: 'postConnect',
-  windowsContainer: 'container',
   windowsCmdLine: 'postConnect',
   windowsCmdPercent: 'postConnect',
   postCommandOpens: 'postConnect',

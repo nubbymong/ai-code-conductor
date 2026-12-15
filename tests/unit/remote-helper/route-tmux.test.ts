@@ -180,11 +180,13 @@ describe('a container config whose session an earlier build left under tmux: the
     expect(route({ standing: OWN })).toEqual({ via: 'helper', machine: LINUX, kind: 'away', noReattach: true, tmux: tmux('sessionUnderTmux') })
   })
 
-  it('the container rules that refuse still come first: a name its machine keeps no entry for, a name that does not read, a command kept on the usual path, a Windows machine', () => {
+  it('the container rules that refuse still come first: a name its machine keeps no entry for, a name that does not read, a command kept on the usual path', () => {
     expect(route({ ssh: { ...PERSISTENT, containerRef: 'other-box' } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'nothing', reason: 'containerNotFound' })
     expect(route({ ssh: { ...PERSISTENT, containerRef: 'bad name' } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
     expect(route({ ssh: { ...PERSISTENT, postCommand: 'cd work', runtime: { type: 'container', container: 'box' } } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
-    expect(route({ ssh: SHAPES[0][1], standing: OWN, machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'windowsContainer' })
+    // A Windows machine has no tmux: a container config there takes the container route (2.1.3-beta.39, CON39 PR 4), never a tmux one.
+    expect(route({ ssh: SHAPES[0][1], standing: OWN, machine: WINDOWS })).toMatchObject({ via: 'helper', kind: 'away', container: { entry: expect.anything() } })
+    expect(route({ ssh: SHAPES[0][1], standing: OWN, machine: WINDOWS })).not.toHaveProperty('tmux')
   })
 })
 
