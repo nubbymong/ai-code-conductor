@@ -23,7 +23,7 @@ function computer(files: () => MoveFiles = seedFiles, machinesStore = memoryStor
   const start = (over: Partial<MoveEngineDeps> = {}) => moveEngine({
     files,
     machines: () => m,
-    mark: { present: () => mark.text !== null, write: (t) => { mark.writes++; if (mark.fail) return false; mark.text = t; return true } },
+    mark: { present: () => mark.text !== null, read: () => mark.text, write: (t) => { mark.writes++; if (mark.fail) return false; mark.text = t; return true } },
     version: () => '2.1.3-beta.38', now: () => 1, log: (l) => { logs.push(l) },
     ...over,
   })
@@ -92,7 +92,7 @@ describe('the page is asked once', () => {
     const c = computer(() => ({ configs: [], sessionState: null, settings: null, read: true }))
     expect(c.start().plan().due).toBe(false)
     const rec = JSON.parse(c.mark.text!) as MoveRecord
-    expect(rec).toEqual({ v: 1, version: '2.1.3-beta.38', at: 1, asked: false, targets: {} })
+    expect(rec).toEqual({ v: 1, version: '2.1.3-beta.38', at: 1, asked: false, targets: {}, containers: true })
     expect(c.logs).toEqual(['[upgrade] old configs: machines 0, configs 0, left-running 0, left elsewhere 0, skipped entries 0, switch never saved; nothing to ask, marked'])
   })
 
