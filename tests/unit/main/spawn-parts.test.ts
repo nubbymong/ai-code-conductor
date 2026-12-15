@@ -175,6 +175,16 @@ describe('a field the app builds itself', () => {
     for (const key of FIRST_APP) expect(first, key).not.toHaveProperty(key)
   })
 
+  it('is never the window\'s: the realm launch (the proven program and its environment) is refused by name, and the door drops it', () => {
+    const second = contractOf(SECOND)
+    const realm = { executable: '/x', env: { ANY: '1' }, sessionsDir: '/y' }
+    const refused = second.parse({ realmLaunch: realm }, 'window')
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) expect(refused.refused).toEqual(['realmLaunch'])
+    expect(second.windowKeys).not.toContain('realmLaunch')
+    expect(windowPartOf(second, { realmLaunch: realm })).toEqual({})
+  })
+
   it('never reaches a launch through the door: a request that carries it is no more than a request without it', () => {
     const base = { provider: SECOND, [SECOND_WINDOW[0]]: { permissionsPreset: 'read-only' } }
     expect(requestPartProblems(base, SECOND)).toEqual([])
