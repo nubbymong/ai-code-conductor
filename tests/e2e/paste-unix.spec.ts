@@ -1,6 +1,6 @@
 /**
  * Clipboard image paste on macOS and Linux app machines (ADR-032; plan
- * 2.1.3-beta.21 phase 3, 3.2 and 3.3; aicc_planning#447). Run ONLY by the
+ * 2.1.3-beta.21 phase 3, 3.2 and 3.3). Run ONLY by the
  * paste-e2e job (ci.yml) on the GitHub macOS and Ubuntu runners, never on
  * this repo's own computers: it launches the built app (out/main/index.js)
  * with real Claude Code 2.1.332 (PASTE_E2E_CLAUDE, the folder holding
@@ -61,7 +61,7 @@
  * NOT MEASURED HERE, and written down as not measured: Wayland desktops
  * (there the hint's rule takes wl-paste alone, as ADR-032's table says), and
  * the macOS privacy prompt (Paste from Other Apps). The real-Mac check is
- * 2.1.3-beta.23's, with aicc_planning#448.
+ * 2.1.3-beta.23's.
  *
  * READINGS (plan 3.3), every press asserted, --retries=0. For each CLI, a
  * picture as Snap leaves it (the app's formats, written in main), then:
@@ -863,7 +863,7 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
     await focusOutside()
     await pressImageKey(ctx!.page)
     await expect(hintShown('xclip')).toBeVisible({ timeout: 5_000 })
-    // The toast (planning #553) draws the note as its words, a state and a hint
+    // The toast draws the note as its words, a state and a hint
     // that names the program, with the sentence as its title: the words are
     // read from the table the toast uses (helpers/paste-toast-words.ts), not
     // copied here.

@@ -13,7 +13,7 @@ import {
 } from './claude-conformance-lib.mjs'
 
 /**
- * Claude Code real-CLI conformance (aicc_planning#368), the part that needs no
+ * Claude Code real-CLI conformance, the part that needs no
  * CLI: how the help of `claude` is read, what is expected of it, and how the CI
  * job finds the install. The suite that starts the real CLI is
  * claude-cli-conformance.test.ts, which runs only in CI's claude-conformance
@@ -165,7 +165,7 @@ describe('what is expected of claude, from the app', () => {
     expect(reviewerFlagProblems('', CLAUDE_REVIEW_ARGS)).toHaveLength(flags.length)
   })
 
-  // nubbymong/aicc_planning#446 (ADR-031): the CI job checks the reviewer's
+  // ADR-031: the CI job checks the reviewer's
   // command line with a model and an effort chosen, so the two switches they
   // add are checked against the real CLI's help too.
   it('with a model and an effort chosen, the switches checked are the constant\'s, then --model and --effort', () => {

@@ -1,4 +1,4 @@
-// aicc_planning#368: the small steps of ci.yml's claude-conformance job, kept
+// The small steps of ci.yml's claude-conformance job, kept
 // out of the workflow so no expression is ever spliced into a shell line (as
 // codex-conformance-ci.mjs does for the Codex job).
 //

@@ -1,9 +1,9 @@
 /**
- * The UI-text rule for new surfaces (planning #565, the owner's 2026-12-08
+ * The UI-text rule for new surfaces (the owner's 2026-12-08
  * "Fluff UX is creeping into the new functionality"): a surface says its
  * state and offers one-to-three-word actions; it never explains itself in a
  * sentence. 2.1.3-beta.32 plan section 5 asks every lane that draws a surface
- * to hold its text to that; lane L16 (planning #567) holds the session card,
+ * to hold its text to that; lane L16 holds the session card,
  * the tab headers and Quick Start to it with this helper.
  *
  * What it reads is the text a user sees: every text node under `root`, except

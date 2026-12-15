@@ -1,6 +1,6 @@
 /**
  * Sudo in a post-connect command, and a Terminal only tab's container,
- * through the session helper (2.1.3-beta.26, planning #488; ADR-030 parity
+ * through the session helper (2.1.3-beta.26; ADR-030 parity
  * row Containers and sudo): the app's own remote-helper code, under Node,
  * against the CI runner's key sshd over real ssh, with the real sudo and the
  * real helper (its asker mode, helper/src/sudo.rs, as sudo's askpass) and a
@@ -40,13 +40,13 @@
  * container, entered with sudo (its Runtime's own), at its marker file, and
  * back on the machine once it leaves the container; a wrong saved password:
  * sudo's first try is answered with it, its next is declined and asked in
- * the terminal (sudo's prompt, written there by the asker: planning #488's
- * review), where the right one is typed, never shown, and the command runs;
+ * the terminal (sudo's prompt, written there by the asker),
+ * where the right one is typed, never shown, and the command runs;
  * a second sudo that asks again (after sudo -k): declined and asked in the
  * terminal the same way; a CLI tab's wrapper (a stand-in CLI): sudo
  * answered before it starts, and the CLI given none of it; Remove.
  *
- * planning #488's live check (the dispatch at 540a87d45, on a runner of
+ * The live check (the dispatch at 540a87d45, on a runner of
  * ubuntu-26.04, whose sudo is sudo-rs): the prompt the asker writes in the
  * terminal is the one sudo gave it, which differs by sudo (PROMPT reads
  * either: `[sudo] password for <user>: `, `[sudo: authenticate] Password: `),
@@ -128,7 +128,7 @@ async function until(what: string, ok: () => boolean, ms = 60_000): Promise<void
  *  original sudo's; `[sudo: authenticate] Password: ` is sudo-rs's (Ubuntu's
  *  sudo from 25.10: the dispatch at 540a87d45 ran on ubuntu-26.04, where the
  *  wrong-password step timed out waiting for the first while the tab showed
- *  the second, planning #488's live check). */
+ *  the second). */
 const PROMPT = /\[sudo\b[^\]\r\n]*\] password/i
 /** How many of sudo's prompts `text` holds. */
 const prompts = (text: string): number => (text.match(new RegExp(PROMPT.source, 'gi')) ?? []).length
@@ -148,7 +148,7 @@ const open = new Set<RemoteHelperPty>()
 /** A Terminal only tab through the helper, made by the app's own function
  *  (../../src/main/remote-helper plainTerminalLaunchOf, which plainTerminalPty
  *  starts every such tab with): its command and its container's entry, its
- *  sudo answer, its launch. planning #488's review: a copy of that
+ *  sudo answer, its launch. A copy of that
  *  composition here would pass whatever the app's own did. */
 function plainTab(id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword'>) {
   const { sudo, spec } = plainTerminalLaunchOf(id, { ...ssh, remotePath: '~' }, machine, {}, 120, 30)
@@ -230,7 +230,7 @@ afterAll(() => {
   if (leaked) throw new Error('the password was found in a log line, a reading or what a tab showed')
 })
 
-// planning #488's live check: whatever a step did, passed or not, the next
+// Whatever a step did, passed or not, the next
 // starts from the same place: no tab of its left open, no machine counted in
 // use, and no sudo time stamp of the account's (`sudo -K`, which asks for
 // nothing), so the next step's sudo asks afresh.
@@ -305,14 +305,14 @@ describe('sudo and containers through the session helper', () => {
       inUse = 0
     }
     note('box-shown', tab.out())
-    // planning #488's review (NIT): leaving the container says so, once, before the machine's shell.
+    // Leaving the container says so, once, before the machine's shell.
     expect(tab.out().split('[Back on the machine, outside the container.]').length - 1).toBe(1)
     expect(tab.out().indexOf('[Back on the machine, outside the container.]')).toBeGreaterThan(tab.out().indexOf('inside-the-box'))
     expect(prompts(tab.out())).toBe(0)
     expect(logs.some((l) => l === `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)).toBe(true)
   })
 
-  // planning #488's review (MINOR): an ask the app declines is asked in the
+  // An ask the app declines is asked in the
   // terminal (helper/src/sudo.rs tty::ask), as on the usual SSH path, where
   // sudo asks again there: the right password typed in the tab, never shown
   // (afterAll finds it in nothing a tab showed).
@@ -344,10 +344,10 @@ describe('sudo and containers through the session helper', () => {
     ])
   })
 
-  // planning #488's review: a second sudo that asks again (here after sudo -k,
+  // A second sudo that asks again (here after sudo -k,
   // as on a machine whose timestamp_timeout is 0) is declined and asked in the
-  // terminal; the saved password is given once only. planning #488's live
-  // check: the command's `sudo -k` runs as typed (sudo-rs refused it as
+  // terminal; the saved password is given once only. The
+  // command's `sudo -k` runs as typed (sudo-rs refused it as
   // `sudo -A -k`, and the command failed before its second sudo).
   it('a second sudo that asks again: the first answered with the saved password, the second asked in the terminal, where the password typed (never shown) lets it run', async () => {
     const id = 'e2e-sudo-again'

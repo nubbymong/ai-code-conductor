@@ -1,6 +1,6 @@
 /**
  * A picture into a Claude Code tab through the session helper on a Linux host
- * (plan 2.1.3-beta.21, block 5.3's CI line; ADR-032; aicc_planning#447): the
+ * (plan 2.1.3-beta.21, block 5.3's CI line; ADR-032): the
  * app's own paste route, its file.put, the clipboard stand-in and the Claude
  * package's key and placeholder read, under Node, against REAL Claude Code
  * 2.1.332 on a real host over real ssh with key sign-in only, pointed at
@@ -51,7 +51,7 @@
  *      lists the picture's type to the session's own xclip; the model gets
  *      picture A, pixel for pixel.
  *   4. Snap: picture B the same way, with Snap's sentence; the model gets B.
- *   5. (2.1.3-beta.25 plan phase 5, aicc_planning#481; ADR-032 R4) a Codex
+ *   5. (2.1.3-beta.25 plan phase 5; ADR-032 R4) a Codex
  *      0.157.1 tab on the machine, on a CODEX_HOME of the run's own (the model
  *      stand-in named as its provider, the project trusted, signed in with a
  *      made-up key as the paste e2e signs in), launched as the app launches
@@ -500,7 +500,7 @@ describe('a picture into a Claude Code tab through the session helper, by the CL
   }, 300_000)
 })
 
-// 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): Codex reads a
+// 2.1.3-beta.25 plan phase 5 (ADR-032 R4): Codex reads a
 // picture from the session's private data-control socket, which its holder
 // makes when the launch asks (helper-protocol.md, `wayland`).
 describe('a picture into a Codex tab through the session helper, read from the session\'s data-control socket', () => {

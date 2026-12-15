@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The first-hour facts of plan 2.1.3-beta.30 (section 6, step L7.1;
- * aicc_planning#492, #519, #530), measured on GitHub-hosted runners.
+ * The first-hour facts of plan 2.1.3-beta.30 (section 6, step L7.1),
+ * measured on GitHub-hosted runners.
  *
  * Run by the dispatch-only `remote-host-facts` jobs of ci.yml only, never on
  * a person's computer: on Windows it switches the machine's OpenSSH

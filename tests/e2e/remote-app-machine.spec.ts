@@ -1,6 +1,6 @@
 /**
  * The remote preview from a macOS, Linux or Windows app machine, through the
- * REAL app (plan 2.1.3-beta.30, steps L7.6 and L7.9; aicc_planning#491, #519). The
+ * REAL app (plan 2.1.3-beta.30, steps L7.6 and L7.9). The
  * built app (out/main/index.js, under Playwright's Electron) adds the CI
  * runner as another machine on the Machines page, starts tabs on it through
  * the session helper, and removes it, as a user does. #519's scenarios E1 to
@@ -48,7 +48,7 @@
  *      nothing: no ssh runs, main's line says why (its machine is not
  *      added), and the tab says Needs helper: Install. Until beta.38 it took
  *      the usual SSH path and signed in as the space-name account.
- *   E13 (2.1.3-beta.31 plan step L10.6, planning #543; run after E5, while
+ *   E13 (2.1.3-beta.31 plan step L10.6; run after E5, while
  *      the machine E1 added is there) The path a user takes: a config made
  *      in the New Session dialog, which names no Remote OS. On Windows its
  *      remote directory is a drive path under the account's profile folder
@@ -61,7 +61,7 @@
  *      for the added machine in the spawn door's sentence, and Save is held.
  *      (Numbered E13, not E10: E10 and E11 name other checks of these jobs,
  *      the password check and the scrollback reading.)
- *   E15 (2.1.3-beta.31, planning #536, lane L7; after E5) NOT the planned
+ *   E15 (2.1.3-beta.31, lane L7; after E5) NOT the planned
  *      RC1 reproduction row, and RC1's trigger is not reproduced here. The
  *      plan's row (a local tab the session helper holds, restarted 8 times,
  *      an image paste, then a canvas decision at Claude Code's own prompt)
@@ -92,13 +92,13 @@
  *      first for a Linux machine or a Mac, which needs a Linux row's file
  *      (every package carries every row). That Add, asked again for Windows,
  *      runs in tests/live/remote-windows-host.live.ts on both Windows legs.
- *   E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6; after E15,
+ *   E16 (2.1.3-beta.31, lane L16.6; after E15,
  *      while the machine E1 added is there) A config whose extra CLI
  *      arguments are the owner's form, `--dangerously-load-development-channels
  *      server:<name>`: its tab starts through the session helper, the fake
  *      CLI got the two words last, one argument each, and the tab wears the
  *      channel mark whose tooltip names the channel.
- *   The RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r; its own
+ *   The RC1 reproduction row (2.1.3-beta.31, lane L7r; its own
  *      describe, last, with an app of its own) The row E15's entry says was
  *      not built: the fake CLI now has a Claude Code mode
  *      (AICC_FAKE_CLI_AS=claude: Claude Code's prompt box and footer as
@@ -129,7 +129,7 @@
  *      read the placeholder its key put there; on Linux the app sends that
  *      key only with an xclip or wl-paste on its PATH, so the row puts
  *      stand-ins there that are never asked for a picture.
- *   The direct start rows (2.1.3-beta.32, planning #556, lane L3; their own
+ *   The direct start rows (2.1.3-beta.32, lane L3; their own
  *      describe, last, Windows only, with an app of their own for each tab)
  *      A local Claude Code tab on this runner whose Claude Code is a native
  *      claude.exe: the fake CLI this commit built, copied as claude.exe
@@ -344,7 +344,7 @@ const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
 /** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (from 2.1.3-beta.38 it starts nothing: Needs helper). */
 const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
-/** E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6): a Claude Code config whose extra CLI
+/** E16 (2.1.3-beta.31, lane L16.6): a Claude Code config whose extra CLI
  *  arguments are the owner's form, a development channel. */
 const CHANNEL = { id: 'cfgE2eAppChannel', label: 'E2E channel' }
 const CHANNEL_WORDS = ['--dangerously-load-development-channels', 'server:aicc-e2e-channel'] as const
@@ -356,7 +356,7 @@ const HERE_BUTTON = { id: `cbE2eHere${RUN}`, label: 'E2E here' }
 const MACHINE_BUTTON = { id: `cbE2eMachine${RUN}`, label: 'E2E machine' }
 /** E18: the here button's secret, saved by E17 before this computer's partner starts. */
 const HERE_SECRET = `hs${RUN}`
-/** E13 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
+/** E13: the label of the config made in the New Session dialog (its id is the app's). */
 const DIALOG_LABEL = 'E2E dialog drive path'
 /** E13, Windows: the folder that config names, a drive path under the account's profile folder (a name
  *  with a space) to a folder whose name holds an apostrophe; set and made in beforeAll. */
@@ -904,10 +904,10 @@ async function nextNotice(page: Page, what: string, ms = 180_000): Promise<{ ok:
   return (await got.jsonValue()) as { ok: boolean; text: string }
 }
 
-/** Add the machine of saved config `configId` on the Machines page, as a user does since 2.1.3-beta.32 (lane L6,
- *  planning #551): Add a machine opens the Add panel in the right bar, Fill from config fills its address, user, port and
+/** Add the machine of saved config `configId` on the Machines page, as a user does since 2.1.3-beta.32 (lane L6):
+ *  Add a machine opens the Add panel in the right bar, Fill from config fills its address, user, port and
  *  sign-in from the saved config, Add connects and reads the machine, then Install answers its question. Its device id.
- *  With Password, `password` is typed in the Add panel's own password field (step L5.5, planning #551), as a user does:
+ *  With Password, `password` is typed in the Add panel's own password field (step L5.5), as a user does:
  *  Connect's first contact gives it to ssh through the askpass, so ssh's own question never comes up (a question that
  *  does fails the run); Add then keeps it under the new machine's id. */
 async function addMachine(page: Page, configId: string, what: string, password?: string): Promise<string> {
@@ -1241,7 +1241,7 @@ async function closeTab(page: Page, label: string, kept: boolean): Promise<void>
 }
 
 /**
- * E13 (planning #543): open the New Session dialog as a user does (the sidebar's Saved tab, "+ New",
+ * E13: open the New Session dialog as a user does (the sidebar's Saved tab, "+ New",
  * Config), pick a Claude Code session over SSH (it ends on disconnect), and type the machine's host and
  * port, the label and `folder`; the user name is typed by the caller. The dialog and its footer's line.
  */
@@ -1260,7 +1260,7 @@ async function newSshConfigDialog(page: Page, folder: string) {
   return { dialog, said: dialog.locator('[data-testid="session-dialog-validation"]'), user: dialog.locator('input[placeholder="root"]'), save: dialog.locator('[data-testid="session-dialog-submit"]') }
 }
 
-/** E14 (planning #543): open saved config `label` in its dialog as a user does (its row's menu, Edit, on the sidebar's Saved tab). */
+/** E14: open saved config `label` in its dialog as a user does (its row's menu, Edit, on the sidebar's Saved tab). */
 async function editConfigDialog(page: Page, label: string) {
   await page.locator('[data-testid="panel-tab-saved"]').click()
   const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
@@ -1272,7 +1272,7 @@ async function editConfigDialog(page: Page, label: string) {
   return { dialog, said: dialog.locator('[data-testid="session-dialog-validation"]'), folder: dialog.locator('input[placeholder="~"]'), save: dialog.locator('[data-testid="session-dialog-submit"]') }
 }
 
-/** E13 and E14 (planning #543): the config the New Session dialog made, as the app saved it; null until it is written. */
+/** E13 and E14: the config the New Session dialog made, as the app saved it; null until it is written. */
 function dialogConfig(): { id?: string; sshConfig?: Record<string, unknown> } | null {
   try {
     const configs = JSON.parse(fs.readFileSync(path.join(dataDir, 'resources', 'CONFIG', 'configs.json'), 'utf8')) as Array<{ id?: string; label?: string; sshConfig?: Record<string, unknown> }>
@@ -1345,7 +1345,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // On Windows made by this runner's administrator in the account's profile, whose access it takes on.
     fs.mkdirSync(FOLDER, { recursive: true })
     run.folderReal = fs.realpathSync(FOLDER)
-    // E13 (planning #543), Windows: the dialog-made config's folder, an apostrophe in its name, made the same way.
+    // E13, Windows: the dialog-made config's folder, an apostrophe in its name, made the same way.
     if (IS_WIN) {
       DIALOG_FOLDER = path.join(machineHome, `O'Brien's Work aicc-app-e2e-${RUN}`)
       fs.mkdirSync(DIALOG_FOLDER, { recursive: true })
@@ -1626,7 +1626,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     note('E18', { here: run.hereSecret ? 'secret found' : 'typed here; no secret saved in this start', machine: 'no secret; typed' })
   })
 
-  // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
+  // 2.1.3-beta.32 (lane L17 step L17.2): the Services overlay
   // with the helpers' own reports. The machine's helper (built from this
   // branch) holds E2's tab and its partner, and reports to the app: its card
   // shows its sessions and its figures, never No report. Simple, then
@@ -1746,7 +1746,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await closeTab(page, POST.label, false)
   })
 
-  // E15 (2.1.3-beta.31, planning #536, lane L7): NOT the planned reproduction row. See the header for
+  // E15 (2.1.3-beta.31, lane L7): NOT the planned reproduction row. See the header for
   // what it checks and what it does not.
   test('E15: a canvas decision for a Claude Code tab through the session helper is held, and the holder\'s screen reading says why, as a word and row counts, never screen text', async () => {
     test.setTimeout(180_000)
@@ -1810,7 +1810,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     expect(await api(id)).toEqual([])
   })
 
-  // E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6; after E15, while the machine E1 added
+  // E16 (2.1.3-beta.31, lane L16.6; after E15, while the machine E1 added
   // is there): the owner's form, `--dangerously-load-development-channels server:<name>`, in a
   // config's extra CLI arguments. The saved config passes the spawn's door, its tab starts through
   // the session helper, the program gets the two words last, as typed, one argument each (the fake
@@ -2187,7 +2187,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   }
 })
 
-// --- the RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r; see the header) ---
+// --- the RC1 reproduction row (2.1.3-beta.31, lane L7r; see the header) ---
 /** Its saved config: a Claude Code tab on this runner, which the session helper holds (agentSessionsThroughHelper). */
 const RC1 = { id: 'cfgE2eRc1Held', label: 'E2E RC1 held tab' }
 /** The count and the window of 6 Dec 2026: eight restarts inside two minutes. */
@@ -2804,7 +2804,7 @@ if (HOSTS) {
   })
 }
 
-// --- the direct start rows (2.1.3-beta.32, planning #556, lane L3; Windows only; see the header) ---
+// --- the direct start rows (2.1.3-beta.32, lane L3; Windows only; see the header) ---
 /** Its saved config: a Claude Code tab on this runner, in a folder whose name holds a space and an apostrophe. */
 const DIRECT = { id: 'cfgE2eDirectStart', label: 'E2E direct start' }
 /** Restarts each way, per tab (fact F5: five starts each way). */

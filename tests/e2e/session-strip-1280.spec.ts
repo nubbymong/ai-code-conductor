@@ -22,7 +22,7 @@
  * (the context track's 24 px floor) nothing in the row was cut (the Weekly
  * meter's right edge was within the row's), and the note kept a width above
  * 0 px that can be hovered. The first case asserts that for today's classes
- * too (round 1's 48 px floor cut 4 px; planning #525, below).
+ * too (round 1's 48 px floor cut 4 px; below).
  *
  * PR 763 fix round 10 (the second pass on fix round 9): fix round 9 was sized
  * to that fresh tab's waiting meters. A working session with readings adds
@@ -55,7 +55,7 @@
  * scrolled the telemetry 166 px (the probe), so the fourth case focuses the
  * chip and asserts the telemetry did not scroll.
  *
- * planning #525: a session with an auto-compact level shows its figure as
+ * A session with an auto-compact level shows its figure as
  * "258k / 400k (1.0m)" with the share of that level (the owner's approved
  * design). Its first build (round 1, 0f655c4f2) also kept the context track
  * at 48 px or more, and drew the figure as one item; the headless probe (as
@@ -70,13 +70,13 @@
  * the Fable 5.2 tab cut nothing (the track 44.3 px and 29.3 px, the window
  * dropped on the second); the working session with a level is still cut by
  * 62 px, the residue no give-way item asked for here can take. That row was
- * cut before planning #525 too: 73 px with the classes of 619eb1dbd and its
+ * cut before the context give box too: 73 px with the classes of 619eb1dbd and its
  * "250.3k / 1.0m". So the first and fifth cases assert nothing in the row is
  * cut; the sixth asserted the window dropped and the track is at its floor,
- * and that the row was cut no more than it was before planning #525 (planning
- * #526, below, replaced that ratchet).
+ * and that the row was cut no more than it was before the context give box (the
+ * figures give box, below, replaced that ratchet).
  *
- * planning #526: that residue was the row's last figures, all shrink-0. On
+ * That residue was the row's last figures, all shrink-0. On
  * the working session the duration was gone and the lines removed part cut:
  * 62 px short with a level, 73 px with none, the same 73 px as with the
  * classes of released 2.1.3-beta.28 (those of 619eb1dbd here). The lead's call
@@ -90,7 +90,7 @@
  * seventh cases compare; the first compares the fresh tab at the release
  * smoke's width too.
  *
- * 2.1.3-beta.31 (aicc_planning#538 change 8): a session's Permissions and
+ * 2.1.3-beta.31: a session's Permissions and
  * Model pills moved to the strip's controls, each with its note ("Restart
  * session to apply"). The last two cases draw those controls from the same
  * class constants: in a width sweep with a working session's row, a pill's
@@ -148,14 +148,14 @@ interface Classes {
   row: string; note: string; ctx: string; track: string; pct: string; meters: string
   /**
    * The context meter's give box around its track, with the window in
-   * brackets before the track where a session has an auto-compact level
-   * (planning #525 round 2), and the window's own classes; null where the
+   * brackets before the track where a session has an auto-compact level,
+   * and the window's own classes; null where the
    * track was an item of the row and the figure drew its window in its own
    * text.
    */
   give: string | null; win: string | null
   /**
-   * The give box of the row's last figures (planning #526), its empty first
+   * The give box of the row's last figures, its empty first
    * item, each figure's classes and the lines changed's (+ and - in one
    * item); all null where the cost, the lines and the duration were items of
    * the row.
@@ -209,19 +209,19 @@ const NOW: Classes = {
   tail: STRIP_TAIL_CLASS,
   bar: 'now',
 }
-/** No give box for the row's last figures: the cost, the lines and the duration items of the row, each shrink-0, as before planning #526. */
+/** No give box for the row's last figures: the cost, the lines and the duration items of the row, each shrink-0, as before the figures give box. */
 const NO_FIGURES_BOX = { figs: null, hold: null, fig: null, lines: null }
 /**
- * The classes the strip drew with on 5dc34ccfe, before planning #526:
+ * The classes the strip drew with on 5dc34ccfe, before the figures give box:
  * today's, with the context meter's give box shrinking from its content down
  * to its floor, and the row's last figures shrink-0 items of the row.
  */
 const BEFORE_526: Classes = { ...NOW, give: 'flex flex-row-reverse flex-wrap justify-end content-start items-center h-4 overflow-y-clip -ml-2 min-w-8', ...NO_FIGURES_BOX }
-/** The classes the strip drew with on 619eb1dbd, before planning #525: today's, with the context track an item of the row, from 64 px down to 24 px (`min-w-6`). */
+/** The classes the strip drew with on 619eb1dbd, before the context give box: today's, with the context track an item of the row, from 64 px down to 24 px (`min-w-6`). */
 const BEFORE_525: Classes = { ...NOW, track: 'w-16 min-w-6 h-1.5 rounded-full overflow-hidden', give: null, win: null, ...NO_FIGURES_BOX }
 /** The classes the strip drew with on 4798802, fix round 10: those of 619eb1dbd, with the Copilot meter a shrink-0 item of the telemetry, after the meters, and the telemetry's clip `overflow-hidden` (fix round 12 made it `overflow-x-clip`). */
 const ROUND_10: Classes = { ...BEFORE_525, telemetry: 'flex items-center gap-2 flex-auto min-w-0 overflow-hidden', tail: null }
-/** The classes of planning #525's round 1 (0f655c4f2): the track's floor at 48 px (`min-w-12`), and the figure drawn whole, its window in its own text. */
+/** The classes of the round 1 (0f655c4f2): the track's floor at 48 px (`min-w-12`), and the figure drawn whole, its window in its own text. */
 const ROUND_1_525: Classes = { ...BEFORE_525, track: 'w-16 min-w-12 h-1.5 rounded-full overflow-hidden' }
 /** The context track's floor, in px: `min-w-6` in STRIP_CONTEXT_TRACK_CLASS. */
 const TRACK_FLOOR = 24
@@ -250,8 +250,8 @@ const LOCAL_TAB_WITH_COPILOT: Parts = { note: false, copilot: true }
 /**
  * The release smoke's fresh tab (meters waiting); a working session with
  * readings and reset times; the release smoke's row with a Fable 5.2
- * session's auto-compact level in it, "258k / 400k (1.0m)" and "64%"
- * (planning #525), its meters waiting as the smoke's were; or the working
+ * session's auto-compact level in it, "258k / 400k (1.0m)" and "64%",
+ * its meters waiting as the smoke's were; or the working
  * session's row and readings with that level in it.
  */
 type Shape = 'smoke' | 'working' | 'level' | 'working-level'
@@ -268,7 +268,7 @@ interface Reading {
   weeklyRight: number; weeklyPctRight: number; trackWidth: number
   /** The right edge of the context meter's percentage, the last part of the context reading (its figure, bar and percentage). */
   ctxPctRight: number
-  /** The track's right edge, and the right edge of the box the row gives it: the give box (planning #525 round 2), else the track itself. */
+  /** The track's right edge, and the right edge of the box the row gives it: the give box, else the track itself. */
   trackRight: number; trackBoxRight: number
   /** The token figure: its right edge, and its title (null where it has none). */
   figureRight: number; figureTitle: string | null
@@ -288,7 +288,7 @@ interface Reading {
   /** How far the telemetry scrolled once the chip's button took the focus (0 where it has no chip, and where it cannot scroll). */
   zoneScrollOnFocus: number
   /**
-   * The row's last figures (planning #526): each drawn whole in the row
+   * The row's last figures: each drawn whole in the row
    * ('shown'), wholly on its give box's clipped second line ('dropped'), or
    * neither ('cut': part drawn, or past the row's end); the lines removed is
    * null where the row has none.
@@ -329,8 +329,8 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
           `<span class="text-subtext0 tabular-nums shrink-0"${weeklyPct(label)}>${pct}</span>` +
           `<span class="${resetWrap}"><span class="${reset}" data-probe-reset>resets ${at}</span></span></span>`
     // The cost, the lines changed and the duration as SessionStatusStrip
-    // draws them: in their give box (planning #526), after its empty first
-    // item, + and - in one item; without one (before planning #526), items
+    // draws them: in their give box, after its empty first
+    // item, + and - in one item; without one (before the figures give box), items
     // of the row.
     const figures = (cost: string, added: string, removed: string | null, duration: string) => {
       const plus = `<span class="tabular-nums shrink-0" data-probe-added>${added}</span>`
@@ -345,7 +345,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     // The token figure and the context meter as SessionStatusStrip draws
     // them: with a give box, the window in brackets is its own element
     // there, before the track, and the figure's title is the whole figure;
-    // without one (before planning #525's round 2), the figure is whole and
+    // without one (before the round 2), the figure is whole and
     // the track is an item of the row.
     const figureAndContext = (tokens: string, windowText: string | null, pct: string) => {
       const track = `<span class="${c.track}" data-probe-track style="background:var(--surface-sunken)"></span>`
@@ -407,7 +407,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     const figureEl = host.querySelector('[data-probe-figure]') as HTMLElement
     const windowEl = host.querySelector('[data-probe-window]') as HTMLElement | null
     const win = windowEl && give ? windowEl.getBoundingClientRect() : null
-    // The row's last figures (planning #526): drawn whole in the row (and in
+    // The row's last figures: drawn whole in the row (and in
     // their give box, where there is one), or wholly past the bottom of that
     // box, which clips (dropped: moved to its second line).
     const figsEl = host.querySelector('[data-probe-figs]') as HTMLElement | null
@@ -484,14 +484,14 @@ async function smokeControls(): Promise<number> {
 }
 
 /**
- * Nothing in the text row is cut (planning #525): the row draws all it holds
+ * Nothing in the text row is cut: the row draws all it holds
  * (its scroll width within 1 px of its client width), the track is drawn
  * whole in the box the row gives it (a floor the box cannot hold would push
  * it out there, over the percentage, not past the row's end), and the
  * context reading ends inside the row.
  *
- * The row's scroll width measures the cut only while the cost is not dropped
- * (planning #526). Once it has, the cost sits on its give box's clipped second
+ * The row's scroll width measures the cut only while the cost is not dropped.
+ * Once it has, the cost sits on its give box's clipped second
  * line with its overflow-x still visible, so where the box is narrower than the
  * cost (a strip of about 964 px and less with no level, 954 px with one) its
  * width counts toward the scroll width though nothing drawn is cut: the
@@ -507,7 +507,7 @@ function expectNothingCut(r: Reading, what: string): void {
 }
 
 /**
- * The row drawn as another (planning #526: with room, and wherever the
+ * The row drawn as another (with room, and wherever the
  * figures' give box keeps its whole width, the row is drawn as with the
  * classes of 5dc34ccfe): the same items, each at the same left, right and
  * top, to 0.05 px.
@@ -523,7 +523,7 @@ function expectSameRow(r: Reading, was: Reading, what: string): void {
 const ALL_SHOWN = { cost: 'shown', added: 'shown', removed: 'shown', duration: 'shown' }
 
 /**
- * The order the row's last figures give way in (planning #526), by a width
+ * The order the row's last figures give way in, by a width
  * sweep, for a working session (its row has + and -), at the release smoke's
  * controls. For each figure the narrowest strip that still shows it is found
  * to a quarter pixel (it shows on a 4000 px strip and not on a 600 px one).
@@ -602,12 +602,12 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     // It is the context track that gave way, and only down to its 24 px floor.
     expect(now.trackWidth).toBeLessThan(64)
     expect(now.trackWidth).toBeGreaterThanOrEqual(TRACK_FLOOR - 0.5)
-    // planning #525: nothing in the row is cut. Round 1's 48 px floor held
+    // Nothing in the row is cut. Round 1's 48 px floor held
     // back what the track gave below 48 px, and the row's right end was cut
     // by that much (the probe: 4 px, the end of "1m 17s"); noted, not
     // asserted, as it is that small.
     expectNothingCut(now, 'the release smoke row')
-    // planning #526: the fresh tab's last figures are all shown, and its row
+    // The fresh tab's last figures are all shown, and its row
     // is drawn as with the classes of 5dc34ccfe: the context track gave way
     // as before, and the figures' give box kept its whole width.
     expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
@@ -624,7 +624,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     const whole = await measure(NOW, 'smoke', 4000, 0)
     expect(now.noteWidth).toBeGreaterThan(100)
     expect(now.noteWidth).toBeCloseTo(whole.noteWidth, 0)
-    // planning #526: with room the row is drawn as with the classes of 5dc34ccfe.
+    // With room the row is drawn as with the classes of 5dc34ccfe.
     expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
     expectSameRow(now, await measure(BEFORE_526, 'smoke', 1600, 200), 'with room')
   })
@@ -705,7 +705,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expectNothingCut(roomy, 'with room')
     const roomyWhole = await measure(ROUND_1_525, 'level', 4000, 0)
     expect(roomy.content, 'the row reads as with the figure drawn whole').toBeCloseTo(roomyWhole.content, 0)
-    // planning #526: and as with the classes of 5dc34ccfe.
+    // And as with the classes of 5dc34ccfe.
     expectSameRow(roomy, await measure(BEFORE_526, 'level', 4000, 0), 'with room')
 
     // The fault, with round 1's classes (the figure whole, the 48 px floor):
@@ -721,7 +721,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.figureTitle, 'the figure\'s title keeps the window').toBe('258k / 400k (1.0m)')
     expect(now.trackWidth).toBeGreaterThanOrEqual(TRACK_FLOOR - 0.5)
     expectNothingCut(now, 'the level row')
-    // planning #526: the row's last figures all shown, the row as with the
+    // The row's last figures all shown, the row as with the
     // classes of 5dc34ccfe: the window was all it needed to give.
     expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
     expectSameRow(now, await measure(BEFORE_526, 'level', STRIP_WIDTH, controls), 'the level row')

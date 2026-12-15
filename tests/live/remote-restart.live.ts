@@ -1,6 +1,6 @@
 /**
- * Restart Claude Code on its machine, keeping the conversation (planning
- * #498): the app's own remote-helper code, under Node, against the CI
+ * Restart Claude Code on its machine, keeping the conversation:
+ * the app's own remote-helper code, under Node, against the CI
  * runner's key sshd over real ssh, with the real helper and REAL Claude Code
  * 2.1.332, pointed at probe P11's model stand-in on this computer's loopback.
  *

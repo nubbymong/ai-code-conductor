@@ -1,6 +1,6 @@
 /**
  * What the Snap e2e keeps of the first Claude Code tab's start, so that a red
- * D1 can be read afterwards (aicc_planning#513, step 1).
+ * D1 can be read afterwards.
  *
  * The lines main writes between a tab's spawn request and its launch line
  * (pty-handlers.ts pty:spawn and its holds, pty-manager.ts spawnPty, and the

@@ -1,4 +1,4 @@
-// [CI] aicc_planning#368: real-CLI conformance for Claude Code, with no sign-in,
+// [CI] Real-CLI conformance for Claude Code, with no sign-in,
 // against the version the CI job installs into its own prefix (ci.yml's
 // `claude-conformance`: the app's floor, and the version a dispatch asked for).
 //
@@ -83,7 +83,7 @@ const want = expectedVersion(process.env.CCC_CLAUDE_CONFORMANCE_KIND, process.en
 // The same expectations the app holds, less the picker's `default` (it writes no
 // flag for it), with one nobody can meet added when proving the job can go red.
 // The reviewer's flags with a model and an effort chosen: the constant's, then
-// --model and --effort (nubbymong/aicc_planning#446).
+// --model and --effort.
 const reviewArgs = claudeReviewArgs({ model: 'opus', effort: 'high' })
 const base = {
   // A refusal here could only be a fault of this file: a flag no CLI lists makes it red.

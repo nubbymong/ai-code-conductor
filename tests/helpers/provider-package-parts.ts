@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): a Codex session starts by its
+// 2.1.3-beta.19 section 2: a Codex session starts by its
 // package's local launch group (SessionProvider.localLaunch), and each
 // provider's bindings, take-over, serving, unbind and description are its
 // package's lifecycle object (SessionProvider.lifecycle). The PTY manager and

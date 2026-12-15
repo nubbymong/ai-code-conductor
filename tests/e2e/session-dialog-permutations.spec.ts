@@ -142,7 +142,7 @@ test.describe('SessionDialog — driven flow permutations', () => {
     await expect(page.locator('text=Working directory')).toHaveCount(0)
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH
+  // 2.1.3-beta.25 plan phase 2: Codex runs over SSH
   // through the session helper only; the dialog offers it both ways and says so.
   test('Codex × SSH is offered in BOTH directions, through the session helper', async () => {
     await openDialog()

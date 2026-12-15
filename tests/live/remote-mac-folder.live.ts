@@ -1,6 +1,6 @@
 /**
  * The private-folder check on a Mac (2.1.3-beta.29 plan, decision D13 and
- * section 5.7, step L5.8; aicc_planning#490, #519): the app's own
+ * section 5.7, step L5.8): the app's own
  * remote-helper code, under Node, over real ssh with key sign-in only,
  * against a Mac host's real file system, as
  * tests/live/remote-helper-device.live.ts runs it.

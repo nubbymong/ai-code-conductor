@@ -1,6 +1,6 @@
 /**
  * The leg a live check runs on, and the host's own tools for it (plan
- * 2.1.3-beta.29 section 5.8; aicc_planning#519).
+ * 2.1.3-beta.29 section 5.8).
  *
  * The remote-helper-e2e jobs of ci.yml run one leg per host system (a matrix
  * entry each). A live file reads its leg from the environment, never from
@@ -23,8 +23,8 @@
  * Linux form being the one each check ran before (GNU coreutils, procps,
  * /proc) and the macOS form its BSD counterpart.
  *
- * A Windows leg (plan 2.1.3-beta.30, steps L7.2 and L7.3; aicc_planning#492,
- * #530) is read by windowsLegOf: the same three variables, REMOTE_HELPER_ARCH
+ * A Windows leg (plan 2.1.3-beta.30, steps L7.2 and L7.3)
+ * is read by windowsLegOf: the same three variables, REMOTE_HELPER_ARCH
  * being the host's PROCESSOR_ARCHITECTURE answer, and its row null until the
  * helper table has one (plan steps L1 and L3). A Windows host has no POSIX
  * shell to run a command line in: its tools (windowsTools) are PowerShell

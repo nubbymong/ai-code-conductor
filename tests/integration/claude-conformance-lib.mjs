@@ -1,4 +1,4 @@
-// Claude Code real-CLI conformance (aicc_planning#368): the parts that need no
+// Claude Code real-CLI conformance: the parts that need no
 // CLI. How `claude --help` is read, what the app expects to find in it, and
 // how CI's claude-conformance job names the package it installs and finds the
 // binary. Plain ESM with no dependency, so the CI helper script

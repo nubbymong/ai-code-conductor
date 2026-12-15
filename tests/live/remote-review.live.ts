@@ -1,8 +1,8 @@
 /**
  * A review on the machine a remote session runs on (2.1.3-beta.21 plan,
- * phase 6; aicc_planning#446): probes PV1 and PV2, the gate they decide, and
+ * phase 6): probes PV1 and PV2, the gate they decide, and
  * one codex_review from a Claude Code tab through the session helper, run on
- * that machine, and (2.1.3-beta.25 plan phase 4, aicc_planning#482) one
+ * that machine, and (2.1.3-beta.25 plan phase 4) one
  * claude_review for a Codex session the other way round, run there too. The
  * app's own code under Node, over real ssh with key sign-in
  * only, as tests/live/remote-helper-device.live.ts runs it.
@@ -1099,7 +1099,7 @@ async function reviewAskedByFakeCaller(id: string): Promise<void> {
 }
 
 /**
- * Step 7 (2.1.3-beta.25 plan phase 4, aicc_planning#482): the other way
+ * Step 7 (2.1.3-beta.25 plan phase 4): the other way
  * round. A Codex session through the session helper, registered for a review
  * in its folder there as the app's start of that session registers it, and
  * this file's own call of the app's remote Claude review

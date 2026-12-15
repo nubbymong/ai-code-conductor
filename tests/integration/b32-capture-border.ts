@@ -1,5 +1,5 @@
 /**
- * Lane L18b of plan 2.1.3-beta.32 (planning #568): the reader of the capture
+ * Lane L18b of plan 2.1.3-beta.32: the reader of the capture
  * run's border recordings (scripts/ci/b32-capture.cjs: border-name-claude-*
  * and border-rename-claude-*, Claude Code with a session name of 200
  * characters, longer than the row, set with --name and with /rename; and

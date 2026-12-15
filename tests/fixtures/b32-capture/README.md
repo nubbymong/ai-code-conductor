@@ -22,7 +22,7 @@ dispatched with `b32_capture=true` and `remote_helper_e2e=true`, and was green a
 Each step runs one command: `node scripts/ci/b32-capture.cjs claude|second <out>`. The
 script's header describes what it records.
 
-`linux-x64-border-name/` comes from a later run of the first step (lane L18b, planning #568):
+`linux-x64-border-name/` comes from a later run of the first step (lane L18b):
 run 48125486280 (under `actions/runs/48125486280`), on commit
 `9d347d05b013c2cd95f177bf9e16809c4963e445` of `fix/b32-l18b-long-border`, dispatched with
 `b32_capture=true` and `remote_helper_e2e=true`, green at its first attempt. Job
