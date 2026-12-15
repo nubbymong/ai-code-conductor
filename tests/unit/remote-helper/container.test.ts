@@ -22,7 +22,8 @@
  *   that stopped keeps its leftover named until a Check sweeps it.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { CONTAINER_END_POLL_MS, containerDidOf, leftoverContainers, openContainer, resetContainers, sudoPolicyOf, sweepContainers, type ContainerDeps, type ContainerOpen } from '../../../src/main/remote-helper/container'
+import { CONTAINER_END_POLL_MS, containerDidOf, leftoverContainers, openContainer, resetContainers, sudoPolicyOf, sweepContainers, sweepContainersWithin, type ContainerDeps, type ContainerOpen } from '../../../src/main/remote-helper/container'
+import { SUDO_STDIN_HEAD } from '../../../src/main/remote-helper/host-scripts'
 import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import type { ContainerEntry } from '../../../src/shared/container-entries'
@@ -68,6 +69,8 @@ interface Scene {
   silent: boolean
   /** The container is gone or stopped: every exec in it fails. */
   dead: boolean
+  /** The helper's list exec fails (its answer cannot be read), the helper being there. */
+  listFails: boolean
   /** The password sudo would take, when it asks. */
   password?: string
   hostCalls: ExecCall[]
@@ -77,7 +80,7 @@ let scene: Scene
 let ssh: FakeSsh
 let logs: string[]
 
-const fresh = (over: Partial<Scene> = {}): Scene => ({ state: 'running', platform: 'linux', need: 'plain', noEngine: false, noContainer: false, cannotStart: false, os: 'Linux', arch: 'x86_64', placed: false, sessions: [0], silent: false, dead: false, hostCalls: [], boxCalls: [], ...over })
+const fresh = (over: Partial<Scene> = {}): Scene => ({ state: 'running', platform: 'linux', need: 'plain', noEngine: false, noContainer: false, cannotStart: false, os: 'Linux', arch: 'x86_64', placed: false, sessions: [0], silent: false, dead: false, listFails: false, hostCalls: [], boxCalls: [], ...over })
 
 const RANK = { plain: 0, n: 1, stdin: 2 } as const
 
@@ -100,6 +103,7 @@ function inBox(c: ExecCall): { stdout?: string; code?: number } {
     case 'sweep':
       return { stdout: `AICC-HASH ${n} ok ${SHA}\n${result(n, {})}` }
     case 'list': {
+      if (scene.listFails) return { code: 1, stdout: '' }
       const k = scene.boxCalls.filter((x) => x.script === 'list').length - 1
       const sessions = Array.from({ length: scene.sessions[Math.min(k, scene.sessions.length - 1)] }, (_, i) => ({ sid: `s${i}` }))
       return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
@@ -315,11 +319,32 @@ describe('the engine\'s sudo', () => {
     }
   })
 
-  it('sudo that asks for a password with none saved is No engine, never a prompt', async () => {
+  it('sudo that asks for a password with none saved is No engine, never a prompt, and says why in words: the engine needs sudo here and no sudo password is saved for this config', async () => {
     scene.need = 'stdin'
     scene.password = SECRET
     const entry: ContainerEntry = { ...ENTRY, sudo: true }
-    expect(await openContainer(deps(), HOST_WITH(entry), entry)).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    const r = await openContainer(deps(), HOST_WITH(entry), entry)
+    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (r.ok) return
+    expect(r.why).toMatch(/needs sudo/)
+    expect(r.why).toMatch(/no sudo password is saved/)
+    // A start that never needed sudo keeps the plain words.
+    scene.noEngine = true
+    const plain = await openContainer(deps(), HOST_WITH(ENTRY), ENTRY)
+    expect(plain).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (!plain.ok) expect(plain.why).not.toMatch(/sudo/)
+  })
+
+  it('a saved password the machine\'s sudo does not take is No engine too, and says the saved password was not taken', async () => {
+    scene.need = 'stdin'
+    scene.password = 'another'
+    const entry: ContainerEntry = { ...ENTRY, sudo: true }
+    const r = await openContainer(deps(), HOST_WITH(entry), entry, SECRET)
+    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (!r.ok) {
+      expect(r.why).toMatch(/saved sudo password/)
+      expect(r.why).not.toContain(SECRET)
+    }
   })
 
   it('the saved sudo password is the first line of the engine exec\'s input, and nowhere else: not in a command, a log line, the record or the container', async () => {
@@ -333,7 +358,7 @@ describe('the engine\'s sudo', () => {
     expect(scene.hostCalls[0].values[5]).toBe('stdin')
     expect(scene.hostCalls[0].stdin.toString()).toBe(`${SECRET}\n`)
     for (const c of scene.boxCalls) {
-      expect(c.command).toMatch(/^sudo -S -k -p "" docker exec -i /)
+      expect(c.command?.startsWith(`${SUDO_STDIN_HEAD}docker exec -i `)).toBe(true)
       expect(c.stdin.toString().startsWith(`${SECRET}\n`)).toBe(true)
     }
     // What the container's own program gets after that line is only the script's input: the helper's bytes for the upload, nothing for the rest.
@@ -426,6 +451,29 @@ describe('nothing stays in a container between sessions', () => {
     expect(logs.some((l) => l.includes('could not be removed from container maps-dev'))).toBe(true)
   })
 
+  it('a list that cannot be read while the helper is there leaves the folder to the next sweep: a holder of an earlier run may be in it, so nothing is removed', async () => {
+    const r = await opened()
+    scene.listFails = true
+    scene.boxCalls.length = 0
+    r.release()
+    await settle()
+    expect(scene.boxCalls.map((c) => c.script)).toEqual(['list', 'version'])
+    expect(scene.boxCalls.some((c) => c.script === 'remove')).toBe(false)
+    expect(scene.placed).toBe(true)
+    expect(leftoverContainers(HOST_DID)).toEqual(['maps-dev'])
+  })
+
+  it('no helper there at the end (it was never placed, or is gone): the folder is asked to go anyway, and its answer says there was none', async () => {
+    const r = await opened()
+    scene.placed = false
+    scene.listFails = true
+    scene.boxCalls.length = 0
+    r.release()
+    await settle()
+    expect(scene.boxCalls.map((c) => c.script)).toEqual(['list', 'version', 'remove'])
+    expect(leftoverContainers(HOST_DID)).toEqual([])
+  })
+
   it('a start that could not place the helper removes what it made and says why', async () => {
     ssh = new FakeSsh({ answer: (c) => (c.script === 'container' ? onHost(c) : c.container ? (c.script === 'selftest' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nnothing\n` } : inBox(c)) : { code: 1 }) })
     await expect(openContainer(deps(), HOST_WITH(ENTRY), ENTRY)).rejects.toThrow(/self-test/)
@@ -464,6 +512,17 @@ describe('the leftover sweep at a Check and a Remove', () => {
     await sweepContainers(deps(), HOST_WITH(entry))
     expect(scene.hostCalls[0].values[5]).toBe('n')
     expect(ssh.calls.every((c) => c.stdin.length === 0 || c.script === 'install')).toBe(true)
+  })
+
+  it('sweepContainersWithin gives its answer when the sweep ends first, and says it is late when it does not (the sweep keeps running, never throws)', async () => {
+    scene.placed = true
+    const soon = await sweepContainersWithin(deps(), HOST_WITH(ENTRY), 5_000)
+    expect(soon).toMatchObject({ checked: 1, removed: 1 })
+    // A sweep that hangs (an engine that does not answer) is let go of at the bound; the Remove it rides on goes on.
+    const t0 = Date.now()
+    const late = await sweepContainersWithin(deps({ bundled: () => new Promise(() => {}) }), HOST_WITH(ENTRY), 25)
+    expect(late).toBe('late')
+    expect(Date.now() - t0).toBeLessThan(2_000)
   })
 
   it('a machine with no entries is no work', async () => {

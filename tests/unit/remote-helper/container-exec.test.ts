@@ -5,8 +5,10 @@
  * - The exec line (host-scripts.ts containerExecCommand): the engine's own
  *   exec of one of today's fixed scripts, by the container's id and nothing
  *   else: no name, no image, no config text. How the machine runs its engine
- *   (its user's own rights, `sudo -n`, or `sudo -S -k` with the saved
- *   password as the first line of the exec's input) is one of three words.
+ *   (its user's own rights, `sudo -n`, or the saved password as the first
+ *   line of the exec's input, which the machine's own shell reads and gives
+ *   to `sudo -S -v`, the exec itself then running under `sudo -n`) is one of
+ *   three words.
  * - The machine-side `container` script (scripts.ts): its values, its text
  *   (no quote, no backslash, no line end), and where its one secret goes.
  *
@@ -14,7 +16,7 @@
  * job's (tests/live/remote-container.live.ts); these are the shapes it runs.
  */
 import { describe, expect, it } from 'vitest'
-import { CONTAINER_ID_RE, containerExecCommand, hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
+import { CONTAINER_ID_RE, containerExecCommand, hostScriptCommand, SUDO_STDIN_HEAD, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
 import { SCRIPT_NAMES, scriptCommand, scriptText, scriptTextProblem } from '../../../src/main/remote-helper/scripts'
 import { openScriptStream, runScript, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { scriptHostOf } from '../../../src/main/remote-helper/kept'
@@ -39,7 +41,22 @@ describe('the exec line of a container tab', () => {
   it('the three ways the machine runs its engine are three fixed prefixes', () => {
     const inner = scriptCommand('probe', [NONCE, DID, INSTALL])
     expect(containerExecCommand(BOX('n'), inner)).toBe(`sudo -n docker exec -i ${ID} ${inner}`)
-    expect(containerExecCommand(BOX('stdin'), inner)).toBe(`sudo -S -k -p "" docker exec -i ${ID} ${inner}`)
+    expect(containerExecCommand(BOX('stdin'), inner)).toBe(`${SUDO_STDIN_HEAD}docker exec -i ${ID} ${inner}`)
+  })
+
+  it('the password line is read by the machine\'s own shell, whatever sudo does: the exec runs under sudo -n after an auth-only sudo -S -v, so a sudo that asks nothing never passes the line on into the container', () => {
+    // The first line of standard input is taken by `read` before sudo runs; sudo -S -v reads it only if it asks
+    // (a rule that asks nothing leaves it unread, and it is gone from the stream all the same); the exec itself
+    // is `sudo -n`, which never reads standard input for a password.
+    expect(SUDO_STDIN_HEAD).toBe(`/bin/sh -c 'IFS= read -r p; { printf "%s" "$p"; echo; } | sudo -S -v -p "" || exit 1; unset p; sudo -n "$@"' aicc `)
+    const at = (s: string): number => SUDO_STDIN_HEAD.indexOf(s)
+    expect(at('read -r p')).toBeGreaterThan(-1)
+    expect(at('read -r p')).toBeLessThan(at('sudo -S -v'))
+    expect(at('sudo -S -v')).toBeLessThan(at('sudo -n "$@"'))
+    expect(SUDO_STDIN_HEAD).not.toContain('-S -k')
+    // No backslash, and no variable the exec sees: the line's variable is gone before the engine runs.
+    expect(SUDO_STDIN_HEAD).not.toContain('\\')
+    expect(SUDO_STDIN_HEAD).toContain('unset p;')
   })
 
   it('a container the words do not take is refused: not an id, not an engine, not a sudo word', () => {
@@ -54,7 +71,7 @@ describe('the exec line of a container tab', () => {
 
   it('hostScriptCommand wraps a posix machine\'s script, and holds no name, image or password', () => {
     const { command } = hostScriptCommand('probe', [NONCE, DID, INSTALL], { flavour: 'posix', container: BOX('stdin') })
-    expect(command).toBe(`sudo -S -k -p "" docker exec -i ${ID} ${scriptCommand('probe', [NONCE, DID, INSTALL])}`)
+    expect(command).toBe(`${SUDO_STDIN_HEAD}docker exec -i ${ID} ${scriptCommand('probe', [NONCE, DID, INSTALL])}`)
     expect(command).not.toContain(SECRET)
     expect(hostScriptCommand('probe', [NONCE, DID, INSTALL], { flavour: 'posix' }).command).toBe(scriptCommand('probe', [NONCE, DID, INSTALL]))
   })
@@ -123,9 +140,11 @@ describe('the machine-side `container` script', () => {
   it('holds no single quote, backslash or line end, and never prints the password or puts it in a command', () => {
     const text = scriptText('container')
     expect(scriptTextProblem(text)).toBeNull()
-    // The one use of the password: a printf into sudo's standard input.
-    expect(text.match(/\$pw/g)?.length).toBe(1)
+    // The two uses of the password: a printf into sudo's standard input, for one engine call (-S -k) and for the one
+    // auth-only step the sudo policy's own check takes (-S -v), both never anywhere else.
+    expect(text.match(/\$pw/g)?.length).toBe(2)
     expect(text).toContain('{ printf "%s" "$pw"; echo; } | sudo -S -k -p ""')
+    expect(text).toContain('{ printf "%s" "$pw"; echo; } | sudo -S -v -p ""')
     expect(text).not.toMatch(/echo "?\$pw|set -x|set -v|printf[^;]*\$pw[^;]*>&2/)
     // It reads the line only when the policy says so, and only the first one.
     expect(text).toContain('if [ "$P" = stdin ]; then read -r pw || pw=; fi')
@@ -134,9 +153,32 @@ describe('the machine-side `container` script', () => {
     expect(text).not.toContain('CHECKS')
   })
 
-  it('tries the engine by its user\'s own rights first, then sudo -n, then the password: in that order', () => {
+  it('tries the engine by its user\'s own rights first, then sudo -n, then the password: in that order, each tried on THIS container', () => {
     const text = scriptText('container')
-    expect(text).toContain('try plain || { [ "$P" != plain ] && try n; } || { [ "$P" = stdin ] && try stdin; } || no no-engine')
+    expect(text).toContain('try plain || { [ "$P" != plain ] && try n; } || { [ "$P" = stdin ] && try stdin; } || miss')
+    // A way is chosen by the container being there under it, not by the engine answering `ps` (podman keeps a store for each user).
+    const tryFn = /try\(\) \{[^}]*\}[^}]*\}/.exec(text)?.[0] ?? ''
+    expect(tryFn).toContain('inspect --type container')
+    expect(tryFn).not.toContain('ps -q')
+    // Only a miss under every way asks the engine itself (ps) whether it was the container or the engine that was not there.
+    expect(text).toContain('miss() { alive plain || { [ "$P" != plain ] && alive n; } || { [ "$P" = stdin ] && alive stdin; } || no no-engine; no no-container; }')
+    expect(text).toContain('alive() { M=$1; fits "$1" || return 1; q ps -q >/dev/null 2>&1; }')
+  })
+
+  it('podman keeps a store for the user and another for root: with sudo on the entry the user\'s own store is never tried', () => {
+    const text = scriptText('container')
+    expect(text).toContain('fits() { [ "$E" != podman ] || [ "$P" = plain ] || [ "$1" != plain ]; }')
+    expect(text).toContain('try() { M=$1; fits "$1" || return 1;')
+  })
+
+  it('every read after the container is found is by its id, never again by its name (a container made again under the name between two reads gives facts of two containers)', () => {
+    const text = scriptText('container')
+    expect(text).toContain('f=$(q inspect --type container --format "{{.Id}}" "$C" 2>/dev/null) || no no-container')
+    expect(text).toContain('q start "$id"')
+    expect(text).toContain('st=$(q inspect --type container --format "{{.State.Status}}" "$id"')
+    expect(text).toContain('pl=$(q inspect --type container --format "{{.Platform}}" "$id"')
+    // The name is read in exactly three places: its own check, the `try` that finds the way, and the first inspect (name to id).
+    expect((text.match(/"\$C"/g) ?? []).length).toBe(3)
   })
 })
 

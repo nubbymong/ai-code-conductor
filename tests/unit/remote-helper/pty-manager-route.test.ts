@@ -47,7 +47,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty, writePty, getSshFlow } from '../../../src/main/pty-manager'
 import { submitPrompt } from '../../../src/main/session-input'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, updateRemoteProgram, noteRestoredRemoteTabs, remoteHelperPty, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { result } from './fake-ssh'
@@ -1256,14 +1256,14 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
   const BOX_HELPER = { id: ROW.id, path: ROW.path, file: '/x/aicc-helper', version: '0.1.0', sha256: SHA, size: 5, folder: `0.1.0-${SHA.slice(0, 12)}` }
   const IN_A_BOX: Partial<SSHOptions> = { runtime: { type: 'container', engine: 'podman', container: 'dev-box', containerDir: '/work' } }
 
-  interface Box { state: string; placed: boolean; sessions: number; need: 'plain' | 'n' | 'stdin'; removed: boolean }
+  interface Box { state: string; placed: boolean; sessions: number; need: 'plain' | 'n' | 'stdin'; removed: boolean; noCli?: boolean }
 
   /** One tab against a machine that holds a container, and a container that holds the helper's holder. */
   async function startInBox(id: string, tab: SSHOptions, o: { box?: Partial<Box>; shellOnly?: boolean; model?: string; entries?: unknown } = {}) {
     store = mkdtempSync(join(tmpdir(), 'rh-box-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     const box: Box = { state: 'running', placed: false, sessions: 0, need: 'plain', removed: false, ...o.box }
-    const machine = { findByTarget: () => MACHINE, installId: () => 'f'.repeat(32), containerDeps: () => ({ runner: ssh, installId: () => 'f'.repeat(32), bundled: async () => ({ ok: true as const, helpers: [BOX_HELPER] }), log: (m: string) => logs.push(m), readFile: async () => Buffer.from('12345'), sleep: async () => {} }) } as unknown as RemoteMachines
+    const machine = { findByTarget: () => MACHINE, get: () => MACHINE, installId: () => 'f'.repeat(32), containerDeps: () => ({ runner: ssh, installId: () => 'f'.repeat(32), bundled: async () => ({ ok: true as const, helpers: [BOX_HELPER] }), log: (m: string) => logs.push(m), readFile: async () => Buffer.from('12345'), sleep: async () => {} }) } as unknown as RemoteMachines
     plugIn(true, MACHINE, { settings: () => ({ theme: 'light' }), machines: machine })
     ssh.host = {
       answer: (c) => {
@@ -1275,7 +1275,7 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
         // Everything else the tab asks of a machine reaches the container: a machine's own exec here would be a bug.
         if (!c.container) return { code: 1, stderr: 'an exec on the machine itself' }
         switch (c.script) {
-          case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/bash', path: '/usr/bin:/bin', 'il-path': '/usr/bin:/bin', 'il-claude': '/usr/local/bin/claude' }) }
+          case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/bash', path: '/usr/bin:/bin', 'il-path': '/usr/bin:/bin', ...(box.noCli ? {} : { 'il-claude': '/usr/local/bin/claude' }) }) }
           case 'version': return { stdout: box.placed ? `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` : `AICC-HASH ${n} missing\n` }
           case 'install': return { stdout: result(n, { hash: SHA }) }
           case 'commit': box.placed = true; return { stdout: result(n, {}) }
@@ -1426,6 +1426,37 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     expect(logs.join('\n')).not.toContain(BOX_SECRET)
     expect(ssh.calls[0].stdin.toString()).toBe(`${BOX_SECRET}\n`)
     expect(ssh.calls.slice(1).every((c) => c.container?.sudo === 'stdin')).toBe(true)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a Claude Code tab in a container that has no Claude Code says so, naming the container: Not supported, nothing started, the helper taken out again', async () => {
+    const id = 'route-box-nocli'
+    const { holder, sent, box } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX }, { box: { noCli: true } })
+    await until(() => shown(sent, id).includes('Not supported'))
+    // The container's own CLI is the container's to install: no machine named, no Check to press (it would mend nothing).
+    expect(shown(sent, id)).not.toMatch(/Check|its machine/)
+    const note = String(sent.find(([ch]) => ch === `pty:usualPathNote:${id}`)?.[1] ?? '')
+    expect(note).toMatch(/^containerNotSupported: /)
+    expect(note).toMatch(/Claude Code/)
+    expect(note).toMatch(/container/)
+    expect(note).not.toMatch(/last Check|on its machine/)
+    expect(logs.some((l) => l.includes(`${id}: nothing started, because`) && l.includes('Claude Code'))).toBe(true)
+    expect(holder.attached).toBeNull()
+    // The helper placed for the tab goes with it.
+    await until(() => box.removed)
+    killPty(id)
+  })
+
+  it('a program update asked of a container tab is refused, saying why: the CLI is the container\'s to install, and nothing is run on the machine', async () => {
+    const id = 'route-box-update'
+    const { holder } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const before = ssh.calls.length
+    const r = await updateRemoteProgram(id, 'claude', undefined, '2.1.0')
+    expect(r).toMatchObject({ ok: false, reason: 'In a container' })
+    expect(ssh.calls.length).toBe(before)
+    expect(ssh.calls.filter((c) => c.container === undefined).map((c) => c.script)).toEqual(['container'])
     killPty(id)
     await until(() => holder.ended)
   })

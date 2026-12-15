@@ -5,14 +5,18 @@
  * or an id.
  *
  * Mutants this must catch: an entry kept with an id field (the answer holds
- * the entry's checked fields only); a runtime read as a container when it is
- * saved as host beside a docker line; the machine's entry ignored when the
- * runtime names the same container; a docker line left as a post-connect
- * command beside the entry it makes; a name the rule refuses read as a
- * container.
+ * the entry's checked fields only); a docker line saved beside a Runtime of
+ * host read as the host's text (the update's field map and the old-data reader
+ * read it as an entry, and the route reads the same one); the machine's entry
+ * ignored when the runtime names the same container; a docker line left as a
+ * post-connect command beside the entry it makes; a name the rule refuses read
+ * as a container; a second mapping of the old fields (engine, mode, shell)
+ * beside the one the update reads them by.
  */
 import { describe, it, expect } from 'vitest'
 import { containerTargetOf } from '../../../src/main/remote-helper/container-target'
+import { containerOf } from '../../../src/shared/upgrade/old-data'
+import { entryOf } from '../../../src/shared/upgrade/container-map'
 import type { ContainerEntry } from '../../../src/shared/container-entries'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -80,13 +84,41 @@ describe('a 2.1.2 docker or podman exec line in the post-connect command', () =>
     expect(t).toEqual({ kind: 'entry', from: 'line', folder: '/work', entry: { name: 'dev-box', engine: 'podman', sudo: true, mode: 'join', shell: 'sh', addedAt: 0 } })
     expect((t as { postCommand?: string }).postCommand).toBeUndefined()
   })
-  it('beside a runtime saved as host the line is the host\'s text, no container', () => {
-    expect(containerTargetOf(cfg({ runtime: { type: 'host' }, postCommand: 'docker exec -it dev bash' }), MACHINE)).toEqual({ kind: 'none' })
+  it('beside a runtime saved as host the line is the entry too, as the update\'s field map reads it: the way in, never run as a command', () => {
+    const t = containerTargetOf(cfg({ runtime: { type: 'host' }, postCommand: 'docker exec -it dev bash' }), { containers: [] })
+    expect(t).toEqual({ kind: 'entry', from: 'line', entry: { name: 'dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 0 } })
+    expect((t as { postCommand?: string }).postCommand).toBeUndefined()
+  })
+  it('beside a Runtime that is a container the Runtime is read and the line is the config\'s own post-connect command', () => {
+    const t = containerTargetOf(cfg({ runtime: { type: 'container', container: 'web' }, postCommand: 'docker exec -it dev bash' }), { containers: [] })
+    expect(t).toMatchObject({ kind: 'entry', from: 'runtime', entry: { name: 'web' }, postCommand: 'docker exec -it dev bash' })
   })
   it('a line that is not one the app reads is a post-connect command, no container', () => {
     expect(containerTargetOf(cfg({ postCommand: 'cd /srv && docker exec -it dev bash' }), MACHINE)).toEqual({ kind: 'none' })
     expect(containerTargetOf(cfg({ postCommand: 'tmux attach' }), MACHINE)).toEqual({ kind: 'none' })
   })
+})
+
+describe('the route and the update read one entry', () => {
+  // Every shape a container config was saved in: the route's entry (containerTargetOf) is the field map's (container-map.ts
+  // entryOf over old-data.ts containerOf), so a machine's entry made by the update and the one a start reads never differ.
+  const SHAPES: Array<[string, Partial<SSHOptions>]> = [
+    ['a runtime, docker, exec', { runtime: { type: 'container', container: 'web', engine: 'docker', mode: 'exec' } }],
+    ['a runtime, podman, start, sudo, sh', { runtime: { type: 'container', container: 'web', engine: 'podman', mode: 'start', sudo: true, shell: 'sh' } }],
+    ['a runtime with no engine, mode or shell', { runtime: { type: 'container', container: 'web' } }],
+    ['a docker line', { postCommand: 'docker exec -it -w /srv web bash' }],
+    ['a sudo podman line with sh', { postCommand: 'sudo podman exec -it web sh' }],
+    ['a docker line beside host', { runtime: { type: 'host' }, postCommand: 'docker exec -it web bash' }],
+  ]
+  for (const [name, more] of SHAPES) {
+    it(`${name}`, () => {
+      const rt = more.runtime
+      const read = containerOf(rt ? { ...rt } : null, more.postCommand ?? null, null)
+      expect(read.container, name).not.toBeNull()
+      const t = containerTargetOf(cfg(more), { containers: [] })
+      expect(t, name).toMatchObject({ kind: 'entry', entry: entryOf(read.container!, 0) })
+    })
+  }
 })
 
 describe('a config with none', () => {

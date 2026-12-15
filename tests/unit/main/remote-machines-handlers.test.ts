@@ -693,3 +693,59 @@ describe('Remove forgets the record of the machine\'s sessions (lane L1)', () =>
     expect(inUse()).toEqual([])
   })
 })
+
+// 2.1.3-beta.39 (containers under machines, PR 2): what the sweep of a machine's containers (container.ts sweepContainers)
+// may cost a Check and a Remove. Per entry its reads can take minutes on an engine that does not answer; neither door
+// may be held by it (the review's finding: both waited for it inside their own answer windows).
+const { CONTAINER_SWEEP_WAIT_MS } = await import('../../../src/main/remote-helper/container')
+describe('a machine\'s containers at a Check and a Remove (2.1.3-beta.39)', () => {
+  const ENTRY = { name: 'box', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }
+  const ID = 'ab'.repeat(32)
+  /** A machine with one container entry that answers its first read, and whose helper files are never read: a sweep that hangs there. */
+  function hangingSweep(): void {
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY] }] }
+    ssh = new FakeSsh({
+      answer: (c) => {
+        if (c.script === 'container') return { stdout: result(c.values[0], { id: ID, state: 'running', platform: 'linux', sudo: 'plain' }) }
+        if (c.container && c.script === 'probe') return { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/sh', path: '/usr/bin:/bin' }) }
+        if (c.script === 'list') return { stdout: `AICC-HASH ${c.values[0]} ok ${h.SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
+        if (c.script === 'remove') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+    })
+    h.ssh = ssh
+    const real = RemoteMachines.prototype.containerDeps
+    vi.spyOn(RemoteMachines.prototype, 'containerDeps').mockImplementation(function (this: InstanceType<typeof RemoteMachines>) { return { ...real.call(this), bundled: () => new Promise(() => {}) } })
+  }
+  const settled = (p: Promise<unknown>, ms = 1500): Promise<'answered' | 'hung'> => Promise.race([p.then(() => 'answered' as const), new Promise<'hung'>((r) => setTimeout(() => r('hung'), ms))])
+
+  it('a Check that passed answers at once: the sweep of its containers runs after the answer, not inside it', async () => {
+    hangingSweep()
+    register()
+    vi.spyOn(RemoteMachines.prototype, 'check').mockResolvedValue({ ok: true, message: '' } as never)
+    expect(await settled(call(IPC.MACHINES_REMOTE_CHECK, DID))).toBe('answered')
+    // The sweep did start (it read the container on the machine), and its hang costs the Check nothing.
+    for (let i = 0; i < 100 && !ssh.scripts().includes('probe'); i++) await new Promise((r) => setTimeout(r, 10))
+    expect(ssh.scripts()).toContain('container')
+  })
+
+  it('a Remove whose sweep hangs is not held by it: the sweep is let go of at its bound and the machine goes', async () => {
+    hangingSweep()
+    register()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let answered: RemoteActionResult
+    try {
+      const asked = call(IPC.MACHINES_REMOTE_REMOVE, DID)
+      await vi.advanceTimersByTimeAsync(CONTAINER_SWEEP_WAIT_MS + 1)
+      answered = await asked
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(answered.ok, answered.message).toBe(true)
+    expect((h.stored as { machines: unknown[] }).machines).toEqual([])
+  })
+
+  it('the Remove door waits for its sweep as well as for its own work', () => {
+    expect(REMOTE_REMOVE_TIMEOUT_MS).toBeGreaterThan(CONTAINER_SWEEP_WAIT_MS + 60_000)
+  })
+})

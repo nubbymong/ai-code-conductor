@@ -24,6 +24,7 @@ import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scr
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner, SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { SUDO_STDIN_HEAD } from '../../../src/main/remote-helper/host-scripts'
 
 export interface ExecCall {
   script: ScriptName
@@ -50,13 +51,15 @@ const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 
 /** Which script and values a command line runs. */
 export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin' } } {
   // 2.1.3-beta.39: a container exec wraps the same command (host-scripts.ts containerExecCommand): [sudo ]<engine> exec -i <id> <command>.
-  const w = /^(sudo -n |sudo -S -k -p "" )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(command)
+  // The password read by the machine's own shell, then `sudo -n` (host-scripts.ts SUDO_STDIN_HEAD), is the third way.
+  const stdinWay = command.startsWith(SUDO_STDIN_HEAD)
+  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? command.slice(SUDO_STDIN_HEAD.length) : command)
   const inner = w ? w[4] : command
   const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(inner)
   if (!m) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
   const script = NAMES.find((n) => scriptText(n) === m[1])
   if (!script) throw new Error('an unknown script text')
-  const sudo = w ? (w[1] === undefined ? 'plain' : w[1] === 'sudo -n ' ? 'n' : 'stdin') as 'plain' | 'n' | 'stdin' : undefined
+  const sudo = w ? (stdinWay ? 'stdin' : w[1] === undefined ? 'plain' : 'n') as 'plain' | 'n' | 'stdin' : undefined
   return { script, values: m[2].split(' '), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo } } : {}) }
 }
 
