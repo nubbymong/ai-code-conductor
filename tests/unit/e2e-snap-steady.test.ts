@@ -767,15 +767,21 @@ describe('the two specs use them (read as text: they run only in the dispatched 
   it('hang-record: the stuck case waits at most 5 s for the log folder\'s drive to be idle and requires the guard\'s line when it was; when it was not, the missing line is kept with that reading', () => {
     const c = code(hang)
     // The wait is readQuit's `ready` step: after the hook is armed, just before the request is timed and sent, so the read is the last thing before the quit.
-    // One fresh read of the worker is ALWAYS taken there, before the idle test (a loop that tested the earlier reading first would keep that older one when it was idle).
+    // One fresh read of the worker is ALWAYS taken there, before the idle test (a loop that tested the earlier reading first would keep that older one when it was idle),
+    // and ONLY a read that answered and listed the log drive is judged: when it did not, the older reading stays for the message and logDriveReadFresh is false, so the drive is never called idle on it.
     const ready = c.slice(c.indexOf('readQuit(third.app, third.dataDir, 60_000, async () => {'), c.indexOf('logDriveWaitedMs = Date.now() - waitedFrom'))
-    expect(ready).toMatch(/for \(;;\) \{\n\s*const s = await hangState\(third\.app\)\n\s*logDriveReadFresh = s !== null\n\s*logDriveState = s\?\.drives\.find\(\(d\) => d\.drive === logDrive\) \?\? logDriveState\n\s*if \(\(logDriveState\?\.ok && !logDriveState\.busy\) \|\| Date\.now\(\) - waitedFrom >= 5_000\) break\n\s*await sleep\(50\)/)
+    expect(ready).toMatch(/for \(;;\) \{\n\s*const s = await hangState\(third\.app\)\n\s*const fresh = s\?\.drives\.find\(\(d\) => d\.drive === logDrive\) \?\? null\n\s*logDriveReadFresh = fresh !== null\n\s*if \(fresh\) logDriveState = fresh\n\s*if \(\(fresh\?\.ok && !fresh\.busy\) \|\| Date\.now\(\) - waitedFrom >= 5_000\) break\n\s*await sleep\(50\)/)
     expect(ready).not.toContain('while (')
     expect(c).toContain('logDriveWaitedMs, logDriveReadFresh }')
     expect(c).toContain('readQuit(third.app, third.dataDir, 60_000, async () => {')
     expect(c.indexOf('await ready?.()')).toBeGreaterThan(c.indexOf('armed = await app.evaluate(armQuitStamp, stampFile)'))
     expect(c.indexOf('await ready?.()')).toBeLessThan(c.indexOf('const cpu0 = cpuTimesOf(os.cpus())'))
     expect(c).toContain('logDriveIdleBeforeQuit: logDriveIdle')
+    expect(c).toContain('const logDriveIdle = logDriveReadFresh && !!logDriveState && logDriveState.ok && !logDriveState.busy')
+    // The comment says what the code does when the worker's read does not answer or does not list the drive (it said the earlier reading was never kept), and the wait's real length.
+    expect(hang).not.toContain('is never the one kept')
+    expect(hang).toContain('logDriveReadFresh is false')
+    expect(hang).toContain('about 10 s')
     expect(c).toMatch(/if \(logDriveIdle\) expect\(said, [^\n]*\)\.toHaveLength\(1\)\n\s*else expect\(said\.length, [^\n]*\)\.toBeLessThanOrEqual\(1\)/)
   })
 

@@ -516,15 +516,19 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       // at once (freeze-watchdog.ts quitGuard: the worker counts it as not
       // answering, or late, once a job has been in flight 250 ms). Run
       // 49544405308 read that drive busy just before its quit and found no line
-      // (quitMs 443). So wait, at most 5 s, for the drive to be idle, and read
-      // its state: the line is required when it was idle, and the quit is judged
-      // whichever it was. The wait is readQuit's `ready` step, the last thing
-      // before the request, so the one gap left is a log write that starts after
-      // that read and is still in flight 250 ms later at the quit event (the
+      // (quitMs 443). So read the drive on a FRESH reading of the worker, and wait
+      // until that reading finds it idle, for 5 s of polling at most: the line is
+      // required only when the last read answered, listed the log drive and found
+      // it idle, and the quit is judged whichever it was. When the worker's read
+      // does not answer, or does not list the drive, the earlier reading stays for
+      // the message and the kept reading, logDriveReadFresh is false, and the drive
+      // is never called idle on it. One state ask can itself take 5 s (the worker's
+      // answer is waited for that long: freeze-watchdog.ts hangStateForTest), so the
+      // wait is about 10 s at the most. The wait is readQuit's `ready` step, the last
+      // thing before the request, so the one gap left is a log write that starts
+      // after that read and is still in flight 250 ms later at the quit event (the
       // event came 25 to 173 ms after the request in the runs read); the kept
-      // reading and app.log would show it. One fresh read is always taken there
-      // (the earlier `state` is never the one kept), and `logDriveReadFresh` says
-      // whether the last read of the worker answered.
+      // reading and app.log would show it.
       const logDrive = driveOf(third.dataDir)
       let logDriveState = state.drives.find((d) => d.drive === logDrive) ?? null
       let logDriveWaitedMs = 0
@@ -533,14 +537,15 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
         const waitedFrom = Date.now()
         for (;;) {
           const s = await hangState(third.app)
-          logDriveReadFresh = s !== null
-          logDriveState = s?.drives.find((d) => d.drive === logDrive) ?? logDriveState
-          if ((logDriveState?.ok && !logDriveState.busy) || Date.now() - waitedFrom >= 5_000) break
+          const fresh = s?.drives.find((d) => d.drive === logDrive) ?? null
+          logDriveReadFresh = fresh !== null
+          if (fresh) logDriveState = fresh
+          if ((fresh?.ok && !fresh.busy) || Date.now() - waitedFrom >= 5_000) break
           await sleep(50)
         }
         logDriveWaitedMs = Date.now() - waitedFrom
       })
-      const logDriveIdle = !!logDriveState && logDriveState.ok && !logDriveState.busy
+      const logDriveIdle = logDriveReadFresh && !!logDriveState && logDriveState.ok && !logDriveState.busy
       stuckExtra = { logDrive, logDriveBeforeQuit: logDriveState, logDriveIdleBeforeQuit: logDriveIdle, logDriveWaitedMs, logDriveReadFresh }
       const stuckLog = appLogText(third.dataDir)
       stuckTail = quitLogTail(third.dataDir, stuckLog)
@@ -551,7 +556,7 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       const said = quitGuardLines(stuckLog)
       record('quit-guard-line', said.map((l) => l.replace(/^\[[^\]]*\] /, '')))
       if (logDriveIdle) expect(said, 'the log folder\'s drive was idle before the quit, so the guard said why in app.log').toHaveLength(1)
-      else expect(said.length, `the log folder's drive was not idle before the quit (${JSON.stringify(logDriveState)}), so the guard writes no line, or one`).toBeLessThanOrEqual(1)
+      else expect(said.length, `the log folder's drive was not read idle before the quit (fresh read: ${logDriveReadFresh}, ${JSON.stringify(logDriveState)}), so the guard writes no line, or one`).toBeLessThanOrEqual(1)
     } finally {
       for (const sock of held) sock.destroy()
       server.close()
