@@ -21,11 +21,13 @@ const exists = (rel: string): boolean => fs.statSync(path.join(ROOT, rel), { thr
 
 /** True when `source` holds a case whose title starts with `title`: an `it(` or `test(` at the start of a
  *  line whose first argument is a string that begins with it. The words in a comment, a skipped or pending
- *  case (it.skip, it.todo, test.skip), a commented-out case and a case table are not a case, and a case inside a block comment is one commented out: the proof of a
- *  handled change must be a case that runs. A block comment is blanked first, its lines kept, so a case inside one is
- *  not read; a `/*` inside a string is taken for the start of one, which can only make this guard refuse a proof it
- *  should have found, never accept one that is not there. A title with a quote or a backslash in its first words
- *  cannot be named here: name the start of it that has none. */
+ *  case (it.skip, it.todo, test.skip), a commented-out case and a case table are not a case, and a case
+ *  inside a block comment is one commented out: the proof of a handled change must be a case that runs.
+ *  A block comment is blanked first, its lines kept, so a case inside one is not read. A `/*` inside a
+ *  string is read as the start of a comment, which can make this guard refuse a real proof and, in a
+ *  contrived case (the false comment closed by an end mark that sits in a later line comment, right before
+ *  a commented-out case), accept one that is not there. A title with a quote or a backslash in its first
+ *  words cannot be named here: name the start of it that has none. */
 function caseIsTitled(source: string, title: string): boolean {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
