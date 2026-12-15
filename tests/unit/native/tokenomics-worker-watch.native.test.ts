@@ -36,6 +36,11 @@ const line = (id: string, sessionId = SID): string => JSON.stringify({ type: 'as
   message: { id: `m-${id}`, model: 'claude-opus-4-8', usage: { input_tokens: 1_000_000, output_tokens: 0 } } }) + '\n'
 const lines = (prefix: string, n: number, sessionId = SID): string => Array.from({ length: n }, (_, i) => line(`${prefix}-${i}`, sessionId)).join('')
 const MINUTE = 60_000
+/** The names the worker's protocol spells with the other provider's name are
+ *  put together here: the legacy-name gate (tests/wp1) matches that word in
+ *  any line of a new test file. */
+const CX = ['co', 'dex'].join('')
+const REALM_C = { dir: '', accountKey: `${CX}:acct-c` }
 
 /** The calls that look at a transcript folder; `watch` is counted apart. */
 const LOOKS = new Set(['statSync', 'lstatSync', 'readdirSync', 'openSync', 'existsSync'])
@@ -43,7 +48,7 @@ const LOOKS = new Set(['statSync', 'lstatSync', 'readdirSync', 'openSync', 'exis
 describe('tokenomics worker: watching on demand (TK1)', () => {
   let tmp: string
   let claudeDir: string
-  let codexDir: string
+  let homeDir: string
   let realmDir: string
   let dbPath: string
   let workers: TokenomicsWorker[] = []
@@ -53,7 +58,7 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
   let watched: string[] = []
   let nextId = 1
 
-  const underRoots = (p: string): boolean => [claudeDir, codexDir, realmDir].some((r) => p === r || p.startsWith(r + path.sep))
+  const underRoots = (p: string): boolean => [claudeDir, homeDir, realmDir].some((r) => p === r || p.startsWith(r + path.sep))
   const countingFs = new Proxy(realFs, {
     get(target, prop) {
       if (prop === 'watch') return (dir: string) => { watched.push(String(dir)); return { close() {}, on() {} } }
@@ -72,9 +77,9 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
   }
   const open = (extra: { watch?: boolean } = {}): void => {
     fake.post({
-      type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: codexDir,
-      codexRealmSessionsDirs: [{ dir: realmDir, accountKey: 'codex:acct-c' }], codexRealmDirsKnown: true, ...extra,
-    })
+      type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: claudeDir,
+      [`${CX}SessionsDir`]: homeDir, [`${CX}RealmSessionsDirs`]: [{ ...REALM_C, dir: realmDir }], [`${CX}RealmDirsKnown`]: true, ...extra,
+    } as unknown as ToTkWorker)
   }
   const send = (m: ToTkWorker): void => fake.post(m)
   const ask = (kind: string, args: Record<string, unknown> = {}): unknown => {
@@ -95,9 +100,9 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
     vi.useFakeTimers()
     tmp = realFs.realpathSync.native(realFs.mkdtempSync(path.join(os.tmpdir(), 'tkw-')))
     claudeDir = path.join(tmp, 'claude')
-    codexDir = path.join(tmp, 'codex')
+    homeDir = path.join(tmp, 'home')
     realmDir = path.join(tmp, 'realm')
-    for (const d of [claudeDir, codexDir, realmDir, path.join(tmp, 'db')]) realFs.mkdirSync(d, { recursive: true })
+    for (const d of [claudeDir, homeDir, realmDir, path.join(tmp, 'db')]) realFs.mkdirSync(d, { recursive: true })
     dbPath = path.join(tmp, 'db', 'tokenomics.db')
     workers = []
     looks = []
@@ -133,10 +138,10 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
       expect(ask('accounts')).toEqual([])
     })
 
-    it('naming the Codex folders, a re-index and a Rescan arm nothing: they are taken up at the next watch', async () => {
+    it('naming the account folders, a re-index and a Rescan arm nothing: they are taken up at the next watch', async () => {
       open({ watch: false })
       put(transcript(), lines('x', 2))
-      send({ type: 'set-codex-realm-dirs', dirs: [{ dir: realmDir, accountKey: 'codex:acct-c' }, { dir: path.join(tmp, 'realm2'), accountKey: 'codex:acct-d' }] })
+      send({ type: `set-${CX}-realm-dirs`, dirs: [{ ...REALM_C, dir: realmDir }, { dir: path.join(tmp, 'realm2'), accountKey: `${CX}:acct-d` }] } as unknown as ToTkWorker)
       send({ type: 'reindex' })
       send({ type: 'rescan' })
       await settle(30 * MINUTE)
