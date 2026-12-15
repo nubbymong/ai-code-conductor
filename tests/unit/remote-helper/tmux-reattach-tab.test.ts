@@ -260,6 +260,31 @@ describe('the launch of a tab whose session may run under tmux', () => {
     }
   })
 
+  it('a tab attached under tmux whose pty starts again (no Restart, no End): attaches again, as a Re-attach does too', async () => {
+    const id = 'tab-reattach-3'
+    noteRestoredRemoteTabs([{ id }])
+    const first = await started(id)
+    first.holder.output(TMUX_ATTACHED_OSC)
+    await until('the note', () => notes(id).length > 0)
+    first.pty.kill()
+    const again = await started(id)
+    try {
+      expect(argv(again.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+      expect(argv(again.holder)[5]).toBe('tab-reattach-3')
+    } finally {
+      again.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+    const asked = await started(id, { ...PERSISTENT, reconnect: true })
+    asked.holder.output(TMUX_ATTACHED_OSC)
+    try {
+      expect(argv(asked.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+    } finally {
+      asked.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
   it('an id the name gate refuses (longer than 128): nothing is attached to, the tab starts new through the helper, saying nothing of tmux', async () => {
     const id = `tab-${'x'.repeat(130)}`
     registry = [left(id)]
@@ -394,6 +419,63 @@ describe('End ends the tab\'s own session under tmux, through the ender', () => 
       expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'failed' })
     } finally {
       tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('an End that failed is tried again: the tab keeps its session to end until one End completes', async () => {
+    const id = 'tab-end-5'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      ssh.endCode = 255
+      expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'failed' })
+      ssh.endCode = 0
+      expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'completed' })
+      expect(ssh.ends).toHaveLength(2)
+      // Ended: nothing more to end.
+      expect(endRemoteTmuxTab(id)).toBeNull()
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('two Ends at once (the dialog and the toast) run one exec and give one answer', async () => {
+    const id = 'tab-end-6'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      const a = endRemoteTmuxTab(id)
+      const b = endRemoteTmuxTab(id)
+      expect(await Promise.all([a, b])).toEqual([{ outcome: 'completed' }, { outcome: 'completed' }])
+      expect(ssh.ends).toHaveLength(1)
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('an End that completed tells the window the tab is no longer under tmux, whatever follows it (a Restart too)', async () => {
+    const id = 'tab-end-7'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'completed' })
+      const told = infos(id)
+      expect(told.lastIndexOf(JSON.parse('{"tmuxPersistent":false}')), 'the last word of the window').toBe(told.length - 1)
+      // The Restart that follows (its End came through ssh:endRemote) ends nothing again.
+      tab.pty.kill()
+      forgetRemoteHelperTab(id, true)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(ssh.ends).toHaveLength(1)
+    } finally {
       forgetRemoteHelperTab(id)
     }
   })
