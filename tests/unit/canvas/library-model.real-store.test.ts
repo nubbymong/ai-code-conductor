@@ -7,11 +7,12 @@
 //   CCC_CANVAS_REAL_STORE=<copy of the store folder>   required to run
 //   CCC_CANVAS_REAL_ASOF=<ISO time>                    override the as-of moment
 //   CCC_CANVAS_REAL_SESSION=<session id>               override the asking session
-//   CCC_CANVAS_REAL_OUT=<file outside the repo>        also write the numbers line there
 //
 // WHAT IT TOUCHES. It reads the copy with readdir and readFile (the store tools'
-// readStoreCopy) and nothing else; it never writes, and never opens the live
-// store. It FAILS, never skips, for a folder inside this repository or whose
+// readStoreCopy) and nothing else; it never writes (there is no output switch:
+// the numbers line written to stdout is the report), and never opens the live
+// store. library-model.fixture.test.ts holds that to account: it fails when this
+// file names a write. It FAILS, never skips, for a folder inside this repository or whose
 // parent holds a CONFIG folder (the live resources folder has one).
 //
 // WHAT IT SAYS. Numbers only, on one line: no title, path, name, id or note text
@@ -20,8 +21,6 @@
 // edited there to make this pass.
 
 import { describe, it, expect, beforeAll } from 'vitest'
-import * as fs from 'fs'
-import * as path from 'path'
 import { EXPECTED, AS_OF } from './library-model-expected'
 import { allNumbers, askingOfNewest, privacyNumbers, type AllNumbers, type StoreEntry } from './library-model-numbers'
 import {
@@ -36,7 +35,6 @@ import {
 const DIR = process.env.CCC_CANVAS_REAL_STORE
 const ASOF = process.env.CCC_CANVAS_REAL_ASOF || AS_OF
 const SESSION = process.env.CCC_CANVAS_REAL_SESSION
-const OUT = process.env.CCC_CANVAS_REAL_OUT
 
 describe.skipIf(!DIR)('the Library model on a copy of the real store', () => {
   let entries: StoreEntry[] = []
@@ -56,13 +54,8 @@ describe.skipIf(!DIR)('the Library model on a copy of the real store', () => {
     numbers = allNumbers(entries, unreadable, ASOF, asking)
     // One line, numbers only: what the run found, for the report.
     const line = `CANVAS-REAL-STORE-NUMBERS ${JSON.stringify({ asOf: ASOF, cuts, ...numbers })}`
-    console.log(line)
-    if (OUT) {
-      const repo = path.resolve(defaultRepoRoot())
-      const rel = path.relative(repo, path.resolve(OUT))
-      if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error('CCC_CANVAS_REAL_OUT must be outside the repo')
-      fs.writeFileSync(OUT, `${line}\n`)
-    }
+    // process.stdout, not console: a run under an agent shows no console output.
+    process.stdout.write(`${line}\n`)
   })
 
   it('reads a safe copy: outside the repo, not beside a CONFIG folder', () => {
