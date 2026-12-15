@@ -4,8 +4,8 @@
 // in use (its mark, name, version, one result, a chevron); one row open at a
 // time; open, a row shows why its check could not run (with Use <account>
 // only for an account reason, on an account set in Settings, when another
-// can run it), its findings (Mute, Open for what was found, one open at a
-// time), its checks and the account it ran on. States, not sentences.
+// can run it), its findings (Mute, Dismiss and the chevron for what was found,
+// one open at a time), its checks and the account it ran on. States, not sentences.
 //
 // The rows here are the assistants of SENTINEL_PROVIDERS in order, named by
 // position (A, B), so the overlay is pinned for every one of them alike.
@@ -213,19 +213,64 @@ describe('the findings', () => {
     expect(calls.filter((c) => c[0] === 'setStatus').map((c) => c[1])).toEqual([['h1', 'muted'], ['m1', 'open']])
   })
 
+  it('Dismiss sets the status: a button on every finding row, after Mute, and a dismissed finding leaves the list and the count (SENT39)', async () => {
+    await show(snap())
+    press(toggle(A))
+    const dismiss = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-dismiss"]`)!
+    for (const id of ['h1', 'w1', 'm1', 'i1']) {
+      expect(dismiss(id), id).toBeTruthy()
+      expect(dismiss(id).textContent, id).toBe('Dismiss')
+      expect(dismiss(id).className, id).toContain('sen-quiet')
+      const line = q(`[data-find="${id}"] .sen-find-line`)!
+      const names = [...line.children].map((e) => e.getAttribute('data-testid') ?? e.className)
+      expect(names.indexOf('sentinel-finding-dismiss'), id).toBe(names.indexOf('sentinel-finding-mute') + 1)
+    }
+    expect(rowEl(B).querySelector('[data-testid="sentinel-finding-dismiss"]')!.textContent).toBe('Dismiss')
+    press(dismiss('h1'))
+    press(dismiss('m1'))
+    await tick()
+    expect(calls.filter((c) => c[0] === 'setStatus').map((c) => c[1])).toEqual([['h1', 'dismissed'], ['m1', 'dismissed']])
+    // Main sets the status and pushes the state: the finding is gone from the list and the count.
+    await show(snapOf({ findings: [finding('w1', 'warn'), finding('h1', 'high', { status: 'dismissed' }), finding('m1', 'warn', { status: 'dismissed' })] }))
+    press(toggle(A))
+    expect([...rowEl(A).querySelectorAll('[data-testid="sentinel-finding"]')].map((e) => e.getAttribute('data-find'))).toEqual(['w1'])
+    expect(q(`[data-testid="sentinel-row-${A}-count"]`)!.textContent).toBe('1')
+    expect(stateOf(A).textContent).toBe('1 warning')
+  })
+
+  it('the evidence toggle is the row\'s chevron: no words, Details for its label and tip, aria-expanded for its state (SENT39)', async () => {
+    await show(snap())
+    press(toggle(A))
+    const open = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-open"]`)!
+    const b = open('h1')
+    expect(b.textContent).toBe('')
+    expect(b.getAttribute('aria-label')).toBe('Details')
+    expect(b.getAttribute('title')).toBe('Details')
+    expect(b.className).toContain('svc-exp')
+    expect(b.querySelector('svg path')).not.toBeNull()
+    expect(b.getAttribute('aria-controls')).toBe('sen-ev-h1')
+    expect(b.getAttribute('aria-expanded')).toBe('false')
+    press(b)
+    expect(open('h1').getAttribute('aria-expanded')).toBe('true')
+    expect(open('h1').getAttribute('aria-label')).toBe('Details')
+    press(open('h1'))
+    expect(open('h1').getAttribute('aria-expanded')).toBe('false')
+    // No word in a finding's own line reads as closing it.
+    for (const e of container.querySelectorAll('[data-testid="sentinel-finding"] .sen-find-line button')) expect(['Open', 'Close']).not.toContain(e.textContent)
+  })
+
   it('one evidence open at a time: At, Since, the text and Copy', async () => {
     await show(snap())
     press(toggle(A))
     const open = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-open"]`)!
     press(open('h1'))
-    expect(open('h1').textContent).toBe('Close')
     expect(open('h1').getAttribute('aria-expanded')).toBe('true')
     const ev = q('[data-find="h1"] .svc-fold')!
     expect(ev.getAttribute('data-open')).toBe('true')
     expect(ev.querySelector('.svc-kv')!.textContent).toContain('At')
     expect(ev.querySelector('.svc-kv')!.textContent).toContain('Since2.1.300')
     press(open('w1'))
-    expect(open('h1').textContent).toBe('Open')
+    expect(open('h1').getAttribute('aria-expanded')).toBe('false')
     expect(q('[data-find="h1"] .svc-fold')!.getAttribute('data-open')).toBe('false')
     expect(q('[data-find="w1"] .svc-fold')!.getAttribute('data-open')).toBe('true')
     press(q('[data-find="w1"] [data-testid="sentinel-finding-copy"]'))
@@ -234,7 +279,7 @@ describe('the findings', () => {
     // Another row opening closes it.
     press(toggle(B))
     press(toggle(A))
-    expect(open('w1').textContent).toBe('Open')
+    expect(open('w1').getAttribute('aria-expanded')).toBe('false')
   })
 })
 
