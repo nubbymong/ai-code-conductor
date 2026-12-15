@@ -26,7 +26,7 @@ import {
   awaitProfileRead, captureProfileEnvironment, parseProfileEnvironment, powerShellProfileFiles, profileCaptureCommand, profileChanges, profileForLaunch, profileReadPending,
   withProfileDifference, type ProfileCapture, type ProfileFileLook, type ProfileReading,
 } from '../../../src/main/login-env'
-import { profileReadWantedAtStart } from '../../../src/main/providers/claude/direct-launch'
+import { profileReadWantedAtStart } from '../../../src/main/claude-direct-launch'
 
 const NONCE = '0123456789abcdef0123456789abcdef'
 const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64')

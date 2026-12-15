@@ -124,7 +124,7 @@ vi.mock('../../../src/main/ssh-program', async (importOriginal) => ({
 }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
-const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
+const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 

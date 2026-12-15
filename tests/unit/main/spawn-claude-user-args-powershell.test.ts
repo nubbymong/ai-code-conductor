@@ -14,7 +14,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
-import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/providers/claude/launch-line'
+import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
 
 const BS = String.fromCharCode(92)

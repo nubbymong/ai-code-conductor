@@ -119,7 +119,7 @@ vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => {
     },
   }
 })
-vi.mock('../../../src/main/providers/claude/launch-walk', () => ({
+vi.mock('../../../src/main/claude-launch-walk', () => ({
   armClaudeLaunchWalk: () => {},
   claudeLaunchWalkPending: () => false,
   awaitClaudeLaunchWalk: async () => {},
@@ -129,8 +129,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   startProfileStepsPending: () => holds.steps.pending,
   startProfileStepsSettled: () => holds.steps.settled,
 }))
-vi.mock('../../../src/main/providers/claude/start-lookup', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/providers/claude/start-lookup')>()),
+vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
   claudeStartLookupPending: () => holds.lookup.pending,
   awaitClaudeStartLookup: () => endsIn(holds.lookup.ms),
 }))

@@ -72,11 +72,11 @@
 // walks PATH in place either (launch-lookups-armed.ts): it takes "no answer
 // yet", and the look it started is read by the next launch.
 
-import { claudeInLoginShellPathAsync, claudeOnWindowsKnown, claudeOnWindowsPathAnswered, recentClaudeInLoginShellPath } from '../../claude-cli-probe'
-import { pickerNodeAnswerKept, pickerNodeLookAnswered } from './launch-line'
-import { windowsEnvValue } from '../../windows-programs'
-import { loginShellWithOwnPath } from '../../login-shell'
-import { armLaunchLookups, launchLookupsArmed, _resetLaunchLookupsArmedForTest } from '../../launch-lookups-armed'
+import { claudeInLoginShellPathAsync, claudeOnWindowsKnown, claudeOnWindowsPathAnswered, recentClaudeInLoginShellPath } from './claude-cli-probe'
+import { pickerNodeAnswerKept, pickerNodeLookAnswered } from './spawn-claude-command'
+import { windowsEnvValue } from './windows-programs'
+import { loginShellWithOwnPath } from './login-shell'
+import { armLaunchLookups, launchLookupsArmed, _resetLaunchLookupsArmedForTest } from './launch-lookups-armed'
 
 /** How many times one wait looks at PATH: PATH can be brought up to date
  *  while it waits (windows-path-refresh.ts), and the answer a walk keeps is

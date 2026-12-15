@@ -18,7 +18,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { modelFlag, quoteArgForShell } from '../../src/main/providers/claude/launch-line'
+import { modelFlag, quoteArgForShell } from '../../src/main/spawn-claude-command'
 import { buildModelPickerRows, type ModelRegistry } from '../../src/shared/model-registry'
 import baselineJson from '../../resources/model-registry.json'
 

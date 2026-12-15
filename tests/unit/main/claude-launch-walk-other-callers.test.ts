@@ -86,8 +86,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 })
 // The look for node.exe the check makes beside its own walk is not this
 // file's subject: it looks at nothing here.
-vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()),
+vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
   warmPickerNodeOnWindows: () => Promise.resolve(),
 }))
 // The resolution every caller here asks for: the registered Claude provider's,
@@ -113,7 +113,7 @@ vi.mock('../../../src/main/data-paths', () => ({
   setDataDirectory: vi.fn(), setResourcesDirectory: vi.fn(), isDataDirFromRegistry: () => true,
 }))
 
-const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
+const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { claudeOnWindowsPathAsync, recordClaudeOnWindows, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')

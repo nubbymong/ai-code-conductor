@@ -62,7 +62,7 @@ vi.mock('../../../src/main/logging/should-register-run', () => ({ shouldRegister
 vi.mock('../../../src/main/logging/indexing-gaps', () => ({ openNotIndexedWindow: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null }))
 vi.mock('../../../src/main/logging/codex-log-binder', () => ({ getCodexLogBinder: () => ({ beginLaunch: () => {}, endRun: () => {}, noteRollout: () => {}, startRun: () => {} }) }))
-vi.mock('../../../src/main/providers/claude/launch-line', () => ({ buildResumeTranscriptPath: () => null }))
+vi.mock('../../../src/main/spawn-claude-command', () => ({ buildResumeTranscriptPath: () => null }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, getClaudeProfileId: () => undefined,
   pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {},

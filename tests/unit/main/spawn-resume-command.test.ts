@@ -16,7 +16,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import * as os from 'os'
 import * as path from 'path'
-import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath } from '../../../src/main/providers/claude/launch-line'
+import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath } from '../../../src/main/spawn-claude-command'
 
 // The Windows picker goldens assume node.exe is found (pickerNodeFound,
 // 2.1.1-beta.3): answered here, never by this runner's PATH.

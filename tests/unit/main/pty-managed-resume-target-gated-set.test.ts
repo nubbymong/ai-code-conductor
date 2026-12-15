@@ -84,8 +84,8 @@ vi.mock('../../../src/main/debug-logger', () => ({
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => h.res, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 // The real helper resumes only when the target's folder is a folder (and its
 // transcript is there, taken as there); with none it drops the resume.
-vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()),
+vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
   resolveResumeLaunch: (target?: { uuid: string; cwd: string }) => {
     if (!target) return null
     try { return fs.statSync(target.cwd).isDirectory() ? { resumeUuid: target.uuid, claudeCwd: target.cwd } : null } catch { return null }

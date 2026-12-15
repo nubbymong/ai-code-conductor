@@ -92,8 +92,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 
-const { armClaudeLaunchWalk, claudeLaunchWalkPending, awaitClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
-const { startClaudeAtBoot, _resetClaudeStartLookupForTest } = await import('../../../src/main/providers/claude/start-lookup')
+const { armClaudeLaunchWalk, claudeLaunchWalkPending, awaitClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
+const { startClaudeAtBoot, _resetClaudeStartLookupForTest } = await import('../../../src/main/claude-start-lookup')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const {
   claudeOnWindowsPathAsync, findClaudeOnWindowsAsync, recordClaudeOnWindows, recentClaudeOnWindows, claudeOnWindowsPathWalkedRecently, claudeOnWindowsPathUnanswered,
@@ -103,7 +103,7 @@ const {
 const {
   buildClaudeLaunchCommand, launchStartsPicker, pickerNodeAnswerKept, pickerNodeLookAnswered, warmPickerNodeOnWindows,
   CLAUDE_RESUME_LIST_SKIPPED_PATH_NOT_ANSWERING, PICKER_NODE_REUSE_MS, _resetPickerNodeFoundForTest,
-} = await import('../../../src/main/providers/claude/launch-line')
+} = await import('../../../src/main/spawn-claude-command')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { logInfo } = await import('../../../src/main/debug-logger')
 

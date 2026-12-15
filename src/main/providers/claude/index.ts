@@ -423,7 +423,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
   items: {
     name: { members: ['displayName', 'session.displayName'] },
     icon: { members: ['descriptor.icon'] },
-    launchLine: claudeBuiltIn('src/main/providers/claude/launch-line.ts', 'buildClaudeLaunchCommand'),
+    launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
     options: CLAUDE_IN_APP_CODE,
     tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
     restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },

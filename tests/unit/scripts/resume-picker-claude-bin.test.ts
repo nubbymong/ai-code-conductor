@@ -31,7 +31,7 @@ const picker = require('../../../scripts/resume-picker.js') as {
   resolveClaudeCmd: (platform?: string, env?: Env, isFile?: (p: string) => boolean) => string | null
   launchClaude: (resumeId: string | undefined, sourceCwd: string | undefined, deps: Record<string, unknown>) => void
 }
-const { CLAUDE_BIN_ENV, buildClaudeLaunchCommand } = await import('../../../src/main/providers/claude/launch-line')
+const { CLAUDE_BIN_ENV, buildClaudeLaunchCommand } = await import('../../../src/main/spawn-claude-command')
 
 const PIN = 'C:\\res\\legacy-versions\\2.0.0\\node_modules\\.bin\\claude.cmd'
 const PATH_ENV = { PATH: 'C:\\npm;C:\\native', SystemRoot: 'C:\\Windows' }

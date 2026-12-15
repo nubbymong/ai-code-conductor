@@ -42,8 +42,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
     findOnWindowsPathAsync: async (...a: Parameters<typeof actual.findOnWindowsPathAsync>) => (isNode(a[0]) ? null : actual.findOnWindowsPathAsync(...a)),
   }
 })
-vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()
+vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
   return {
     ...actual,
     resolveResumeLaunch: () => null,
@@ -89,7 +89,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 }))
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
-const { CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, _resetPickerNodeFoundForTest } = await import('../../../src/main/providers/claude/launch-line')
+const { CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
 const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
 
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as Parameters<typeof spawnPty>[0]

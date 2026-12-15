@@ -1049,10 +1049,10 @@ describe('WP1 traceability manifest', () => {
     const at = (path: string, text: string) => ({ path, text })
     // A relative specifier that leaves src/ refuses, in every form that reaches the build, unless its target is allowed data.
     expect(outOfSrcImports([at('src/main/a.ts', "import x from './b'\nimport y from '../shared/c'\nimport z from 'node:fs'\nimport w from 'electron'")])).toEqual([])
-    expect(outOfSrcImports([at('src/main/a.ts', "import x from '../x'")])).toEqual(['src/main/a.ts reaches ../../tests/x, outside src/ (tests/x)'])
-    for (const spec of ["export * from '../x'", "import '../x'", "const x = await import('../x')", "const x = require('../x')",
+    expect(outOfSrcImports([at('src/main/a.ts', "import x from '../../tests/x'")])).toEqual(['src/main/a.ts reaches ../../tests/x, outside src/ (tests/x)'])
+    for (const spec of ["export * from '../../tests/x'", "import '../../tests/x'", "const x = await import('../../tests/x')", "const x = require('../../tests/x')",
       "const u = new URL('../../tests/x.js', import.meta.url)", "const g = import.meta.glob('../../tests/*.ts')", 'import x from "../../scripts/release-gate.mjs"',
-      'import x from `../../tests/x`', "import raw from '../x.ts?raw'", "import y from '../../../package.json'"]) {
+      'import x from `../../tests/x`', "import raw from '../../tests/x.ts?raw'", "import y from '../../../package.json'"]) {
       expect(outOfSrcImports([at('src/main/a.ts', spec)]), spec).toHaveLength(1)
     }
     // A comment between the words and the quote hides nothing: a block comment (the @vite-ignore idiom), several, or a line comment.

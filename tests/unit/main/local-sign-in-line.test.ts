@@ -19,7 +19,7 @@ const log = vi.hoisted(() => ({ warn: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: log.warn, logError: vi.fn() }))
 
 import { localSignInLine, SIGN_IN_NO_ACCOUNT_REFUSAL } from '../../../src/main/local-sign-in-tab'
-import { buildClaudeSignInLine } from '../../../src/main/providers/claude/launch-line'
+import { buildClaudeSignInLine } from '../../../src/main/spawn-claude-command'
 
 // The same folder and Claude Code on every platform, so the only thing that
 // differs between the lines below is the shell they are built for.

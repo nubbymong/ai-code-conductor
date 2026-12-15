@@ -34,12 +34,12 @@
 // never through cmd.exe. node-pty (and the session helper, manager.ts
 // nodePtyCommandLine) put the program's own path in front, quoted the same
 // way; the whole must fit Windows' 32766 characters.
-import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords } from './launch-line'
-import { UUID_RE } from '../../logging/transcript-discovery'
-import { AGENTS_ENV, startsAsExe } from '../../terminal-launch-line'
-import { SESSION_NAME_ENV } from '../../session-name-launch'
-import { logInfo } from '../../debug-logger'
-import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from '../../login-env'
+import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords } from './spawn-claude-command'
+import { UUID_RE } from './logging/transcript-discovery'
+import { AGENTS_ENV, startsAsExe } from './terminal-launch-line'
+import { SESSION_NAME_ENV } from './session-name-launch'
+import { logInfo } from './debug-logger'
+import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from './login-env'
 
 /** The longest command line Windows hands a program started directly. */
 export const DIRECT_COMMAND_LINE_LIMIT = 32_766

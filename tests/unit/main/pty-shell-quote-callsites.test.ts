@@ -19,7 +19,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { quoteArgForShell } from '../../../src/main/providers/claude/launch-line'
+import { quoteArgForShell } from '../../../src/main/spawn-claude-command'
 import { PS_SET_LOCATION } from '../../../src/main/terminal-launch-line'
 
 const PS_QUOTE_CHARS = ['\u0027', '\u2018', '\u2019', '\u201A', '\u201B']

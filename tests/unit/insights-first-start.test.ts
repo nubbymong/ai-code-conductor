@@ -48,7 +48,7 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => ({
   listProfiles: () => h.profiles,
 }))
 vi.mock('../../src/main/update-watcher', () => ({ getInstallPath: () => h.installPath, getProjectRootPath: () => '' }))
-vi.mock('../../src/main/providers/claude/launch-walk', () => ({
+vi.mock('../../src/main/claude-launch-walk', () => ({
   awaitClaudeLaunchWalk: async (resumeList: boolean) => {
     h.steps.push(`walk asked (resume list: ${resumeList})`)
     if (h.walkGate) await h.walkGate

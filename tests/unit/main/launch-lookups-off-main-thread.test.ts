@@ -81,10 +81,10 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 
-const { armClaudeLaunchWalk, claudeLaunchWalkPending, awaitClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
+const { armClaudeLaunchWalk, claudeLaunchWalkPending, awaitClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
 const probe = await import('../../../src/main/claude-cli-probe')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
-const { pickerNodeFound, pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/providers/claude/launch-line')
+const { pickerNodeFound, pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
 const gsudo = await import('../../../src/main/gsudo-lookup')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { findClaudeOnWindows } = await import('../../../src/main/providers/claude/spawn')

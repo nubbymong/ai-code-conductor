@@ -97,7 +97,7 @@ const { defaultGhRun } = await import('../../../src/main/github/auth/gh-cli-dele
 const { npmCommand, fetchAvailableVersions } = await import('../../../src/main/legacy-version-manager')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const spawnClaudeCommand = await import('../../../src/main/providers/claude/launch-line')
+const spawnClaudeCommand = await import('../../../src/main/spawn-claude-command')
 
 /** Relative entries first, then the real folders. */
 const PATH = '.;rel\\bin;%APPDATA%\\npm;C:\\Npm;C:\\Tools'

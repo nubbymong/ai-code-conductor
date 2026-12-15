@@ -17,14 +17,14 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()
+vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
   // The resume list's node.exe: the node that runs this test.
   return { ...actual, pickerNodeFor: () => ({ node: process.execPath, skipped: null }) }
 })
 
-import { buildClaudeDirectLaunch, type ClaudeDirectLaunchOptions } from '../../../src/main/providers/claude/direct-launch'
-import { quoteArgForShell } from '../../../src/main/providers/claude/launch-line'
+import { buildClaudeDirectLaunch, type ClaudeDirectLaunchOptions } from '../../../src/main/claude-direct-launch'
+import { quoteArgForShell } from '../../../src/main/spawn-claude-command'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
 
 const BS = String.fromCharCode(92)

@@ -60,8 +60,8 @@ vi.mock('../../../src/main/debug-logger', () => {
   const sink = (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) }
   return { logInfo: sink, logWarn: sink, logError: sink, logDebug: sink }
 })
-vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()
+vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
   return {
     ...actual,
     resolveResumeLaunch: () => null,
@@ -114,7 +114,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { _configureLoginEnvForTest } = await import('../../../src/main/login-env')
-const { CLAUDE_NOT_NATIVE } = await import('../../../src/main/providers/claude/direct-launch')
+const { CLAUDE_NOT_NATIVE } = await import('../../../src/main/claude-direct-launch')
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
 
 const fakeWin = { isDestroyed: () => false, webContents: { send: (channel: string, data: unknown) => { h.sent.push({ channel, data }) } } } as unknown as Parameters<typeof spawnPty>[0]

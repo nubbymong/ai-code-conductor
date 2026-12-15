@@ -16,7 +16,7 @@
 // same line through real shells: spawn-claude-agents-powershell.test.ts.
 import { describe, it, expect, vi } from 'vitest'
 import { AGENTS_ENV, PS_LEGACY_ARGUMENT_PASSING, agentsEnvValue, agentsRef, windowsCommandLineLimit } from '../../../src/main/terminal-launch-line'
-import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, launchStartsPicker, quoteArgForShell, type ClaudeAgentTemplate } from '../../../src/main/providers/claude/launch-line'
+import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, launchStartsPicker, quoteArgForShell, type ClaudeAgentTemplate } from '../../../src/main/spawn-claude-command'
 import { buildClaudeLocalSpawn as buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from '../../../src/main/providers/claude/spawn'
 import { flatLaunch } from '../../helpers/flat-launch'
 

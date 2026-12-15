@@ -50,8 +50,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/windows-programs')>()
   return { ...actual, findOnWindowsPath: (...a: Parameters<typeof actual.findOnWindowsPath>) => (a[0].length === 1 && a[0][0] === 'node.exe' ? 'C:\\nodejs\\node.exe' : actual.findOnWindowsPath(...a)) }
 })
-vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()
+vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
   return {
     ...actual,
     resolveResumeLaunch: (target?: { uuid: string; cwd: string }) => (target ? { resumeUuid: target.uuid, claudeCwd: target.cwd } : null),

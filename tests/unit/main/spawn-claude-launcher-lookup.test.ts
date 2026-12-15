@@ -30,7 +30,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const mod = await import('../../../src/main/providers/claude/launch-line')
+const mod = await import('../../../src/main/spawn-claude-command')
 const { buildClaudeLaunchCommand, LAUNCHER_PROGRAM_LOOKUP, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, _resetPickerNodeFoundForTest } = mod
 const { withFullyQualifiedProgramLookup } = await import('../../../src/main/windows-programs')
 const { windowsPathFolderIsFullyQualified } = await import('../../../src/main/providers/windows-path-names')

@@ -20,7 +20,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
-import { buildClaudeLaunchCommand } from '../../../src/main/providers/claude/launch-line'
+import { buildClaudeLaunchCommand } from '../../../src/main/spawn-claude-command'
 
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/zsh', '/bin/dash', '/bin/ksh'].filter((s) => process.platform !== 'win32' && fs.existsSync(s))
 

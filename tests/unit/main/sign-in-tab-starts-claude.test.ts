@@ -113,7 +113,7 @@ const { registerFakeClaudePackage } = await import('../../helpers/claude-package
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 const { _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { resolveClaudeBinary } = await import('../../../src/main/providers/claude/spawn')
-const { buildClaudeLaunchCommand, buildClaudeSignInLine, LAUNCHER_PROGRAM_LOOKUP, CLAUDE_BIN_BRACKETS_REFUSAL } = await import('../../../src/main/providers/claude/launch-line')
+const { buildClaudeLaunchCommand, buildClaudeSignInLine, LAUNCHER_PROGRAM_LOOKUP, CLAUDE_BIN_BRACKETS_REFUSAL } = await import('../../../src/main/spawn-claude-command')
 const { PS_SET_LOCATION } = await import('../../../src/main/terminal-launch-line')
 const { providerOffMessage } = await import('../../../src/shared/providers')
 

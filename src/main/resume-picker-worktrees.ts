@@ -6,7 +6,7 @@ import { execFile } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { parseWorktreePaths } from './providers/claude/launch-line'
+import { parseWorktreePaths } from './spawn-claude-command'
 import { findOnWindowsPathAsync } from './windows-programs'
 
 /**

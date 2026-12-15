@@ -18,7 +18,7 @@
  * command string; the golden-shape tests live in spawn-resume-command.test.ts.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/providers/claude/launch-line'
+import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
 
 // The Windows picker cases need the picker on the line, so node.exe is
 // answered as found (pickerNodeFound, 2.1.1-beta.3), never by this runner's
