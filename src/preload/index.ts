@@ -1067,6 +1067,8 @@ export interface ElectronAPI {
       pickKeyFile: () => Promise<string | null>
       /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
       rename: (did: string, name: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.39 (containers under machines): save one container's entry on its machine. */
+      saveContainer: (req: import('../shared/container-save').ContainerSave) => Promise<import('../shared/remote-machines').RemoteActionResult>
     }
   }
   /** 2.1.3-beta.38 (the upgrade migration): the update flow's machines page; machines are added by machines.remote.prepare/add. */
@@ -1770,6 +1772,10 @@ const electronAPI: ElectronAPI = {
       pickKeyFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.MACHINES_REMOTE_PICK_KEY_FILE),
       rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
+      // 2.1.3-beta.39 (containers under machines): one container's entry; only the request's own six
+      // fields cross, whatever the caller adds. Main checks each by its own rule.
+      saveContainer: (req: import('../shared/container-save').ContainerSave): Promise<import('../shared/remote-machines').RemoteActionResult> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_SAVE_CONTAINER, { did: req?.did, name: req?.name, engine: req?.engine, mode: req?.mode, sudo: req?.sudo, shell: req?.shell }),
     },
   },
   upgradeMove: {

@@ -16,6 +16,7 @@ import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
 import type { HelperState, MachineStatus } from '../../../shared/machines'
+import { machineShownName } from '../../../shared/container-rows'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
@@ -287,9 +288,8 @@ function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): Help
  *  host name, else the name it was added by (the Machines page's rule). One
  *  line, at most 64 characters; the card cuts it to its width. */
 export function machineName(v: Pick<RemoteMachineView, 'label' | 'hostName' | 'customName'>): string {
-  const raw = v.customName ? v.label : (v.hostName ?? v.label)
-  const one = String(raw ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim()
-  return [...one].slice(0, 64).join('')
+  // One rule, shared with the container picker's rows (shared/container-rows.ts).
+  return machineShownName(v)
 }
 
 function joinReason(parts: Array<string | null | undefined>): string | null {

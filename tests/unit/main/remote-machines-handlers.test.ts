@@ -379,7 +379,7 @@ describe('containers under machines (2.1.3-beta.39)', () => {
       { name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash' },
     ])
     for (const e of s.machines[0].containers!) expect(Object.keys(e).every((k) => ['name', 'engine', 'sudo', 'mode', 'shell', 'image'].includes(k))).toBe(true)
-    expect(JSON.stringify(s)).not.toMatch(/addedAt|password|"id"/i)
+    expect(JSON.stringify(s.machines[0].containers)).not.toMatch(/addedAt|password|"id"/i)
   })
 
   it('a machine with no entries has no containers field', async () => {

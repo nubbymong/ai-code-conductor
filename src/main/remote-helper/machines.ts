@@ -68,7 +68,8 @@ import * as path from 'path'
 import { HELPER_FOLDER_RE, RESULT_PREFIX, SHA256_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
 import { CLI_READ_MAX, DID_RE, HOST_KEY_TYPES, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
-import { CONTAINER_ENTRIES_MAX, readContainerEntries, type ContainerEntry } from '../../shared/container-entries'
+import { CONTAINER_ENTRIES_MAX, containerEntryView, readContainerEntries, type ContainerEntry } from '../../shared/container-entries'
+import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/container-save'
 import { containerMap } from '../../shared/upgrade/container-map'
 import { readOldData } from '../../shared/upgrade/old-data'
 import type { ProviderRemoteReview } from '../providers/core'
@@ -1704,6 +1705,8 @@ export class RemoteMachines {
         // 2.1.3-beta.32 (plan D34): its tools reading, as old as its last Check.
         ...(m.tools ? { tools: m.tools } : {}),
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
+        // 2.1.3-beta.39 (containers under machines): its saved containers, without the time they were added.
+        ...(m.containers && m.containers.length > 0 ? { containers: m.containers.map(containerEntryView) } : {}),
         // The CLIs' versions its last Check found there.
         ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
         ...(m.codex?.version ? { codexVersion: m.codex.version } : {}),
@@ -2104,6 +2107,35 @@ export class RemoteMachines {
     await this.save(f)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}): ${n ? 'renamed by the user' : 'named after itself again'}`)
     return { ok: true, did: m.did, message: `Renamed it ${named.label}.` }
+  }
+
+  /**
+   * 2.1.3-beta.39 (containers under machines): save one container's entry on
+   * its machine: the entry the request names is made, or, where the machine
+   * has one by that name, its engine, mode, sudo and shell are changed (its
+   * image, its time added and its place among the others stay). The request is
+   * read again by the strict reader (shared/container-save.ts): anything but
+   * the machine's id, the name and the four settings is refused whole. At most
+   * CONTAINER_ENTRIES_MAX entries; a name over that is refused. Writes the
+   * record; nothing reaches the machine (no ssh, no exec).
+   */
+  async saveContainer(req: unknown): Promise<RemoteActionResult> {
+    const r = readContainerSave(req)
+    if (!r) return { ok: false, message: CONTAINER_SAVE_REFUSED, messageCode: 'refused' }
+    const f = this.load()
+    const cur = f.machines.find((x) => x.did === r.did)
+    if (!cur) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
+    const have = cur.containers ?? []
+    const mine = have.find((e) => e.name === r.name)
+    if (!mine && have.length >= CONTAINER_ENTRIES_MAX) return { ok: false, message: CONTAINER_SAVE_REFUSED, messageCode: 'refused' }
+    const next: ContainerEntry = mine
+      ? { ...mine, engine: r.engine, mode: r.mode, sudo: r.sudo, shell: r.shell }
+      : { name: r.name, engine: r.engine, sudo: r.sudo, mode: r.mode, shell: r.shell, addedAt: this.now() }
+    const containers = mine ? have.map((e) => (e.name === r.name ? next : e)) : [...have, next]
+    f.machines = f.machines.map((x) => (x.did === r.did ? { ...x, containers } : x))
+    await this.save(f)
+    this.deps.log(`[remote-helper] ${cur.user}@${cur.host}:${cur.port} (${cur.did.slice(0, 8)}): a container entry ${mine ? 'was changed' : 'was added'} by the user`)
+    return { ok: true, did: cur.did, message: 'Saved.' }
   }
 
   /** Remove: refused while a tab or a held session runs there; then (2.1.3-beta.20

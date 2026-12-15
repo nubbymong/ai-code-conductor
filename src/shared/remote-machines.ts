@@ -3,6 +3,7 @@
  * Linux machines a user adds on the Machines page, as the renderer sees them.
  * Nothing here names a path on this computer, a process id or a credential.
  */
+import type { ContainerEntryView } from './container-entries'
 import type { MachineKind } from './machine-kinds'
 import type { MachineReasonCode } from './machine-reason-words'
 import type { MachineToolsReading } from './machine-tools'
@@ -271,6 +272,10 @@ export function routeNoteFrom(note: unknown): { reason: RemoteRouteReason; sente
 
 /** One added machine, for its card. */
 export interface RemoteMachineView {
+  /** 2.1.3-beta.39 (containers under machines): the containers saved under this machine, in the order
+   *  saved: name, engine, sudo, mode, shell and the image. Never a time, an id, a folder or a secret.
+   *  Absent where it has none. */
+  containers?: ContainerEntryView[]
   /** 2.1.3-beta.23: the mark its card leads with
    *  (machine-kinds.ts machineKind), from its OS and what its last Check
    *  read. Main and the page ship in one build, so main always says it. */
