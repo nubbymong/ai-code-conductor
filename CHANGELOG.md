@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.39] - 2026-12-15
+
+### Changed
+- A finding from Sentinel's analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, and the arrow beside it shows what was found.
+
+### Fixed
+- Sentinel no longer calls Codex's change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app's tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.
+
 ## [2.1.3-beta.38] - 2026-12-13
 
 ### Warnings
@@ -2983,6 +2991,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36

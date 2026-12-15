@@ -43,6 +43,14 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.39',
+    date: '2026-12-15',
+    changes: [
+      { type: 'fix', description: 'Sentinel no longer calls Codex\'s change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app\'s tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.' },
+      { type: 'improvement', description: 'A finding from Sentinel\'s analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, and the arrow beside it shows what was found.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.38',
     date: '2026-12-13',
     highlights: 'Every remote tab now runs through the session helper: there is no remote sessions setting and no old path to choose. A tab that cannot start says its state on the tab, with the one action that mends it, and the first start after the update lists each machine your saved SSH configs reach, to install the helper there. Claude Code and Codex sessions on this computer start through the session helper by default, and on Windows they outlive a crash: each comes back running in its tab at the next start within 30 minutes. The Conductor MCP page is now Agent tools, behind a spanner on the rail, and Start browser and Stop browser are in Services. Every right-click and ... menu is one menu, with the same keys and words. Every session\'s status bar has Model and Effort menus, and a Codex session\'s shows the account\'s credits. A command button can show in Selected configs, and a Command button can hold several secrets by name. On Linux a terminal now closes with the app.',
