@@ -16,6 +16,9 @@ export { providerMembers } from './core'
 // What a registered provider declares it can do, for a launch path that asks
 // before it starts one (a local session: `session.launch`).
 export { providerCapability } from './core'
+// A launch's harness part: the door's check of a request's own fields, the
+// variables a terminal tab carries, and the one adapter from today's flat fields.
+export { requestPartProblems, terminalTabEnvOf } from './core'
 export {
   realmEnvForProvider, ambientAuthVariablesForProvider,
   sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,

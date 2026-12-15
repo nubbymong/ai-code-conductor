@@ -1,4 +1,5 @@
 import * as os from 'os'
+import { z } from 'zod'
 import { commandSecretEnvName } from '../../../shared/command-secret'
 import { AGENTS_ENV, askPromptEnvValue } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV } from '../../session-name-launch'
@@ -6,13 +7,137 @@ import { findOnWindowsPath, windowsEnvValue, withFullyQualifiedProgramLookup } f
 import { CLAUDE_LOOKUP_UNDER_WAY, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, CLAUDE_WINDOWS_NAMES, claudeFromPowerShellProfileForLaunch, claudeInLoginShellPathForLaunch, claudeOnWindowsPathAnswered, claudeOnWindowsPathUnanswered, claudeOnWindowsPathWalkedRecently, recentClaudeInLoginShellPath, recentClaudeOnWindows, recordClaudeOnWindows } from '../../claude-cli-probe'
 import { launchLookupsArmed } from '../../launch-lookups-armed'
 import { GSUDO_NOT_FOUND, GSUDO_LOOKUP_UNDER_WAY, recentGsudo, warmGsudo } from '../../gsudo-lookup'
-import { LEGACY_PIN_NOT_USED } from '../../../shared/legacy-version'
+import { LEGACY_PIN_NOT_USED, isValidLegacyVersion } from '../../../shared/legacy-version'
 import { logInfo } from '../../debug-logger'
 import { localSessionShell, shFamilyLoginShell } from '../../login-shell'
 import type { LegacyVersion } from '../../../shared/types'
 import type { SpawnOptions } from '../types'
+import { defineSpawnPart } from '../spawn-part'
 import { colorFgBgValue } from '../host-color-scheme'
 import { askModDirFor } from '../../ask-conductor/ask-sessions'
+
+/** Claude Code's own part of a launch (SpawnOptions.harnessPart): the fields
+ *  only it reads. The first three come from the window's request (checked
+ *  below); the last three are the app's own, read from its settings by main
+ *  (classic terminal copy and paste, clickable questions, background tasks),
+ *  and stamped as variables on the launch. */
+export interface ClaudeSpawnPart {
+  legacyVersion?: LegacyVersion
+  agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
+  disableAutoMemory?: boolean
+  /** v1.5.32: when true (or undefined = default), sets CLAUDE_CODE_DISABLE_MOUSE=1
+   *  in the spawn env so xterm owns the mouse (classic selection, right-click
+   *  copy/paste). When false, CC's mouse mode is preserved. */
+  classicTerminalCopyPaste?: boolean
+  /** v2.0: CC >= 2.1.195 renders question options as CLICKABLE targets, which
+   *  misfire inside xterm.js. False (or undefined = CCC default) stamps
+   *  CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 so answers stay keyboard-driven (wheel
+   *  scroll unaffected). True preserves CC's clickable prompts. */
+  clickableQuestions?: boolean
+  /** v2.0.0-beta.3: a stray Ctrl+B (or /bg) detaches the session into a Claude
+   *  Code background agent and strands the conversation (a beta tester hit this
+   *  twice in two days). Absent or true stamps CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
+   *  so no keystroke can background a session; false restores CC's background feature. */
+  disableBackgroundTasks?: boolean
+}
+
+/** The checks of the three fields the window sends (they moved here from the
+ *  spawn request's schema, which holds the fields every harness shares). The
+ *  bounds are defence in depth against an oversized payload; the real control
+ *  is that none of them reaches a shell as command TEXT (the launch line quotes
+ *  or references them). */
+const CLAUDE_WINDOW_PART = z.object({
+  legacyVersion: z.object({
+    enabled: z.boolean(),
+    version: z.string(),
+  }).refine((lv) => !lv.enabled || isValidLegacyVersion(lv.version), {
+    // P0.3. Since 2.1.1-beta.3 no launch uses the version: a Claude Code
+    // version pinned in an older release is not used, and the launch starts
+    // the installed Claude Code. An enabled pin must still be strict semver,
+    // so a malformed one is refused here rather than carried on. Disabled
+    // configs may carry a stale or empty version; leave those alone.
+    path: ['version'],
+    message: 'legacyVersion.version must be valid semver when enabled',
+  }).optional(),
+  // Bounded, not charset-guarded. `prompt` and `description` are free-form
+  // natural language -- a metacharacter charset here would break the feature
+  // for anyone writing an ordinary English sentence, so it is the wrong control.
+  //
+  // The real control is that this value never reaches a shell as command TEXT:
+  // it is JSON-stringified and single-quote-escaped for the launch shell, and
+  // scripts/resume-picker.js re-spawns with shell:false so there is no second,
+  // unescaped parse (see buildSpawnTarget there -- shell:true on Windows
+  // concatenated argv into a cmd.exe command line, which made this field a
+  // command-execution path). These bounds are defence in depth against an
+  // oversized payload, not the injection boundary.
+  agentsConfig: z.array(z.object({
+    name: z.string().max(200),
+    description: z.string().max(2000),
+    prompt: z.string().max(100_000),
+    model: z.string().max(64).optional(),
+    tools: z.array(z.string().max(200)).max(200).optional(),
+  })).max(200).optional(),
+  disableAutoMemory: z.boolean().optional(),
+})
+
+/** What Claude Code's launch part is (SessionProvider.spawnPart). */
+export const CLAUDE_SPAWN_PART = defineSpawnPart<ClaudeSpawnPart>({
+  owner: 'Claude Code',
+  window: CLAUDE_WINDOW_PART,
+  mainKeys: ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks'],
+})
+
+/** This launch's Claude Code part. A field that is not Claude Code's own is
+ *  refused by name: the launch is never started on it. */
+export function claudePartOf(opts: SpawnOptions): ClaudeSpawnPart {
+  const parsed = CLAUDE_SPAWN_PART.parse(opts.harnessPart, 'main')
+  if (!parsed.ok) throw new Error(`the launch is not Claude Code's: ${parsed.message}`)
+  return parsed.part
+}
+
+/** The protective CLAUDE_CODE_* variables a launch stamps from the three
+ *  settings of the part: classic terminal copy and paste (default on), clickable
+ *  questions (default off), background tasks (default off). An absent setting
+ *  is the default. */
+export function claudeProtectiveEnv(flags: Pick<ClaudeSpawnPart, 'classicTerminalCopyPaste' | 'clickableQuestions' | 'disableBackgroundTasks'>): Record<string, string> {
+  const env: Record<string, string> = {}
+  // Disable CC's mouse mode + alternate screen when classic copy/paste is
+  // on (default true). Disabling mouse lets xterm own the mouse → classic text selection
+  // + right-click copy/paste work the standard terminal way. Disabling the alternate screen
+  // forces CC to use the inline renderer so conversation output stays in the terminal's
+  // native scrollback — the mouse wheel then scrolls line-by-line through history instead
+  // of sending arrow-key events (which the alt-screen fullscreen renderer would handle).
+  // When the user opts out (classicTerminalCopyPaste === false), CC's mouse tracking and
+  // alternate screen are restored and copy-on-select becomes active again.
+  if (flags.classicTerminalCopyPaste !== false) {
+    env.CLAUDE_CODE_DISABLE_MOUSE = '1'
+    env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = '1'
+  }
+  // CC >= 2.1.195: question options render as clickable targets, which misfire
+  // inside xterm.js (stray clicks answer prompts). The official opt-out is
+  // CLAUDE_CODE_DISABLE_MOUSE_CLICKS (disables click/drag/hover, keeps wheel
+  // scroll); older CC versions ignore the var. Off by default in CCC -- the
+  // Settings toggle (clickableQuestions) opts back in per user choice.
+  if (flags.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
+  // CC background tasks / agents: a stray Ctrl+B (or /bg) detaches the running
+  // session into a background agent and strands the conversation (a beta tester
+  // lost sessions twice this way). Default-on protective: absent/true disables
+  // the feature so no keystroke can background a session. Set false to restore it.
+  if (flags.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  return env
+}
+
+/** What a terminal tab carries for Claude Code (SessionProvider.terminalTabEnv):
+ *  the same variables a Claude Code session carries, read from the app's
+ *  settings, so a `claude` the user starts by hand in any tab, or the app starts
+ *  in a sign-in tab, is held to the same protective settings. */
+export function claudeTerminalTabEnv(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
+  return claudeProtectiveEnv({
+    classicTerminalCopyPaste: settings?.classicTerminalCopyPaste !== false,
+    clickableQuestions: settings?.clickableQuestions === true,
+    disableBackgroundTasks: settings?.disableBackgroundTasks !== false,
+  })
+}
 
 /** Claude Code's list of plugin folders to load for one session, read from
  *  its environment ("each loaded exactly as a --plugin-dir"). */
@@ -179,7 +304,9 @@ export function elevatedKeptVariables(env: Readonly<Record<string, string | unde
 export function buildClaudeLocalSpawn(
   opts: SpawnOptions,
   source: NodeJS.ProcessEnv = process.env,
+  terminalEnv: Readonly<Record<string, string>> = {},
 ): { cmd: string; args: string[]; env: Record<string, string> } {
+  const part = claudePartOf(opts)
   const env: Record<string, string> = { ...source, CLAUDE_MULTI_SESSION_ID: opts.sessionId } as Record<string, string>
   // The agent templates' variable is the app's own, set for one launch only
   // (pty-manager, from this session's templates): a value inherited from the
@@ -220,7 +347,7 @@ export function buildClaudeLocalSpawn(
     if (askValue) env.CCC_ASK_PROMPT = askValue
   }
 
-  if (opts.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
+  if (part.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
 
   // Terminal-only secret argument. The secret goes in the ENV, and the launch
   // line references the variable rather than the value, so the plaintext never
@@ -254,35 +381,11 @@ export function buildClaudeLocalSpawn(
   // prompt that EXECUTES whatever was on the clipboard — and the forwarded
   // right-button report hit CC's login screen as a click.
 
-  // Disable CC's mouse mode + alternate screen when classic copy/paste is
-  // on (default true). Disabling mouse lets xterm own the mouse → classic text selection
-  // + right-click copy/paste work the standard terminal way. Disabling the alternate screen
-  // forces CC to use the inline renderer so conversation output stays in the terminal's
-  // native scrollback — the mouse wheel then scrolls line-by-line through history instead
-  // of sending arrow-key events (which the alt-screen fullscreen renderer would handle).
-  // When the user opts out (classicTerminalCopyPaste === false), CC's mouse tracking and
-  // alternate screen are restored and copy-on-select becomes active again.
-  if (opts.classicTerminalCopyPaste !== false) {
-    env.CLAUDE_CODE_DISABLE_MOUSE = '1'
-    env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = '1'
-  }
-
-  // CC >= 2.1.195: question options render as clickable targets, which misfire
-  // inside xterm.js (stray clicks answer prompts). The official opt-out is
-  // CLAUDE_CODE_DISABLE_MOUSE_CLICKS (disables click/drag/hover, keeps wheel
-  // scroll); older CC versions ignore the var. Off by default in CCC -- the
-  // Settings toggle (clickableQuestions) opts back in per user choice.
-  if (opts.clickableQuestions !== true) {
-    env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
-  }
-
-  // CC background tasks / agents: a stray Ctrl+B (or /bg) detaches the running
-  // session into a background agent and strands the conversation (a beta tester
-  // lost sessions twice this way). Default-on protective: absent/true disables
-  // the feature so no keystroke can background a session. Set false to restore it.
-  if (opts.disableBackgroundTasks !== false) {
-    env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
-  }
+  // A Claude session stamps them from its own part (claudeProtectiveEnv). A
+  // terminal tab starts no harness, so it carries what the registered harnesses
+  // say a terminal tab carries (SessionProvider.terminalTabEnv, merged by the
+  // caller as `terminalEnv`), Claude Code's among them.
+  Object.assign(env, opts.shellOnly ? terminalEnv : claudeProtectiveEnv(part))
 
   // POSIX: the same shell the CLI probes use (login-shell.ts), so a box the
   // probe passes is a box the launch can spawn on. This used to hard-code

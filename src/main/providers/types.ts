@@ -15,7 +15,11 @@ export interface RunFooterModels {
   readonly unlisted: boolean
 }
 
-export interface SpawnOptions {
+/** What a launch carries whatever the program (the part every harness shares).
+ *  Exactly these keys (SPAWN_SHARED_KEYS, src/main/providers/core/spawn-part.ts,
+ *  held by tests/unit/main/spawn-parts.test.ts): a field only one program reads
+ *  is that harness's part (SpawnOptions.harnessPart), never one of these. */
+export interface SpawnShared {
   sessionId: string
   /** Provider discriminator. Defaults to 'claude' if unspecified. */
   provider?: ProviderId
@@ -48,30 +52,9 @@ export interface SpawnOptions {
   commandSecrets?: Record<string, string>
   configLabel?: string
   useResumePicker?: boolean
-  legacyVersion?: LegacyVersion
-  agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
   // Widened to string — the IPC schema's charset guard is the real contract.
   effortLevel?: string
-  disableAutoMemory?: boolean
   model?: string
-  /** v1.5.32: when true (or undefined = default), sets CLAUDE_CODE_DISABLE_MOUSE=1
-   *  in the spawn env so xterm owns the mouse (classic selection, right-click
-   *  copy/paste). When false, CC's mouse mode is preserved. Applies to shell-only
-   *  sessions too: the var is inert for the shell itself but governs any `claude`
-   *  the user starts by hand (the re-auth flow does exactly that), so exempting
-   *  them left that claude in mouse mode where right-click pasted — and at a
-   *  shell prompt executed — the clipboard. */
-  classicTerminalCopyPaste?: boolean
-  /** v2.0: CC >= 2.1.195 renders question options as CLICKABLE targets, which
-   *  misfire inside xterm.js. False (or undefined = CCC default) stamps
-   *  CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 so answers stay keyboard-driven (wheel
-   *  scroll unaffected). True preserves CC's clickable prompts. */
-  clickableQuestions?: boolean
-  /** v2.0.0-beta.3: a stray Ctrl+B (or /bg) detaches the session into a Claude
-   *  Code background agent and strands the conversation (a beta tester hit this
-   *  twice in two days). Absent or true stamps CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
-   *  so no keystroke can background a session; false restores CC's background feature. */
-  disableBackgroundTasks?: boolean
   /** Host (CCC) effective light/dark scheme, stamped into COLORFGBG so Claude
    *  Code's startup theme auto-detection matches the terminal. Resolved by the
    *  caller from AppSettings.theme + the OS preference. Absent = no COLORFGBG. */
@@ -83,48 +66,40 @@ export interface SpawnOptions {
    *  would otherwise need quoting to be safe — and never reaches PSReadLine's
    *  on-disk history. Absent = no opening prompt (an ordinary session). */
   askPrompt?: string
-  // Codex-specific (only present when provider === 'codex')
-  codexOptions?: CodexOptions
-  /** Codex (WP2, plan A10): the session's prepared launch in its account's
-   *  realm -- the executable setup proved, the realm's environment (ambient
-   *  credentials removed, CODEX_HOME set) and its transcript folder. A Codex
-   *  spawn runs only from this. Set by main; never from the renderer. */
-  realmLaunch?: { executable: string; env: Record<string, string>; sessionsDir: string }
-  /** Codex (P3.5): the conversation to resume exactly -- the persisted
-   *  target of a restored tab, or the tab's kept conversation on a Restart.
-   *  The builder resumes it only when its rollout is in `realmLaunch`'s own
-   *  sessions folder, and checks the id again before it reaches argv. Set by
-   *  main only. */
-  resume?: { uuid: string; cwd: string }
-  /** Codex (P3.10): the session's hook file (its gateway port and token),
-   *  when the Hooks gateway is on and listening. The builder gives the launch
-   *  the app's hooks only with it, and only when their command can be given
-   *  safely (`hooksInstalled`). Set by main only. */
-  codexHooks?: { hookFile: string }
-  /** Codex (P3.10 round 1, V2): the conversations other open tabs of this
-   *  app are on (ids), for the resume picker to say one is open in another
-   *  tab. Set by main only. */
-  codexOpenElsewhere?: string[]
-  /** Codex (WP2 PR 4, P4.3): this launch is an Ask Conductor session in the
-   *  app's help folder; the byte bound of the AGENTS.md written there
-   *  (help-workspace.ts askConductorProjectDocMaxBytes). The builder passes
-   *  `-c project_doc_max_bytes=<n>` and `-c project_root_markers=[]`, so
-   *  Codex reads that file whole and no parent folder's joins it. Set by main
-   *  only. */
-  askProjectDocMaxBytes?: number
-  /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
-   *  chosen from (the Codex package's CodexWindowsSandboxFacts, by shape:
-   *  core names no provider module). Set by main only, on every local
-   *  launch; `windows` false off Windows. Absent: the builder gives no
-   *  choice (a test's launch; main always sets it). */
-  codexSandbox?: {
-    readonly windows: boolean
-    readonly version?: string | null
-    readonly mxc?: { readonly available: boolean; readonly denyRead: boolean } | null
-    readonly elevated?: 'complete' | 'incomplete' | 'unreadable'
-    readonly savedChoice?: string | null
-    readonly elevatedFailed?: boolean
-  }
+}
+
+/** What a provider's builder is asked for: the shared part, and the one field
+ *  the harness's own part rides in. The core never reads `harnessPart`: only the
+ *  session's own package does, through its `spawnPart` (SpawnPartContract), which
+ *  refuses a field that is not its own, by name. Codex's part is present only when
+ *  `provider === 'codex'`; it carries the session's realm launch (credentials
+ *  removed, CODEX_HOME set), which main sets and the renderer never sends. */
+export interface SpawnOptions extends SpawnShared {
+  readonly harnessPart?: unknown
+}
+
+/** Who a part is parsed for: `window` is what the renderer's request may carry
+ *  (only the part's window keys), `main` is what the app's own launch code builds
+ *  (every key of the part). */
+export type SpawnPartOrigin = 'window' | 'main'
+
+/** A part, parsed: the part as the package takes it, or the fields it refused. */
+export type SpawnPartParsed<P> =
+  | { readonly ok: true; readonly part: P }
+  | { readonly ok: false; readonly refused: readonly string[]; readonly message: string }
+
+/** What a harness's own launch part is: its keys (every one it carries), the
+ *  ones the window may send (`windowKeys`; the others are the app's own, built by
+ *  main), the ones a launch of this harness cannot start without (`requires`,
+ *  asked of the window's request only), and the check. The part's parse refuses a
+ *  field that is not the harness's own, and a main-only field from the window, by
+ *  name; it checks each value it keeps with the harness's own schema. */
+export interface SpawnPartContract<P extends object = object> {
+  readonly owner: string
+  readonly keys: readonly string[]
+  readonly windowKeys: readonly string[]
+  readonly requires: readonly string[]
+  parse(raw: unknown, origin?: SpawnPartOrigin): SpawnPartParsed<P>
 }
 
 /** What a provider's builder hands the PTY. `commandLine` (Windows only): the
@@ -140,7 +115,7 @@ export interface ProviderSpawnCommand {
   env: Record<string, string>
   commandLine?: string
   /** Codex (CXSB, 2.1.3-beta.35): the Windows sandbox the launch was given
-   *  (from SpawnOptions.codexSandbox), or null for none: what main records of
+   *  (from the launch part's codexSandbox), or null for none: what main records of
    *  the launch for its run's sandbox states. Absent: the builder says none. */
   codexWindowsSandbox?: 'mxc' | 'elevated' | 'unelevated' | null
   cwd?: string
@@ -154,7 +129,7 @@ export interface ProviderSpawnCommand {
   /** The folder made for the pick file, as it was when made (fix round 3). */
   pickFolder?: PickFolderIdentity
   /** Codex (P3.10): the launch carries the app's hooks (see
-   *  SpawnOptions.codexHooks). */
+   *  the launch part's codexHooks). */
   hooksInstalled?: boolean
   /** Codex (WP2 PR 4, P4.1): the launch line as the app's log may hold it,
    *  built by the builder, which knows which values are long or private and
@@ -1085,8 +1060,21 @@ export interface SessionProvider {
   readonly displayName: string
 
   resolveBinary(legacyVersion?: LegacyVersion): { cmd: string; args: string[] } | null
-  /** See ProviderSpawnCommand. */
-  buildSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand
+  /** See ProviderSpawnCommand. `tabEnv`: the variables a terminal tab carries
+   *  (terminalTabEnv of every registered provider, merged by the caller that
+   *  starts the tab); only a shell tab's launch reads it. */
+  buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): ProviderSpawnCommand
+  /** What this harness's own launch fields are (SpawnPartContract): the one
+   *  field of a launch the core never reads. A launch's `harnessPart` is
+   *  parsed here, and a field that is not this harness's is refused by name. */
+  readonly spawnPart: SpawnPartContract
+  /** Optional: the variables a terminal tab (a shell, which starts no harness)
+   *  carries for this harness, read from the app's settings (null when they
+   *  cannot be read, which is the default). A program the user starts by hand
+   *  in any terminal tab still finds its protective settings there. Every
+   *  registered provider that offers it is asked (terminalTabEnvOf), so the
+   *  shared part of a launch names none. */
+  terminalTabEnv?(settings: Readonly<Record<string, unknown>> | null): Record<string, string>
   /** Whether `data` shows the provider's UI running. `commandSent`: whether
    *  the launch command has been written yet (Claude reads more of the screen
    *  as its UI once it has; absent = it has). */
