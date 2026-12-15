@@ -132,7 +132,7 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   containerSudo: { class: 'machine' },
   windowsContainer: { class: 'notYet', lift: 'CON39: PR 4 lifts a container on a Windows machine, with Docker Desktop' },
   // A container config with a command of its own (2.1.2 ran it on the machine, then the container step): a helper placed in a container has no machine session to run it in.
-  containerPostCommand: { class: 'notYet', lift: 'CON39: a later step runs a container config\'s own command on the machine before the container step (owner question 4)' },
+  containerPostCommand: { class: 'notYet', lift: 'CON39: PR 3 (the Add container page) runs a container config\'s own command on the machine before the container step (owner question 4); a containerRef config gets the same rule' },
   postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
   windowsPostCommandShell: { class: 'notYet', lift: 'WINPC: a post-connect command in any Windows ssh shell' },
   windowsGitBashCli: { class: 'notYet', lift: 'WINPC: the session helper starts the CLI after a Git Bash command itself' },

@@ -419,7 +419,7 @@ const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByNa
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): its lift runs it there, then the container step',
+  containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): containers PR 3 lifts it: it runs the command there, then the container step',
   windowsContainer: 'a tab in a container on a Windows machine (2.1.3-beta.39 PR 4 lifts it)',
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
