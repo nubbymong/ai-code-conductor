@@ -14,6 +14,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useConfigStore, type TerminalConfig } from '../stores/configStore'
 import { useRegistryStore } from '../stores/registryStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { forgetConfigAccount } from '../stores/configAccountsStore'
 import { trackUsage } from '../stores/tipsStore'
@@ -81,7 +82,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   useConfigStore((s) => s.groups)
   useConfigStore((s) => s.sections)
 
-  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider) }))
+  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory }))
   const update = (f: (d: Draft) => Draft) => setD(f)
   const baseline = useRef('')
   if (baseline.current === '') baseline.current = JSON.stringify(d)

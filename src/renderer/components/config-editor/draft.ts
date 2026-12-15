@@ -96,6 +96,8 @@ export interface OpenInput {
   registry: ModelRegistry
   /** The harness a new config starts on: the one asked for up front (the guided first config) while it can be chosen, else the first that can. */
   firstChoosable: Harness
+  /** Settings' Default Working Directory: where a new config's Folder starts. */
+  defaultFolder?: string
 }
 
 /** The harness a saved config is: the Terminal tab is the stored shell-only shape. */
@@ -116,7 +118,8 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     label: initial?.label ?? '',
     colorKey: (initial?.identityColorKey as IdentityColorKey | undefined) ?? bucketLegacyColorToKey(initial?.color ?? ''),
     where: initial ? (initial.sessionType === 'ssh' ? 'machine' : 'local') : 'local',
-    folder: initial?.workingDirectory ?? '',
+    // A new config's Folder starts on Settings' default; an edit keeps its own, blank or not.
+    folder: initial ? initial.workingDirectory ?? '' : o.defaultFolder ?? '',
     remotePath: ssh?.remotePath ?? '~',
     host: ssh?.host ?? '',
     port: ssh?.port ?? 22,
