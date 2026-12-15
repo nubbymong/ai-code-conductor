@@ -74,7 +74,7 @@ import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
 import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type ContainerRun, type PersistentStanding, type Route, type RouteReason } from './route'
-import { openContainer, provisionalRecord, type ContainerDeps } from './container'
+import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -522,6 +522,8 @@ export async function updateRemoteProgram(sessionId: string, providerId: string,
   const d = deps
   if (!d) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
   const open = transportOf(sessionId)?.open
+  // A tab in a container runs a program the container has: the app installs nothing in it, and an install on its machine would change a program the tab does not run.
+  if (open?.inContainer) return { ok: false, reason: UPDATE_FAILURE_WORDS.container, line: 'A program in a container is installed in the container, not by the app: install or update it there, then restart the session' }
   const machineDid = open ? open.machineDid : did
   const provider = (open ? open.programProvider : null) ?? providerId
   let m: RemoteMachineRecord | undefined
@@ -1336,7 +1338,16 @@ function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: str
   const cd: ContainerDeps = { ...d.machines.containerDeps(), log: d.log }
   return {
     open: () => openContainer(cd, host, run.entry, password),
-    rebuild: build,
+    rebuild: (dm) => {
+      try {
+        return build(dm)
+      } catch (err) {
+        // The launch of the program the tab runs asks its record for the CLI, which the container may not have: the container's to install, never "its machine's last Check".
+        const missing = /^(.{1,40}) was not found on its machine at its last Check/.exec((err as Error).message ?? '')
+        if (missing) throw new ContainerRefusal('containerNotSupported', `its container has no ${missing[1]} on the PATH of its login shell; install it in the container, then start the tab again`)
+        throw err
+      }
+    },
     refused: (reason, why) => sayRouteNote(win, sessionId, reason, why),
   }
 }
@@ -1345,18 +1356,15 @@ function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: str
  *  is, from its tab: a partner terminal by its PTY id, else a Terminal only
  *  tab, with its config's post-connect command (D20).
  *
- *  2.1.3-beta.26 (ADR-030 parity row Containers and sudo): a
- *  Terminal only tab whose config runs in a container (its Runtime) enters
- *  it as a step in its login shell, after its post-connect command, joined
- *  by `&&`, as the usual path types the two (pty-manager.ts: the command,
- *  then the container's entry); the entry is composeRuntimeCommand's, which
- *  throws for container settings it does not accept (the route keeps such a
- *  tab on the usual path, which says so). Leaving the container leaves the
- *  tab at its login shell on the machine, as on the usual path. A legacy
- *  docker post-connect command is run as it is written. A partner terminal
- *  never enters one (its config's Runtime is not its). The text is the
- *  route's own (route.ts helperPostConnect), so the route reads the sudo it
- *  calls from what the tab runs. */
+ *  2.1.3-beta.39 (containers under machines, one way in): a Terminal only
+ *  tab whose config runs in a container is that container's login shell,
+ *  through a session helper placed in the container (container.ts), and
+ *  its post-connect command runs in that shell before its program; the
+ *  entering step this said until then, and the line that said the tab was
+ *  back on the machine, are gone. A partner terminal never enters one (its
+ *  config's Runtime is not its). The text is the route's own (route.ts
+ *  helperPostConnect), so the route reads the sudo it calls from what the
+ *  tab runs. */
 export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand'>): PlainTerminal {
   const partner = isPartnerPtyId(sessionId)
   const postCommand = helperPostConnect(ssh)

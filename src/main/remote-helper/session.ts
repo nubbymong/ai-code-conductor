@@ -136,7 +136,7 @@ import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
 import { routeStateLine } from '../../shared/remote-machines'
-import type { ContainerOpen, ContainerReason } from './container'
+import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, noInboxWhy, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
 import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -1738,13 +1738,7 @@ export class RemoteDriver implements HelperPtyDriver {
     if (!c) return
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     const r = await c.open()
-    if (!r.ok) {
-      // Its state, with the action that mends it (the route's map), and the words the tab's terminal says.
-      this.containerRefused = routeStateLine(r.reason)
-      this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because ${r.why}`)
-      try { c.refused(r.reason, r.why) } catch { /* the toast is the app's own */ }
-      throw new NothingStartedError(r.why)
-    }
+    if (!r.ok) return this.refuseContainer(c, r.reason, r.why)
     this.releaseContainer = r.release
     if (abandoned()) { this.dropContainer(); throw new NothingStartedError('the tab was closed while it started') }
     let made: { plan?: RemoteLaunchPlan; spec: LaunchSpec }
@@ -1752,10 +1746,20 @@ export class RemoteDriver implements HelperPtyDriver {
       made = c.rebuild(r.machine)
     } catch (err) {
       this.dropContainer()
+      // The container is read and its helper placed, and what the tab runs is not there (no CLI): a state of its own, said as the others are.
+      if (err instanceof ContainerRefusal) this.refuseContainer(c, err.reason, err.why)
       throw err
     }
     this.o = { ...this.o, machine: r.machine, spec: made.spec, ...(made.plan ? { plan: made.plan } : {}), ...(this.o.cwdFallback !== undefined ? { cwdFallback: r.machine.home } : {}) }
     this.current = { plan: made.plan, spec: made.spec }
+  }
+
+  /** A refusal of the start, said on the tab as its state (with the action that mends it, the route's map) and in its words: nothing started. */
+  private refuseContainer(c: ContainerStart, reason: ContainerReason, why: string): never {
+    this.containerRefused = routeStateLine(reason)
+    this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because ${why}`)
+    try { c.refused(reason, why) } catch { /* the toast is the app's own */ }
+    throw new NothingStartedError(why)
   }
 
   /** This tab lets go of its container (once). */
@@ -2741,6 +2745,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   readonly pid = 0
   readonly sid: string
   readonly machineDid: string
+  /**
+   * 2.1.3-beta.39: the tab runs in a container (its `machineDid` is the machine's, as its record was made before the
+   * container was read). A program there is the container's own: the app installs nothing in it (index.ts updateRemoteProgram).
+   */
+  readonly inContainer: boolean
   /** 2.1.3-beta.20 section 3: the tab's account (its profile id), when its config names one. */
   readonly profileId: string | undefined
   private inner: HelperPty | undefined
@@ -2771,6 +2780,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true))
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
+    this.inContainer = !!o.container
     this.driver = new RemoteDriver(o)
     this.driver.onFirstAttach = () => this.running.fire()
     this.driver.onNote = (text) => this.data.fire(text)
