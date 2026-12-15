@@ -17,6 +17,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { createLocalTerminalConfig } from './helpers/config-editor'
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
@@ -31,15 +32,6 @@ test.afterAll(async () => {
   test.setTimeout(120000)
   await closeIsolatedApp(ctx)
 })
-
-async function openDialog() {
-  const cancel = page.locator('button:has-text("Cancel")').first()
-  if (await cancel.isVisible().catch(() => false)) await cancel.click()
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-}
 
 let sid = ''
 async function ptyWrite(text: string) {
@@ -93,13 +85,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
   test.skip(process.platform !== 'win32', 'uses a powershell terminal config')
 
   test.beforeAll(async () => {
-    await openDialog()
-    await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="terminal"])').click()
-    await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-    await expect(page.locator('text=Terminal startup')).toBeVisible({ timeout: 10000 })
-    await page.locator('input[placeholder="npm run dev"]').fill('echo ready')
-    await page.locator('input[placeholder="e.g. App Dev"]').fill('E2E Links')
-    await page.locator('button:has-text("Create config")').click()
+    await createLocalTerminalConfig(page, { label: 'E2E Links', command: 'echo ready' })
     const term = page.locator('[data-terminal-active]').first()
     await expect(term).toBeVisible({ timeout: 30000 })
     sid = (await term.getAttribute('data-terminal-session')) || ''

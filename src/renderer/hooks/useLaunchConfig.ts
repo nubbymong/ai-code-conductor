@@ -31,7 +31,7 @@ export interface LaunchGateSettings {
  *   - A Claude config (no provider means Claude), while Claude Code is off
  *     (a Codex-only install, WP2), EXCEPT a terminal-only config: it runs a
  *     plain shell and no Claude; the Claude provider is only its stored
- *     shape (see SessionDialog).
+ *     shape (see the config editor, config-editor/draft.ts).
  *
  * `settings` defaults to the live store; a component passes the values it
  * subscribed to, so its render and this rule read the same thing.

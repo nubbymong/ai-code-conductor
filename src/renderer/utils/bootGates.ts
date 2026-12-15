@@ -20,7 +20,7 @@
  *                          harness finish; also the user-invoked help tour).
  *   4. guidedTour        — the GuidedTour overlay, armed by the harness
  *                          finishing with startTour.
- *   5. guidedConfig      — the first-config SessionDialog, opened from the
+ *   5. guidedConfig      — the first-config editor, opened from the
  *                          tour, the sidebar FirstRunCard or the empty state.
  *                          It launches a session, so a due loggingConsent
  *                          notice (8) is shown before it.
@@ -116,7 +116,7 @@ export interface BootGateState {
   showTrainingAll: boolean
   /** The GuidedTour overlay is up. Optional: absent === false. */
   tourActive?: boolean
-  /** The first-config SessionDialog is up. Optional: absent === false. */
+  /** The first-config editor is up. Optional: absent === false. */
   showGuidedConfig?: boolean
   showGitHubOnboarding: boolean
   loggingConsentSeen: boolean

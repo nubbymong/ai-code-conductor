@@ -21,6 +21,7 @@ import type { ProviderRegistryDoc, RegistryResult } from '../../../src/shared/pr
 import { installFakeCodex, signInFakeRealm } from './fake-codex'
 import { isolatedLaunchEnv } from './isolated-env'
 import { FIRST_SCREENS, confirmable, type FirstScreen } from './codex-first-screens'
+import { editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness, saveEditor } from './config-editor'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
 const IS_WIN = process.platform === 'win32'
@@ -143,31 +144,24 @@ export function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-const dialog = (page: Page) => page.locator('[data-testid="session-dialog"]')
-const providerCard = (page: Page, v: string) => page.locator(`[role="radiogroup"][aria-label="Provider"] label:has(input[value="${v}"])`)
-const transportCard = (page: Page, v: string) => page.locator(`[role="radiogroup"][aria-label="Connection"] label:has(input[value="${v}"])`)
 
 /**
  * Create a Codex config on this computer, bound to the seeded account, the
- * way a user does (the sidebar's Saved tab, "+ New", Config: New saved
- * config), as codex-session-creation.spec.ts drives it. Creating a config
- * also launches it.
+ * way a user does (the sidebar's Saved tab, "+ New", Config: New config),
+ * as codex-session-creation.spec.ts drives it. Creating a config also
+ * launches it.
  */
 export async function createCodexConfig(page: Page, o: { label: string; dir: string }): Promise<void> {
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(dialog(page), 'New saved config did not open').toBeVisible({ timeout: 10000 })
-  await providerCard(page, 'codex').click()
-  await transportCard(page, 'local').click()
-  const picker = page.locator('[data-testid="codex-account-select"]')
-  await expect(picker, 'no "Codex account" picker: the Accounts snapshot has not reached the dialog').toBeVisible({ timeout: 15000 })
-  await expect(picker).toHaveValue(CODEX_ACCOUNT.accountId)
-  await page.locator('input[placeholder*="path"]').first().fill(o.dir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(o.label)
-  await expect(page.locator('[data-testid="session-dialog-validation"]'), 'Create config is held back').toHaveText('')
-  await page.locator('[data-testid="session-dialog-submit"]').click()
-  await expect(dialog(page)).toHaveCount(0, { timeout: 15000 })
+  await openNewConfigEditor(page)
+  await pickEditorHarness(page, 'codex')
+  // The Account row shows the seeded account, the default, once the Accounts snapshot has reached the editor.
+  const picker = page.locator('[data-testid="account-launch-select"]')
+  await expect(picker, 'no account on the Account row: the Accounts snapshot has not reached the editor').toBeVisible({ timeout: 15000 })
+  await expect(picker).toContainText(CODEX_ACCOUNT.name)
+  await fillEditorFolder(page, o.dir)
+  await fillEditorName(page, o.label)
+  await expect(editorSave(page), 'Create is held back').toBeEnabled()
+  await saveEditor(page)
 }
 
 /** Bring a session's tab to the front from the sidebar's Running tab. */

@@ -71,8 +71,8 @@ export function quickStartConfigs(configs: ReadonlyArray<TerminalConfig>): Termi
  * sessions would strand the Running rows and any relaunch. Editing while
  * running IS allowed: a template edit shapes future launches — with the
  * caveat that a LIVE session restarting after an SSH/terminal edit re-binds
- * against the saved config (SessionDialog warns; see the 2026-08-24 relaunch
- * fragment).
+ * against the saved config (the config editor says so on its Next start
+ * state; see the 2026-08-24 relaunch fragment).
  */
 export const DELETE_WHILE_RUNNING_REASON = 'Running — close its sessions before deleting the config'
 

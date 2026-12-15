@@ -39,6 +39,7 @@ import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { createLocalTerminalConfig } from './helpers/config-editor'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 const SESSION_NAME = 'E2E Restore'
@@ -189,26 +190,9 @@ test('fail-open: a CORRUPT primary with NO usable .bak boots clean (no wedge, no
 
 /** Create + launch a Terminal x Local session named SESSION_NAME in workDir. */
 async function createTerminalSession(page: Page): Promise<void> {
-  // Two-mode panel: open the Saved tab first (the panel defaults to Running),
-  // then the central "+ New" button's Config option (#483).
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-
-  await page
-    .locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="terminal"])')
-    .click()
-  await page
-    .locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])')
-    .click()
-
-  // Working directory is optional for a terminal config; fill it so we can assert
+  // The folder is optional for a terminal config; it is filled so we can assert
   // it round-trips through persist -> crash -> restore.
-  await page.locator('input[placeholder*="home folder"]').first().fill(workDir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(SESSION_NAME)
-
-  await page.locator('button:has-text("Create config")').click()
+  await createLocalTerminalConfig(page, { label: SESSION_NAME, folder: workDir })
   // Creating from the sidebar launches the config immediately (App.onConfirm ->
   // launchConfig), so a real running session row appears — in the RUNNING
   // tabpanel. Creation leaves the panel on the Saved tab (the config row's

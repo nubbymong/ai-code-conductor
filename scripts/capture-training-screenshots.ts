@@ -837,12 +837,12 @@ async function editConfigFromSidebar(window: any, label: string): Promise<void> 
  *  Discard if it asks about unsaved changes) while a dialog is still up. */
 async function closeDialog(window: any): Promise<void> {
   for (let i = 0; i < 4; i++) {
-    const open = await window.evaluate(() => Array.from(document.querySelectorAll('[role="dialog"], [data-testid="session-dialog"]')).some((d) => (d as HTMLElement).offsetParent !== null))
+    const open = await window.evaluate(() => Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => (d as HTMLElement).offsetParent !== null))
     if (!open) return
     await window.keyboard.press('Escape')
     await window.waitForTimeout(400)
     await window.evaluate(() => {
-      const buttons = (Array.from(document.querySelectorAll('[role="dialog"] button, [data-testid="session-dialog"] button')) as HTMLElement[]).filter((b) => b.offsetParent !== null)
+      const buttons = (Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLElement[]).filter((b) => b.offsetParent !== null)
       const pick = buttons.find((b) => /^(Discard|Discard changes|Don't save)$/i.test((b.textContent || '').trim())) || buttons.find((b) => /^(Cancel|Close)$/i.test((b.textContent || '').trim()))
       if (pick) pick.click()
     })
@@ -1008,42 +1008,22 @@ async function main() {
       for (const el of items) { if (el.textContent?.trim() === 'Edit') { (el as HTMLElement).click(); return } }
     })
     await window.waitForTimeout(800)
-    // v2.1 dialog: the launcher is picked via provider cards (hidden radios,
-    // name="ccc-provider"), not the old "Shell only" checkbox. The demo
-    // config is Terminal-only, so switch it to Claude Code first — the
-    // Session startup section (starting model + effort) the tour text
-    // describes only renders for the Claude provider.
-    await window.evaluate(() => {
-      const radio = document.querySelector('input[name="ccc-provider"][value="claude"]') as HTMLInputElement | null
-      if (radio && !radio.checked) radio.click()
-    })
+    // The config editor (2.1.3-beta.39): the harness is a tab. The demo config
+    // is Terminal-only, so switch it to Claude Code first: Model and Effort,
+    // which the tour text describes, are drawn only for the agent harnesses.
+    // Both are menus (the newest Opus row by its label, so the shot tracks
+    // whatever the registry ships, then the Ultracode effort), pressed as a
+    // user presses them; the menus are closed again before the shot.
+    await window.locator('[data-testid="config-editor-tab-claude"]').click()
     await window.waitForTimeout(400)
-    // No helper functions inside evaluate bodies (keepNames/__name trap) —
-    // inline anonymous arrows only.
-    await window.evaluate(() => {
-      // Starting model is a native select. Pick the newest Opus entry by
-      // label so the shot tracks whatever the registry currently ships;
-      // React 18 reads value via the prototype descriptor, so set through
-      // it and fire change. Starting effort is a radio-pill group.
-      const setter = Object.getOwnPropertyDescriptor(globalThis.HTMLSelectElement.prototype, 'value')?.set
-      const selects = Array.from(document.querySelectorAll('select'))
-      for (const s of selects) {
-        const wrap = s.closest('div')?.textContent || ''
-        if (!/Starting model/i.test(wrap)) continue
-        const opt = Array.from((s as HTMLSelectElement).options).find((o) => /opus/i.test(o.textContent || ''))
-        if (opt && setter) {
-          setter.call(s, opt.value)
-          s.dispatchEvent(new Event('change', { bubbles: true }))
-        }
-        break
-      }
-      const effort = document.querySelector('input[name="ccc-effort"][value="ultracode"]') as HTMLInputElement | null
-      if (effort && !effort.checked) effort.click()
-      const lbl = Array.from(document.querySelectorAll('label')).find((l) => /Starting model/i.test(l.textContent || ''))
-      if (lbl) lbl.scrollIntoView({ block: 'center' })
-    })
+    await window.locator('[data-testid="model-control"]').click()
+    await window.locator('[data-testid="model-menu"] [data-ux-id="model-menu-item"]').filter({ hasText: /opus/i }).first().click()
+    await window.waitForTimeout(300)
+    await window.locator('[data-testid="effort-control"]').click()
+    await window.locator('[data-testid="effort-menu"]').getByText(/ultracode/i).first().click().catch(() => window.keyboard.press('Escape'))
+    await window.locator('[data-testid="model-control"]').scrollIntoViewIfNeeded()
     await window.waitForTimeout(500)
-    await capture(window, 'step-session-options.jpg', 'Session config dialog (Claude Code, Opus + Ultracode startup)')
+    await capture(window, 'step-session-options.jpg', 'Config editor (Claude Code, Opus + Ultracode startup)')
     // Close the dialog as a user does, discarding the provider/model change
     // made for the shot (closeDialog). It used to delete every `.fixed`
     // element from the page, which also took the app's own dialog layer, so
@@ -1051,11 +1031,11 @@ async function main() {
     await closeDialog(window)
 
     // Step 1b: Codex Provider -- open Edit on the Codex demo config so the
-    // SessionDialog surfaces the Codex fields (model, permissions preset,
-    // reasoning effort): its row's own Edit button on the Saved tab (the
+    // config editor surfaces the Codex rows (account, model, permissions,
+    // effort): its row's own Edit button on the Saved tab (the
     // config label's right-click menu is gone).
     await editConfigFromSidebar(window, 'Codex Provider')
-    await capture(window, 'step-codex.jpg', 'Codex provider edit dialog (CodexFormFields visible)')
+    await capture(window, 'step-codex.jpg', 'Codex config editor (its Account, Model and Effort rows)')
     await closeDialog(window)
 
     // (The Agent Hub capture left with #443. The agents page was retired in
