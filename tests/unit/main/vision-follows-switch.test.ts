@@ -11,8 +11,11 @@
  *    (applyVisionSwitch): wanted turned false stops the browser, turned true
  *    starts it, and a save that does not change it does nothing, so a Stop
  *    browser pressed in Services is not undone by an unrelated save;
- *  - vision:launch (the Services menu's Start browser) is refused, with its
- *    reason, while Vision is off.
+ *  - vision:launch (the Services menu's Start browser) and vision:start are
+ *    refused, with their reason, while Vision is off, and the reason names the
+ *    switch that is off (Vision, or Agent tools: the master);
+ *  - a vision tool called while the browser is not there says why it is not
+ *    (Vision is off, Agent tools are off), or how to start it.
  *
  * The browser itself is mocked: this pins what main is asked to start and stop.
  */
@@ -59,8 +62,9 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const vm = await import('../../../src/main/vision-manager')
-const { visionBrowserWanted } = await import('../../../src/main/conductor-tools-switch')
-const { VISION_OFF_REASON } = await import('../../../src/shared/agent-tools')
+const { visionBrowserWanted, visionBrowserOffReasonOf } = await import('../../../src/main/conductor-tools-switch')
+const { VISION_OFF_REASON, TOOLS_OFF_REASON, visionBrowserOffReason, visionUnavailableWords } = await import('../../../src/shared/agent-tools')
+const { visionUnavailable } = await import('../../../src/main/conductor-mcp-server')
 const { registerVisionHandlers, _resetVisionLatchForTest } = await import('../../../src/main/ipc/vision-handlers')
 /** The acting half, loaded where a test needs it. */
 const acting = () => import('../../../src/main/vision-switch')
@@ -95,8 +99,32 @@ describe('the rule: the master on and Vision not saved off', () => {
     expect(visionBrowserWanted(state as never)).toBe(wanted)
   })
 
-  it('the reason is Vision is off', () => {
+  it('the reasons are the words of the switch that is off', () => {
     expect(VISION_OFF_REASON).toBe('Vision is off')
+    expect(TOOLS_OFF_REASON).toBe('Agent tools are off')
+  })
+
+  // The reason names the switch that is off: Vision when only it is, Agent
+  // tools (the master) when the master is, whatever Vision's own switch says.
+  it.each([
+    ['both on', true, undefined, null],
+    ['Vision saved on', true, true, null],
+    ['Vision off', true, false, 'Vision is off'],
+    ['the master off, Vision on', false, true, 'Agent tools are off'],
+    ['the master off, Vision off', false, false, 'Agent tools are off'],
+    ['the master off, Vision not saved', false, undefined, 'Agent tools are off'],
+  ])('the shared reason, %s', (_name, master, vision, reason) => {
+    expect(visionBrowserOffReason(master as boolean, vision as boolean | undefined)).toBe(reason)
+  })
+
+  it.each([
+    ['a fresh install', { master: true, switches: {} }, null],
+    ['Vision saved off', { master: true, switches: { vision: false } }, 'Vision is off'],
+    ['the master off', { master: false, switches: { vision: true } }, 'Agent tools are off'],
+    ['settings that cannot be read', { master: false, switches: null }, 'Agent tools are off'],
+  ])('the reason main gives from a checked read, %s', (_name, state, reason) => {
+    expect(visionBrowserOffReasonOf(state as never)).toBe(reason)
+    expect(visionBrowserWanted(state as never)).toBe(reason === null)
   })
 })
 
@@ -260,15 +288,15 @@ describe('vision:launch (the Services menu\'s Start browser)', () => {
     expect(starts()).toBe(0)
   })
 
-  it('while the master is off the same', async () => {
+  it('while the master is off it is refused too, and the reason names Agent tools', async () => {
     saved({ conductorToolsEnabled: false })
-    expect(await launch()).toEqual({ ok: false, error: 'Vision is off' })
+    expect(await launch()).toEqual({ ok: false, error: 'Agent tools are off' })
     expect(launches()).toBe(0)
   })
 
-  it('settings that cannot be read: refused too', async () => {
+  it('settings that cannot be read: refused too (the master reads as off)', async () => {
     saved(null, 'failed')
-    expect(await launch()).toEqual({ ok: false, error: 'Vision is off' })
+    expect(await launch()).toEqual({ ok: false, error: 'Agent tools are off' })
     expect(launches()).toBe(0)
   })
 
@@ -279,5 +307,73 @@ describe('vision:launch (the Services menu\'s Start browser)', () => {
     h.read = { outcome: 'absent', value: null }
     expect((await launch()).ok).toBe(true)
     expect(launches()).toBe(2)
+  })
+})
+
+// vision:start is the other door to the browser: it starts Vision's manager,
+// and the manager's first failed heartbeat relaunches the browser. It is held
+// by the same rule, so main's "Vision governs the browser" has no way round it.
+describe('vision:start (the manager the heartbeat relaunches the browser from)', () => {
+  const start = () => h.handlers.get('vision:start')!({})
+
+  it('while Vision is off it is refused with its reason, and starts nothing', async () => {
+    saved({ conductorTools: { vision: false } })
+    expect(await start()).toEqual({ ok: false, error: 'Vision is off' })
+    expect(starts()).toBe(0)
+    expect(launches()).toBe(0)
+  })
+
+  it('while the master is off it is refused too, and the reason names Agent tools', async () => {
+    saved({ conductorToolsEnabled: false })
+    expect(await start()).toEqual({ ok: false, error: 'Agent tools are off' })
+    expect(starts()).toBe(0)
+  })
+
+  it('settings that cannot be read: refused too', async () => {
+    saved(null, 'failed')
+    expect(await start()).toEqual({ ok: false, error: 'Agent tools are off' })
+    expect(starts()).toBe(0)
+  })
+
+  it('while Vision is on it is not refused: it reaches its own answer', async () => {
+    saved({})
+    expect(await start()).toEqual({ ok: false, error: 'Vision not configured' })
+  })
+})
+
+// A session started while Vision was on keeps its vision tools. When one is
+// called after the switch went off, its answer must not send the user to a page
+// that is gone (Settings > Vision) or to Start browser, which is refused.
+describe('a vision tool called while the browser is not there', () => {
+  const answer = () => JSON.parse(visionUnavailable().content[0].text) as { ok: boolean; error: string }
+
+  it('Vision off: says Vision is off and names the Agent tools page', () => {
+    saved({ conductorTools: { vision: false } })
+    const a = answer()
+    expect(a.ok).toBe(false)
+    expect(a.error).toMatch(/^Vision is off\./)
+    expect(a.error).toMatch(/Agent tools/)
+    expect(a.error).not.toMatch(/Settings > Vision|Start browser/)
+  })
+
+  it('the master off: says Agent tools are off', () => {
+    saved({ conductorToolsEnabled: false })
+    const a = answer()
+    expect(a.error).toMatch(/^Agent tools are off\./)
+    expect(a.error).not.toMatch(/Settings > Vision|Start browser/)
+  })
+
+  it('Vision on and no browser: names Start browser in the MCP server row\'s menu in Services', () => {
+    saved({})
+    const a = answer()
+    expect(a.error).toMatch(/^Vision not connected\./)
+    expect(a.error).toMatch(/Start browser in the MCP server row's menu in Services/)
+    expect(a.error).not.toMatch(/Settings > Vision/)
+    expect(visionUnavailableWords(null)).toBe(a.error)
+  })
+
+  it('it is an error result', () => {
+    saved({ conductorTools: { vision: false } })
+    expect(visionUnavailable().isError).toBe(true)
   })
 })

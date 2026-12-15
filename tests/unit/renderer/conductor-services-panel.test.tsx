@@ -558,7 +558,7 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
     expect(named(items, 'Stop browser').getAttribute('aria-disabled')).not.toBe('true')
   })
 
-  it('with the master off, Start browser is refused the same way', async () => {
+  it('with the master off, Start browser is refused, and the reason names Agent tools', async () => {
     const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, conductorToolsEnabled: false } })
     mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
@@ -567,7 +567,8 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
     unmount = () => { r.unmount(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) }
     const start = named(await menuOf(r.container, row(r.container, 'mcp')), 'Start browser')
     expect(start.getAttribute('aria-disabled')).toBe('true')
-    expect(document.getElementById(start.getAttribute('aria-describedby')!)!.textContent).toBe('Vision is off')
+    // The reason names the switch that is off: here the master (Agent tools), not Vision.
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)!.textContent).toBe('Agent tools are off')
   })
 
   it('Start browser runs the store\'s launch once and says Started; one that did not start says Not started', async () => {
