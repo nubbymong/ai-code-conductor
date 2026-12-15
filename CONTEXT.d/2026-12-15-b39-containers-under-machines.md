@@ -24,7 +24,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   `readContainersField` :682, kept through a Check by `withContainersOf`
   :1504 (a Check builds the record afresh from its probe).
 - The field map: `containerMap`
-  (`src/shared/upgrade/container-map.ts` :86, `entryOf` :69, `mergedEntry` :76), over the
+  (`src/shared/upgrade/container-map.ts` :87, `entryOf` :70, `mergedEntry` :77), over the
   old-data reader's output, never a second reader. Where each saved field
   goes:
   - runtime.type container becomes the entry; runtime.container is its name
@@ -83,7 +83,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the row's name and the container's. No new control, no sentence. The row's
   `containers` come from the plan (`move-plan.ts` :139).
 - Today's editor: the Runtime section of the session dialog
-  (`SessionDialog.tsx` :487 on, helper `SessionDialog/container-entry.ts`)
+  (`SessionDialog.tsx` :492 on, helper `SessionDialog/container-entry.ts`)
   shows the entry's engine, mode, sudo and shell where the config's machine
   keeps one for the container named, and saves what changed to the entry
   before the config, and to the config's own runtime too (`mirrorRuntime`):
