@@ -10,23 +10,23 @@ ten PRs, with no screen change and no user-visible change. Branch
 ### What the split says
 
 - Shared part, exactly these 18 keys (`SPAWN_SHARED_KEYS`,
-  `src/main/providers/spawn-part.ts:26`): sessionId, provider, cwd, cols, rows,
+  `src/main/providers/spawn-part.ts:32`): sessionId, provider, cwd, cols, rows,
   ssh, shellOnly, elevated, fullyQualifiedLookup, signIn, terminalSecret,
   commandSecrets, configLabel, useResumePicker, model, effortLevel,
   hostColorScheme, askPrompt. A compile-time check fails if `SpawnShared` gains
   a key the list lacks. Types: `SpawnShared` (`providers/types.ts:22`),
-  `SpawnOptions` with the one extra field (`:77`), `SpawnPartContract` (`:97`).
+  `SpawnOptions` with the one extra field (`:77`), `SpawnPartContract` (`:101`).
 - A harness part is one contract: its keys, the keys the window may send, the
   keys it cannot start without, and a `parse(raw, origin)` (origin required:
   `'main'` or `'window'`; anything but `'main'` gets the strict check) that
   refuses a field that is not its own, by name, and, for a part that is not the
   app's own, also a field the app builds itself ("is set by the app, never by the
   window"). A harness gives only its zod schema and its two key lists to
-  `defineSpawnPart` (`providers/spawn-part.ts:57`); nothing in it names a harness.
+  `defineSpawnPart` (`providers/spawn-part.ts:66`); nothing in it names a harness.
 - Claude Code's part, 6 fields (`claude/spawn.ts:24`, contract `:84`): the
   window sends legacyVersion, agentsConfig, disableAutoMemory; main builds
   classicTerminalCopyPaste, clickableQuestions, disableBackgroundTasks.
-- Codex's part, 7 fields (`codex/spawn.ts:759`, contract `:832`): the window
+- Codex's part, 7 fields (`codex/spawn.ts:759`, contract `:835`): the window
   sends codexOptions (required for a Codex session); main builds realmLaunch,
   resume, codexHooks, codexOpenElsewhere, askProjectDocMaxBytes, codexSandbox.
   `codex/local-launch.ts:125` builds the part directly; no flat step exists on
@@ -46,7 +46,7 @@ ten PRs, with no screen change and no user-visible change. Branch
   `pty-handlers.ts`; the four harness-owned fields (legacyVersion, agentsConfig,
   disableAutoMemory, codexOptions) and the rule "codexOptions required when
   provider is codex" left it. `requestPartProblems`
-  (`providers/core/spawn-part.ts:21`, called at `pty-handlers.ts:1239`) asks
+  (`providers/core/spawn-part.ts:23`, called at `pty-handlers.ts:1239`) asks
   each registered harness to parse the fields it owns, and asks the session's own
   harness for the ones it cannot start without. Messages keep their old form
   (`<field>: <reason>`, `<field> required when provider is "<id>"`). The
@@ -56,14 +56,14 @@ ten PRs, with no screen change and no user-visible change. Branch
 - The variables a terminal tab carries for a harness (Claude Code's four mouse,
   alternate-screen, mouse-click and background flags, stamped on a shell tab and
   a sign-in tab too) come from each registered package:
-  `SessionProvider.terminalTabEnv` (`types.ts:1077`, optional, Claude Code's at
-  `claude/index.ts:127`) and `terminalTabEnvOf` (`core/spawn-part.ts:39`) merge
+  `SessionProvider.terminalTabEnv` (`types.ts:1081`, optional, Claude Code's at
+  `claude/index.ts:127`) and `terminalTabEnvOf` (`core/spawn-part.ts:41`) merge
   them in the registry's order. The shared part names none. The second harness
   offers none, because a tab of it carries none today. `buildSpawnCommand` takes
   them as its second argument so an elevated shell's kept variables still see
   them before the elevated branches run.
 - One adapter folds today's flat fields: `foldFlatSpawn`
-  (`providers/spawn-part.ts:91`), called at the one flat build site, the local
+  (`providers/spawn-part.ts:103`), called at the one flat build site, the local
   Claude Code launch in `pty-manager.ts:5605`. SSH and the remote helper keep
   their own flat options and are untouched.
 

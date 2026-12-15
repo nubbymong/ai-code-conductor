@@ -236,7 +236,7 @@ security-sensitive path PR 1 touches, as what the code does:
   reads it as an entry, as the old-data reader does; pinned in the field-map
   test), the readers PR 1 did not need: the
   detached destination identity, the End-remote exec target
-  (`pty-handlers.ts` :889), the SSH flow overlay's persistence gate, and the
+  (`pty-handlers.ts` :822), the SSH flow overlay's persistence gate, and the
   Feature Guide's Runtime paragraph (`app-knowledge.ts`), which needs
   nothing while the launch is unchanged.
 - PR 3: Add container on the Machines page (its canvas mockup first), the
