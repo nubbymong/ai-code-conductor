@@ -314,6 +314,7 @@ describe('R8 subject: canvases of one project that share a subject key', () => {
   it('the head is chosen by last activity, not by when the canvas was made', () => {
     const olderMadeButTouchedLast = canvas({
       title: 'Same subject',
+      createdAgo: 10 * DAY,
       versions: [ver('v1', { ago: 10 * DAY, verdict: 'approved', verdictAgo: HOUR })],
       completed: { ago: 10 * DAY },
     })
