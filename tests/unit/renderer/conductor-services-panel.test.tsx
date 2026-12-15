@@ -178,7 +178,7 @@ describe('ConductorServicesPanel: the App section', () => {
     })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    for (const [id, why] of [['hooks', 'Restarts with the app'], ['mcp', 'Restarts with the app'], ['tokenomics', 'Stopped']] as const) {
+    for (const [id, why] of [['hooks', 'Restarts with the app'], ['mcp', 'Restarts with the app'], ['tokenomics', 'Off in Settings']] as const) {
       const items = await menuOf(r.container, row(r.container, id))
       const restart = named(items, 'Restart')
       expect(restart.getAttribute('aria-disabled')).toBe('true')

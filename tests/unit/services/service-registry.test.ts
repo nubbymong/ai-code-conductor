@@ -440,3 +440,46 @@ describe('service registry: today\'s freezes', () => {
     expect(thrown.services.length).toBe(createServiceRegistry(sources()).snapshot().services.length)
   })
 })
+
+// 2.1.3-beta.39 (TK1): Tokenomics sleeps while its page is closed, so a row
+// with no supervisor is asleep (stopped, on demand) when it is on, and
+// stopped for good when it is off.
+describe('the Tokenomics row with no worker running (TK1)', () => {
+  const tokenomics = (reg: ServiceRegistrySources): ServiceHealth => createServiceRegistry(reg).snapshot().services.find((x) => x.id === 'tokenomics')!
+
+  it('on and asleep: stopped, and on demand', () => {
+    const got = tokenomics(sources({ tokenomicsAsleep: () => true }))
+    expect(got.state).toBe('stopped')
+    expect(got.onDemand).toBe(true)
+    expect(got.host).toBe('utility-process')
+  })
+
+  it('off, or not started: stopped and not on demand', () => {
+    expect(tokenomics(sources({ tokenomicsAsleep: () => false })).onDemand).toBeUndefined()
+    expect(tokenomics(sources()).onDemand).toBeUndefined()
+  })
+
+  it('a source that throws leaves the row stopped, not on demand, and the others there', () => {
+    const reg = createServiceRegistry(sources({ tokenomicsAsleep: () => { throw new Error('boom') } })).snapshot()
+    expect(reg.services.map((x) => x.id)).toEqual(ROW_ORDER)
+    const got = reg.services.find((x) => x.id === 'tokenomics')!
+    expect(got.state).toBe('stopped')
+    expect(got.onDemand).toBeUndefined()
+  })
+
+  it('only the Tokenomics row is ever on demand when stopped', () => {
+    const all = createServiceRegistry(sources({ tokenomicsAsleep: () => true })).snapshot().services
+    expect(all.filter((x) => x.onDemand === true).map((x) => x.id)).toEqual(['tokenomics'])
+  })
+
+  it('a running worker\'s own row is what is shown, asleep or not', () => {
+    const live = { ...row('tokenomics', 'Tokenomics', 'utility-process'), onDemand: true }
+    const got = tokenomics(sources({ tokenomics: () => supervised(live), tokenomicsAsleep: () => true }))
+    expect(got.state).toBe('listening')
+    expect(got.onDemand).toBe(true)
+  })
+
+  it('a restart with no worker running is refused, as it was', () => {
+    expect(createServiceRegistry(sources({ tokenomicsAsleep: () => true })).restart('tokenomics')).toEqual({ ok: false, reason: 'no-supervisor' })
+  })
+})

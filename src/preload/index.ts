@@ -1106,6 +1106,8 @@ export interface ElectronAPI {
     accounts: (opts?: { includeExcluded?: boolean }) => Promise<import('../shared/types').TkAccountPresent[]>
     /** 2.1.3-beta.4: read every transcript again from its first byte. */
     rescan: () => Promise<import('../shared/types').TkRescanResult>
+    /** 2.1.3-beta.39: the page is on screen (true) or is not (false). */
+    setOnScreen: (onScreen: boolean) => Promise<void>
     onIndexStatus: (cb: (s: import('../shared/types').TkIndexStatus) => void) => () => void
     onIndexProgress: (cb: (p: import('../shared/types').TkIndexProgress) => void) => () => void
     onIndexComplete: (cb: (c: import('../shared/types').TkIndexCompleteEvent) => void) => () => void
@@ -1802,6 +1804,7 @@ const electronAPI: ElectronAPI = {
     indexStatus: () => ipcRenderer.invoke(IPC.TOKENOMICS2_INDEX_STATUS),
     accounts: (opts?: { includeExcluded?: boolean }) => ipcRenderer.invoke(IPC.TOKENOMICS2_ACCOUNTS, opts?.includeExcluded === true ? { includeExcluded: true } : {}),
     rescan: () => ipcRenderer.invoke(IPC.TOKENOMICS2_RESCAN),
+    setOnScreen: (onScreen: boolean) => ipcRenderer.invoke(IPC.TOKENOMICS2_ON_SCREEN, { onScreen }),
     onIndexStatus: (cb: (s: import('../shared/types').TkIndexStatus) => void) =>
       onChannel(IPC.TOKENOMICS2_INDEX_STATUS, cb),
     onIndexProgress: (cb: (p: import('../shared/types').TkIndexProgress) => void) =>

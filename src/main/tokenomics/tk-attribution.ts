@@ -56,9 +56,11 @@ export interface TkAttributionDeps {
   realRoot?(root: string): string | null
   /** The account that profile is linked to in the registry, or null. */
   accountOf(profileId: string): string | null
-  /** Hand the attribution to the usage index; false when it is not running
+  /** Hand the attribution to the usage index, with the transcript path the
+   *  session reported (TK1: the index reads what is written to it under the
+   *  old account before the new one applies); false when it is not running
    *  (the session id is then tried again on its next report). */
-  record(sessionId: string, accountKey: TkAccountKey): boolean
+  record(sessionId: string, accountKey: TkAccountKey, transcriptPath: string): boolean
   /** Test seam: the path rules (default: this platform's). */
   platform?: NodeJS.Platform
   /** Test seam: how many attributed session ids to remember. */
@@ -189,7 +191,7 @@ export function createTranscriptAttribution(deps: TkAttributionDeps): (appSessio
       if (!profileId || !sameProfile(profileId, launched, deps.platform ?? process.platform)) return
       const accountKey = tkAccountKey('claude', deps.accountOf(profileId))
       if (accountKey === TK_ACCOUNT_NOT_RECORDED || last?.accountKey === accountKey) return
-      if (deps.record(sessionId, accountKey) !== true) return
+      if (deps.record(sessionId, accountKey, transcriptPath) !== true) return
       sent.delete(sessionId)
       sent.set(sessionId, { accountKey, transcriptPath, root, profileId })
       if (sent.size > cap) {

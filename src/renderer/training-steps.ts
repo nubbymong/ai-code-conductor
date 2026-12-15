@@ -649,7 +649,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.10',
     section: 'admin',
     summary:
-      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). A background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
+      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). An indexer reads all of your transcripts (including subagent and sidechain files) while this page is open, dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
     highlights: [
       '**KPI row** -- Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view',
       '**Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown',

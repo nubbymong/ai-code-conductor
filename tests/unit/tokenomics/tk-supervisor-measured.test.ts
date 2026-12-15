@@ -42,7 +42,7 @@ vi.mock('../../../src/main/tokenomics/tk-pricing', () => ({ getAllPricing: () =>
 vi.mock('../../../src/main/model-registry-service', () => ({ onRegistryReload: vi.fn(() => () => {}) }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 
-const { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor } = await import('../../../src/main/tokenomics/tokenomics-service')
+const { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, holdTokenomics } = await import('../../../src/main/tokenomics/tokenomics-service')
 
 const T0 = 1_800_000_000_000
 const WALK = { at: T0 - 60_000, ms: 42, transcripts: { dirs: 5, entries: 12, files: 6 }, rollouts: { dirs: 4, entries: 6, files: 3 }, filesRead: 2 }
@@ -294,6 +294,7 @@ describe('the service hands the supervisor the app\'s process figures (2.1.3-bet
     app.metrics = [{ pid: 7001, creationTime: Date.now() - 10_000, cpu: { percentCPUUsage: 0, cumulativeCPUUsage: 1 } }]
     app.metricsCalls = 0
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     const row = getTokenomicsSupervisor()!.getDiagnosticsSnapshot().services[0]
     expect(row.pid).toBe(7001)
     expect(app.metricsCalls).toBe(1)

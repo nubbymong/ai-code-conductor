@@ -5,15 +5,26 @@ export type ToTkWorker =
    *  sign-in, `codex:external`); `codexRealmSessionsDirs` (WP2, plan A13)
    *  are those of the app's Codex accounts, each in its own realm, with the
    *  account's key (usage track MP9). Indexed together. `codexRealmDirsKnown`
-   *  (MP9 round 1, Q-4): whether the app has named those folders yet. */
-  | { type: 'open'; dbPath: string; pricing: Record<string, TkPricing>; configs: TkConfigDim[]; claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: TkSessionsRoot[]; codexRealmDirsKnown?: boolean }
+   *  (MP9 round 1, Q-4): whether the app has named those folders yet.
+   *  `watch` (TK1): false opens the database, says `ready` and does nothing
+   *  else (no pass, no folder watcher, no timer) until `watch` is sent.
+   *  Absent means true, as `open` always was. */
+  | { type: 'open'; dbPath: string; pricing: Record<string, TkPricing>; configs: TkConfigDim[]; claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: TkSessionsRoot[]; codexRealmDirsKnown?: boolean; watch?: boolean }
+  /** TK1: start watching, once (asked again it changes nothing): one pass
+   *  from each file's saved place, then the folder watchers and the 5 s
+   *  check. There is no turning it off: the process is stopped instead. */
+  | { type: 'watch' }
   | { type: 'set-pricing'; pricing: Record<string, TkPricing> }
   /** The Codex accounts' transcript folders changed (an account added, removed or signed out). */
   | { type: 'set-codex-realm-dirs'; dirs: TkSessionsRoot[] }
   | { type: 'set-configs'; configs: TkConfigDim[] }
   /** Usage track MP10: a Claude session id and the account it runs under
-   *  now; another account than before applies from then on. */
-  | { type: 'set-session-account'; sessionId: string; accountKey: TkAccountKey }
+   *  now; another account than before applies from then on. `transcriptPath`
+   *  (TK1) is the transcript the session reported: when the session already
+   *  has another account, what was written to it is read to its end first, so
+   *  it keeps that account. It is a session's own report and is read only
+   *  inside the worker's projects folder (the worker checks). */
+  | { type: 'set-session-account'; sessionId: string; accountKey: TkAccountKey; transcriptPath?: string }
   | { type: 'reindex' }
   /** The page's Rescan (2.1.3-beta.4): every file's stored progress is put
    *  back to its start and each is read again from its first byte. Rows

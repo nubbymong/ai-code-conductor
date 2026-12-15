@@ -19,7 +19,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => 'F:\\data', getResourcesDirectory: () => 'F:\\resources' }))
 vi.mock('../../../src/main/tokenomics/tk-pricing', () => ({ getAllPricing: () => ({}), fetchModelPricing: vi.fn(() => Promise.resolve()) }))
 
-import { initTokenomics, getTokenomicsSupervisor, shutdownTokenomics, refreshTokenomicsConfigs, TK_HELP_CONFIG_ID } from '../../../src/main/tokenomics/tokenomics-service'
+import { initTokenomics, getTokenomicsSupervisor, shutdownTokenomics, refreshTokenomicsConfigs, holdTokenomics, TK_HELP_CONFIG_ID } from '../../../src/main/tokenomics/tokenomics-service'
 
 // The synthetic Ask Conductor dim (#465) rides beside the saved configs on
 // every configs push, pointing at <resources>/help. Built with join() exactly
@@ -30,9 +30,12 @@ const HELP_DIM = { configId: TK_HELP_CONFIG_ID, label: 'Ask Conductor', workingD
 describe('tokenomics-service', () => {
   beforeEach(() => { shutdownTokenomics(); forks.length = 0 })
 
-  it('init forks once + posts open with dbPath + mapped configs; idempotent', () => {
+  it('init forks nothing; the page\'s hold forks once + posts open with dbPath + mapped configs; idempotent', () => {
     initTokenomics({ emit: () => {} })
-    initTokenomics({ emit: () => {} })   // idempotent -> no second fork
+    initTokenomics({ emit: () => {} })
+    expect(forks).toHaveLength(0)
+    holdTokenomics()
+    holdTokenomics()   // idempotent -> no second fork
     expect(forks).toHaveLength(1)
     const open = forks[0].workerMessages.find((m) => m.type === 'open') as any
     expect(open).toBeTruthy()
@@ -43,12 +46,21 @@ describe('tokenomics-service', () => {
 
   it('shutdown nulls the supervisor', () => {
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
+    expect(getTokenomicsSupervisor()).not.toBeNull()
     shutdownTokenomics()
     expect(getTokenomicsSupervisor()).toBeNull()
   })
 
+  it('refreshTokenomicsConfigs does nothing while asleep: the next worker is opened with the configs as they are then', () => {
+    initTokenomics({ emit: () => {} })
+    expect(() => refreshTokenomicsConfigs()).not.toThrow()
+    expect(forks).toHaveLength(0)
+  })
+
   it('refreshTokenomicsConfigs pushes set-configs to the worker (help dim included)', () => {
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     forks[0].workerMessages.length = 0
     refreshTokenomicsConfigs()
     const setConfigs = forks[0].workerMessages.find((m) => m.type === 'set-configs') as any

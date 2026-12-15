@@ -86,6 +86,10 @@ export interface ServiceRegistrySources {
   hooks: () => SupervisedService | null
   logging: () => SupervisedService | null
   tokenomics: () => SupervisedService | null
+  /** 2.1.3-beta.39: Tokenomics is on and no worker runs (it wakes when its
+   *  page, a read or an attribution asks). Its row with no supervisor is then
+   *  asleep: stopped and on demand, not an alarm. Absent or false: stopped. */
+  tokenomicsAsleep?: () => boolean
   watchdog: () => WatchdogService | null
   mcp: () => McpServerState
   /** The MCP server row's Relaunch (2.1.3-beta.34): starts that server again
@@ -131,6 +135,8 @@ interface ServiceRow {
   read: () => RowReading | null
   /** Absent when the row cannot be restarted on its own. */
   restart?: () => ServiceRestartResult
+  /** Whether a row with no worker is asleep, not off (2.1.3-beta.39). */
+  asleep?: () => boolean
 }
 
 /** A supervisor's snapshot holds its one row and its log tail. */
@@ -206,8 +212,9 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
     supervised(SERVICE_ID.hooks, sources.hooks),
     // No supervisor when session logging is off in Settings.
     supervised(SERVICE_ID.logging, sources.logging),
-    // The usage index. No supervisor when it was not started.
-    supervised(SERVICE_ID.tokenomics, sources.tokenomics),
+    // The usage index. No supervisor while it sleeps (2.1.3-beta.39), when it
+    // is off in Settings, or when it was not started.
+    { ...supervised(SERVICE_ID.tokenomics, sources.tokenomics), ...(sources.tokenomicsAsleep ? { asleep: sources.tokenomicsAsleep } : {}) },
     {
       id: SERVICE_ID.watchdog,
       label: SERVICE_LABEL.watchdog,
@@ -251,7 +258,13 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
     },
   ]
 
-  const stoppedRow = (r: ServiceRow): ServiceHealth => ({ ...createInitialHealth(r.id, r.label, r.host), state: 'stopped' })
+  const stoppedRow = (r: ServiceRow): ServiceHealth => {
+    // A row that wakes on demand says so while it sleeps; a source that cannot
+    // say leaves it plainly stopped.
+    let asleep = false
+    try { asleep = r.asleep?.() === true } catch { asleep = false }
+    return { ...createInitialHealth(r.id, r.label, r.host), state: 'stopped', ...(asleep ? { onDemand: true } : {}) }
+  }
   // A row whose source threw: it says so itself, and the snapshot carries on.
   const unreadableRow = (r: ServiceRow, err: unknown, ts: number): ServiceHealth => ({
     ...createInitialHealth(r.id, r.label, r.host),

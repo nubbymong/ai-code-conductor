@@ -383,6 +383,11 @@ export const IPC = {
   // 2.1.3-beta.4: the page's Rescan. No arguments; every transcript is read
   // again from its first byte and what is stored stays. Replies TkRescanResult.
   TOKENOMICS2_RESCAN: 'tokenomics2:rescan',
+  // 2.1.3-beta.39: the Tokenomics page is on screen, or is not. renderer ->
+  // main: { onScreen: boolean } (strict), only from the app window's main
+  // frame; replies nothing. True keeps the usage worker watching; false (or
+  // the renderer going away) lets it go to sleep. Nothing else is taken.
+  TOKENOMICS2_ON_SCREEN: 'tokenomics2:onScreen',
 
   // Provider accounts (WP2 commit 3): the one provider-neutral Accounts
   // surface. Requests name opaque ids only; replies are views, never paths,

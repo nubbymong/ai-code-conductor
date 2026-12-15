@@ -101,7 +101,7 @@ import { backupRealClaudeOnce } from './claude-backup'
 import { registerCloudAgentHandlers } from './ipc/cloud-agent-handlers'
 import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
-import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings } from './tokenomics/tokenomics-service'
+import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings, isTokenomicsAsleep } from './tokenomics/tokenomics-service'
 import { createTranscriptAttribution, profileOfTranscript, type TkProfileFolders } from './tokenomics/tk-attribution'
 import { getClaudeProfileId, sessionsOnProfile } from './claude-account-identity'
 import { registerTokenomics2Handlers } from './ipc/tokenomics2-handlers'
@@ -1128,6 +1128,8 @@ if (!gotTheLock) {
       hooks: () => getHooksSupervisor(),
       logging: () => getLogSupervisor(),
       tokenomics: () => getTokenomicsSupervisor(),
+      // 2.1.3-beta.39: on, with no worker, it is asleep (Services reads Asleep).
+      tokenomicsAsleep: () => isTokenomicsAsleep(),
       watchdog: () => getWatchdogManager(),
       mcp: () => mcpKeeper.state(),
       mcpRelaunch: () => mcpKeeper.relaunch(),
@@ -1175,7 +1177,9 @@ if (!gotTheLock) {
       accountOf: (profileId) => getAccountsService()?.accountIdForLegacy('claude', profileId, { ignoreCase: process.platform === 'win32' }) ?? null,
       // To the usage index, or kept for it while Tokenomics is switched off
       // (2.1.3-beta.4), so the catch-up records the session to its account.
-      record: (sessionId, accountKey) => noteTokenomicsSessionAccount(sessionId, accountKey),
+      // With the transcript path the session reported (2.1.3-beta.39): the
+      // index reads what was written to it under the old account first.
+      record: (sessionId, accountKey, transcriptPath) => noteTokenomicsSessionAccount(sessionId, accountKey, transcriptPath),
     })
     // Logs v2 (Task 8): route transcript paths the child gateway lifts from hook
     // POSTs into the binder. Resolved lazily — the binder is created later by
@@ -1238,14 +1242,17 @@ if (!gotTheLock) {
     // Agent Canvas (2.2): renderer read surface + change push over the canvas
     // store. Serving itself is the ccc-ux:// protocol registered above.
     registerCanvasHandlers(getWindow)
-    // Tokenomics rebuild: start the better-sqlite3 indexing worker supervisor
+    // Tokenomics rebuild: the better-sqlite3 indexing worker supervisor
     // (forked; native dep lives ONLY in the worker — this stays main-clean) and
-    // register the new read-surface handlers. The worker ingests from raw
+    // the new read-surface handlers. The worker ingests from raw
     // transcripts on its own timer/fs-watch — the statusline tick no longer
     // feeds tokenomics (that path drove the ~30s UI freeze).
     // 2.1.3-beta.4: an optional service. With Tokenomics switched off in
     // Settings this starts nothing (no worker, nothing beside it); the
     // handlers below are registered either way and answer "off".
+    // 2.1.3-beta.39: this starts nothing either way. The service is asleep
+    // until the Tokenomics page, a read or a session's account wakes it, and
+    // sleeps again 60 s after the last.
     try { initTokenomics({ emit: emitWithMerge }) } catch (err) { logError(`[tokenomics] init failed: ${(err as Error)?.message ?? err}`) }
     registerTokenomics2Handlers(getWindow)
     startEffortTracker()
