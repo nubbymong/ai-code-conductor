@@ -179,6 +179,35 @@ the none mark leaves the tab's standing (1); the name gate off the standing
 (1); the renderer reads `again` as an update (1); the CI pins: the macOS leg
 never runs the file (1) and a verdict that reads another report (3).
 
+CI runs of this round (the lane branch, the remote helper e2e legs included):
+
+- `bd6b0bed2` (the build tip), run 49483976357: green.
+- `6d4c483f9`, run 49495998943: red. The first run of the real-tmux rows
+  showed `show-options` refusing the step's bare exact target on tmux 3.6.
+- `101adafcd`, run 49499998774: red. Nothing read set on the session after
+  the step, on tmux 3.6 and 3.8.
+- `7450ebae7` (the fix tip), run 49503520157: green at attempt 1, with the
+  session options logged and not asserted (see Open points).
+
+### Recheck of the fix round (an independent Opus recheck of `7450ebae7`)
+
+No BLOCKER or MAJOR open. One MINOR and three NIT, all taken up when this lane
+was merged into the beta.39 aggregate:
+
+1. MINOR, this fragment: the PR map gave `postCommandShell` to CON39 PR 2 and
+   its heading named CON39 for all nine keys; the three CI dispatches of the
+   fix round and the tmux readings were missing. Fixed here.
+2. NIT, the known issue said no needs-you signal "(attention and the
+   Watchdog)": the holder's first attach arms the Watchdog, whatever runs
+   inside it, and its screen detectors read the tab, so only what the hook
+   events feed (attention, and the Watchdog's StopFailure trigger) is missing.
+   Fixed in the Feature Guide's known issue (a red test first, then the words:
+   the Watchdog sees only the screen).
+3. NIT, the step's session-level `set-option` calls: recorded, not changed
+   (see Open points).
+4. NIT, no test attaches successfully to a real tmux: optional, recorded (see
+   Open points).
+
 ### Mutants (each turns a named test red)
 
 - A tmux name used unchecked (the gate dropped in `tmuxSidOf` and in
@@ -213,12 +242,13 @@ by the tab's own id; the none one can only make the window Restart that tab,
 once, since the restart carries no standing and asks nothing again), the sign-in
 lease End uses, and the End and Restart race.
 
-### The nine NOT-YET keys left, and the PR of CON39 that lifts each
+### The nine NOT-YET keys left, and the PR that lifts each (this lane or CON39)
 
-- `container` -> CON39 PR 2; `windowsContainer` -> CON39 PR 4.
-- `postCommandShell` -> CON39 PR 2; `windowsPostCommandShell`,
-  `windowsGitBashCli`, `windowsCmdLine` and `windowsCmdPercent` -> PR 3;
-  `postCommandOpens` -> PR 4; `password` -> PR 5.
+- CON39 lifts two: `container` -> CON39 PR 2; `windowsContainer` -> CON39 PR 4.
+- This lane (LEG39) lifts the other seven: `postCommandShell` -> PR 2 (this
+  lane); `windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine` and
+  `windowsCmdPercent` -> PR 3 (this lane); `postCommandOpens` -> PR 4 (this
+  lane); `password` -> PR 5 (this lane).
 
 ### What PR 6 (the old path's deletion) must replace first
 
@@ -293,3 +323,29 @@ Two things still run through `pty-manager.ts` and are not on the helper:
   (the toast of a started tab), `tests/wp1/session-contract.json` and two
   teardown-ledger tests (the store that went), `tests/unit/upgrade/route-table.ts`
   (the shared table of rows).
+- The step's four session-level `set-option -t "=ccc-$n"` calls (mouse, status,
+  status-interval, key-table) send the bare exact target: a faithful copy of
+  the old attach line in `ssh-tmux.ts`, which sends the same. The readings of
+  CI run 49503520157, the same on every remote helper e2e leg and under each
+  shell: tmux 3.4 (linux-arm64), 3.6 (linux-x64), 3.8 (macos-arm64) and 3.8a
+  (macos-x64). After the step the session's status reads unset. By hand, the
+  bare exact target is refused ("no such session: =ccc-<name>") and the colon
+  form `=ccc-<name>:` is accepted and sets it. No regression from this PR: the
+  old fresh branch set these options with no target inside `new-session`, so
+  sessions the old path made already have them. Once PR 6 deletes
+  `ssh-tmux.ts` the frozen step is the only copy. PR 2 decides, before PR 6:
+  move the four calls to the colon form and restore the assertion in the
+  real-tmux row, or file a premise-reviewed public issue (a bug, not a
+  vulnerability). Do not change the frozen line without checking an older tmux
+  (2.x to 3.3).
+- No test attaches successfully to a real tmux. The real-tmux rows have no
+  terminal, so they exercise the attached-then-none path, and the e2e spec does
+  not Re-attach through the helper. A failed attach is safe (the none mark,
+  then a new start that is kept), but a re-attach that never worked in the
+  field would go unnoticed and leave the old CLI running under tmux beside a
+  new helper session on the same conversation. The holder sets
+  TERM=xterm-256color, which makes this unlikely. Optional, not done: run one
+  real-tmux row under `script` so tmux gets a terminal, then detach it with
+  `tmux detach-client -s =ccc-<name>`, to prove the attached mark, the attach
+  and exit 0 with no none mark; or have the orchestrator's device check include
+  one Re-attach.
