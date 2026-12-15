@@ -497,12 +497,10 @@ async function endTmuxOf(d: RemoteHelperDeps, m: RemoteMachineRecord, sessionId:
  */
 export function endRemoteTmuxTab(sessionId: string): Promise<SshEndRemoteResult> | null {
   const path = lastPath.get(sessionId)
-  if (typeof path !== 'object') return null
-  lastPath.set(sessionId, 'clock')
-  return path.end()
+  return typeof path === 'object' ? path.end() : null
 }
 
-/** A Restart of tab `sessionId` (forgetRemoteHelperTab): where it was attached to its session under tmux, that session is ended, the window is told the tab is not under tmux, and the tab's next start waits for the End. */
+/** A Restart of tab `sessionId` (forgetRemoteHelperTab): where it is still attached to its session under tmux (no End has completed), that session is ended (the End in flight, or a new try where one failed), the window is told the tab is not under tmux, and the tab's next start waits for the End. */
 function endUnderTmuxAtRestart(sessionId: string): void {
   const path = lastPath.get(sessionId)
   if (typeof path !== 'object') return
@@ -731,7 +729,8 @@ const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as con
  * (or one from before the field had another value) of the left-running
  * registry named by its session id, for the destination the tab reaches; or a
  * Re-attach (`reconnect`), whose resume dropped its entry before this spawn may
- * read it; of a first start this run only. Until 2.1.3-beta.39 this was any
+ * read it, of a first start this run; or a tab attached to its session already
+ * (its `lastPath` is an UnderTmux, until an End completes) that starts again. Until 2.1.3-beta.39 this was any
  * session of the tab's config under tmux, or an open tab of it on the usual
  * path (one config, one path); each tab has a session of its own now, and the
  * helper attaches to it by that id, so a new tab of the config is kept as any
@@ -742,8 +741,12 @@ const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as con
  * run's quit closed every one, so an entry names none.
  */
 function sessionLeftUnderTmux(d: RemoteHelperDeps, ssh: SSHOptions, sessionId: string, cleansUp: boolean, reconnect: boolean): boolean {
-  // A tab already started this run is no session left running: its own path says where it stands (a Restart after its End starts new).
-  if (cleansUp || lastPath.has(sessionId)) return false
+  if (cleansUp) return false
+  const path = lastPath.get(sessionId)
+  // A tab attached to its session that starts again with no End between (its pty gone, a Re-attach asked of it) attaches again.
+  if (typeof path === 'object') return true
+  // A tab already started this run otherwise is no session left running: its own path says where it stands (a Restart after its End starts new).
+  if (path !== undefined) return false
   if (reconnect) return true
   let entries: readonly DetachedRemote[] = []
   try { entries = d.registry?.() ?? [] } catch { entries = [] }
@@ -1348,7 +1351,20 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       attached = true
       tail = ''
       if (over || transportOf(sessionId)?.open !== pty) return
-      lastPath.set(sessionId, { end: () => endTmuxOf(d, m, sessionId), left: () => sayUnderTmux(win, sessionId, false) })
+      // One End at a time (the dialog's and the toast's, or a Restart's, give one answer); one that failed is tried again; one that completed leaves the tab as ended: the window is told, and a start of it attaches to nothing.
+      let ending: Promise<SshEndRemoteResult> | null = null
+      const here: UnderTmux = {
+        end: () => (ending ??= endTmuxOf(d, m, sessionId).then((r) => {
+          if (r.outcome !== 'completed') { ending = null; return r }
+          if (lastPath.get(sessionId) === here) {
+            lastPath.set(sessionId, 'clock')
+            sayUnderTmux(win, sessionId, false)
+          }
+          return r
+        })),
+        left: () => sayUnderTmux(win, sessionId, false),
+      }
+      lastPath.set(sessionId, here)
       d.log(`[remote-helper] ${sessionId}: attached to its session under tmux on ${m.user}@${m.host}:${m.port} (${underTmux.reason})`)
       sayUnderTmux(win, sessionId, true)
       sayRouteNote(win, sessionId, underTmux.reason, underTmux.why)

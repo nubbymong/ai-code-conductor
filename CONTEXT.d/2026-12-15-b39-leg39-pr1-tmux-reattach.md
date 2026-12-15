@@ -55,7 +55,9 @@ button is the worse default, and the change to the other reading is one rule in
   `ssh:endRemote` handler, before any await and before any config or
   credential read, since the renderer's kill follows at once. It runs through
   the machine's own saved sign-in (the lease), so a password machine needs no
-  per-tab password flag.
+  per-tab password flag. One End runs at a time (the dialog's, the toast's and
+  a Restart's share it), one that failed is tried again, and one that
+  completed ends the tab's tmux standing and tells the window.
 - Restart: `forgetRemoteHelperTab(id, true)` calls `endUnderTmuxAtRestart`
   first, which ends the tmux session, tells the window the tab is no longer
   under tmux and makes the next start of the same helper session id wait for
@@ -90,9 +92,18 @@ button is the worse default, and the change to the other reading is one rule in
    fixtures; no assertion of behaviour changed). The End hook of
    `ssh:endRemote` has its own test (`end-remote-tmux-tab.test.ts`), written
    with the code; its mutant is below.
-5. The surfaces commit (this fragment, the known issue, the changelog, the
-   guides, and `app-knowledge.test.ts` finding the beta.38 entry by its
+5. `c3880336f` the surfaces (this fragment, the known issue, the changelog,
+   the guides, and `app-knowledge.test.ts` finding the beta.38 entry by its
    version in place of `changelog[0]`).
+6. `108a1b14c` red, then the fix commit green: a separate review of 1 to 5
+   found three behaviours to fix (4 tests red): a tab attached under tmux
+   whose pty starts again with no Restart started a second session next to
+   the tmux one; an End that failed dropped the session to end, so no retry
+   and no second End could run; an End that completed before a Restart left
+   the window believing the tab was under tmux. The fix keeps the End on the
+   tab's object (memoised while in flight, reset on failure, the standing
+   cleared on completion) and reads an attached tab's own entry as a session
+   left under tmux.
 
 ### Mutants (each turns a named test red)
 
@@ -146,7 +157,13 @@ named by the tab's own id), and the End and Restart race.
 ### Open points
 
 - A tab that started new through the helper because no tmux session ran is not
-  kept until its Restart (it was not asked to be kept at its start).
+  kept until its Restart (it was not asked to be kept at its start); its card
+  reads Not kept (the window is told it is not under tmux), and it gets no
+  note. Deciding that before the launch needs a probe, which was dropped.
+- The mark is printed just before the attach: if `has-session` answers and the
+  attach then fails at once, the step falls through to a new launch in the
+  same pty while the tab already reads Under tmux (End then ends only the tmux
+  session). A rare race; a second mark after the loop would clear it.
 - The re-attach re-applies the old session options and wheel bindings, as the
   old attach line did.
 - Files outside the brief's list, with the reason: `ipc/pty-handlers.ts` (the

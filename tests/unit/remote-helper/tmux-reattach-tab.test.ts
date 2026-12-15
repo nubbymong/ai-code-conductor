@@ -469,7 +469,8 @@ describe('End ends the tab\'s own session under tmux, through the ender', () => 
       await until('the note', () => notes(id).length > 0)
       expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'completed' })
       const told = infos(id)
-      expect(told.lastIndexOf(JSON.parse('{"tmuxPersistent":false}')), 'the last word of the window').toBe(told.length - 1)
+      expect(told).toContainEqual({ tmuxPersistent: true })
+      expect(told[told.length - 1], 'the last word of the window').toEqual({ tmuxPersistent: false })
       // The Restart that follows (its End came through ssh:endRemote) ends nothing again.
       tab.pty.kill()
       forgetRemoteHelperTab(id, true)
