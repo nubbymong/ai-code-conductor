@@ -171,6 +171,15 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // stays and the Providers card reads it (WP1.21).
   maturity: 'stable',
   accentToken: '--provider-accent-codex',
+  // The harness's mark as data (HarnessIcon): every mark the window draws for this harness is drawn from it.
+  icon: {
+    viewBox: '0 0 24 24',
+    strokeWidth: 2,
+    paths: [
+      'M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z',
+      'M12 8v8M8 12h8',
+    ],
+  },
   copy: {
     enableQuestion: 'Do you use Codex?',
     enabledSubtitle: 'OpenAI’s Codex CLI side by side with Claude: same workbench, sessions and status line, with its own isolated accounts.',

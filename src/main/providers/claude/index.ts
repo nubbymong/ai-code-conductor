@@ -389,7 +389,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
   firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
-    icon: claudeBuiltIn('src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'),
+    icon: { members: ['descriptor.icon'] },
     launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
     options: CLAUDE_IN_APP_CODE,
     tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },

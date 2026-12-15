@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { PersistentKeeper, TransportBadgeKind } from './transportBadge'
 import { linkSay, type TabLinkState } from '../../stores/tabLinkStore'
+import { isProviderId } from '../../../shared/providers'
+import { tryGetRendererProvider } from '../../providers/core'
 
 /** How long an exiting chip stays mounted for its fade-out. Slightly over the
  *  220ms CSS animation so the last frame always paints before unmount. */
@@ -53,9 +55,7 @@ export function ClaudeBadge({ needsAttention }: { needsAttention: boolean }) {
       }`}
       title={isWorking ? 'Claude is working' : 'Waiting for input'}
     >
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" fill="none"/>
-      </svg>
+      <ClaudeGlyph size={10} />
     </div>
   )
 }
@@ -243,24 +243,16 @@ export function CodexBadge() {
   )
 }
 
-/** The Codex glyph alone, at any size: the badge above and ProviderMark
- *  draw the same mark, so a surface that needs it bigger never redraws it. */
+/** The second harness's glyph alone, at any size: the badge above and ProviderMark
+ *  draw the same mark, so a surface that needs it bigger never redraws it. Its
+ *  drawing is its window descriptor's icon (HarnessGlyph). */
 export function CodexGlyph({ size = 10 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-      <path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z" />
-      <path d="M12 8v8M8 12h8" />
-    </svg>
-  )
+  return <HarnessGlyph harness="codex" size={size} />
 }
 
 /** The Claude Code glyph alone, at any size (see CodexGlyph). */
 export function ClaudeGlyph({ size = 10 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
-      <path d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01" />
-    </svg>
-  )
+  return <HarnessGlyph harness="claude" size={size} />
 }
 
 /**
@@ -283,7 +275,7 @@ export function ProviderMark({ providerId, size = 16, title, mono = false }: { p
       aria-hidden={title ? undefined : true}
       data-testid={`provider-mark-${providerId}`}
     >
-      {providerId === 'codex' ? <CodexGlyph size={glyph} /> : <ClaudeGlyph size={glyph} />}
+      <HarnessGlyph harness={providerId} size={glyph} />
     </span>
   )
 }
@@ -360,7 +352,7 @@ export const CARD_CONN_SAY: Readonly<Record<CardConn, string>> = {
  *  those alerts. */
 export interface GroupFlags { need: number; alert: number; worst?: CardState }
 
-type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-claude' | 'h-codex' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
+type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
 
 /** The mockup's marks, one per meaning: no two states share one. */
 const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>> = {
@@ -383,8 +375,6 @@ const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>>
      there yet (the "Notices and dialogs" mockup v1's v7-nd-i-dots). */
   dots: { vb: '0 0 24 24', body: <g fill="currentColor"><circle cx="4.5" cy="12" r="2.4" /><circle cx="12" cy="12" r="2.4" /><circle cx="19.5" cy="12" r="2.4" /></g> },
   need: { vb: '0 0 24 24', body: <><path fill="currentColor" d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5c0 5.2-1.6 7-2.6 8.1-.5.6-.1 1.4.7 1.4h16.8c.8 0 1.2-.8.7-1.4-1-1.1-2.6-2.9-2.6-8.1A6.5 6.5 0 0 0 12 2.5Z" /><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" d="M9.8 21.4a2.6 2.6 0 0 0 4.4 0" /></> },
-  'h-claude': { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01" /> },
-  'h-codex': { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z" /><path d="M12 8v8M8 12h8" /></g> },
   'h-shell': { vb: '0 0 24 24', body: <><polyline points="4 6 10 12 4 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><rect x="12.5" y="14.5" width="8" height="4" rx="1" fill="currentColor" /></> },
   'h-other': { vb: '0 0 24 24', body: <><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" d="M12 2.5 20.2 7.25v9.5L12 21.5l-8.2-4.75v-9.5z" /><circle cx="12" cy="12" r="2.8" fill="currentColor" /></> },
   fast: { vb: '0 0 20 20', body: <path fill="currentColor" d="M11.983 1.907a.75.75 0 0 0-1.292-.657l-8.5 9.5A.75.75 0 0 0 2.75 12h6.572l-1.305 6.093a.75.75 0 0 0 1.292.657l8.5-9.5A.75.75 0 0 0 17.25 8h-6.572l1.305-6.093Z" /> },
@@ -397,10 +387,29 @@ const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>>
   pulse: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M3 12h4l2 6 4-14 2 8h6" /> },
 }
 
-/** One of the mockup's marks, sized by its class. */
-export function CardGlyph({ name, className }: { name: GlyphName; className?: string }) {
+/** One of the mockup's marks, sized by its class (or by `size`, where a surface gives one). */
+export function CardGlyph({ name, className, size }: { name: GlyphName; className?: string; size?: number }) {
   const g = GLYPHS[name]
-  return <svg viewBox={g.vb} className={className} aria-hidden="true" focusable="false">{g.body}</svg>
+  return <svg width={size} height={size} viewBox={g.vb} className={className} aria-hidden="true" focusable="false">{g.body}</svg>
+}
+
+/**
+ * A harness's mark: drawn from its window descriptor's `icon` (a viewBox, a
+ * stroke width and paths: data, HarnessIcon), so a harness's logo is the
+ * harness's own and no list of harnesses is here. A terminal tab has its own
+ * mark; an id with no descriptor, or a descriptor with no icon, draws the
+ * neutral one. `size` sets its width and height; with none the page's class
+ * sizes it, as for the card's own marks.
+ */
+export function HarnessGlyph({ harness, size, className }: { harness: Harness; size?: number; className?: string }) {
+  if (harness === 'shell') return <CardGlyph name="h-shell" className={className} size={size} />
+  const icon = isProviderId(harness) ? tryGetRendererProvider(harness)?.icon : undefined
+  if (!icon) return <CardGlyph name="h-other" className={className} size={size} />
+  return (
+    <svg width={size} height={size} viewBox={icon.viewBox} className={className} fill="none" stroke="currentColor" strokeWidth={icon.strokeWidth} strokeLinecap="round" aria-hidden="true" focusable="false">
+      {icon.paths.map((d) => <path key={d} d={d} />)}
+    </svg>
+  )
 }
 export type { GlyphName as CardGlyphName }
 
@@ -532,9 +541,7 @@ export function GroupFlagMarks({ need, alert, worst }: GroupFlags) {
 
 /** A session's harness, for its pill's colour and logo. */
 export type Harness = string
-const HARNESS_GLYPH: Readonly<Record<string, GlyphName>> = { claude: 'h-claude', codex: 'h-codex', shell: 'h-shell' }
 const HARNESS_NAME: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex', shell: 'Terminal' }
-export function harnessGlyph(harness: Harness): GlyphName { return HARNESS_GLYPH[harness] ?? 'h-other' }
 export function harnessName(harness: Harness): string { return HARNESS_NAME[harness] ?? harness }
 
 export interface HarnessPillProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'children'> {
@@ -579,7 +586,7 @@ export function HarnessPill({ harness, label, decorative = false, mark = false, 
       className={['hpill', mark ? 'hpill--mark' : '', className ?? ''].filter(Boolean).join(' ')}
       data-harness={harness}
     >
-      <span className={logoClassName ?? 'hpill-logo'} data-testid={logoTestId}><CardGlyph name={harnessGlyph(harness)} /></span>
+      <span className={logoClassName ?? 'hpill-logo'} data-testid={logoTestId}><HarnessGlyph harness={harness} /></span>
       {children}
     </span>
   )

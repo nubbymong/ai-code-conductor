@@ -689,7 +689,7 @@ export const CODEX_HARNESS: HarnessClaim = {
   firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
-    icon: { builtIn: { file: 'src/renderer/components/sidebar/Badges.tsx', export: 'harnessGlyph' } },
+    icon: { members: ['descriptor.icon'] },
     launchLine: { members: ['session.buildSpawnCommand', 'setup.discover'] },
     options: CODEX_IN_APP_CODE,
     tab: {

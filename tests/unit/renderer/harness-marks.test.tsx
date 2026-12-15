@@ -78,7 +78,7 @@ describe('every harness mark draws its descriptor\'s icon', () => {
     expect(sized).toContain('width="13"')
     expect(sized).toContain('height="13"')
     const bare = html(<HarnessGlyph harness={DEFAULT_PROVIDER_ID} className="cap-glyph" />)
-    expect(bare).not.toContain('width=')
+    expect(bare).not.toMatch(/\swidth=/)
     expect(bare).toContain('class="cap-glyph"')
     expect(bare).toContain('aria-hidden="true"')
   })

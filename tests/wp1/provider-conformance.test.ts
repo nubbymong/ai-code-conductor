@@ -433,9 +433,8 @@ describe('the harness contract: each registered package claims a level, and is h
    *  ceilings do: a row added to this list and to a claim in one change raises
    *  the number, and a row taken out lowers it in the same change, so a freed
    *  row can never be added back without a changed number in review. */
-  const BUILT_IN_CEILING = 18
+  const BUILT_IN_CEILING = 16
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
-    ['claude', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
     ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
     ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
     ['claude', 'tab', 'helperHere', 'src/main/pty-manager.ts', 'spawnPty'],
@@ -452,7 +451,6 @@ describe('the harness contract: each registered package claims a level, and is h
     ['claude', 'switchCarry', 'helperHere', 'src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries'],
     ['claude', 'sentinel', 'local', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
     ['claude', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
-    ['codex', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
   ]
 
   /** THE PINNED KNOWN GAPS (harness, item, place, name): a Full item a
