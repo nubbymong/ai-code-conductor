@@ -107,8 +107,8 @@ export const ENGINE_PATH_WORDS = `PATH="$PATH:${ENGINE_FOLDERS.join(':')}"`
 
 /**
  * The same list as the head before a Mac's container exec. The exec line is read by the account's own login shell (ssh runs
- * `$SHELL -c <line>`), not by /bin/sh, and a login shell passes a single-quoted word through unchanged (sh, csh, tcsh, fish and the
- * rest), so the assignment goes in one: a `/bin/sh -c '...' aicc` head, the shape of the sudo head (host-scripts.ts SUDO_STDIN_HEAD),
+ * `$SHELL -c <line>`), not by /bin/sh, and a login shell passes a single-quoted word through unchanged (the sh family, csh, tcsh and fish;
+ * protocol section 4), so the assignment goes in one: a `/bin/sh -c '...' aicc` head, the shape of the sudo head (host-scripts.ts SUDO_STDIN_HEAD),
  * that sets PATH and runs the rest of the line's words under it (`exec "$@"` looks the engine, or `sudo`, up on the PATH it set).
  * Neither of the forms outside it is read the same everywhere: a leading `PATH=... docker` is sh's own, csh, tcsh and fish (before 3.1)
  * take no `NAME=value command`; and `env "PATH=$PATH:..."` is expanded by the login shell before `env` runs, where csh and tcsh read

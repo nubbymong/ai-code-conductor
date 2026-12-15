@@ -76,9 +76,12 @@ around the closed list's scripts (a fixed spec of its own beside the list):
   runs `container-exec-head-sh.test.ts` there, and no csh or tcsh is on this
   PC). Proven by a text pin that the exec line leaves a login shell only plain
   words (any shell), and by the CI rows that run the line, whole, under each
-  login shell the Linux e2e legs have (sh, dash, bash, ksh, zsh, fish and
-  tcsh; the sshd step installs tcsh, and csh is run where its package gives
-  one). Not run by any job: the csh and tcsh of macOS itself.
+  login shell whose row ran there: in run 49650004955 the rows that ran on the
+  Linux legs were sh, dash, bash and the tcsh and csh login rows (37 tests each
+  leg; the sshd step installs tcsh). ksh, zsh and fish get a row only where the
+  runner has them, so fish rests on the text pin alone until the container
+  post-command lane adds it. Not run by any job: the csh and tcsh of macOS
+  itself.
 - Windows machine with Docker Desktop (Linux containers): NOT SHOWN, for the
   same reason. Proven by unit tests of the command forms for each outer shell
   (cmd, Windows PowerShell, PowerShell 7, Git Bash), and by two CI-only runs:
@@ -149,9 +152,10 @@ machine and are first run on the runners.
   parser in two call sites, the Windows table's parity and a CI-only script
   test that cannot be run on the owner's machine. PR 3 reads the machine's
   system again for its list script and can carry the live fact then.
-- macOS's own csh and tcsh: no job runs the login-shell rows on a Mac. If the
-  rows under the Linux tcsh are green they show the head's text passes a tcsh;
-  the Mac's csh is the BSD one, run by no row.
+- macOS's own csh and tcsh: macOS ships tcsh as both /bin/tcsh and /bin/csh,
+  and no job runs the login-shell rows on a Mac. The Linux tcsh and csh rows ran
+  green in run 49650004955, so they show the head's text passes a tcsh (no longer
+  a condition); the Mac's own tcsh is run by no row.
 
 ### ADR-009 note
 
@@ -235,8 +239,8 @@ settled in the merge into the beta.39 aggregate:
   documented rule and on the line's text, not on a run. The fix does not depend
   on it: the PATH change moved into a single-quoted `/bin/sh` head
   (`ENGINE_PATH_HEAD`, placed before the sudo words and the engine, the shape
-  of `SUDO_STDIN_HEAD`), so the login shell reads nothing but plain words
-  whatever it is. The other choice, refusing a csh or tcsh machine with a named
+  of `SUDO_STDIN_HEAD`), so the login shell reads nothing but plain words,
+  in the sh family, csh, tcsh and fish (protocol section 4). The other choice, refusing a csh or tcsh machine with a named
   state, needs the exec to know the login shell, a new reason and state and rows
   for them; the fix swaps one constant for another and adds no state, so it
   keeps fewer parts. Red first (`e309fc64f`, 6 tests red; the text pin names
@@ -245,9 +249,12 @@ settled in the merge into the beta.39 aggregate:
   outside its single-quoted words holds none of the characters a login shell
   reads as syntax (a dollar sign, a double quote, a backtick, a backslash, and
   the marks ! * ? [ ] { } ( ) < > | & ; ~ # % ^ =). `container-exec-head-sh.test.ts` (CI only) also runs the line,
-  whole, under each login shell the runner has (sh, dash, bash, ksh, zsh, fish,
-  tcsh, csh), plain, under `sudo -n` and under the saved-password way; the sshd
-  step of the Linux e2e legs installs tcsh for it (`40640db6c`). Run ad hoc
+  whole, under each login shell the runner has, plain, under `sudo -n` and under
+  the saved-password way. In run 49650004955 the rows that ran on the Linux legs
+  were sh, dash, bash and the tcsh and csh login rows (37 tests each leg); ksh,
+  zsh and fish get a row only where the runner has them, so fish rests on the
+  text pin alone until the container post-command lane adds it. The sshd step of
+  the Linux e2e legs installs tcsh for it (`40640db6c`). Run ad hoc
   here, once, outside the repo: the head under bash, dash and sh against a
   stand-in engine (the engine got the machine's PATH with the five folders
   after it, and the stream whole). The protocol, ADR-054 point 5, threat model

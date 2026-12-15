@@ -79,7 +79,7 @@ const SUDO_WORDS: Readonly<Record<ScriptContainer['sudo'], string>> = { plain: '
 export function containerExecCommand(c: ScriptContainer, inner: string): string {
   if ((c.engine !== 'docker' && c.engine !== 'podman') || !CONTAINER_ID_RE.test(c.id) || !(c.sudo in SUDO_WORDS)) throw new Error('remote-helper container exec: the container is not one the session helper takes')
   // A Mac's non-login sh does not hold the engine's usual folders (ENGINE_FOLDERS): the head before the engine's words puts them at the end
-  // of PATH. It is a single-quoted /bin/sh script, so the account's login shell, whatever it is, passes it through unchanged.
+  // of PATH. It is a single-quoted /bin/sh script, so the account's login shell passes it through unchanged: the sh family, csh, tcsh and fish (protocol section 4).
   return `${c.engineFolders ? ENGINE_PATH_HEAD : ''}${SUDO_WORDS[c.sudo]}${c.engine} exec -i ${c.id} ${inner}`
 }
 

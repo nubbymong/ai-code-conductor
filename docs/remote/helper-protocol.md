@@ -1572,9 +1572,11 @@ is the next-to-last two.
   read `$PATH` as their own variable. Shown by: a text pin that the line leaves a
   login shell only plain words (for every engine and way, on any system), and
   (CI, the Linux legs of the e2e job) the line run whole under each login shell
-  the runner has: sh, dash, bash, ksh, zsh, fish and tcsh, and csh where its
-  package gives one. Not shown: the csh and tcsh of macOS itself, and a real
-  Mac. No text of a config, an entry or the machine goes into either. A sudo
+  whose row ran there: in run 49650004955 the rows that ran on the Linux legs
+  were sh, dash, bash and the tcsh and csh login rows (37 tests each leg). ksh,
+  zsh and fish get a row only where the runner has them, so fish rests on the
+  text pin alone until the container post-command lane adds it. Not shown: the
+  csh and tcsh of macOS itself, and a real Mac. No text of a config, an entry or the machine goes into either. A sudo
   that resets `PATH` may hide the engine from `sudo -n`; that is named, not
   shown. The facts script reads Mac from the live `uname -s` and the exec from
   the machine record's saved system, so they agree while that record is current
