@@ -43,13 +43,13 @@ export function clusterOf(cmd: CustomCommand, caps: SessionCapabilities): Cluste
   return 'agent'
 }
 
-/** The order clusters appear inside a band. 2.1.3-beta.31 (aicc_planning#538
- *  change 6): pages come before the shell clusters. Only a shell cluster
+/** The order clusters appear inside a band. 2.1.3-beta.31:
+ *  pages come before the shell clusters. Only a shell cluster
  *  opens with a mark now, so nothing unmarked sits after a shell mark and
  *  reads as a shell line. */
 export const CLUSTER_ORDER: readonly ClusterKind[] = ['agent', 'page', 'main-shell', 'partner']
 
-/** The clusters that open with a mark: the two shells (aicc_planning#539).
+/** The clusters that open with a mark: the two shells.
  *  A prompt is the same prompt in every agent, and a page button wears its
  *  own globe, so neither has one. */
 export type ShellClusterKind = Extract<ClusterKind, 'main-shell' | 'partner'>
@@ -89,7 +89,7 @@ export function inapplicability(cmd: CustomCommand, caps: SessionCapabilities): 
   return null
 }
 
-/** aicc_planning#450: what the right-click menu's "Send to all sessions…" offers. */
+/** What the right-click menu's "Send to all sessions…" offers. */
 export interface SendToAllOffer {
   /** Why it cannot be chosen in this session, or null when it can. */
   blockedBy: string | null
@@ -98,7 +98,7 @@ export interface SendToAllOffer {
 }
 
 /**
- * aicc_planning#450 (2.1.3-beta.21, plan block 7): the right-click menu's
+ * 2.1.3-beta.21, plan block 7: the right-click menu's
  * "Send to all sessions…" for this button in THIS session, a one-off
  * broadcast through the same chooser, send path and note as a broadcast
  * press; the button's own option does not change. Null when the menu does

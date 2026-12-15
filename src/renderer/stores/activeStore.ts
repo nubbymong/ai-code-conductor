@@ -20,7 +20,7 @@ import type { DiagnosticsSnapshot } from '../../shared/service-health'
  *  - ATTENTION outranks it, and it is for agent sessions only (either
  *    assistant since P3.10; never a plain shell): both enforced where the bar
  *    renders (SessionRow), not here -- this store only answers "is output moving".
- *  - SUB-FLOWS hold it (2.1.3-beta.32 D52, aicc_planning #562): a session
+ *  - SUB-FLOWS hold it (2.1.3-beta.32 D52): a session
  *    whose main turn has ended while its background agents or workflows run
  *    redraws their rows only once a minute past the hour, far outside the
  *    2.5 s window. The Watchdog flags such a session (`hasSubflows`, read

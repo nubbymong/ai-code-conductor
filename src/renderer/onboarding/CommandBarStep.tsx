@@ -6,7 +6,7 @@ import { useCommandStore } from '../stores/commandStore'
  * ships in, so `stepsNewSince` picks it up) and to fresh installs in the full
  * flow. One line per change, the same shape as the What's New page: less
  * text, grouped, so the eye can find the part it cares about.
- * 2.1.3-beta.31 (aicc_planning#538 changes 1, 5, 7 and 8; #539): the items
+ * 2.1.3-beta.31: the items
  * say what the bar shows now. Only a shell cluster has a mark, the bar names
  * no assistant and its pills are on the status strip, and Announce opens the
  * Global buttons (it is not a saved button, so it never folds and has no

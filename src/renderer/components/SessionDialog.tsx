@@ -34,9 +34,9 @@ export interface SessionDialogLaunchAck {
   accountId: string
 }
 
-/** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
+/** 2.1.3-beta.25 phase 2: what a Codex config on
  *  another machine needs, said under the connection cards, on every system
- *  from 2.1.3-beta.30 (planning #491, screen S9). */
+ *  from 2.1.3-beta.30 (screen S9). */
 const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): add the machine on the Machines page.'
 
 export type SessionType = 'local' | 'ssh'
@@ -250,7 +250,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // saved effort its model cannot run is dropped on load (and again on save).
   // A new config starts as a new Claude config does (P3.8 round 1, J1), at
   // Default effort: on the first model of the installed Codex's own list once
-  // main has read it (aicc_planning#362), else on the first registry model
+  // main has read it, else on the first registry model
   // every supported version lists (codexNewConfigModel).
   const initialCodexModel = initial ? (initial.codexOptions?.model ?? '') : codexNewConfigModel(registry)
   const [codexModel, setCodexModel] = useState(initialCodexModel)
@@ -296,7 +296,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const codexNoAccount = !!accountsSnapshot && codexAccount.options.length === 0 && !codexAccount.unlisted
   // 2.1.3-beta.25 phase 2: a Codex config on another machine: this
   // computer's Codex, its version and its sign-in here are not asked about
-  // for it. Plan phase 4 (aicc_planning#482): it runs on one of its Codex
+  // for it. Plan phase 4: it runs on one of its Codex
   // accounts signed in on that machine, or on the machine's own Codex sign-in.
   const codexOnMachine = uiProvider === 'codex' && sessionType === 'ssh'
   const machineListed = codexOnMachine ? registryHostAccounts(accountsSnapshot, uiProvider) : []
@@ -447,7 +447,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // orchestrator's decision of 6 Dec 2026): letters of any script, digits,
   // spaces, an apostrophe and . _ - ~ /, and on a Windows machine \ and a
   // drive letter with its colon at the start; nothing else.
-  // 2.1.3-beta.31 (plan steps L10.3 and L10.4, planning #543): a Windows
+  // 2.1.3-beta.31 (plan steps L10.3 and L10.4): a Windows
   // machine is the one the door reads (shared/remote-os.ts): the config's own
   // Remote OS when it says Windows, else the machine added on the Machines
   // page at the user, host and port typed in this form (its card, read as
@@ -489,7 +489,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // held to the rule its assistant's launch uses (src/shared/extra-args.ts): a
   // refused value is said under the field and holds Save back, since a launch
   // drops it (pty:spawn's restore sanitizer runs on every spawn).
-  // aicc_planning #544 part 2, review fix round (MINOR): the kind of machine
+  // Review fix round (MINOR): the kind of machine
   // the launch reads the words on, as the door decides it (a Windows machine
   // by the same rule as the folder's, above; this computer's own for a local
   // config), so a drive path given to a Mac or Linux machine is refused here
@@ -504,7 +504,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { host: extraArgsHost })
     return problem ? `Extra CLI arguments: ${problem}` : null
   })()
-  // aicc_planning #544 part 2 (S32): the warning lines for the Claude Code
+  // S32: the warning lines for the Claude Code
   // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle).
   const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), { host: extraArgsHost }).warnings
 

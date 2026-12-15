@@ -54,7 +54,7 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
     )
   },
   {
-    // nubbymong/aicc_planning#499: the Accounts page, always on the rail
+    // The Accounts page, always on the rail
     // (one account, macOS and all), after Machines.
     view: 'accounts',
     label: 'Accounts',

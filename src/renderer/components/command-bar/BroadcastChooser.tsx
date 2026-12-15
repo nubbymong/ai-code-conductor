@@ -6,7 +6,7 @@ import { ConfirmCard } from './menus'
 import { TOAST_WORDS } from '../../lib/tab-toast-words'
 
 /** 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
- *  13; the owner's no-sentence rule, planning #565): the chooser says no
+ *  13; the owner's no-sentence rule): the chooser says no
  *  sentence. Before its list it is the title and its buttons, All (N) and
  *  Choose sessions, which state the choice; what All reaches is All's
  *  hover. With no session to send to it says that state, the tab toast's
@@ -17,7 +17,7 @@ const CHOOSER_WORDS = Object.freeze({
 })
 
 /**
- * aicc_planning#413 (2.1.3-beta.17, plan section C2): what every broadcast
+ * 2.1.3-beta.17, plan section C2: what every broadcast
  * press opens, in place of the old Send or Cancel question. 'Send "<label>"
  * to', then All (N), the primary button, or Choose sessions: the sessions a
  * broadcast reaches, each with a tick box beside the tab's name, its agent and,
@@ -41,7 +41,7 @@ const CHOOSER_WORDS = Object.freeze({
  * the chooser on the first keydown, and its repeats must not answer it before
  * it is read.
  *
- * aicc_planning#538 (2.1.3-beta.31, change 3): Announce opens it too, titled
+ * 2.1.3-beta.31, change 3: Announce opens it too, titled
  * "Send announcement to" (an announcement has no label), and its Cancel goes
  * back to the compose box. Each row is the tab's name, "this tab", an SSH
  * session's host badge, then the agent's name last, so the agents' names end

@@ -52,7 +52,7 @@ const STATUS_COLORS: Record<string, string> = {
   major_outage: 'bg-red',
 }
 
-/** planning #567 (mockup v7): a part that is not operational is tinted in
+/** Mockup v7: a part that is not operational is tinted in
  *  its tone and says its word in it (styles.css .cap-part[data-tone]). */
 const STATUS_TONES: Record<string, string> = {
   under_maintenance: 'info',
@@ -100,7 +100,7 @@ interface StatusPillProps {
 }
 
 /**
- * One part of a provider's cap (planning #567, the approved sidebar mockup
+ * One part of a provider's cap (the approved sidebar mockup
  * v7's title bar): a dot in its status's colour and its word. While it is
  * not operational it is tinted in its tone and says how (styles.css .cap);
  * the word eases in and out (CapWord).

@@ -1,4 +1,4 @@
-// The Accounts page as the app shows it (nubbymong/aicc_planning#499): its
+// The Accounts page as the app shows it: its
 // data and actions bound to the app (useAccountsPageData,
 // useAccountsPageActions), and the two dialogs a registry account's actions
 // open, as Settings, Accounts opens them.

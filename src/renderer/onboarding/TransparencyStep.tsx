@@ -30,7 +30,7 @@ const BELL = String.fromCodePoint(0x1f514)
 // Two recap rows are load-bearing rather than informational: the update channel
 // (the row says which build this is and which channel it checks, and its two
 // buttons record a real choice; the channel itself already follows the build
-// before this page, see effectiveUpdateChannel, aicc_planning#469) and the
+// before this page, see effectiveUpdateChannel) and the
 // session-events listener (on by default and never mentioned anywhere else in
 // the flow).
 export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
@@ -59,8 +59,8 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     void window.electronAPI.accountProfiles.globalEmail().then(setGlobalEmail).catch(() => {})
   }, [claudeOn])
 
-  // Write this build's channel when nothing was chosen. Since aicc_planning#469
-  // this does nothing in the app: the settings store applies the build's
+  // Write this build's channel when nothing was chosen.
+  // This does nothing in the app: the settings store applies the build's
   // channel when settings load (effectiveUpdateChannel, the same rule main's
   // updater uses), so the store already holds it and the check below returns.
   // It is kept only for a store that was not loaded through hydrate. It never

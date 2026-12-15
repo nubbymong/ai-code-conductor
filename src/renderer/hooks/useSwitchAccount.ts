@@ -36,7 +36,7 @@ const switching = new Set<string>()
 /** A tab's restart, as useRestartSession gives it. */
 type Restart = (overrides?: Partial<Session>, options?: RestartOptions) => boolean
 
-/** planning #533: a Claude Code session (not a terminal): the one kind whose
+/** A Claude Code session (not a terminal): the one kind whose
  *  switch asks first, and whose screen may show Claude Code's "This session
  *  belongs to another account" prompt. */
 export function isClaudeCodeTab(session: Pick<Session, 'provider' | 'shellOnly'> | null | undefined): boolean {
@@ -54,7 +54,7 @@ export function claudeAccountName(profileId: string | undefined): string {
 }
 
 /**
- * planning #533 (L5.1): the question a Switch Account asks before anything
+ * L5.1: the question a Switch Account asks before anything
  * is killed, for a Claude Code tab that is on a conversation: carry the
  * conversation to the other account, or start a new one there. `proceed`
  * runs the switch the way the hook that asked would have (its own restart),
@@ -85,7 +85,7 @@ export const useSwitchChoiceStore = create<SwitchChoiceState>((set) => ({
   clear: () => set({ request: null }),
 }))
 
-/** planning #533: the dialog's answer. Cancel changes nothing; the other two
+/** The dialog's answer. Cancel changes nothing; the other two
  *  run the switch, once, while its tab is still open. */
 export function answerSwitchChoice(choice: 'carry' | 'new' | 'cancel'): void {
   const request = useSwitchChoiceStore.getState().request
@@ -95,7 +95,7 @@ export function answerSwitchChoice(choice: 'carry' | 'new' | 'cancel'): void {
   request.proceed(choice === 'carry')
 }
 
-/** planning #533 (L5.4): the account each tab was last switched from by a
+/** L5.4: the account each tab was last switched from by a
  *  carried switch (undefined: the default account), and the one it went to,
  *  so the end note can offer to switch back. */
 const switchedFrom = new Map<string, { from: string | undefined; to: string | undefined }>()
@@ -120,7 +120,7 @@ export function claudeSwitchBackTarget(session: Pick<Session, 'id' | 'profileId'
   return { from: s.from }
 }
 
-/** planning #533 (L5.4): Switch Account of helper tab `session` to `to`
+/** L5.4: Switch Account of helper tab `session` to `to`
  *  (utils/helperSwitch.ts switchHelperTabAccount), noting where the tab came
  *  from when the switch carries the conversation of a Claude Code tab, so the
  *  end note can offer Switch back. Every route that switches such a tab with
@@ -145,7 +145,7 @@ export function forgetClaudeSwitchBack(sessionId: string): void {
   switchedFrom.delete(sessionId)
 }
 
-/** planning #533 (L5.4): "Switch back": the tab starts again on the account
+/** L5.4: "Switch back": the tab starts again on the account
  *  it was switched from, carrying its conversation (which never left it),
  *  through the checks a switch makes (claudeSwitchBackTarget). False when
  *  there is nothing to switch back to, or the switch back did not go (the
@@ -164,7 +164,7 @@ export function switchClaudeTabBack(session: Session, restart: Restart): boolean
   return went
 }
 
-/** planning #533 (L5.4): "Start a new conversation" on the account the tab is
+/** L5.4: "Start a new conversation" on the account the tab is
  *  on now: no resume (useRestartSession's freshConversation). An SSH tab's
  *  next start would reconnect to the conversation it ran (the latch a run
  *  that reached its CLI sets), so the latch is let go as well, as the helper
@@ -179,7 +179,7 @@ export function startClaudeTabAfresh(session: Session, restart: Restart): boolea
 /** Sessions whose "is it on a conversation?" read is out: a second pick meanwhile is ignored. */
 const reading = new Set<string>()
 
-/** planning #533 (L5.1): whether a local Claude Code tab is on a
+/** L5.1: whether a local Claude Code tab is on a
  *  conversation: main's read of the conversation it would resume (the
  *  exact bind, else its durable record). Undefined when the app has no such
  *  read (the switch then goes on as before). */
@@ -243,7 +243,7 @@ export function useSwitchAccount(
         else switchProviderAccount(session, newProfileId, restart)
         return
       }
-      // planning #533 (L5.1): Claude Code now stops a conversation resumed
+      // L5.1: Claude Code now stops a conversation resumed
       // on another account at its own prompt ("This session belongs to
       // another account", Exit selected). So before anything is killed, a
       // tab that is on a conversation asks: carry it (Claude Code then asks
@@ -284,11 +284,11 @@ export function useSwitchAccount(
         //    synchronously inside, before restart() reads session.profileId.
         void persistLastUsedAccount(sessionId, newProfileId)
         // (#447's usage read of the picked account is gone with
-        // nubbymong/aicc_planning#509: the respawned session reads that account
+        // the respawned session reads that account
         // live on its own status line, and nothing the renderer asks reads usage.)
         // 3. Respawn via the existing Restart path, forcing the new profileId so
         //    the remount reads the new account; resume is inherited from Restart,
-        //    or (planning #533) none at all for a new conversation.
+        //    or none at all for a new conversation.
         if (carry) {
           if (restart({ profileId: newProfileId })) switchedFrom.set(sessionId, { from, to: newProfileId })
         } else {

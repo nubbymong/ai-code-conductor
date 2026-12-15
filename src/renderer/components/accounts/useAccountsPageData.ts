@@ -1,4 +1,4 @@
-// What the Accounts page shows, read from the app (nubbymong/aicc_planning#499).
+// What the Accounts page shows, read from the app.
 // The loading half of the Account usage page, which this page replaces,
 // lifted as a hook with its behaviour unchanged:
 //  - Claude Code's account list, each account's credential state and last
@@ -57,7 +57,7 @@ const STREAMED_PROVIDER: ProviderId = 'codex'
 
 /** A window focus reloads the page's Codex views at most this often. */
 export const FOCUS_REFRESH_MS = 60_000
-/** nubbymong/aicc_planning#445 (review F8): once no reading has arrived for
+/** Review F8: once no reading has arrived for
  *  this long while a stream still runs, the lines are placed by what has
  *  arrived, so one stream that never ends cannot hold every line's place. */
 export const SETTLE_CAP_MS = 20_000

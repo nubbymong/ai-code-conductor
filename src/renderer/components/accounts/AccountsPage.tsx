@@ -1,4 +1,4 @@
-// The Accounts page (nubbymong/aicc_planning#499), as the dashboard of
+// The Accounts page, as the dashboard of
 // 2.1.3-beta.31 (#534, the approved v3 design, plan 3.1) with the approved
 // "Accounts page" mockup v1 of 2.1.3-beta.32 (canvas 583a78fb501131b78882fb78):
 // two focus areas. beta.31's overview tiles are gone, and nothing takes

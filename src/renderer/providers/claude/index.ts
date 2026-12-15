@@ -28,10 +28,10 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   authMethods: [
     { method: 'browser', label: 'Sign in with Claude Code', capability: 'auth.browser' },
   ],
-  // nubbymong/aicc_planning#458: main starts Claude Code in a sign-in tab, so
+  // Main starts Claude Code in a sign-in tab, so
   // the user only signs in, when it asks or with /login.
   localSignInTab: true,
-  // planning #498: Claude Code's footer says "Update installed ... restart to
+  // Claude Code's footer says "Update installed ... restart to
   // apply" once it has updated itself; 2.1.3-beta.34 (Restart session v2):
   // the status line's one Restart then says the update is waiting, on every
   // kind of tab, and its warning counts the background tasks a restart ends.

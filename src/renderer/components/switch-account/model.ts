@@ -1,5 +1,5 @@
-// The Switch Account menu and dialog (2.1.3-beta.33, nubbymong/aicc_planning
-// #550; the approved "Switch Account menu and dialog" mockup v3, canvas
+// The Switch Account menu and dialog (2.1.3-beta.33;
+// the approved "Switch Account menu and dialog" mockup v3, canvas
 // 3cf08e6dd503d4b516a60166, and the owner's direction it implements, review
 // R2 note a2): one list of accounts in two groups, the accounts not in use
 // first, each group by its share used, the least used first.

@@ -1,9 +1,9 @@
-// The Accounts page's words (2.1.3-beta.32, nubbymong/aicc_planning#534 and
-// #540; the approved "Accounts page" mockup v1, canvas
+// The Accounts page's words (2.1.3-beta.32;
+// the approved "Accounts page" mockup v1, canvas
 // 583a78fb501131b78882fb78). The words beta.32 gave the cards, the bar, the
 // Add account panel and the view editor, and every sentence it cut to a few
-// words, so the page reads as a dashboard, never a document (planning #565:
-// a state and one to three words of action, no sentence, no full stop).
+// words, so the page reads as a dashboard, never a document
+// (a state and one to three words of action, no sentence, no full stop).
 // beta.31's inline literals (the Active switch's words, the credits words,
 // the bar's row labels and button names) stay where they were.
 //
@@ -258,7 +258,7 @@ export function checkedWords(state: string): string {
 export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'
 export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
 
-// 2.1.3-beta.33 (nubbymong/aicc_planning#550; the approved "Switch Account
+// 2.1.3-beta.33 (the approved "Switch Account
 // menu and dialog" mockup v3, canvas 3cf08e6dd503d4b516a60166): the words of
 // the session menu's Switch account list, the dialog behind "Other
 // accounts..." and the question before a switch carries a conversation.

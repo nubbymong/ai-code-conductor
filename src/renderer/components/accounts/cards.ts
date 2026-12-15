@@ -1,5 +1,5 @@
 // What an account card on the Accounts page shows and where it goes
-// (2.1.3-beta.32, nubbymong/aicc_planning#534, the approved "Accounts page"
+// (2.1.3-beta.32, the approved "Accounts page"
 // mockup v1; #564 for the order and the figure; 2.1.3-beta.33 lane V2, the
 // approved mockup v2: the week as one pie, and the 5h window as a small red
 // mark only while it blocks).

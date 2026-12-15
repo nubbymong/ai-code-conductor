@@ -9,7 +9,7 @@ import type { HelperCardModel } from './servicesModel'
 import { useLatestHelperCards } from './latestHelperCards'
 
 /**
- * 2.1.3-beta.32 (planning #552, round F5n): the helper cards the Services
+ * 2.1.3-beta.32 (round F5n): the helper cards the Services
  * overlay draws, for the title bar's Services cap, which has to say when one
  * needs you with the overlay shut. The cards are servicesModel's own
  * (helperCards: the one rule for each state); only the reads are this

@@ -676,7 +676,7 @@ function tooltip(
       continue
     }
     // Usage track MP6 (as drawn): a pill still waiting for its first reading
-    // says so, a plain one too. planning #533 (L5.5): in the meter's own words,
+    // says so, a plain one too. L5.5: in the meter's own words,
     // which claim no wait for the status line (usage-dots.tsx PendingDot).
     if (g.buckets.length === 0 && opts?.showPending) { lines.push('No reading yet; it shows once the session reports one'); continue }
     for (const b of g.buckets) {
@@ -720,7 +720,7 @@ function shownBuckets(a: { buckets: UsageBucket[] }, hidden: string[]): UsageBuc
 }
 
 // isModelBucket moved to shared/usage-labels.ts (the Account usage page reads
-// it too, nubbymong/aicc_planning#445); re-exported here for this file's callers.
+// it too); re-exported here for this file's callers.
 export { isModelBucket }
 
 // The dots and their thresholds moved to ./usage-dots (2.1.3-beta.31, #534) so

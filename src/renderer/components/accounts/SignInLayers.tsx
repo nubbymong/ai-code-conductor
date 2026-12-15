@@ -1,5 +1,5 @@
-// An account's sign-in layers in the Accounts page's details bar
-// (nubbymong/aicc_planning#499): one row of the bar's form per layer,
+// An account's sign-in layers in the Accounts page's details bar:
+// one row of the bar's form per layer,
 // named in the label track, with its state and its actions on one line.
 //  - The provider's own sign-in on this computer (the CLI's): its flow and
 //    Change for a profile (with the SSO browser beside it, where there is a
@@ -62,7 +62,7 @@ export const LEGACY_PANE_NOTE = OPENS_IN_PANE
 
 /** Who a web session is signed in as, and since when, in the page's one date
  *  grammar; an expired one says who it was. Null when no email is recorded.
- *  2.1.3-beta.32 (the approved "Accounts page" mockup v1, planning #565):
+ *  2.1.3-beta.32 (the approved "Accounts page" mockup v1):
  *  the row draws the email alone, and this is its tooltip. */
 export function webSignedInAs(email: string | null | undefined, state: 'active' | 'expired', acquiredAt: number | undefined, now: number): string | null {
   const who = typeof email === 'string' ? email.trim() : ''
@@ -82,8 +82,8 @@ export function organisationShown(org: string | undefined, emails: ReadonlyArray
   return emails.some((e) => !!e && lower.includes(e.trim().toLowerCase())) ? null : name
 }
 
-/** What each SSO browser needs, beside the choice: a state in three words
- *  (planning #565), the sentence its hover. */
+/** What each SSO browser needs, beside the choice: a state in three words,
+ *  the sentence its hover. */
 export const AUTH_BROWSER_NOTE: Readonly<Record<AuthBrowser, string>> = {
   edge: 'No extension needed',
   chrome: 'Needs SSO extension',
@@ -154,7 +154,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
   const dateShown = hasExpiry && signIn.text === endDate(expiry, now).text
   const dateLine = hasExpiry && !dateShown && !blocked ? signInDateLine(expiry, now) : null
   // Signed in on another account than its label's: the state, the two
-  // emails its hover (planning #565, review F3).
+  // emails its hover (review F3).
   const mismatch = item.auth?.identityMismatch && !blocked
     ? otherAccountTitle(item.auth.accountEmail, item.auth.oauthEmail)
     : null
@@ -225,7 +225,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
 }
 
 /** A quiet line under a layer: a state in a word or two, the sentence it
- *  stands for its hover (planning #565); it never breaks inside "sign-in". */
+ *  stands for its hover; it never breaks inside "sign-in". */
 function NoteRow({ children, testId, title }: { children: string; testId: string; title?: string }) {
   return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} title={title} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
 }

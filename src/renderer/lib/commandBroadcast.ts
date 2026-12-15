@@ -22,7 +22,7 @@
  *    arguments and no secret (`broadcastBlocker`). Shell lines never go to
  *    every session: one press would run a command in every terminal.
  *
- * aicc_planning#413 (2.1.3-beta.17, plan section C2): every broadcast press
+ * 2.1.3-beta.17, plan section C2: every broadcast press
  * asks first. A press of a button with the option, and a Shift+click on any
  * other simple Global prompt, open one chooser (command-bar/BroadcastChooser):
  * All, or the sessions the user ticks. The owner (chat, 2026-11-24): "when the
@@ -31,19 +31,19 @@
  * filtered again by `liveBroadcastPick` at the press, so a session that ended
  * while it was up gets nothing.
  *
- * aicc_planning#450 (2.1.3-beta.21, plan block 7): any send-a-prompt button
+ * 2.1.3-beta.21, plan block 7: any send-a-prompt button
  * that is not a broadcast button can go to all sessions once, from its
  * right-click menu ("Send to all sessions…"): the same chooser, send path and
  * note, by `oneOffBroadcastBlocker`, the rule below without its Global line.
  * The button's own option does not change.
  *
- * aicc_planning#538 (2.1.3-beta.31): Announce sends a message written on the
+ * 2.1.3-beta.31: Announce sends a message written on the
  * spot, not a saved button, by the same chooser, send path and note
  * (`announcementText`, `ANNOUNCE_MAX_CODE_POINTS`). Its gate is "is there an
  * open agent session" (`broadcastTargets`), not "is this tab an agent", so it
  * works from a terminal-only tab too.
  *
- * 2.1.3-beta.32 (planning #553, lane L19): the note is the tab's toast
+ * 2.1.3-beta.32 (lane L19): the note is the tab's toast
  * (components/TabToast.tsx), in its words (lib/tab-toast-words.ts): "Sent to
  * 8 sessions" when every session took it, else how many did not get it and
  * why ("Not delivered to 2 sessions", "1 busy, 1 question on screen"), which
@@ -214,7 +214,7 @@ export function broadcastBlocker(cmd: BroadcastFields): BroadcastBlocked | null 
 }
 
 /**
- * aicc_planning#450 (2.1.3-beta.21, plan block 7): why this button's prompt
+ * 2.1.3-beta.21, plan block 7: why this button's prompt
  * cannot go to all sessions ONCE, from its right-click menu's "Send to all
  * sessions…", or null when it can. broadcastBlocker without its Global line,
  * so a Session prompt can go too: nothing is stored, and the bar the button
@@ -247,13 +247,13 @@ export interface BroadcastTally {
   /** Nothing typed because the same text had just gone to it (main drops a
    *  repeat within 300 ms). */
   repeats: number
-  /** aicc_planning#538 (plan D24): of those `sent`, the sessions whose prompt
+  /** Plan D24: of those `sent`, the sessions whose prompt
    *  could not take some of the text's characters (an emoji, say) and was
    *  sent the rest without them. */
   leftOut: number
   /** The most characters one of those sessions left out. */
   leftOutChars: number
-  /** planning #553 (lane L18's hand-over): of those that got nothing, how
+  /** Lane L18's hand-over: of those that got nothing, how
    *  many for each cause, by each answer's reason and, for a screen that was
    *  not the prompt, its why word (`missCauseOf`): a question on the screen,
    *  the prompt not found and vim mode are counted apart from busy and
@@ -315,7 +315,7 @@ export function missCauseOf(result: PromptButtonResult): MissCause | null {
 }
 
 /**
- * aicc_planning#538 (2.1.3-beta.31, plan D24): how many characters a session
+ * 2.1.3-beta.31, plan D24: how many characters a session
  * was sent the text without, because its prompt could not take them (an
  * emoji, say), from main's answer; 0 for none. Main's prompt door counts them
  * on a sent answer (`leftOut`) for a harness whose prompt drops them; the
@@ -372,8 +372,8 @@ export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
 }
 
 /**
- * The one note the pressed tab shows (#399 Q3), in the toast's words
- * (planning #553). Every session took it: "Sent to 8 sessions" (tone ok),
+ * The one note the pressed tab shows (#399 Q3), in the toast's words.
+ * Every session took it: "Sent to 8 sessions" (tone ok),
  * "Typed into 2 sessions" under "Type it only", with a few words beside it
  * for sessions sent it without characters their prompt could not take (plan
  * D24: "1 sent without 1 character") or that had just been sent it ("1
@@ -405,7 +405,7 @@ export function broadcastNote(t: BroadcastTally): BroadcastNote | null {
 }
 
 /**
- * aicc_planning#538 (change 2): the most an announcement holds, in code
+ * Change 2: the most an announcement holds, in code
  * points: the most main's prompt door (src/main/session-input/index.ts)
  * takes for one press of any agent session, which a unit test keeps equal
  * to this, so no session refuses one for its length.

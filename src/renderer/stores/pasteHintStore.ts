@@ -6,7 +6,7 @@ import { noteMs, TOAST_LEAVE_MS, type ToastHintPart, type ToastTone } from '../l
 // here too: a prompt button's answer, a send to many sessions (#399, #538),
 // a partner button pressed while an SSH partner is still connecting (#86).
 //
-// 2.1.3-beta.32 (planning #553, lane L19): what is here is drawn as the tab's
+// 2.1.3-beta.32 (lane L19): what is here is drawn as the tab's
 // toast (components/TabToast.tsx), a lip that rises out of the top-left corner
 // of the tab's status line and takes no room, in place of the bar that sat in
 // the page between the status line and the command row and pushed the status

@@ -13,12 +13,12 @@ function prereleaseChipLabel(): string {
 
 /**
  * The Beta (or RC) chip beside the app's name. The title bar shows it, and so
- * does the first-run walkthrough's own top bar, which covers the title bar
- * (aicc_planning#472): one component, so the two cannot drift apart.
+ * does the first-run walkthrough's own top bar, which covers the title bar:
+ * one component, so the two cannot drift apart.
  *
  * Shown only while the update channel in effect is beta. The settings store
- * holds that channel: it applies effectiveUpdateChannel when settings load
- * (aicc_planning#469), so a beta or rc build with no saved choice shows the
+ * holds that channel: it applies effectiveUpdateChannel when settings load,
+ * so a beta or rc build with no saved choice shows the
  * chip from the first screen, and a chosen "Stable only" shows none.
  *
  * Its fill is the brand colour mixed over an opaque --surface-panel, not over

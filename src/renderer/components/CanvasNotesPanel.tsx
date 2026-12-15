@@ -231,7 +231,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
  * canvas, which it could not do while the payload was a session id and a string.
  * It is the canvas this panel is mounted for, so the caller always has it.
  *
- * `ref` (2.1.3-beta.31, planning #536): the decision the line tells, from
+ * `ref` (2.1.3-beta.31): the decision the line tells, from
  * the canvas's own fields, so main's decision record keys it by its canvas
  * and review (or version), not by the line's words.
  */
@@ -359,7 +359,7 @@ export function submitLabel(version: CanvasVersion, decision: 'approve' | 'rejec
 /** The one line a submitted review writes into the session: the agent fetches
  *  the review by the ids it carries (canvas_review, with the canvas id).
  *  Its shape is the one the canvas skills describe; one note reads "1 note"
- *  (P4.11). 2.1.3-beta.31 (planning #536): it names its canvas too
+ *  (P4.11). 2.1.3-beta.31: it names its canvas too
  *  (shared/canvas-marker-line.ts reviewMarkerLineFor). */
 export function reviewMarkerLine(reviewId: string, noteCount: number, canvasId: string): string {
   return reviewMarkerLineFor(reviewId, noteCount, canvasId)
@@ -1637,7 +1637,7 @@ export default function CanvasNotesPanel({
         // for `canvas_review` to fetch — and a raw write mid-turn is swallowed
         // by the streaming TUI, which is exactly how two live approvals reached
         // the agent as nothing at all.
-        // 2.1.3-beta.31 (planning #536): the line names its version and its
+        // 2.1.3-beta.31: the line names its version and its
         // canvas, and the decision rides along for the app's record.
         deliverAgentMarker(sessionId, mountedCanvasIdRef.current, approvalMarkerLineFor(version.id, mountedCanvasIdRef.current), { versionId: version.id, verdict: 'approved' })
         setFiled({ decision: 'approve' })

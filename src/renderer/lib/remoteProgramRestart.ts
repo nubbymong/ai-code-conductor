@@ -1,5 +1,5 @@
 /**
- * planning #498: Restart Claude Code (or Codex) on its machine, from a tab
+ * Restart Claude Code (or Codex) on its machine, from a tab
  * that runs it there through the session helper.
  *
  * A remote CLI updates itself and says so ("Update installed" and "restart
@@ -13,8 +13,8 @@
  *
  * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): this is what
  * the status line's one Restart does on such a tab, every time
- * (lib/restartRun.ts); the separate update offer and the Restart menu of
- * planning #498 are gone. The re-attach a Restart did before is the tab's
+ * (lib/restartRun.ts); the separate update offer and the old Restart menu
+ * are gone. The re-attach a Restart did before is the tab's
  * Reconnect (components/RestartControl.tsx).
  *
  * The update notice is read per harness from the tab's own screen (the one

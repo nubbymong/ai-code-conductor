@@ -1,5 +1,5 @@
 // What Settings, Accounts still manages for a provider whose accounts this
-// app manages itself (nubbymong/aicc_planning#499): its archived accounts,
+// app manages itself: its archived accounts,
 // with Restore, and the setups an interruption left behind, with Resume and
 // Discard. Every live account is on the Accounts page now, one line each,
 // with everything its row here used to offer; that page's foot links here

@@ -1,5 +1,5 @@
-// The small parts the Accounts and Machines pages both draw with (planning
-// #518, section 9: moved here from components/accounts/ unchanged, so the
+// The small parts the Accounts and Machines pages both draw with
+// (moved here from components/accounts/ unchanged, so the
 // Accounts page looks as it did): the line's button, the segmented choice,
 // the tooltip for cut text, a list's heading and an account's colour chip.
 //
@@ -13,7 +13,7 @@ export function isCut(el: HTMLElement): boolean {
   return el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
 }
 
-/** A tooltip only while the text is cut (nubbymong/aicc_planning#517): a
+/** A tooltip only while the text is cut: a
  *  `title` that repeats the words already on screen pops a box that says
  *  nothing new (the open line's "Readings" label did, and read as a button).
  *  Set as an element's onMouseEnter, it gives the element its full text as a

@@ -5,7 +5,7 @@ import { ON_BRAND } from '../ui/Dialog'
 import { ANNOUNCE_MAX_CODE_POINTS, announcementText, capAnnouncement } from '../../lib/commandBroadcast'
 
 /** 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
- *  13; the owner's no-sentence rule, planning #565): the box's words. Under
+ *  13; the owner's no-sentence rule): the box's words. Under
  *  the field, two key caps, each with what it does; the sentences that said
  *  it (announceHint) and the cap's reason are their hovers. */
 export const ANNOUNCE_WORDS = Object.freeze({
@@ -40,7 +40,7 @@ function KeyCap({ cap, does }: { cap: string; does: string }) {
 }
 
 /**
- * aicc_planning#538 (2.1.3-beta.31, change 2): Announce's compose box, in the
+ * 2.1.3-beta.31, change 2: Announce's compose box, in the
  * shape of ArgsPopover: above the button, the overlay surface and the strong
  * border, closed by a press outside it or Escape. A multi-line field, Cancel
  * and Send ("Type" under "Type it only"). Enter sends; Shift+Enter is a new

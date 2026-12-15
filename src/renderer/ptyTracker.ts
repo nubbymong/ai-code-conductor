@@ -27,7 +27,7 @@ export function markSpawned(sessionId: string): number {
 
 const spawnListeners = new Set<(sessionId: string) => void>()
 
-/** 2.1.3-beta.34 (lane UH; planning #532): be told when a session's PTY
+/** 2.1.3-beta.34 (lane UH): be told when a session's PTY
  *  starts (markSpawned), so the restore notice drops a tab the moment it
  *  starts. Returns the way to stop listening. */
 export function onSpawned(listener: (sessionId: string) => void): () => void {
@@ -54,7 +54,7 @@ export function clearSpawned(sessionId: string): void {
 /** `restart`: a Restart ends the session's processes (their next ones
  *  follow, the hidden one when its view is shown), so main does not take
  *  their exits as the session's end (P3.16a round 2, Q5). Absent: a close.
- *  `keepPartner` (with `restart`; aicc_planning#473): a partner terminal
+ *  `keepPartner` (with `restart`): a partner terminal
  *  that runs is left running (a tab that starts again on its own). */
 export function killSessionPty(sessionId: string, opts: { restart?: boolean; keepPartner?: boolean } = {}): void {
   spawnedPtys.delete(sessionId)

@@ -89,7 +89,7 @@ export function chipColourKeyForEmail(email: string | undefined, sources: ChipSo
  * strip's billing line read (usage track MP5, MP6). Never an account of
  * another provider, nor an archived default.
  *
- * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a session on another
+ * 2.1.3-beta.25 plan phase 2: a session on another
  * machine (`sessionType` 'ssh') is billed by no account of this computer. It
  * runs on the account its record names, signed in on that machine (or on the
  * machine's own sign-in), and this computer reads no allowance for it here,
@@ -121,7 +121,7 @@ export interface ProviderAccountChip {
 }
 
 /** The registry account a session on another machine runs on (2.1.3-beta.25
- *  plan phases 4 and 5, aicc_planning#481): the one its record names, of its
+ *  plan phases 4 and 5): the one its record names, of its
  *  provider, whose own folder there it runs in. Never the provider default
  *  (a record that names none runs on the machine's own sign-in), nor this
  *  computer's own sign-in, which no machine signs in. */

@@ -120,7 +120,7 @@ const BRIDGE_DEFAULT_REPORTING: Readonly<CanvasFrameReporting> = Object.freeze({
  * hoverReporting request. The answer is page-authored, so anything that is not
  * a boolean is no answer at all and the host is left not knowing. An answer
  * with no `clicks` is read the way the bridge reads a request with none
- * (clicks follow `enabled`): the shape from before aicc_planning#107.
+ * (clicks follow `enabled`): the shape from before the two switches.
  */
 function frameReportingFromAnswer(raw: unknown): CanvasFrameReporting | 'unknown' {
   const answer = raw as CanvasHoverReportingResult | null | undefined
@@ -354,7 +354,7 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
     void refresh(sessionId)
   }, [sessionId, refresh])
 
-  // 2.1.3-beta.31 (planning #536, RC2): a decision the app's record lists as
+  // 2.1.3-beta.31 (RC2): a decision the app's record lists as
   // not reached (CanvasDecisionNotices, with Send again and Copy) is shown
   // there, once: the pushed "did not get" line for the same decision (same
   // session, canvas and line) is let go, so it is neither shown twice nor left
@@ -646,7 +646,7 @@ function CanvasSurface({
   onSelectVersion,
 }: SurfaceProps) {
   const togglePane = useExcalidrawStore((s) => s.togglePane)
-  // aicc_planning#505: whether this canvas is on screen. A canvas in a hidden
+  // Whether this canvas is on screen. A canvas in a hidden
   // session stays mounted (its tab is display:none), and its window-level key
   // listeners are added only while it is on screen, so Escape, ArrowUp and the
   // zoom chords pressed in the session in front never reach it.
@@ -794,7 +794,7 @@ function CanvasSurface({
   const versionIdRef = useRef(version.id)
   /**
    * What the CURRENT document says it is doing about hover and click reporting
-   * (two switches since aicc_planning#107). A bridge starts reporting both, so
+   * (two switches). A bridge starts reporting both, so
    * a freshly loaded frame is BRIDGE_DEFAULT_REPORTING and only a mode that
    * disagrees costs a round-trip. Written from the frame's ANSWER, never from
    * the send.
@@ -1541,8 +1541,8 @@ function CanvasSurface({
   const syncHoverReporting = useCallback(() => {
     // A PLAN never runs live hover resolution: it corrupted/flashed the pane on
     // every mousemove and its notes anchor on CLICK anyway (owner, 2026-08-31).
-    // So a plan asks for no pointer stream but KEEPS clicks
-    // (aicc_planning#107): with one switch for both, the bridge silenced the
+    // So a plan asks for no pointer stream but KEEPS clicks:
+    // with one switch for both, the bridge silenced the
     // very click a plan section is chosen by. Only x-ray Off asks for no clicks.
     const wanted = xrayFrameReporting(xrayModeRef.current, { isPlan: isPlanRef.current })
     // Recorded BEFORE the nothing-to-do check, so that passing through a mode

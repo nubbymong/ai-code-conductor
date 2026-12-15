@@ -1,5 +1,5 @@
 /**
- * Drag to reorder inside one list of the sidebar (planning #542).
+ * Drag to reorder inside one list of the sidebar.
  *
  * A SCOPE is one list the sidebar draws: one group's rows, one section's loose
  * rows, or the unsectioned loose rows. Each of those lists is the store's flat

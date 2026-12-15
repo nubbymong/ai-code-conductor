@@ -1,11 +1,11 @@
-// The right bar's add mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
-// point 7), in place of the page's Add account dialog: the provider, a name
+// The right bar's add mode (2.1.3-beta.31),
+// in place of the page's Add account dialog: the provider, a name
 // pre-filled with a default ("Claude Code 10", shared/account-types.ts
 // defaultAccountName) and selected so typing replaces it, a colour
 // pre-picked from those no account uses (the used ones step back and say who
 // has them), the Throwaway tick with its day, then the sign-in. The new
 // account joins the top of Available. 2.1.3-beta.32 (the approved "Accounts
-// page" mockup v1, planning #565): no sentence; the tick is "Throwaway
+// page" mockup v1): no sentence; the tick is "Throwaway
 // account" and its day a "Drops to free" row, with no warning under it.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defaultAccountName } from '../../../../shared/account-types'

@@ -9,7 +9,7 @@ import { reorderWithinScope } from './reorderWithinScope'
  * config onto a grouped one moved it in the array and changed nothing visible —
  * or changed the order INSIDE a group the user had not touched.
  *
- * planning #542 makes every list the sidebar draws a drag scope (a group, a
+ * Every list the sidebar draws is a drag scope (a group, a
  * section's loose list, the unsectioned loose list), so this is now the loose
  * list's case of reorderWithinScope: only the slots the loose configs hold are
  * permuted, and every grouped or sectioned config keeps its index, not only
@@ -19,7 +19,7 @@ import { reorderWithinScope } from './reorderWithinScope'
  * every list. It stays only because docs/wp1/baseline-test-inventory.json pins
  * its test file, and removing a pinned file needs a mapping in the WP1 ledger.
  * Delete this module and tests/unit/renderer/reorder-loose.test.ts together,
- * with that mapping (planning #542, L9 cleanup).
+ * with that mapping (L9 cleanup).
  *
  * Pure: takes the whole config list plus which ids are loose. Returns null when
  * the drop should be ignored (either end is not loose, or nothing would

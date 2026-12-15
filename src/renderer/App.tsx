@@ -298,7 +298,7 @@ export default function App() {
     return () => window.removeEventListener('app:openAccountPane', onOpenAccountPane)
   }, [])
 
-  // app:openAccounts (nubbymong/aicc_planning#499): a link that means an
+  // app:openAccounts: a link that means an
   // account (sign it in again, add or remove one) opens the Accounts page,
   // as a page tab like the rail's button.
   useEffect(() => {
@@ -367,7 +367,7 @@ export default function App() {
   // this run. It is the whole saved set: a session whose provider cannot
   // launch is restored too and reopens as Not started (the prompt tags it).
   const [pendingRestore, setPendingRestore] = useState<SessionState | null>(null)
-  // aicc_planning#515: the saved set came from an app update the user chose
+  // The saved set came from an app update the user chose
   // Save sessions for, and this is a newer version (restoreOfferAtStart). Set
   // with pendingRestore at the startup load: at the prompt's turn it is
   // restored with nothing asked (RestoreAfterUpdate), each tab on its own
@@ -452,7 +452,7 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
-  // 2.1.3-beta.34 (lane UH; planning #532): the tabs the restore notice's
+  // 2.1.3-beta.34 (lane UH): the tabs the restore notice's
   // Start the rest starts now, without showing them (terminal/coveredPane.ts).
   const startNow = useStartNowStore((s) => s.ids)
   const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
@@ -788,7 +788,7 @@ export default function App() {
         // only show the "not installed" screen again on every new version.
         // Nor in the run that has just come through first-run setup: its CLI
         // step was offered there, and this start-up runs inside that setup's
-        // config load, before its stamp (setup-handoff.ts, aicc_planning#456).
+        // config load, before its stamp (setup-handoff.ts).
         const cliStep = await cliSetupAtStart({
           hasExistingConfig,
           settings: useSettingsStore.getState().settings,
@@ -811,7 +811,7 @@ export default function App() {
           reconcile: () => useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id)),
         })
         if (savedState) {
-          // aicc_planning#515: saved for an update by an older version, it is
+          // Saved for an update by an older version, it is
           // restored at the prompt's turn with nothing asked. The offer never
           // carries the mark, and it is written back at once, so a quit or a
           // crash before that turn leaves a set the next start asks about.
@@ -988,7 +988,7 @@ export default function App() {
         stateToSave = buildSessionState()
       }
       if (isUpdate) {
-        // aicc_planning#515: saved for this update, by this version, so the
+        // Saved for this update, by this version, so the
         // newer version's start reopens the set with nothing asked. A pending
         // autosave would write the set again without the mark.
         cancelSessionAutosave()
@@ -1010,7 +1010,7 @@ export default function App() {
     } catch (err) {
       console.error('[App] Error during graceful shutdown:', err)
       if (!isUpdate) window.electronAPI.window.allowClose()
-      // aicc_planning#515: the update failed and the app stays, so the saved
+      // The update failed and the app stays, so the saved
       // set is written again without the update's mark: a later start of this
       // or another version asks as before.
       else void persistSessionState()
@@ -1467,7 +1467,7 @@ export default function App() {
   }
 
   // The restore of the saved set: the resume prompt's Resume, and
-  // (aicc_planning#515, `afterUpdate`) the restore after an app update the
+  // (`afterUpdate`) the restore after an app update the
   // user chose Save sessions for, which asks nothing and carries each tab on
   // on its own account.
   const resumeSaved = (saved: SessionState, afterUpdate: boolean) => {
@@ -1559,7 +1559,7 @@ export default function App() {
   // or screen reader reaches the title bar, sidebar or sessions they hide
   // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
   // controls), and the hidden title bar declares no drag regions over the
-  // page's own bar and window buttons (styles.css; aicc_planning #211). The
+  // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
   const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn)
 
@@ -1751,13 +1751,13 @@ export default function App() {
 
         <SshCloseDialog />
         {closeDialog && (
-          // 2.1.3-beta.32 (lane L15; planning #566, #532's dialog uplift):
+          // 2.1.3-beta.32 (lane L15):
           // the approved mockup's Update and restart, and Close the app.
           // Keep running saves the sessions (Save sessions before), Close
           // all closes them (Close sessions before).
           <KeepRunningDialog
             mode={closeDialog}
-            // aicc_planning#514: the tabs as the store holds them now. The
+            // The tabs as the store holds them now. The
             // shell's own list skips changes that are not structural, such as
             // an SSH tab's run state; the dialog reads them once, when it opens.
             tabs={useSessionStore.getState().sessions}

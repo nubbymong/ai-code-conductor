@@ -1,4 +1,4 @@
-// The Machines page (2.1.3-beta.32, lane L6; planning #540, #535, #551 and
+// The Machines page (2.1.3-beta.32, lane L6;
 // the approved mockup "Accounts and Machines" v3, canvas 0ea53e5e): This
 // computer full width, then the other machines two to a row (one under
 // 600 px of list), and the right bar on the machine a card opens (its

@@ -31,7 +31,7 @@ function displayNameOf(s: { customName?: string; label: string }): string {
 }
 
 /**
- * aicc_planning #544 part 2 (S31, S34; lane L16.3): a Claude Code session's
+ * S31, S34; lane L16.3: a Claude Code session's
  * extra CLI arguments, marked where its tab's other marks go (the sidebar row
  * draws the same mark). A session that loads a channel wears a small
  * monochrome inbound arrow (messages can arrive that nobody typed); one whose
@@ -90,7 +90,7 @@ function TabCanvasQueueMark({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * Lane L19 recheck MINOR 2 (planning #553; the approved "Notices and dialogs"
+ * Lane L19 recheck MINOR 2 (the approved "Notices and dialogs"
  * mockup v1, canvas 08b4724ed85379c60447085e, its marks()): a tab whose toast
  * holds a notice that needs the user (tone needs, waiting for an answer: a
  * prompt not sent, a send to many not delivered) wears the needs-you mark, so
@@ -177,7 +177,7 @@ function TabGlyph({ kind }: { kind?: 'ask' }) {
   )
 }
 
-/** planning #567 (mockup v7): a tab whose session carries an alert (an
+/** Mockup v7: a tab whose session carries an alert (an
  *  error, a lost connection, the Watchdog retrying or giving up) wears its
  *  mark at its right end, red or lime, the card's own mark for it. It steps
  *  left for the close button (styles.css .tab-al). */
@@ -194,7 +194,7 @@ function TabAlertMark({ state }: { state: CardState }) {
 }
 
 /**
- * planning #567 (mockup v7 .over, its overflow() and overRowHtml()): the tabs
+ * Mockup v7's .over, its overflow() and overRowHtml(): the tabs
  * that do not fit. The strip scrolls (the wheel, the keys, or the list below)
  * and fades at the end that has more behind it; one button at its end counts
  * the tabs out of sight and lists them. Its count carries the worst of what
@@ -388,7 +388,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
 
   // A tab's own menu, on the one menu part, at the pointer (one at a time).
   const [menu, setMenu] = React.useState<{ id: string; at: MenuAt } | null>(null)
-  // planning #567 (mockup v7 .over): the tabs out of sight, the ends of the
+  // Mockup v7 .over: the tabs out of sight, the ends of the
   // strip with more behind them, and the list of them, open or not.
   const rowRef = React.useRef<HTMLDivElement>(null)
   const overRef = React.useRef<HTMLButtonElement>(null)
@@ -478,12 +478,12 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         // Tooltip reveals the origin (config label + cwd) that the tab no longer
         // shows once a custom name is set.
         const originLine = session.customName?.trim() ? `${session.label} · ${session.workingDirectory}` : session.workingDirectory
-        // aicc_planning #544 part 2 (S31, S34, S36): what its extra CLI
+        // S31, S34, S36: what its extra CLI
         // arguments load, or why a start left them out.
         const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
         const tabTitle = [name, originLine, ...extraArgsTitleLines(argMarks)].join('\n')
         const needsYou = needsYouOn(heldNotices[session.id], tabRunStamp(session))
-        // planning #567 (mockup v7): the tab says what its card says, by the
+        // Mockup v7: the tab says what its card says, by the
         // same rule, worst first: an alert, ended, needs you, asleep. An alert
         // or an ended process outranks needs you here as on the card, so the
         // needs-you mark is drawn only while it is the tab's state.

@@ -13,7 +13,7 @@ import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/ident
 import { TAB_WHERE_WORDS, harnessName, tabHarness, tabMachine, type ChipHarness, type WhereTab } from '../utils/tabWhere'
 
 /**
- * 2.1.3-beta.32 (lane L15; planning #566 and #532's dialog uplift; the
+ * 2.1.3-beta.32 (lane L15; the dialog uplift; the
  * approved "Notices and dialogs" mockup v1, its v7-nd dialog): Update and
  * restart, and Close the app, with sessions open. The mockup's words only
  * (#565: a state and 1-3 word actions, no sentence): its title (an update's

@@ -1,5 +1,5 @@
-// The Accounts dashboard's own channels (2.1.3-beta.31,
-// nubbymong/aicc_planning#534): usage history (not read by the page since
+// The Accounts dashboard's own channels (2.1.3-beta.31):
+// usage history (not read by the page since
 // 2.1.3-beta.33 lane V2: nothing on it draws one), the throwaway mark and
 // the app's record of the sessions it started. The preload exposes them as
 // `window.electronAPI.accounts` (src/preload/index.ts); the renderer's typing

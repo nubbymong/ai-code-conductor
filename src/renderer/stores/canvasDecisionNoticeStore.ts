@@ -9,7 +9,7 @@ import {
 } from '../../shared/canvas-decision-notice'
 
 /**
- * 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): each
+ * 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): each
  * session's canvas decisions that have not reached its agent, read from main's
  * decision record (canvas:decisionNotices) and read again on main's push after
  * a change of that session's decisions. The record is main's and survives a

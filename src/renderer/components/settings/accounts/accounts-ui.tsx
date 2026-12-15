@@ -87,7 +87,7 @@ export function ErrorLine({ children, testId }: { children: React.ReactNode; tes
 /** A small secondary button for row-level actions. Its label wraps inside
  *  its cell rather than run past it on a narrow card ("This is still my
  *  account" on a blocked row; #181). `pressed` makes it a toggle (the
- *  page's All / Active / Inactive filter, aicc_planning#381): aria-pressed,
+ *  page's All / Active / Inactive filter): aria-pressed,
  *  and the chosen one tinted as the Default pill is. Left out, it is a plain
  *  button with no aria-pressed. Every RowButton draws the strong ring on
  *  keyboard focus, as the other Settings controls do

@@ -1,5 +1,5 @@
 /**
- * aicc_planning#394: on Windows, a terminal that grows keeps its last lines.
+ * On Windows, a terminal that grows keeps its last lines.
  *
  * The console built into Windows (ConPTY) keeps only the rows on its screen.
  * When it is given a new size it re-wraps those rows itself and paints its

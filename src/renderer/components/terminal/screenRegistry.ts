@@ -18,7 +18,7 @@ export type { ScreenLine, XtermLike } from '../../../shared/codex-screen'
 export { readXtermScreen } from '../../../shared/codex-screen'
 
 export type ScreenReader = () => ScreenLine[] | null
-/** 2.1.3-beta.13 B2 (aicc_planning#370): a terminal's window title now, null
+/** 2.1.3-beta.13 B2: a terminal's window title now, null
  *  when it has none (while a turn runs Codex puts a braille spinner at the
  *  start of it: codexTitleBusy). */
 export type TitleReader = () => string | null

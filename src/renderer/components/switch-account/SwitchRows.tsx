@@ -1,5 +1,5 @@
 // The parts of a Switch Account row the menu and the dialog share
-// (2.1.3-beta.33, nubbymong/aicc_planning#550, the approved mockup v3): the
+// (2.1.3-beta.33, the approved mockup v3): the
 // account's dot, its name (cut with an ellipsis) and role, its share as a
 // pill in its band, and the hours to its reset as one number.
 import React from 'react'

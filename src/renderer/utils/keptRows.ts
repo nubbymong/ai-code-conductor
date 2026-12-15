@@ -29,7 +29,7 @@ export function keptRows(sessions: readonly RemoteKeptSession[], entries: readon
   })
 }
 
-/** What a kept session's row says (planning #518 section 4; 2.1.3-beta.32
+/** What a kept session's row says (2.1.3-beta.32
  *  lane L6, #565: words only, no sentence): first whether a tab of this app
  *  shows the session ("In a tab", "No tab"), then whatever else is true,
  *  after a comma. Which state it is in is decided as before. */

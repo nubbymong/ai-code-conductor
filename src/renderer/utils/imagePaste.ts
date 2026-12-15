@@ -64,13 +64,13 @@ export function terminalTakesImagePaste(session: PasteSession | undefined, opts:
   return true
 }
 
-/** 2.1.3-beta.31 (lane L7f, planning #536): the hints about a picture that
+/** 2.1.3-beta.31 (lane L7f): the hints about a picture that
  *  may be at the session's prompt (not seen there, it may already be there or
  *  sent, or it is there unsent), which the prompt being sent makes stale. */
 const PROMPT_PICTURE_HINTS: ReadonlySet<PasteNotPastedReason> = new Set<PasteNotPastedReason>(['no-placeholder', 'sentence-not-sent'])
 
 /**
- * 2.1.3-beta.31 (lane L7f, planning #536; the owner's report of 2026-12-08):
+ * 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08):
  * the paste hint `note`, just shown for `sessionId`, goes as soon as the
  * session's prompt is sent: its main agent's UserPromptSubmit hook event (an
  * agent's, with an agent id, is not the user's prompt), while `note` is still
@@ -103,7 +103,7 @@ export function clearHintWhenPromptSent(sessionId: string, note: string): void {
  * Main's answer to a press (or to Snap's capture) applied: the hint line for
  * what was not pasted; today's fetch request for a tab on the old SSH path,
  * with `sentence`. (The path route's answer, behind the test switch, went in
- * 2.1.3-beta.22: aicc_planning#459.) `textChord`: the press was Ctrl+V with
+ * 2.1.3-beta.22.) `textChord`: the press was Ctrl+V with
  * no text, whose "nothing to paste" the caller shows itself. Returns whether
  * the press found nothing to paste. 2.1.3-beta.31 (lane L7f): a hint about a
  * picture that may be at the prompt goes once that prompt is sent

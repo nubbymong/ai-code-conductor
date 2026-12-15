@@ -5,7 +5,7 @@ import { launchBlockedTabText, launchBlockedTag, useLaunchGateSettings, type Lau
 /** Who keeps the conversations of these sessions resumable, by provider (a
  *  session with none is Claude; a terminal-only one has no conversation).
  *  2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
- *  12; the owner's no-sentence rule, planning #565): the "Don't open"
+ *  12; the owner's no-sentence rule): the "Don't open"
  *  button's hover, no longer a line on the card. */
 function resumeKeepsNote(sessions: ReadonlyArray<{ provider?: string; shellOnly?: boolean }>): string {
   const withAgent = sessions.filter((s) => !s.shellOnly)

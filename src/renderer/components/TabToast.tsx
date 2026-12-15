@@ -11,7 +11,7 @@ import type { CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 import { partnerPtyIdOf, PARTNER_PLACES } from '../../shared/multi-spawn-rule'
 
 /**
- * planning #553 (2.1.3-beta.32, lane L19): a tab's toast. The owner, 8 Dec
+ * 2.1.3-beta.32, lane L19: a tab's toast. The owner, 8 Dec
  * 2026: "notifications are good but the way you show them should be a toast
  * coming out of the top left of the status bar and should look more blended
  * with the app". Drawn from the approved "Notices and dialogs" mockup v1

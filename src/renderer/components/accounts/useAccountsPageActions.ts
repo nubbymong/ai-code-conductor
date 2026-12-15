@@ -1,4 +1,4 @@
-// What the Accounts page asks for, bound to the app (nubbymong/aicc_planning#499).
+// What the Accounts page asks for, bound to the app.
 // Each action calls the bridge or store the Settings, Accounts rows and the
 // Account usage page called before, with the same words on a refusal; none is
 // new. A profile's actions (Claude Code's own account profiles) go through
@@ -379,7 +379,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       checkSignIn: (key) => guard(async () => {
         const r = await providerAccountActions.checkSignIn(key.id)
-        // The answer in a word or two (planning #565); the store's sentence
+        // The answer in a word or two; the store's sentence
         // ("Checked just now: signed in.") is its hover.
         return r.ok ? { ok: true, note: checkedWords(r.state), title: signInCheckText(r.state), checked: r.state } : fromRegistry(r, registryOf(key))
       }),

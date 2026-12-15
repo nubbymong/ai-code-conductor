@@ -98,7 +98,7 @@ const DOT: Record<Tone, string> = {
   red: 'bg-red',
   grey: 'bg-overlay0',
 }
-/** planning #567 (mockup v7): a cap that is not well is tinted in its tone
+/** Mockup v7: a cap that is not well is tinted in its tone
  *  and says its word in it (styles.css .cap-part[data-tone]). */
 const TONE: Record<Tone, string | undefined> = {
   green: undefined,

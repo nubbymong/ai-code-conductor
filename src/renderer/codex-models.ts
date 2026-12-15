@@ -4,7 +4,7 @@
  *
  * The rows are the codex family's models of the registry main hands the
  * renderer. Once main has read the installed Codex's own list (`codex debug
- * models --bundled`, aicc_planning#362), those are that list's models, in its
+ * models --bundled`), those are that list's models, in its
  * order, each with the reasoning levels it lists; a registry row only adds a
  * price or corrects a label (withInstalledCodexModels). Without a list (Codex
  * not found, or the read failed) they are the codex family's rows in
@@ -77,7 +77,7 @@ function idsEveryCodexLists(catalogue: CodexCatalogue): Set<string> {
 
 /** The model a new Codex config starts on (P3.8 round 1, J1), as a new Claude
  *  config starts on the first row of Claude's (its newest Opus). With the
- *  installed Codex's own list read (aicc_planning#362), its first model: that
+ *  installed Codex's own list read, its first model: that
  *  Codex offers every model in it. Without one, the first model of the Codex
  *  list that every supported Codex version lists: a model only newer versions
  *  list (GPT-6.2-Sol, from 0.170.0) is skipped, so a new config never starts

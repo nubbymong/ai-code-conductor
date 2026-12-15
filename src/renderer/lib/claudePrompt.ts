@@ -107,7 +107,7 @@ function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps:
   return null
 }
 
-/** 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): a marker's refusal
+/** 2.1.3-beta.31 (RC1; plan section 3.4): a marker's refusal
  *  with why the screen did not read ready and empty after its words (the why
  *  word and the row counts, never screen text: claudeWhyTag), so main's log
  *  names the rule that held the marker back. A refusal that is not about the

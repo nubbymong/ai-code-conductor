@@ -12,7 +12,7 @@ import { ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
 // PTY unasked; a right-click outside the open menu is the part's inert
 // dismiss and never reaches the terminal, whose right-click pastes.
 // Shift+right-click (on macOS Shift+Ctrl+click too) opens it with a selection
-// kept, the only way its copy items get one (planning #563); a plain
+// kept, the only way its copy items get one; a plain
 // right-click on a selection copies it.
 
 /** What the terminal's menu is built from. */
@@ -22,7 +22,7 @@ export interface TerminalMenuView {
   linkUri?: string
   onCopyLink?: (uri: string) => void
   onCopy: () => void
-  /** Plan 2.1.3-beta.32 D53 (planning #563): "Copy one line", every selected
+  /** Plan 2.1.3-beta.32 D53: "Copy one line", every selected
    *  line joined with single spaces, for a copy smart copy gets wrong. */
   onCopyOneLine?: () => void
   /** "Copy as shown", xterm's own text as copy gave it before smart copy;

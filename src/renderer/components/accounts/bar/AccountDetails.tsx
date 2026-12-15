@@ -1,5 +1,5 @@
-// The right bar's details mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
-// point 6; 2.1.3-beta.32, the approved "Accounts page" mockup v1): it opens
+// The right bar's details mode (2.1.3-beta.31;
+// 2.1.3-beta.32, the approved "Accounts page" mockup v1): it opens
 // on a card's click. Name (renamed in place), colour (swatches named by
 // their hue), email, plan, roles, the Active switch; the windows the account
 // reports (2.1.3-beta.33, the approved mockup v2: each a pie and "N%", as
@@ -13,8 +13,8 @@
 // that says so, with What to do (AccountIsolationNotice); the Throwaway tick
 // with its day. The "..." in its head keeps the rare actions the ledger
 // line's menu had. A change here shows on the card at once (the page
-// applies it before main answers: onEdited). No sentence anywhere (planning
-// #565): a state and one to three words of action.
+// applies it before main answers: onEdited). No sentence anywhere:
+// a state and one to three words of action.
 //
 // Everything the old ledger's open line held stays (the owner's rule: a redesign moves an
 // ability, it never drops one): the accounts linked with it, why it cannot run

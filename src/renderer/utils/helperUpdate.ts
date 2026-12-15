@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532): what
+ * 2.1.3-beta.32 (lane L15): what
  * the renderer does with main's word on a tab's session helper update (IPC
  * REMOTE_HELPER_UPDATE; main's remote-helper/helper-update.ts).
  *

@@ -10,7 +10,7 @@ import { persistSessionState } from '../session-persistence'
  * already, is left as it is.
  */
 /**
- * planning #489's review (MINOR): how the session helper holds this SSH tab's
+ * How the session helper holds this SSH tab's
  * session, from main's flow state at its start (`anchored`, `noReattach`):
  * kept on the session (remoteAnchored, remoteNotKept) for its header pill
  * and its config's persistence chip. Not saved: each start says it again,

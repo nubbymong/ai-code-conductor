@@ -1,5 +1,5 @@
-// The Accounts bar's Machines row (2.1.3-beta.32, nubbymong/aicc_planning
-// #540, plan D37 and D54; the approved "Accounts page" mockup v1): one count
+// The Accounts bar's Machines row (2.1.3-beta.32,
+// plan D37 and D54; the approved "Accounts page" mockup v1): one count
 // that opens a list of the machines the account is signed in on or used on,
 // each named by the machine's own name (with Open, where the app can show a
 // machine), and beside it the menu that signs the account in on another

@@ -11,7 +11,7 @@ import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
  *
  * 2.1.3-beta.18 release smoke: the session header reads it, because such a tab
  * then reported no account, so its loading pills never had anything to wait
- * for. 2.1.3-beta.19 section 3 (aicc_planning#434): such a tab names the
+ * for. 2.1.3-beta.19 section 3: such a tab names the
  * account its start read on its machine, or main says why there is none, and
  * the header reads this to say so.
  */

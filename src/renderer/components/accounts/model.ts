@@ -1,4 +1,4 @@
-// The Accounts page's input (nubbymong/aicc_planning#499). One calm screen:
+// The Accounts page's input. One calm screen:
 // one line per account in the Account usage page's bands, and under an open
 // line what manages it. No machine is named anywhere: any machine can use any
 // account, and signing in on a machine happens there, when a tab first opens

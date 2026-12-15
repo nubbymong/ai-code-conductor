@@ -31,7 +31,7 @@ import CommandDialog from '../CommandDialog'
  *   2. Core tools   -- where hidden tools come back (Logs notes the privacy toggle)
  *   3. Snap         -- the pictures an earlier build kept, while there are
  *                      some: their count and size, and Clear (2.1.3-beta.32,
- *                      planning #554: auto-delete went, the app keeps none
+ *                      auto-delete went, the app keeps none
  *                      now); on Windows, which Snap takes the picture (New /
  *                      Previous). The card is not drawn when it has neither.
  *                      (Its button colour went in 2.1.3-beta.22: the Snap
@@ -87,7 +87,7 @@ export function CustomCommandsTab() {
   // (src/shared/snap-engine.ts). macOS and Linux have the previous Snap only.
   const isWindows = (window as unknown as { electronPlatform?: string }).electronPlatform === 'win32'
   const snapEngine = savedSnapEngine(snap.snapEngineWindows) ?? SNAP_ENGINE_DEFAULT_WINDOWS
-  // 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures an earlier
+  // 2.1.3-beta.32 (plan D17, D18): the pictures an earlier
   // build kept in the shared screenshots folder. One line while there are
   // some: their count and size, and Clear. Nothing goes without the press.
   // The card is always drawn: the Snap button's menu opens this page from

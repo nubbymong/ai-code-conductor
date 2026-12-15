@@ -6,7 +6,7 @@ import { watchdogRouter } from '../lib/sessionBroadcastRouter'
 /**
  * Subscribe to Session Watchdog (#235) state pushes for a session. Mirrors
  * useStatuslineSubscription/useEffortSubscription: takes this session's
- * main->renderer pushes from the shared router (aicc_planning#304) and copies
+ * main->renderer pushes from the shared router and copies
  * the fields the sidebar/status-area indicator needs into the session store.
  * A no-op stream when the watchdog is off or was never started for this
  * session (main never pushes for it).

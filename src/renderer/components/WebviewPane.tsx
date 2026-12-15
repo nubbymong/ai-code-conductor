@@ -240,7 +240,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     if (state?.isOpen && !currentUrl && home && !state.atStartPage) navigate(sessionId, home)
   }, [state?.isOpen, currentUrl, home, sessionId, navigate, state?.atStartPage])
 
-  // planning #553 (lane L19, review MAJOR of fix round 1): the native view
+  // Lane L19, review MAJOR of fix round 1: the native view
   // paints above the tab's toast, so while one is up the view gives back the
   // band it rises into (TabToast tabToastBand). Read through a ref, so
   // measure stays the same function (the view's lifecycle effects key on it:

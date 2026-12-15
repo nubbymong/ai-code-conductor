@@ -57,7 +57,7 @@ export interface CommandBarUiState {
 interface CommandBarStore {
   state: CommandBarUiState
   isLoaded: boolean
-  /** aicc_planning#538 (2.1.3-beta.31): Announce's draft, one for the whole
+  /** 2.1.3-beta.31: Announce's draft, one for the whole
    *  app. It outlives the box being closed unsent and a tab switch (the bar is
    *  mounted again for each tab); a send clears it. Kept for this run of the
    *  app only, outside `state`, so it is never written to disk. */

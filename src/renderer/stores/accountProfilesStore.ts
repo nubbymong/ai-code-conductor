@@ -16,10 +16,10 @@ interface AccountProfilesState {
 }
 
 /** The Claude profiles in the order they were added, as Settings, Accounts
- *  lists them (aicc_planning#381). Not the file's order: up to 2.1.3-beta.12
+ *  lists them. Not the file's order: up to 2.1.3-beta.12
  *  main wrote a changed profile back at the end of profiles.json, so a file
  *  an earlier build edited holds the accounts in the order they were last
- *  changed, and main leaves that order as it is (since aicc_planning#383 an
+ *  changed, and main leaves that order as it is (an
  *  edit keeps its place). createdAt is set once, when the profile is made,
  *  and every later write keeps it. A profile without a usable createdAt (a
  *  hand-edited file) comes after the dated ones; the id settles ties, so the

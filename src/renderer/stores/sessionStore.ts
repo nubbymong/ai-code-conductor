@@ -108,7 +108,7 @@ export interface Session {
   contextWindowSize?: number
   inputTokens?: number
   /** Claude Code's auto-compact level for this run, in tokens, where it is
-   *  below the window (planning #525): the context share is of it, and the
+   *  below the window: the context share is of it, and the
    *  strip shows "tokens / level (window)". Set with the share, the tokens
    *  and the window as one reading (statusContextReading). */
   autoCompactLevel?: number
@@ -142,7 +142,7 @@ export interface Session {
    *  renderer's validator kept it (usage-parts.tsx allowanceCreditsOf); the
    *  strip draws it after the meters. Runtime only, cleared as above. */
   allowanceCredits?: import('../../shared/usage-types').AllowanceCredits
-  /** 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
+  /** 2.1.3-beta.19 section 3: a tab through the session
    *  helper whose account is not named, and why (the header's account pill).
    *  Main's own, set from the tab's start; never persisted. */
   remoteAccountNotShown?: import('../../shared/types').RemoteAccountNotShown
@@ -228,7 +228,7 @@ export interface Session {
    *  (settleOwnStart), and cleared when a PTY starts (markLive). Ephemeral,
    *  like ptyExited: not persisted. */
   neverStarted?: boolean
-  /** 2.1.3-beta.24 (aicc_planning#473): how many times the partner
+  /** 2.1.3-beta.24: how many times the partner
    *  terminal's own view was mounted again on its own, without the tab's
    *  (part of its key, PartnerTerminalPane): a partner terminal whose held
    *  terminal was lost starts again so, and the session's view, with its
@@ -240,7 +240,7 @@ export interface Session {
    *  starts again on its own as the session's machine's does. Ephemeral: not
    *  persisted. */
   herePartnerGeneration?: number
-  /** 2.1.3-beta.24 (the recheck of aicc_planning#473): how many times the
+  /** 2.1.3-beta.24: how many times the
    *  session terminal's own view was mounted again on its own, without the
    *  tab's (part of its key, utils/tabViewKeys.ts sessionViewKey): a session
    *  terminal whose held terminal was lost starts again so while its partner
@@ -250,7 +250,7 @@ export interface Session {
   sessionGeneration?: number
   /** True only for an in-progress add-account or re-auth login shell; drives
    *  the /login guidance banner, and asks main to start Claude Code in the
-   *  tab (signInTabStartsClaude, aicc_planning#458). Cleared once the account
+   *  tab (signInTabStartsClaude). Cleared once the account
    *  is detected. */
   needsLogin?: boolean
   /** Set beside needsLogin by a re-auth of an EXISTING account
@@ -296,7 +296,7 @@ export interface Session {
    *  and the restore's tmux probe leaves it out. */
   remoteVia?: 'helper'
   remoteDid?: string
-  /** planning #489's review (MINOR): how the session helper holds this SSH
+  /** How the session helper holds this SSH
    *  tab's session, as main's flow state at its latest start said
    *  (utils/keptByHelper.ts noteHelperHold): `remoteAnchored`, from a
    *  connection kept open for it, on a machine whose logind ends a login's
@@ -372,7 +372,7 @@ interface SessionState {
    *  (lib/sessionNamePickup.ts), so it never ends an inline rename the user
    *  has open on another tab. */
   nameSession: (id: string, name: string) => void
-  /** planning #542: move `dragId` just before or after `targetId` inside one
+  /** Move `dragId` just before or after `targetId` inside one
    *  sidebar list (`scopeIds`: a group's sessions, a section's loose ones, or
    *  the unsectioned loose ones). Only the slots that list's sessions hold are
    *  permuted (utils/reorderWithinScope), on the live array at the moment of
@@ -391,7 +391,7 @@ function isPlainObject(o: object): boolean {
 }
 
 /**
- * aicc_planning#304: equality for updateSession's no-op guard. A statusline
+ * Equality for updateSession's no-op guard. A statusline
  * tick carries `usageBuckets` and `rateLimitExtra` as objects deserialised
  * afresh from IPC, so `!==` called every tick a change and replaced the
  * sessions array, re-rendering every usage bar in the window from every
@@ -478,7 +478,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const current = state.sessions[idx]
       let changed = false
       for (const k in updates) {
-        // By value for plain objects and arrays (aicc_planning#304): see sameStatusValue.
+        // By value for plain objects and arrays: see sameStatusValue.
         if (!sameStatusValue((current as unknown as Record<string, unknown>)[k], (updates as unknown as Record<string, unknown>)[k])) {
           changed = true
           break
@@ -703,10 +703,10 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // 2.1.3-beta.19: the persistence chip names the helper for a kept tab, and the
   // mark lands on one late tick (the start's flow state), as the fields above.
   'remoteVia',
-  // planning #489's review: the header pill's title for a tab held by a
+  // The header pill's title for a tab held by a
   // connection kept open for it, or not kept, lands on the same late tick.
   'remoteAnchored', 'remoteNotKept',
-  // 2.1.3-beta.24 (aicc_planning#473): the partner terminal's own key
+  // 2.1.3-beta.24: the partner terminal's own key
   // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
   // again by it alone, and only a re-render of the shell does that.
   'partnerGeneration',
@@ -714,7 +714,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
   'herePartnerGeneration',
   // The same for the session terminal's own key (App.tsx, sessionViewKey): a
   // session terminal that starts again on its own while its partner runs on
-  // is mounted again by it alone (the recheck of aicc_planning#473).
+  // is mounted again by it alone.
   'sessionGeneration',
 ] as const
 

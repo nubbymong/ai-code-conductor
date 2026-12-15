@@ -1,5 +1,5 @@
 // One account's card on the Accounts page (2.1.3-beta.32,
-// nubbymong/aicc_planning#534, the approved "Accounts page" mockup v1; it
+// the approved "Accounts page" mockup v1; it
 // replaces beta.31's line, and the column headings above the lines go;
 // 2.1.3-beta.33 lane V2, the approved mockup v2, canvas
 // ba7f756cc922d4c5915f4098: the owner, 2026-12-09, "I hate the little graphs

@@ -1,5 +1,5 @@
 // This computer's reads and actions on the Machines page (2.1.3-beta.32,
-// lane L6; kept from the page as it shipped, planning #518): its helper's
+// lane L6; kept from the page as it shipped): its helper's
 // status on open, each time the page comes back to the front, and after each
 // action, the newest read winning; its self-test; Re-attach and End of a
 // terminal its helper holds; and its tools reading, by a call of its own

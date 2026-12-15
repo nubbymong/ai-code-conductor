@@ -22,7 +22,7 @@ import { skipsClaudeCliSetup, type FirstRunOutcome, type ProviderChoiceView } fr
 // through it before it ends (the first-run screen as its second step, the
 // version-change screen opens on it). Held in memory only, like the hand-offs
 // in provider-choice.ts: a later start knows nothing of it, so one that still
-// finds the CLI not ready offers the step again (aicc_planning#456).
+// finds the CLI not ready offers the step again.
 let cliStepOfferedThisRun = false
 
 export interface SetupFinishSteps {
@@ -41,7 +41,7 @@ export async function finishSetup(outcome: FirstRunOutcome | undefined, steps: S
   // Before the load, not with the stamp: the load is what lets App's start-up
   // run, and React runs it at once, inside the load, before the stamp below.
   // That start-up reads the meta from before the stamp; this tells it the
-  // CLI step it would ask for has just been offered (aicc_planning#456).
+  // CLI step it would ask for has just been offered.
   cliStepOfferedThisRun = true
   if (steps.loadConfig) await steps.loadConfig()
   // Synchronous into the store (the save to disk follows), before the stamp

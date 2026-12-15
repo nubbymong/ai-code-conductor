@@ -2,7 +2,7 @@
 /**
  * What a tab through the session helper on another machine says when it
  * cannot name its account, or show its per-model weekly bars and extra usage
- * (2.1.3-beta.19 section 3, aicc_planning#434), by main's fixed reason
+ * (2.1.3-beta.19 section 3), by main's fixed reason
  * (StatuslineData.remoteAccountNotShown, .remoteUsageNotShown). Plain words;
  * never an empty or zero bar.
  */

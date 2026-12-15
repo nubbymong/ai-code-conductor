@@ -8,7 +8,7 @@ import { RESTART_WORDS } from '../lib/restartControl'
 import { heldReconnectOf, reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
 
 /**
- * planning #498, then 2.1.3-beta.34 (the approved "Restart session" mockup
+ * Then 2.1.3-beta.34 (the approved "Restart session" mockup
  * v2, D1): the status line's Reconnect, beside the one Restart
  * (components/RestartControl.tsx) of a tab that runs Claude Code or Codex
  * on another machine and whose machine keeps its session through the

@@ -25,7 +25,7 @@ export interface RestartOptions {
    *  others offer a plain "Restart" that carries on with the conversation
    *  the tab is on (main resumes it; P3.5). */
   pickConversation?: boolean
-  /** planning #533 (L5.2; plan D32): start a new conversation. The resume
+  /** L5.2; plan D32: start a new conversation. The resume
    *  picker is not marked, and the spawn that follows carries
    *  `freshConversation` (takeFreshConversation), for which main drops every
    *  resume target it would have used (src/main/fresh-conversation.ts). It
@@ -33,7 +33,7 @@ export interface RestartOptions {
   freshConversation?: boolean
 }
 
-/** planning #533 (L5.2): the one-shot mark a restart with
+/** L5.2: the one-shot mark a restart with
  *  `freshConversation` leaves; the terminal view's launch spends it
  *  (utils/freshConversation.ts). */
 export { takeFreshConversation } from '../utils/freshConversation'
@@ -54,11 +54,11 @@ function refuseRestart(sessionId: string): boolean {
 /**
  * The remount behind a Restart and a Recover: the session's record replaced
  * by a copy of itself with clean metadata and a new createdAt, which mounts
- * its views again. A plain function (2.1.3-beta.24, aicc_planning#473) so a
+ * its views again. A plain function (2.1.3-beta.24) so a
  * tab that starts again on its own takes the very same path
  * (utils/heldTerminalLost.ts).
  *
- * `ownViewOnly` (the recheck of aicc_planning#473: a session terminal that
+ * `ownViewOnly` (a session terminal that
  * starts again on its own while its partner terminal runs on, restartSessionNow
  * `keepPartner`): the same clean record, but changed in place, and only the
  * session terminal's own view is mounted again (sessionGeneration, its own key:
@@ -130,15 +130,15 @@ export function restartPartnerNow(session: Session, overrides?: Partial<Session>
 }
 
 /** The Restart of a session (its main terminal): true when restarted, false
- *  when refused (refuseRestart). A plain function (2.1.3-beta.24,
- *  aicc_planning#473) for the same reason as remountSession. `keepPartner`:
+ *  when refused (refuseRestart). A plain function (2.1.3-beta.24)
+ *  for the same reason as remountSession. `keepPartner`:
  *  a partner terminal that still runs is left running (a tab that starts
  *  again on its own ends nothing the user still has), and so is its view:
  *  only the session's own view is mounted again (remountSession
  *  `ownViewOnly`). */
 export function restartSessionNow(session: Session, overrides?: Partial<Session>, options?: RestartOptions & { keepPartner?: boolean }): boolean {
   if (refuseRestart(session.id)) return false
-  // planning #533: a restart that starts a new conversation marks its spawn;
+  // A restart that starts a new conversation marks its spawn;
   // any other lets go of a mark a torn-down view never spent.
   const fresh = options?.freshConversation === true
   if (fresh) markFreshConversation(session.id)
@@ -158,7 +158,7 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // marked only when the pick was asked for outright (a Codex session's "Restart
   // and pick a conversation"): main then opens its CLI's own list there
   // (remote-helper/index.ts), never the conversation the tab was on.
-  // planning #533: a new conversation opens no picker either.
+  // A new conversation opens no picker either.
   const pick = fresh ? false : options?.pickConversation ?? restartPicksConversation(session.provider)
   const marks = session.sessionType === 'local' || (session.sessionType === 'ssh' && options?.pickConversation === true)
   if (marks && !session.shellOnly && pick) {
@@ -201,7 +201,7 @@ export function useRestartSession(
   const recover = useCallback(() => {
     if (!session) return
     if (refuseRestart(session.id)) return
-    // planning #533: a Recover carries on as it always has.
+    // A Recover carries on as it always has.
     forgetFreshConversation(session.id)
     // Kill main and both partner PTYs (ignore errors -- process may already be
     // dead), as a Restart's kills (P3.16a round 2, Q5).

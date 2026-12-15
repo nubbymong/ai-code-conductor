@@ -19,7 +19,7 @@ import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handove
 import type { probeGoneSessions } from './stores/livenessStore'
 import type { pingAllDetachedHosts } from './stores/hostReachability'
 
-/** 2.1.3-beta.25 phase 2 (aicc_planning#481): whether a saved tab's provider
+/** 2.1.3-beta.25 phase 2: whether a saved tab's provider
  *  runs on another machine through the session helper only, so never on tmux
  *  (its renderer descriptor's remoteHelperOnly: Codex's). The provider
  *  registry is asked, not a name written here; a tab that names no provider,
@@ -88,7 +88,7 @@ export function buildSessionState(): SessionState {
     // T8b (bug #5): persist the exact conversation so app-relaunch resumes it.
     // Sync pass-through of whatever is on the store record; enrichWithResumeTargets
     // (the async caller) refreshes these from the live binder before save.
-    // aicc_planning#104: once the spawn has taken a restored target the record
+    // Once the spawn has taken a restored target the record
     // carries none, and main's session:save keeps the session's conversation
     // when a lookup fails, while session-log indexing is on
     // (session-resume-enrich.ts has the rules). The renderer keeps no copy
@@ -158,7 +158,7 @@ export async function persistSessionState(): Promise<void> {
 }
 
 /**
- * rc.14 review F9 (aicc_planning#53): the left-running registry must outlive the
+ * rc.14 review F9: the left-running registry must outlive the
  * attached session set. Three exits used to `session.clear()` the whole file --
  * the zero-tab close, "Don't open" on the resume prompt, "Don't save" on the
  * close dialog -- and took the Remote Resumable entries with it, although the
@@ -221,7 +221,7 @@ export function refreshRestoreOffer(
  * resolved keeps whatever was already on the record (typically undefined). Main's
  * session:save then gives it the conversation of its last exact bind this run,
  * else, while session-log indexing and the hooks are on, the conversation it was
- * last saved with (aicc_planning#104; session-resume-enrich.ts has the rules).
+ * last saved with (session-resume-enrich.ts has the rules).
  * Non-Claude / shell-only sessions are skipped (the binder only tracks Claude
  * transcripts).
  */
@@ -331,7 +331,7 @@ export async function persistSessionProviderAccount(sessionId: string, providerA
 }
 
 /**
- * rc.15 review R7 (aicc_planning#53): what boot does with the saved file. The
+ * rc.15 review R7: what boot does with the saved file. The
  * left-running registry is hydrated for BOTH startup shapes -- with attached
  * cards (the restore prompt follows) and without -- BEFORE the restore prompt
  * is decided. It used to be hydrated only inside the attached-session restore,
@@ -356,7 +356,7 @@ export async function loadSavedStateAtStartup(deps: {
 }
 
 /**
- * aicc_planning#515: the saved set Save sessions on the UPDATE dialog writes,
+ * The saved set Save sessions on the UPDATE dialog writes,
  * marked as saved for an update by `version` (the app's own). Only that save
  * marks it: a quit's Save, the autosave and every other write build a set
  * without the mark (buildSessionState), so a later write drops it.
@@ -366,7 +366,7 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
 }
 
 /**
- * aicc_planning#515: how this start offers the saved set. `atOnce` when it
+ * How this start offers the saved set. `atOnce` when it
  * was saved for an app update (markSavedForUpdate) by a version older than
  * this one (`currentVersion`): the start that follows that update reopens it
  * with no resume prompt, each tab on the account it was on (App's
@@ -388,7 +388,7 @@ export function restoreOfferAtStart(saved: SessionState, currentVersion: string)
 }
 
 /**
- * aicc_planning#515: the update's mark is used up by the start that reads it.
+ * The update's mark is used up by the start that reads it.
  * When the saved set carried one (`offer`, from restoreOfferAtStart, is then
  * not `saved`), the offer is written back as it is, without the mark, at
  * once: before any page of the boot chain, and long before the restore saves.
@@ -420,8 +420,8 @@ interface TabComingBack {
 }
 
 /**
- * The tabs a restore brings back, as main is told of them (pty:tabsRestored,
- * aicc_planning#423). A tab not on screen starts (and takes over a session an
+ * The tabs a restore brings back, as main is told of them (pty:tabsRestored).
+ * A tab not on screen starts (and takes over a session an
  * update kept for it) only once it is shown, so that session waits for it
  * with no time limit till then. B1d: a local agent tab with the folder its
  * launch is configured in (as its view passes it to pty.spawn), for the
@@ -445,7 +445,7 @@ export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ 
 }
 
 /**
- * aicc_planning#515 (fix round 4): the start after an update the user chose
+ * Fix round 4: the start after an update the user chose
  * Save sessions for (restoreOfferAtStart's `atOnce`) restores the saved set
  * at the resume prompt's turn, after every page the boot chain shows first
  * (the release notes). At its startup load main is told now which tabs come
@@ -571,7 +571,7 @@ export async function persistAfterDontOpen(): Promise<'saved' | 'cleared'> {
   return 'saved'
 }
 
-/** aicc_planning#515 (fix round 4): an after-update restore that did not
+/** Fix round 4: an after-update restore that did not
  *  land. Main heard at the startup load that these tabs come back
  *  (tellMainTabsComingBack), which took the time limit off the sessions the
  *  update kept for them. Each tab not in the store is closed in main, as a
@@ -618,8 +618,8 @@ export async function closeWithNoSessions(deps: {
 }
 
 /**
- * The close dialog's "Close sessions" / "Don't save" path. rc.15 review R6
- * (aicc_planning#53 adjacent): the dialog says the sessions will be closed, and
+ * The close dialog's "Close sessions" / "Don't save" path. rc.15 review R6:
+ * the dialog says the sessions will be closed, and
  * on macOS the window closing does not quit the app -- so the sessions are
  * ENDED here, the way Save ends them (session.gracefulExit: a session the app
  * started a CLI in gets its exit keys, tmux-persistent remotes detach, every other
@@ -667,7 +667,7 @@ export async function discardAndClose(deps: {
 export interface RestoreSavedSessionsDeps {
   probeGoneSessions: typeof probeGoneSessions
   pingAllDetachedHosts: typeof pingAllDetachedHosts
-  /** aicc_planning#515: the restore after an app update the user chose Save
+  /** The restore after an app update the user chose Save
    *  sessions for (restoreOfferAtStart's `atOnce`): every tab carries on on
    *  the account it was on, whatever Resuming sessions says. Main was told
    *  at the startup load which tabs come back (tellMainTabsComingBack), so
@@ -784,7 +784,7 @@ export async function restoreSavedSessions(
     // Mark them RESTORED regardless of mode (#446): "was restored" is a
     // property of the session, and it is what lets a cancelled resume-gate
     // keep the session rather than discard it. Only the predetermined mark
-    // (which SKIPS the gate) is mode-conditional. aicc_planning#515: the
+    // (which SKIPS the gate) is mode-conditional. The
     // restore after an update the user chose Save sessions for skips it in
     // either mode: each tab carries on on its own account.
     const restoredIds = restoredSessions.map((s) => s.id)
@@ -794,11 +794,11 @@ export async function restoreSavedSessions(
     }
 
     useSessionStore.getState().restoreSessions(restoredSessions, savedState.activeSessionId, deps.order)
-    // aicc_planning#423: main is told which tabs came back (restoredTabsSignal
+    // Main is told which tabs came back (restoredTabsSignal
     // says what of each), now that the store holds them: a session an update
     // kept for one is served from a few seconds on, and what it says reaches
     // its tab. After an update the user chose Save sessions for, main heard
-    // the ids at the startup load (aicc_planning#515, tellMainTabsComingBack),
+    // the ids at the startup load (tellMainTabsComingBack),
     // which only took the time limit off; this still arms the serving.
     try { window.electronAPI.pty?.tabsRestored?.(restoredTabsSignal(restoredSessions)) } catch { /* each kept session keeps its time limit */ }
     // SSH Persistent (Phase 1): rehydrate the left-running registry from the
@@ -874,7 +874,7 @@ export async function restoreSavedSessions(
     console.error('[App] Failed to restore sessions:', err)
     // The restore did NOT land: leave restoreUnsettledRef set so a close now
     // keeps the saved file rather than clearing it under an empty live set.
-    // aicc_planning#515 (fix round 4): after an update, main heard at the
+    // Fix round 4: after an update, main heard at the
     // startup load that these tabs come back; one that did not is closed.
     if (deps.afterUpdate === true) closeTabsNotRestored(savedState.sessions)
     return false

@@ -1,4 +1,4 @@
-// The shared right bar (2.1.3-beta.31, nubbymong/aicc_planning#534, lane L14;
+// The shared right bar (2.1.3-beta.31, lane L14;
 // the approved v3 mockup). One shell for a page's "click for more" bar: the
 // Accounts page opens it in three modes (an account's details, add account,
 // a saved view's editor), and the Machines page in two more (2.1.3-beta.32,

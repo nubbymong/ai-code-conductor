@@ -11,7 +11,7 @@ import {
 } from '../../shared/canvas-decision-notice'
 
 /**
- * 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): the visible
+ * 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): the visible
  * failure. A canvas decision (a submitted review, an approval) that has not
  * reached the session's agent is said on the session's tab (the mark) and on
  * the Agent Canvas, its front page and an open canvas alike, with the line,

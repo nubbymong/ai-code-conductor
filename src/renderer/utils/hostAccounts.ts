@@ -6,13 +6,13 @@
 // of one account's sign-in on one Linux machine, from that machine's last
 // read (shared/host-accounts.ts, phase 3). Pure, so each line is pinned by a
 // unit test. (Frame 1's account cards and their "to sign in on a machine"
-// count went with the Account usage page, nubbymong/aicc_planning#499: the
+// count went with the Account usage page: the
 // Accounts page names no machine, and the Machines page signs in, signs out
 // and adopts per machine.)
 //
-// Every machine signs in on itself (Q7, parked to nubbymong/aicc_planning#443):
-// Lend from this computer is not built yet. From 2.1.3-beta.25 (plan phase 4,
-// aicc_planning#482) Codex accounts sign in on machines too: a sentence that
+// Every machine signs in on itself (Q7, parked):
+// Lend from this computer is not built yet. From 2.1.3-beta.25 (plan phase 4)
+// Codex accounts sign in on machines too: a sentence that
 // names the assistant, its sign-in or where to end one takes that provider's
 // words (HostSignInWords, from its renderer descriptor), Claude Code's when
 // none are given.
@@ -53,7 +53,7 @@ export interface HostMachineRef {
   /** `user@host:port` (RemoteMachineView.target). */
   target: string
   /** The machine's own name (RemoteMachineView.label; 2.1.3-beta.32, plan
-   *  D39, planning #551): the name the user gave it, else the host's own
+   *  D39): the name the user gave it, else the host's own
    *  name its last passing Check read, else `user@host`. A record from
    *  2.1.3-beta.31 or the last stable, named after the saved config it was
    *  added from, takes the host's name at its first Check of this build. */
@@ -133,7 +133,7 @@ const blockedElsewhere = (a: Pick<HostAccountSignIn, 'state'> | undefined, opts:
   opts.elsewhere === true && a?.state === 'not-signed-in'
 
 /**
- * A row of a machine's Accounts (frame 4; 2.1.3-beta.23, aicc_planning#464:
+ * A row of a machine's Accounts (frame 4; 2.1.3-beta.23:
  * the approved mockup's one-line rows): Sign out where the account is signed
  * in there (the machine's own sign-in too: that one asks first, Q5), Sign in
  * where it is not, and nothing while the machine was not read ("Unknown") or
@@ -193,20 +193,20 @@ export function sshTarget(ssh: Pick<SshConfig, 'host' | 'port' | 'username'>): s
  * The saved SSH config a sign-in tab on `machine` starts from (phase 3's open
  * item): one whose target is the machine's and that the session helper takes
  * (no container), the one the machine was added from first. Null when none
- * is. 2.1.3-beta.31 (plan step L10.5, planning #543): a config marked Windows
+ * is. 2.1.3-beta.31 (plan step L10.5): a config marked Windows
  * is taken too, as one made in the New Session dialog for a Windows machine
  * always was (it names no Remote OS): the helper takes a Windows machine's
  * tabs since 2.1.3-beta.30, and the machine, not the config, says what it
- * is. 2.1.3-beta.26 (planning #486): a config with a
+ * is. 2.1.3-beta.26: a config with a
  * post-connect command is taken too (its tabs go through the helper now, and
  * may need an account signed in there); the sign-in tab takes only its
  * target, never its command. A legacy docker command is a container.
- * 2.1.3-beta.26 (planning #487): a config that keeps a password is taken
+ * 2.1.3-beta.26: a config that keeps a password is taken
  * too (its machine signs in with that password through the app's askpass),
  * after every key one, so a machine added from a password config still has
  * its sign-in.
  *
- * 2.1.3-beta.32 (plan D41, planning #551): a machine is added by its address,
+ * 2.1.3-beta.32 (plan D41): a machine is added by its address,
  * not from a saved config, so one may have no saved config at all. With none
  * that serves, the tab starts from a config made from the machine's own
  * record (recordSignInConfig): its user, address and port, signing in as the
@@ -252,7 +252,7 @@ export const RECORD_CONFIG_PREFIX = 'machine:'
 
 /** A sign-in tab's config made from a machine's record (2.1.3-beta.32, D41):
  *  its user, address and port, the home folder. Never saved. Null for a
- *  target that is not `user@host:port`. Step L5.5 (planning #551): a machine
+ *  target that is not `user@host:port`. Step L5.5: a machine
  *  that signs in with a password has one too, the same: the tab carries no
  *  password and names no saved config, and main's askpass gives its ssh the
  *  password kept under the machine's id (else a saved config's for that

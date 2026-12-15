@@ -22,7 +22,7 @@ interface Props {
 }
 
 /** Main's reason string for a failed container entry (pty-manager, rc.14 review
- *  F1, aicc_planning#45). The overlay keys the Run again button on it. */
+ *  F1). The overlay keys the Run again button on it. */
 export const CONTAINER_ENTRY_FAILED = SSH_ENTRY.FAILED
 /** Main's reason when a PROVEN container entry was lost again (rc.15 review
  *  R1): the container shell exited (an `exit` in an rc file, the user leaving)

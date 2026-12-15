@@ -1,5 +1,5 @@
 /**
- * Smart copy (plan 2.1.3-beta.32, D53; planning #563).
+ * Smart copy (plan 2.1.3-beta.32, D53).
  *
  * Claude Code and the second CLI break a long line themselves: each row they
  * go on to is a line of its own to xterm, after the CLI's own newline and its

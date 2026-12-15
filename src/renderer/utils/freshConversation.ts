@@ -1,4 +1,4 @@
-// planning #533 (plan 3.3, L5.2; plan D32): sessions whose next spawn starts a
+// Plan 3.3, L5.2; plan D32: sessions whose next spawn starts a
 // new conversation. A one-shot mark, as the resume picker's is
 // (utils/resumePicker.ts): a Restart with `freshConversation`
 // (hooks/useRestartSession.ts) sets it, any other Restart or a Recover lets

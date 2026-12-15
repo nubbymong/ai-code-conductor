@@ -45,7 +45,7 @@ interface Props {
   /** 2.1.3-beta.25 phase 2: the config runs on another machine: this
    *  computer's Codex and its sign-in there are not asked about. */
   onMachine?: boolean
-  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on another machine, the
+  /** 2.1.3-beta.25 plan phase 4: on another machine, the
    *  Codex account it runs on there (each signs in on the machine from the
    *  Machines page), or '' for the machine's own Codex sign-in. Fix round 2:
    *  `notice`, what the user must act on about the account chosen (the one
