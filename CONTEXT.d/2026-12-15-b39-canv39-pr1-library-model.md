@@ -17,17 +17,22 @@ one place, instead of in the 45 places the stores spell it today.
   clean, and `CanvasReviewDebt`. Both files import them back; `canvas-store.ts`
   still re-exports `isSettled`, `sameProjectDir`, `sameProjectDirExactCase` and the
   two types, so every existing importer and test is untouched. One addition:
-  `reviewDebtOfSnapshot`, the review debt of an already-read snapshot, with a
-  parity test against `getReviewCountsForCanvas`.
+  `reviewDebtOfSnapshot`, the review debt of an already-read snapshot, which is
+  now the ONE definition of the four debt counts: `getReviewCountsForCanvas` (the
+  review store) takes draftNotes, openNotes, addressedNotes and liveRounds from it
+  (review round, below).
 - `src/main/canvas/library-model.ts` (new) and the types in `src/shared/canvas.ts`:
   `deriveLibraryModel` (records, a review reader, the asking session, a liveness
   oracle, a clock and a time zone in; scope, In progress, the approved plan,
   Signed off by date group, No project and the counts the checks assert out), and
   `deriveRowState`, the one derivation of a row's state, into six members:
   needs-you, with-agent, nothing-owed, paused, signed-off, not-listed.
-  `rowWordOf` is the one place a state becomes a word. Both end in `assertNever`,
-  so a seventh state fails the typecheck (shown: deleting a case turns `npm run
-  typecheck` red). The model reads no file and no clock, and reads a finished
+  `rowWordOf` (a row) and `partWordOf` (a part of a joined row), side by side, are
+  the only places a state becomes a word. Each switch ends in `assertNever`, over
+  the model's own union AND over the four upstream unions the derivation folds
+  (the artefact phase, a note's state, a decision's state, a version's verdict):
+  adding a member to any of them fails `npm run typecheck` at library-model.ts
+  (shown for each, review round below). The model reads no file and no clock, and reads a finished
   canvas's rounds only for a query within a budget (R20). It runs in main: the
   privacy rule (in-flight work is private to the live session that holds it)
   needs main's session registry, and a filter the renderer applies is a filter
@@ -170,8 +175,9 @@ Mutants shown red (name: the edit): model (library-model.test.ts)
 `privacy-dropped`, `no-project-in-project`, `kind-from-first-version`,
 `this-session-rows`, `today-by-calendar-day`, `resume-without-review-debt`; state
 (canvas-row-state.test.ts) `show-only-not-listed`, `with-agent-from-live-round-only`,
-`needs-you-disagrees-with-queue`, and the deleted switch case that fails the
-typecheck; transitions `T1-draft-read-as-ready`, `T2-promoted-draft-stays-draft`,
+`needs-you-disagrees-with-queue` (a circular case, replaced by the real-store
+comparison in the transitions suite: see the review round), and the deleted switch
+cases that fail the typecheck; transitions `T1-draft-read-as-ready`, `T2-promoted-draft-stays-draft`,
 `T3-show-read-as-review`, `T4-no-supersede`, `T5-verdict-not-written`,
 `T5b-submit-leaves-draft`, `T6-no-auto-sign-off`, `T7-chat-approval-signs-off`,
 `T8a-render-after-decision-is-draft`, `T8b-reopen-keeps-verdict`, `T9-force-is-dead`,
@@ -200,6 +206,15 @@ shadowed by the cut of its versions (the version-cut mutant reads red on it).
 
 ### Deviations from the plan, said plainly
 
+- The anonymised fixture carries no decision inbox: `readStoreCopy` records only
+  whether `decision-inbox.json` exists, so the plan's "decision-inbox lines are
+  rebuilt from the remapped ids" is not done and the delivered fold (the five-way
+  merge M8) is exercised by the hand-made cases and the transitions suite, not by
+  real or fixture data.
+- `owedFor` is not an input of the model. The model counts a draft round as the
+  composer's alone (inventory 20: it changes nothing on the row), so it has no use
+  for `owedFor`'s needs-you/with-agent split, which it derives itself through the
+  phase and the note fold.
 - Commit order: the model test and the state table were committed red together
   (the module absent) rather than the state table against a `deriveRowState` that
   throws; the rules move was committed between the red tests and the model. There
@@ -209,13 +224,144 @@ shadowed by the cut of its versions (the version-cut mutant reads red on it).
 - The transitions test has no red commit (it pins today's store); its red is the
   mutant list above.
 
+### Defaults taken (the owner's open questions; each can be answered later)
+
+- Q9, show-and-tell work the user has seen but that owes no review: listed as
+  nothing owed, with the word Shown (not empty, not off the page).
+- Q2, a joined history canvas that is unfinished, not owned and resumable by this
+  session: opens read-only, because this session could take it over with Resume
+  anyway. It is the joined part's flag, not the head of a Paused row's (that row is
+  acted on by Resume and Close).
+- Q6, Resume between two configs of one project: today's rule, which refuses it
+  (`sameWorkspace`); such a canvas is listed with no action. No project in the
+  data has two configs, so it has never happened.
+- The time zone of the data story's groups is UTC (its months are UTC); the page
+  passes the asking time zone.
+- A nothing-owed canvas whose anchor is anything but an approval (a dismissed one,
+  which a forced Mark complete stamps and a Reopen leaves; a superseded one) reads
+  **Closed**, quietly. This is new in the review round and is the builder's call,
+  not the plan's: the plan's union had only Approved, Shown and Archived, and
+  worded a canvas the user never approved as Approved. The store holds none today
+  (no dismissed version, inventory 19), so no number moves. Open for the designer
+  and the orchestrator: keep the word Closed or choose another.
+- A joined part is worded Approved, Rejected or Open from its STATE: a signed-off
+  canvas is Approved (Rejected when it was signed off on a rejection) and is never
+  Open; an unfinished one reads what its anchor says. A forced sign-off over an
+  unreviewed version therefore reads Approved as a part, because the three words
+  the plan allows a part have no fourth; same open question.
+
+### Review round on PR 1 (an independent Opus review found 3 major, 5 minor, 5 nit)
+
+Every finding was fixed or answered, each with a test that is red without it (red
+commit `7388e1806`, then the fixes). What each came to:
+
+1. MAJOR, the exhaustiveness claim overreached. Only the model's own unions were
+   exhaustive; `ArtifactPhase` was filtered by an if, nothing switched over
+   `AnnotationState`, `DecisionState` never reached the model. Fixed: `ballOf`
+   switches over the phase's kind; `noteBucketOf` folds the seven note states into
+   open, answered and closed (the live round's counts are taken through it, and a
+   test holds them equal to the phase's); `deliveredOf` folds the five decision
+   states (a test holds it equal to the decision inbox's own `isDelivered` for
+   each); the verdict unions are switched. `undeliveredReviewsOf` became
+   `decisionsOf` (review id to decision state) so the state reaches the fold; the
+   model has no production caller yet, so nothing else changed. The header says
+   exactly how far the guarantee reaches. Deletion mutants, each `tsc` red at
+   library-model.ts: the `settled` case of the phase switch, the `stale` case of
+   `noteBucketOf`, the `pulled` case of `deliveredOf`, the `withdrawn` case of the
+   verdict switch, the `paused` case of `partOutcomeOf`. Added-upstream mutants,
+   each `tsc` red at library-model.ts: a new `AnnotationState`, a new
+   `DecisionState`, a new `ArtifactPhase` kind, a new verdict state.
+2. MAJOR, the queue-parity test was circular. The queue (the Canvas button) counts
+   the store's `awaitingReview` slot; the test set that slot by hand on the cases
+   where it expected needs-you. Fixed: that case is gone from the row-state suite
+   (which now compares the row with the pane's `artifactPhaseOf` and says so), and
+   the real comparison is made in the transitions suite: `stateAs` asserts, on
+   every read of a canvas the session owns, that the row says needs-you exactly
+   when the record carries the slot the REAL store set or cleared, across every
+   edge of the file. It is red when a verdict stops clearing the slot or a ready
+   render stops setting it (26 and 15 tests), and the model reading the slot
+   instead of the open versions is red on the pinned divergence. THE FINDING: the
+   premise "both from artifactPhaseOf" is wrong, and the two DO part. (a) In the
+   owner's store, one canvas (short id `0add0f84`, a test-pack canvas of 12 builds,
+   none with a verdict in the raw file) reads needs-you at its newest build while
+   its `awaitingReview` slot is empty; a submit clears that slot
+   (`clearAwaitingReview`), and these versions carry no verdict, so the likely story
+   is a round answered before a submit carried its verdict. The queue says nothing
+   waits; the row says Needs you. It reads Paused to a session that does not own it.
+   The other 8 unfinished canvases (each asked as its owner) agree. (b) By the code,
+   a mockup left open under a plan the user then approved parts the same way (the
+   slot follows the newest ready render and a verdict on it clears it): pinned by
+   name in `canvas-state-transitions.test.ts` ("PINNED DIVERGENCE"), together with
+   the completion guard, which agrees with the row (it refuses Mark complete). The
+   queue's own derivation is out of this lane, so neither side was changed: the
+   orchestrator decides whether the queue should read the open versions or the row
+   the slot. Until then the front page can say Needs you on a canvas the Canvas
+   button does not count.
+3. MAJOR, rule comments. R4, R5, R9, R10, R11, R13, R14, R15 (and R6, R19, R20)
+   now each sit where the rule is applied, say "Rests on:" with the stored field,
+   and give the fact of the owner's store; `library-model.test.ts` holds all of R1
+   to R20 to it (red for 11 of them before; mutant: a rule's name removed from its
+   comment).
+4. MINOR, a dismissed or superseded anchor read Approved, and a joined part had a
+   second word source. Fixed as in "Defaults taken" above; mutants
+   `anchor-always-approved`, `part-outcome-from-verdict-only` and
+   `closed-worded-approved` are red.
+5. MINOR, the fragment missed items: this section and "Defaults taken" are them;
+   the deviations below name the decision inbox and `owedFor`; the PR 3 line is
+   corrected.
+6. MINOR, `CCC_CANVAS_REAL_OUT` made the real-store test a writer. Removed; the
+   numbers line goes to stdout (a run under an agent hides `console`); the fixture
+   test fails if the file names a write (mutant: a `writeFileSync` added is red).
+7. MINOR, the review debt was counted twice. `getReviewCountsForCanvas` now takes
+   its four counts from `reviewDebtOfSnapshot`. The five review-store suites that
+   cover it are marked HOST QUARANTINE (they change folder rights) and cannot run
+   on the author's PC; they run in CI. The transitions test asserts the absolute
+   numbers on data the real stores made (1, 0, 1, 1; zero after a forced Mark
+   complete), red under mutants of the one function (`liveRounds: 0`, answered
+   notes not counted). `liveRounds` is still the number of submitted rounds,
+   counted by a loop, so a record with two rounds of one id counts as before.
+8. NIT, `viewOnly` was set on Paused heads. Now only the joined history behind the
+   head is read-only (R15, Q2); `facts.viewOnly` is unchanged. Mutant
+   `paused-head-read-only` is red. PR 4's widening of `canvas:getReadonly` is for
+   the joined history only, as this flag now says.
+9. NIT, the joined facts followed the query. They count every listed subject now.
+   Mutant `joined-facts-follow-the-query` is red.
+10. NIT, an owned Needs you canvas that is not its subject's head sits inside a
+    Signed off row (R10 as written). Not changed: PINNED by a test that says so.
+    Open for the designer and the owner: should an owned Needs you or With agent
+    canvas always lead its subject, as its own row in In progress? (The owner's
+    store has none: its one joined unfinished canvas is a paused one.)
+11. NIT, format controls in the build label, the config name and the stored
+    session label are stripped, as the title and the path are. Mutants
+    `build-label-uncleaned` and `config-name-uncleaned` are red.
+12. NIT, the fixture was committed before a separate reader read it. The reviewer
+    then compared it with the read-only copy: 0 owner ids, 0 config, session or
+    account labels, no owner word in any free text beyond the fixed tokens (work,
+    config, account, amp) and single letters, 0 path segments except the enum
+    value `uat`; the only full-text matches were the note texts `approved` and
+    `rejected`, which are also enum values. Nothing leaked. The fixture test has run
+    on the two Windows legs only (the dispatch asked for `windows_tests`); the Linux
+    and macOS legs run it in the aggregate's full run, and no project path in the
+    data has a case or separator variant, so `sameProjectDir` answers the same on
+    every platform.
+13. NIT, the `isResumeCandidate` doc block sat above `isSettled`'s. Moved onto
+    `isResumeCandidate`; comment only. (The wall-clock bound in the 2,000-canvas
+    case is now a count of review reads plus a 20 s ceiling, so a slow runner does
+    not flake it.)
+
+The local real-store check was re-run after the fixes: 8 tests green, and the
+numbers line is byte for byte the one above.
+
 ### ADR-009 note
 
 PR 1 touches no IPC channel, no preload, no Conductor MCP tool, no PTY argument,
 no credential code, no updater path and no `webPreferences`. It moves pure
 predicates (`sameWorkspace`, `sameProjectDir`, `sameProjectDirExactCase`,
 `isSettled`) that sit behind the destructive cross-session guards (Resume,
-Dismiss, completion) into `canvas-rules.ts` with no behaviour change, shown by the
+Dismiss, completion) into `canvas-rules.ts` with no behaviour change, and the
+review round made `getReviewCountsForCanvas` (the completion guard's input) take
+its four debt counts from `reviewDebtOfSnapshot` (same numbers; the round should
+read that one call and the transitions test's absolute debt numbers), shown by the
 existing resume, readonly-boundary, completion and settled-machine suites passing
 untouched and by the new transitions test pinning the refused edges. It adds one
 script that reads a private copy of the owner's store and writes a committed
@@ -227,7 +373,9 @@ fixture a pass for any real word.
 ### What PR 1 leaves for the later PRs
 
 - PR 2, questions as data: T19, T20, X8 and X10 (the answers, the held Approve).
-- PR 3: the snapshot (a canvas page read without reading its files each time).
+- PR 3: a snapshot of a canvas that is not on screen never answers with an empty
+  page, and the two August fixes (a tall page scrolls in Sketch; Sketch pressed
+  again gives the pointer back) pinned by a test each.
 - PR 4: `closedFrom` and `closedBy` in the store loader, the one read channel the
   page uses to ask this module for its model, and Close from Paused (T17, T18, X9).
 - PRs 5 and 6: the screens, reading only this module's output; the changelog
