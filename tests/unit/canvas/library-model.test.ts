@@ -885,13 +885,34 @@ describe('every rule is written where it is applied, with the field and the fact
   // field and the data story fact it rests on." A rule with no such comment is a
   // rule nobody can check against the data, so each of R1 to R20 must be named in
   // a comment block that also says what it rests on.
+  //
+  // The rule is read as a SECTION, not as a block: a rule's heading is its name
+  // followed by an upper-case word ("R2 PRIVATE"), and its section runs from that
+  // heading to the next OTHER rule's heading or the end of the block. Two rules in
+  // one block (R1, R2 and R3 share one) therefore cannot borrow each other's
+  // "Rests on" line: a rule whose own field and fact were deleted goes red even
+  // while a neighbour in the same block keeps its line.
   const source = fs.readFileSync(path.resolve(__dirname, '../../../src/main/canvas/library-model.ts'), 'utf8')
   const blocks = source.match(/\/\*[\s\S]*?\*\/|(?:^[ \t]*\/\/.*(?:\r?\n|$))+/gm) ?? []
+  const sectionsOf = (n: number): string[] => {
+    const own = new RegExp(`\\bR${n} [A-Z]{2,}`, 'g')
+    const otherHeading = new RegExp(`\\bR(?!${n}\\b)\\d+ [A-Z]{2,}`)
+    const out: string[] = []
+    for (const b of blocks) {
+      for (const m of b.matchAll(own)) {
+        const rest = b.slice((m.index ?? 0) + m[0].length)
+        const next = rest.search(otherHeading)
+        out.push(next < 0 ? rest : rest.slice(0, next))
+      }
+    }
+    return out
+  }
   for (let n = 1; n <= 20; n++) {
     it(`R${n} has a comment that says what it rests on`, () => {
-      const named = new RegExp(`\\bR${n}\\b`)
-      const carrying = blocks.filter((b) => named.test(b) && /Rests on/.test(b))
-      expect(carrying.length, `R${n}: no comment block names it and says what it rests on`).toBeGreaterThan(0)
+      const sections = sectionsOf(n)
+      expect(sections.length, `R${n}: no comment block carries its heading`).toBeGreaterThan(0)
+      const carrying = sections.filter((s) => /Rests on/.test(s))
+      expect(carrying.length, `R${n}: its own section says nothing about what it rests on`).toBeGreaterThan(0)
     })
   }
 })
