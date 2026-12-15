@@ -174,9 +174,15 @@ Every finding was taken in new commits on top; one was wrong.
   Codex part's `resume`, which says why it shares a name with a request field.
   No key was renamed.
 - MINOR, `foldFlatSpawn` took `object` and cast. It now takes
-  `SpawnShared & Readonly<Record<string, unknown>>`: the 18 shared keys are
-  typed again at the one build site, the harness's keys ride beside them. A
-  string for `cols` at that call fails the typecheck now (it passed before).
+  `SpawnShared & Readonly<Record<string, unknown>>`: the values of the shared
+  keys are typed again at the one build site, and the harness's keys ride
+  beside them untyped. A string for `cols` at that call fails the typecheck now
+  (it passed before), and so does a missing `sessionId`. What the type does not
+  give: because of the index signature, a misspelled optional key (a shared
+  one such as `fullyQualifedLookup`, or a harness's) still compiles and the
+  fold drops it without a word, where the excess-property check on the
+  `SpawnOptions` literal caught both before this PR. No misspelling exists at
+  `pty-manager.ts:5605` today. PR 4 closes this (see below).
 - MINOR, `parse`'s origin defaulted to the permissive branch. It is required,
   and any word but `'main'` gets the strict check, so a caller that leaves it
   out or misspells it is never given the unchecked one (a new case, red before).
@@ -213,7 +219,11 @@ Every finding was taken in new commits on top; one was wrong.
   reads classicTerminalCopyPaste, clickableQuestions and disableBackgroundTasks
   for a session, and `claudeTerminalTabEnv` reads the same three for a tab.
   Their defaults are written twice, until the launch moves and the part is
-  built in the package.
+  built in the package. The same move closes the fold's type gap: the launch
+  then builds the shared part as a typed `SpawnShared` literal and the Claude
+  Code part as a typed `ClaudeSpawnPart` literal, with no fold at that site (or
+  the fold takes two arguments, `shared: SpawnShared` and a part record), so a
+  misspelled key fails the compile again. PR 4's fragment records that it did.
 - The door still holds harness-named request rules that are not field checks:
   extraArgs (its two readings), permissionMode, enableCodexReview, and the
   providerAccountId rules. They are PR 5 and PR 6 work; the provider-name ratchet
