@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - In a config's Runtime section, a container its machine keeps shows the machine's engine, mode, sudo and shell, and a change to them is saved on the machine and on the config, so the tab starts as you set it. Saving a config that names a container its added machine does not keep yet adds the container to the machine. A container tab starts as it did.
 - A tab restored with no mark of the session helper, a session you Re-attach to, or a session an older version left running under tmux is attached to by the session helper, and its tab says Under tmux, with End. Where no such session runs, the tab starts again by itself, as a new tab does, kept until you end it. End ends the tmux session on its machine, and a Restart of the tab ends it and starts a new session of the helper's, which never attaches. These tabs no longer take the usual SSH path.
+- A finding from Sentinel's analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, which removes it for good (Re-run does not bring it back; Mute can be undone), and the arrow beside it shows what was found.
+
+### Fixed
+- Sentinel no longer calls Codex's change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app's tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.
 
 ## [2.1.3-beta.38] - 2026-12-13
 

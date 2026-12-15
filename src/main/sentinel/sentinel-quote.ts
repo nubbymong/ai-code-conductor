@@ -48,8 +48,9 @@ function bareQuote(evidence: string): string {
 }
 
 /** A line of the notes (or a quote) without the list or heading mark it
- *  starts with. */
-const unmarked = (line: string) => line.replace(/^(?:[-*+]|#{1,6})\s+/, '').trim()
+ *  starts with. The one list-mark rule: the quote check below and the list of
+ *  handled changes (sentinel-handled.ts) read a mark the same way. */
+export const withoutListMark = (line: string) => line.replace(/^(?:[-*+]|#{1,6})\s+/, '').trim()
 
 /** A finding's evidence counts only as ONE passage copied from the notes it
  *  was sent, after the same normalisation on both sides (markdown code and
@@ -66,8 +67,8 @@ export function evidenceIsQuoted(evidence: string, notes: string): boolean {
   const whole = matchText(notes)
   if (q.length >= QUOTE_MIN_CHARS && whole.includes(q)) return true
   const lines = String(notes).split(/\r?\n|\r/).map((l) => matchText(l)).filter((l) => l.length > 0)
-  const bare = unmarked(q)
-  if (bare && lines.some((l) => unmarked(l) === bare)) return true
+  const bare = withoutListMark(q)
+  if (bare && lines.some((l) => withoutListMark(l) === bare)) return true
   const pieces = q.split(ELLIPSIS).map((p) => p.trim()).filter((p) => p.length > 0)
   if (pieces.length < 2 || pieces.some((p) => p.length < QUOTE_MIN_PIECE_CHARS) || pieces.join('').length < QUOTE_MIN_CHARS) return false
   return lines.some((line) => {

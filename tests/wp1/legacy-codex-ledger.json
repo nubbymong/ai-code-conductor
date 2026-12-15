@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "f4ce42f5707975045d4b9b80281085c856a9223c5c91403bb0d8e62f3b3f3e2c",
-  "manifestHead": "5a6eee11e21153a30d9b68e28c04e1325602f9fe",
+  "manifestPathDigest": "0bd4059f6a3f8b8cfa1b59a4e42876394ff9ecd6a5a228a6e9d3271469972590",
+  "manifestHead": "0a55a451c69ca4cee25f24ce8b775c015e326c21",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4000,6 +4000,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 (rows 39, 42) module (src/main/sentinel/sentinel-codex.ts): the installed Codex version against the supported range as a Sentinel finding, too old a severe break (sessions refused), newer than tested a notice, one finding per version, nothing for a CLI not found or not read (WP1.19, WP1.68); tests/unit/sentinel-codex.test.ts, tests/unit/main/sentinel-codex-service.test.ts",
       "note": "created by WP2 PR 3 P3.9; pure"
+    },
+    {
+      "path": "src/main/sentinel/sentinel-handled.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "MODELS-PRICING",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.39 module (src/main/sentinel/sentinel-handled.ts): the one reviewed list in code of upstream changes the app is proven to handle, and handledBy, which matches an analysis finding of the entry's assistant by its evidence alone; such a finding is not raised and an open one already stored is closed at load; the P14 hits are the entry's assistant, its upstream lines and its proof paths (WP1.68); tests/unit/main/sentinel-handled.test.ts, tests/unit/sentinel-analysis.test.ts, tests/unit/sentinel-state.test.ts, tests/unit/main/sentinel-codex-service.test.ts",
+      "note": "created by the beta.39 Sentinel handled-changes lane; pure"
     },
     {
       "path": "src/main/sentinel/sentinel-models.ts",
@@ -9993,6 +10003,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 (rows 39, 42) test (tests/unit/main/sentinel-codex-service.test.ts): the real Sentinel service runs the Codex checks only while Codex is on, compares the live model list, raises version findings, baselines the first check, analyses a changed version on the provider that is on (both on: Claude Code unless Ask Conductor runs on Codex), runs a Codex analysis as a reviewer launch in a fresh temp folder removed after, falls back from an unusable chosen account, and counts Codex runs as Codex in use; the P04 hits are the fake's CODEX_HOME (WP1.60, WP1.68); WP2 PR 3 fixer 10 (gate 3 F9, ADR-009 C1 and D1, row 42): for both providers, the real start-up check over 40 starts taking two versions in turn (three analyses of each, unmatched; one, matched), the A, A, B sequence (each recorded at its third analysis), real updates, and a downgrade not analysed at start (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 3 fixer 11 (gate 3 F10, ADR-009 D1 round 2 and R2-1, row 42): for both providers, the panel names the installed version after a downgrade, a Re-run of the lower of two installs at the cap kept the higher one from being analysed again (changed by fixer 12, below), a stored version of another type re-baselines, and an update is analysed from the highest version checked (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 3 fixer 12 (ADR-009 R3-1, row 42): for both providers, a highest version checked stuck far ahead (9999.0.0, or a prerelease far ahead) blocks no update after a Re-run of the installed version, whether that Re-run matches or reaches its third analysis; after a Re-run of the lower of two installs at the cap, the higher one is analysed again at start at most three times, then never again (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 3 fixer 13 (ADR-009 lens D round 3 MINOR 1, fixer 12 quality NIT 1, row 42): both providers stuck at 9999.0.0, one Re-run sets each analysed provider's highest checked to its installed version, also with Claude Code's version unavailable; an unmatched Re-run of a version no start analyses says to use Re-run again, one of a newer version says the next check (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 4 owner answers review fix pass (fa79af12): the three cases that plant junctions moved unchanged to tests/unit/main/sentinel-analysis-folders-links.test.ts (HOST QUARANTINE), so this file plants none and runs on the host (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 4 owner answers review round 2 (2cb791d4): a failed run, unreadable notes and a launch Codex could not prepare mark the analysis failed; unmatched findings, a provider turned off, the launch rule's refusal and a carried problem do not (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 4 polish (10c6f431): a changelog read that throws at start, and a version check that throws in a Re-run, mark the analysis failed (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; WP2 PR 4 final review nits (E-Q15): a changelog read and a version check that throw a plain value mark the check failed with its text, and the chip reads incomplete (WP1.68); tests/unit/main/sentinel-codex-service.test.ts",
       "note": "created by WP2 PR 3 P3.9; no process, no network"
+    },
+    {
+      "path": "tests/unit/main/sentinel-handled.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.39 test (tests/unit/main/sentinel-handled.test.ts): the guard that each handled entry's proof (test file, running case, record, ADR, CI run) is still there, and the matcher's cases: the evidence only, the entry's assistant only, analysis findings only, a quote that runs past the line stays a finding (WP1.68)",
+      "note": "created by the beta.39 Sentinel handled-changes lane"
     },
     {
       "path": "tests/unit/main/sentinel-runs-folder-checked.test.ts",

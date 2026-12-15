@@ -901,7 +901,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'At startup it analyses a Claude Code or Codex version newer than the newest one it has checked; going back to an older version runs no analysis, and **Re-run** analyses the version installed. **Fail-open**, so it never blocks the app',
       'Checks the Claude Code changelog or the Codex release notes against the app\'s compatibility assumptions; a version newer than the app was tested with raises no finding by itself, and the analysis of its notes says whether it breaks anything',
-      'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Open for the evidence), its checks and the account it ran on',
+      'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Dismiss, the arrow for the evidence), its checks and the account it ran on',
       'A **red or amber count** on an assistant\'s group in the title bar says it has breaking findings or warnings; press it to open Sentinel at that row',
       'Each assistant is checked on **its own account**, Auto by default, and spends that assistant\'s usage; that is why it is off by default',
       'A hot-reloadable registry means unknown or brand-new models still get a colour, label, and pricing',

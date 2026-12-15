@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteFileSync } from '../atomic-write'
 import { analysisFindingKey } from './sentinel-quote'
+import { handledBy } from './sentinel-handled'
 import { compareVersions } from '../../shared/version-order'
 import { findingReachesUser } from '../../shared/sentinel-reachability'
 import type { SentinelFinding, SentinelStateSnapshot, FindingStatus, SentinelProvider, SentinelHarnessRecord } from '../../shared/sentinel-types'
@@ -15,12 +16,12 @@ const ANALYSIS_ID = /^(cc|codex-update):/
 /** 2.1.3-beta.34 (TK, B1): an open analysis finding the Sentinel panel does
  *  not list, of a shape only the analysis before the July 2026 rebuild made:
  *  severity info, or a page tag (affectedFeature) with no surface. Today's
- *  analysis raises breaking changes only (severity high, with a surface, no
- *  page tag), so no current finding has either shape; nothing ever closed
- *  the old ones, and they lit the page badges the panel had stopped
- *  listing. The gate is the panel's and the title-bar dot's own
- *  (findingReachesUser, with no context, as they call it): a finding the
- *  panel lists is never one of these. */
+ *  analysis raises warnings with a surface and no page tag (before beta.39,
+ *  breaking changes: severity high, the same two), so no current finding has
+ *  either shape; nothing ever closed the old ones, and they lit the page
+ *  badges the panel had stopped listing. The gate is the panel's and the
+ *  title-bar dot's own (findingReachesUser, with no context, as they call
+ *  it): a finding the panel lists is never one of these. */
 export function isUnlistedLeftover(f: SentinelFinding): boolean {
   if (!f || f.status !== 'open' || typeof f.id !== 'string' || !ANALYSIS_ID.test(f.id)) return false
   if (findingReachesUser(f)) return false
@@ -90,6 +91,11 @@ export class SentinelState {
   /** 2.1.3-beta.34 (TK, B1): how many leftover findings this load closed
    *  (isUnlistedLeftover); 0 when there were none, as at every later load. */
   readonly closedAtLoad: number
+  /** 2.1.3-beta.39 (SENT39): how many open analysis findings of a change the app
+   *  is proven to handle (sentinel-handled.ts) this load closed, and the entry
+   *  each is of; 0 and none at every later load. */
+  readonly handledAtLoad: number
+  readonly handledIdsAtLoad: readonly string[]
 
   constructor(resourcesDir: string) {
     this.file = path.join(resourcesDir, 'sentinel', 'sentinel-state.json')
@@ -115,32 +121,56 @@ export class SentinelState {
         }
       }
     } catch { /* corrupt -> empty (fail-open) */ }
-    this.closedAtLoad = this.closeUnlistedLeftovers()
+    const repaired = this.repairAtLoad()
+    this.closedAtLoad = repaired.closed
+    this.handledAtLoad = repaired.handled.length
+    this.handledIdsAtLoad = repaired.handled
   }
 
-  /** 2.1.3-beta.34 (TK, B1): at load, the leftover findings the panel does
-   *  not list (isUnlistedLeftover) are dismissed, never dropped: a finding
-   *  kept stands for any later one with the same quote (analysisFindingKey),
-   *  so none comes back. One repair for a beta's file and a stable
-   *  upgrader's alike (the same file). Only their status changes (the file
-   *  is written as the load read it: what the load fills in for an older
-   *  file, such as the highest version checked, is written with it); written
-   *  only when one was closed, so a later load finds none and writes
-   *  nothing. */
-  private closeUnlistedLeftovers(): number {
+  /** At load, one pass over the stored findings, one write.
+   *  2.1.3-beta.34 (TK, B1): the leftover findings the panel does not list
+   *  (isUnlistedLeftover) are dismissed, never dropped: a finding kept stands
+   *  for any later one with the same quote (analysisFindingKey), so none
+   *  comes back. 2.1.3-beta.39 (SENT39): an OPEN analysis finding of a change
+   *  the app is proven to handle (handledBy) is dismissed the same way, with
+   *  the entry's id as closedBy; a muted one is the user's choice and stays.
+   *  One repair for a beta's file and a stable upgrader's alike (the same
+   *  file). Only their status (and closedBy and, a closed analysis finding
+   *  being a warning, its severity) changes (the file is written as
+   *  the load read it: what the load fills in for an older file, such as the
+   *  highest version checked, is written with it); written only when
+   *  something changed, so a later load finds nothing and writes nothing. */
+  private repairAtLoad(): { closed: number; handled: string[] } {
     try {
       let closed = 0
+      let regraded = 0
+      const handled: string[] = []
       const findings = this.state.findings.map((f) => {
-        if (!isUnlistedLeftover(f)) return f
-        closed++
-        return { ...f, status: 'dismissed' as const }
+        if (isUnlistedLeftover(f)) {
+          closed++
+          return { ...f, status: 'dismissed' as const }
+        }
+        const entry = f && f.status === 'open' ? handledBy(f) : null
+        if (entry) {
+          handled.push(entry.id)
+          // A closed analysis finding is a warning too (a beta stored it as breaking): none is left in the file as breaking.
+          return { ...f, status: 'dismissed' as const, closedBy: entry.id, severity: f.severity === 'high' ? ('warn' as const) : f.severity }
+        }
+        // An analysis finding a beta stored as breaking (severity high) is a
+        // warning: the analysis reads the notes alone. Open and muted ones only,
+        // their status kept; a check's own high (not an analysis id) is never touched.
+        if (f && (f.status === 'open' || f.status === 'muted') && f.severity === 'high' && typeof f.id === 'string' && ANALYSIS_ID.test(f.id)) {
+          regraded++
+          return { ...f, severity: 'warn' as const }
+        }
+        return f
       })
-      if (closed === 0) return 0
+      if (closed === 0 && handled.length === 0 && regraded === 0) return { closed: 0, handled: [] }
       this.state = { ...this.state, findings }
       this.persist()
-      return closed
+      return { closed, handled }
     } catch {
-      return 0
+      return { closed: 0, handled: [] }
     }
   }
 

@@ -60,6 +60,15 @@ const HOUR = 3_600_000
 const HOME = 'profile-e2e-home'
 const SPARE = 'profile-e2e-spare'
 
+/** An open analysis finding a beta stored as breaking, of the second assistant's: its quote is the line of the
+ *  release notes of 0.175.0 about -c and --config (a list mark, the line, no author's mention). */
+const HANDLED_ENTRY = 'config-overrides-legacy-keys'
+const HANDLED_SEEDED = {
+  id: `${B}-update:0.177.4:e2e0handled1`, kind: 'compat', severity: 'high', title: 'CLI configuration overrides restrict the keys',
+  evidence: '- Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)',
+  badgeText: 'Launches stop applying the Conductor settings.', surface: 1, provider: B, status: 'open', createdAt: 1_000, ccVersionFrom: '0.177.1', ccVersionTo: '0.177.4',
+}
+
 /** Both assistants on, Sentinel on, the first's account set to Home; two
  *  profiles, Home with a weekly reading. */
 function seed(dataDir: string): void {
@@ -79,6 +88,13 @@ function seed(dataDir: string): void {
       { id: HOME, name: 'Home', accountEmail: 'home@example.com', isPrimary: true, createdAt: 1 },
       { id: SPARE, name: 'Spare', accountEmail: 'spare@example.com', createdAt: 2 },
     ],
+  }, null, 2))
+  // 2.1.3-beta.39 (SENT39): a state file from a beta, holding an open analysis finding of the second assistant's
+  // that quotes a line of a release note the app is proven to handle (written out here, as the
+  // spec imports no main code). The app's start closes it: beforeAll reads what main holds before it takes over.
+  fs.mkdirSync(path.join(dataDir, 'resources', 'sentinel'), { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'resources', 'sentinel', 'sentinel-state.json'), JSON.stringify({
+    lastSeenCcVersion: null, analyzing: false, lastAnalysisAt: null, lastAnalysisError: null, findings: [HANDLED_SEEDED],
   }, null, 2))
   const now = Date.now()
   const iso = (ms: number) => new Date(ms).toISOString()
@@ -134,8 +150,9 @@ async function takeOver(status: Record<string, unknown>): Promise<void> {
     for (const channel of ['sentinel:getState', 'serviceStatus:get']) ipcMain.removeHandler(channel)
     ipcMain.handle('sentinel:getState', () => g.senSnap ?? null)
     ipcMain.handle('serviceStatus:get', () => g.senStatus)
-    // Re-run and Mute are taken here: a press reaches nothing in main.
-    for (const channel of ['sentinel:rerun', 'sentinel:setStatus']) { ipcMain.removeHandler(channel); ipcMain.handle(channel, () => undefined) }
+    // Re-run and the status presses are taken here: a press reaches nothing in main, and each is recorded.
+    const sent = ((g as { senCalls?: unknown[] }).senCalls ??= [])
+    for (const channel of ['sentinel:rerun', 'sentinel:setStatus']) { ipcMain.removeHandler(channel); ipcMain.handle(channel, (_e, ...args: unknown[]) => { sent.push([channel, args]) }) }
     for (const w of BrowserWindow.getAllWindows()) {
       const wc = w.webContents as unknown as { send: (channel: string, ...args: unknown[]) => void; senOwn?: (channel: string, ...args: unknown[]) => void }
       if (wc.senOwn) continue
@@ -229,6 +246,16 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     ctx = await launchIsolatedApp({ seedExtra: seed })
     // Whatever the boot left open (a notice, a tour step), closed.
     for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
+    // What main holds, read before this spec takes over (SENT39): the seeded finding of a change the app is proven to
+    // handle was closed at the start, and is one of the findings the rows below are given (a dismissed one is not listed).
+    const readState = (): Promise<SentinelStateSnapshot | null> => page().evaluate(() => (window as unknown as { electronAPI: { sentinel: { getState(): Promise<SentinelStateSnapshot | null> } } }).electronAPI.sentinel.getState())
+    await expect.poll(async () => (await readState())?.findings.some((f) => f.id === HANDLED_SEEDED.id) ?? false, { timeout: 30_000 }).toBe(true)
+    const held = (await readState())!.findings.filter((f) => f.id.startsWith(`${B}-update:`))
+    record('handled-at-start', held.map((f) => ({ id: f.id, status: f.status, severity: f.severity, closedBy: f.closedBy })))
+    const seeded = held.find((f) => f.id === HANDLED_SEEDED.id)
+    // Closed, and a warning like every analysis finding: none is left in the file as breaking.
+    expect([seeded?.status, seeded?.severity, seeded?.closedBy]).toEqual(['dismissed', 'warn', HANDLED_ENTRY])
+    FINDINGS.push(...held)
     await takeOver(serviceStatus())
     await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS))
     await expect(part()).toBeVisible({ timeout: 30_000 })
@@ -255,6 +282,13 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await expect(row(A).locator('[data-testid="sentinel-finding"][data-muted]')).toHaveCount(1)
     await expect(row(A).locator(`[data-testid="sentinel-row-${A}-account"]`)).toBeVisible()
     await expect(row(A)).toHaveAttribute('aria-current', 'true')
+    // Each finding row: its dot, name, Mute, Dismiss and the chevron (no word that reads as closing it).
+    await expect(row(A).locator('[data-testid="sentinel-finding-dismiss"]')).toHaveCount(4)
+    await expect(row(A).locator('[data-testid="sentinel-finding-dismiss"]').first()).toHaveText('Dismiss')
+    await expect(row(A).locator('[data-testid="sentinel-finding-open"]').first()).toHaveAttribute('aria-label', 'Details')
+    expect(await row(A).locator('[data-testid="sentinel-finding-open"]').evaluateAll((els) => els.map((e) => e.textContent))).toEqual(['', '', '', ''])
+    // The seeded finding of a handled change is closed: no finding row of the second assistant's update is listed.
+    expect(await overlay().locator('[data-find]').evaluateAll((els, p) => els.filter((e) => (e.getAttribute('data-find') ?? '').startsWith(p)).length, `${B}-update:`)).toBe(0)
     await atRest()
     // The open row is lit as the design draws it: a bar at its left edge, a glow, the raised surface and a lit outline
     // (its ::before layer paints), and its small text is a step up from a closed row's.
@@ -278,6 +312,29 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     const right = Math.min(drawn.width, Math.max(group!.x + group!.width, box!.x + box!.width) + 12)
     const bottom = Math.min(drawn.height, box!.y + box!.height + 12)
     await page().screenshot({ path: path.join(OUT, 'sentinel-in-titlebar.png'), clip: { x: left, y: 0, width: right - left, height: bottom } })
+    // Dismiss on a finding (SENT39): the press reaches the channel main takes, with the value main already takes.
+    await row(A).locator('[data-find="e2e-w1"] [data-testid="sentinel-finding-dismiss"]').click()
+    await expect.poll(() => ctx!.app.evaluate(() => JSON.stringify((globalThis as unknown as { senCalls?: unknown[] }).senCalls ?? []))).toContain('["sentinel:setStatus",["e2e-w1","dismissed"]]')
+    // Main sets the status and pushes the state: the finding is no longer listed and no longer counts.
+    await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS.map((f) => (f.id === 'e2e-w1' ? { ...f, status: 'dismissed' as const } : f))))
+    await expect(row(A).locator('[data-testid="sentinel-finding"]')).toHaveCount(3)
+    await expect(row(A).locator('[data-find="e2e-w1"]')).toHaveCount(0)
+    await expect(row(A).locator(`[data-testid="sentinel-row-${A}-count"]`)).toHaveText('2')
+    // One finding's details open (no new shot): the chevron turned, its name read whole (it goes on to more lines
+    // when open and is one cut line when closed), then At, Since, what was found and Copy under the line.
+    const opened = row(A).locator('[data-find="e2e-h1"]')
+    await expect(opened.locator('.sen-find-n')).toHaveCSS('white-space', 'nowrap')
+    await opened.locator('[data-testid="sentinel-finding-open"]').click()
+    await expect(opened.locator('[data-testid="sentinel-finding-open"]')).toHaveAttribute('aria-expanded', 'true')
+    await expect(opened).toHaveAttribute('data-open', '')
+    await expect(opened.locator('.sen-find-n')).toHaveCSS('white-space', 'normal')
+    await expect(opened.locator('[data-testid="sentinel-finding-evidence"]')).toBeVisible()
+    await atRest()
+    await overlay().screenshot({ path: path.join(OUT, 'sentinel-dismissed.png') })
+    await opened.locator('[data-testid="sentinel-finding-open"]').click()
+    await expect(opened.locator('[data-testid="sentinel-finding-open"]')).toHaveAttribute('aria-expanded', 'false')
+    // Put back for the cases that follow.
+    await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS))
   })
 
   test('not checked on the set account: Limit reached, and Use offers the other profile', async () => {

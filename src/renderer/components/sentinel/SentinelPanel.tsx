@@ -137,6 +137,15 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
       say('Not copied', false)
     }
   }, [say])
+  // Dismiss: gone from the list and the count, kept in the file so the same quote never comes back.
+  const dismiss = useCallback(async (f: SentinelFinding) => {
+    try {
+      await window.electronAPI.sentinel.setStatus(f.id, 'dismissed')
+      say('Dismissed')
+    } catch {
+      say('Not dismissed', false)
+    }
+  }, [say])
 
   // The sections scroll under the head: a fade while more is below.
   const measure = useCallback(() => {
@@ -279,6 +288,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
                     onToggle={() => toggleRow(h)}
                     onEvidence={(id) => setOpenEv((k) => (k === id ? null : id))}
                     onCopy={(f) => { void copy(formatFindingText(f)) }}
+                    onDismiss={(f) => { void dismiss(f) }}
                     onUse={(to) => { void use(h, to) }}
                   />
                 ))}
@@ -293,7 +303,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
 }
 
 /** One assistant's row: its line, and what stands behind its result. */
-function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle, onEvidence, onCopy, onUse }: {
+function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle, onEvidence, onCopy, onDismiss, onUse }: {
   h: SentinelProvider
   snap: SentinelStateSnapshot | null
   open: boolean
@@ -304,6 +314,7 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
   onToggle: () => void
   onEvidence: (id: string) => void
   onCopy: (f: SentinelFinding) => void
+  onDismiss: (f: SentinelFinding) => void
   onUse: (to: string) => void
 }) {
   const colour = useRowColour()
@@ -350,10 +361,10 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
               </div>
             ) : null}
             {findings.length > 0 ? (
-              <div className="svc-use-g sen-g" role="group" aria-label="Findings" data-testid={`sentinel-row-${h}-findings`}>
+              <div className="svc-use-g sen-g" role="group" aria-label="Findings" inert={result.state === 'busy'} data-testid={`sentinel-row-${h}-findings`}>
                 <div className="sen-g-head"><span className="svc-use-l">Findings</span><span className="sen-g-n svc-meta" data-testid={`sentinel-row-${h}-count`}>{counted}</span></div>
                 {findings.map((f) => (
-                  <Finding key={f.id} f={f} h={h} evOpen={openEv === f.id} onEvidence={() => onEvidence(f.id)} onCopy={() => onCopy(f)} />
+                  <Finding key={f.id} f={f} h={h} evOpen={openEv === f.id} onEvidence={() => onEvidence(f.id)} onCopy={() => onCopy(f)} onDismiss={() => onDismiss(f)} />
                 ))}
               </div>
             ) : null}
@@ -376,19 +387,34 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
   )
 }
 
-/** A finding: its severity, its name, Mute, and Open for what was found. */
-function Finding({ f, h, evOpen, onEvidence, onCopy }: { f: SentinelFinding; h: SentinelProvider; evOpen: boolean; onEvidence: () => void; onCopy: () => void }) {
+/** A finding: its severity, its name, Mute, Dismiss, and the chevron for what was found. */
+function Finding({ f, h, evOpen, onEvidence, onCopy, onDismiss }: { f: SentinelFinding; h: SentinelProvider; evOpen: boolean; onEvidence: () => void; onCopy: () => void; onDismiss: () => void }) {
   const muted = f.status === 'muted'
   const at = surfaceLabel(f.surface, h)
   const ev = `sen-ev-${f.id}`
   const mute = () => { void Promise.resolve().then(() => window.electronAPI.sentinel.setStatus(f.id, muted ? 'open' : 'muted')).catch(() => {}) }
+  // Dismiss takes its row (and so its own button) away: the focus moves on first, as Use moves it to Re-run, to
+  // the next finding's Dismiss, else the previous one's, else the assistant's row. Only when the press is on the focused button.
+  const dismiss = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const mine = e.currentTarget
+    if (document.activeElement === mine) {
+      const rowEl = mine.closest('[data-sen-h]')
+      const all = Array.from(rowEl?.querySelectorAll<HTMLElement>('[data-testid="sentinel-finding-dismiss"]') ?? [])
+      const at = all.indexOf(mine)
+      ;(all[at + 1] ?? all[at - 1] ?? rowEl?.querySelector<HTMLElement>('.svc-line'))?.focus({ preventScroll: true })
+    }
+    onDismiss()
+  }
+  // A press on the name opens the details too (the chevron is the keyboard's); selecting the name to copy it is no press.
+  const pressName = () => { if (!window.getSelection()?.toString()) onEvidence() }
   return (
-    <div className="sen-find" data-sev={f.severity} data-muted={muted ? '' : undefined} data-find={f.id} data-testid="sentinel-finding">
+    <div className="sen-find" role="group" aria-label={f.title} data-sev={f.severity} data-muted={muted ? '' : undefined} data-open={evOpen ? '' : undefined} data-find={f.id} data-testid="sentinel-finding">
       <div className="sen-find-line">
         <span className="sen-sev" role="img" aria-label={SEVERITY_WORD[f.severity]} title={SEVERITY_WORD[f.severity]} />
-        <span className="sen-find-n" title={f.title}>{f.title}</span>
+        <span className="sen-find-n" title={f.title} onClick={pressName}>{f.title}</span>
         <button type="button" className="sen-quiet" onClick={mute} data-testid="sentinel-finding-mute">{muted ? 'Unmute' : 'Mute'}</button>
-        <button type="button" className="svc-act" aria-expanded={evOpen} aria-controls={ev} onClick={onEvidence} data-testid="sentinel-finding-open">{evOpen ? 'Close' : 'Open'}</button>
+        <button type="button" className="sen-quiet" title="Remove for good" onClick={dismiss} data-testid="sentinel-finding-dismiss">Dismiss</button>
+        <button type="button" className="svc-exp" aria-label="Details" title="Details" aria-expanded={evOpen} aria-controls={ev} onClick={onEvidence} data-testid="sentinel-finding-open"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></button>
       </div>
       <div className="svc-fold" data-open={evOpen ? 'true' : 'false'} id={ev}>
         <div inert={!evOpen}>
