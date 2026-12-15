@@ -332,6 +332,28 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
         await refused(link)
       })
 
+      it('a transcript that is a link to the session\'s own transcript, inside the folder', async () => {
+        // The one link case a real path check lets through (same name, same
+        // folder), so only the plain-file rule refuses it. Made here by telling
+        // the worker its file is a link: a link to a file needs rights that
+        // not every machine gives.
+        workers.pop()!.stop()
+        const own = transcript()
+        const asLink = new Proxy(countingFs, {
+          get(target, prop) {
+            if (prop === 'lstatSync') {
+              return (p: unknown, ...rest: unknown[]) => {
+                const st = (target.lstatSync as unknown as (...x: unknown[]) => realFs.Stats)(p, ...rest)
+                return p === own ? Object.assign(Object.create(Object.getPrototypeOf(st)), st, { isFile: () => false, isSymbolicLink: () => true }) : st
+              }
+            }
+            return (target as unknown as Record<string | symbol, unknown>)[prop]
+          },
+        }) as typeof realFs
+        start({ fs: asLink })
+        await refused(own)
+      })
+
       it('a folder that links out of the projects folder', async () => {
         const outsideDir = path.join(tmp, 'outside-dir')
         put(path.join(outsideDir, `${SID}.jsonl`), lines('elsewhere', 5))

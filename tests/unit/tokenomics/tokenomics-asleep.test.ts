@@ -190,6 +190,22 @@ describe('Tokenomics asleep (TK1)', () => {
       expect(forks[0].killed).toBe(true)
     })
 
+    it('a release from before a quit takes nothing from the hold after it', async () => {
+      initTokenomics({ emit: () => {} })
+      const before = holdTokenomics()
+      shutdownTokenomics()
+      initTokenomics({ emit: () => {} })
+      const after = holdTokenomics()
+      expect(forks).toHaveLength(2)
+      before()
+      before()
+      await settle(10 * GRACE)
+      expect(forks[1].killed).toBe(false)
+      after()
+      await settle(GRACE)
+      expect(forks[1].killed).toBe(true)
+    })
+
     it('held again at 30 s: the same worker, no second one, and the first release does not stop it', async () => {
       initTokenomics({ emit: () => {} })
       holdTokenomics()()
