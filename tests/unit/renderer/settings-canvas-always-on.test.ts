@@ -54,6 +54,24 @@ describe('the Agent Canvas switch is gone from the saved switches', () => {
     expect(tools(lastSaved()).vision).toBe(false)
   })
 
+  // A stable upgrader's file has none of the other migrations' guard flags, so
+  // several migrations change in the same one save: the canvas key must be gone
+  // from that save, and the other migrations' flags must still be in it (the
+  // move is one more step of the chain, not a parallel read of the merged settings).
+  it('a file with no guard flags at all (a stable upgrader\'s): one save, with no canvas key and the other migrations\' flags', () => {
+    hydrate({ conductorTools: { canvas: false, claudeReview: false } as never })
+    expect(saved).toHaveLength(1)
+    expect(Object.hasOwn(tools(lastSaved()), 'canvas')).toBe(false)
+    expect(Object.hasOwn(tools(now()), 'canvas')).toBe(false)
+    expect(tools(lastSaved()).claudeReview).toBe(false)
+    expect(lastSaved()).toMatchObject({ fontMigratedV2: true, gpuDefaultOnMigrated: true, agentHelperDefaultOnMigrated: true })
+    // And a second start from what was saved has nothing left to do.
+    const again = lastSaved()
+    saved.length = 0
+    hydrate(again as Partial<AppSettings>)
+    expect(saved).toHaveLength(0)
+  })
+
   it('a saved canvas on is deleted the same way', () => {
     hydrate({ ...OTHERS_DONE, conductorTools: { canvas: true } as never })
     expect(Object.hasOwn(tools(now()), 'canvas')).toBe(false)
