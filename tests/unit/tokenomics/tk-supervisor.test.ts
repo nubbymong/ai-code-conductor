@@ -1077,13 +1077,12 @@ describe('usage index: watching on demand (TK1)', () => {
     h = harness()
     const A = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
     h.sup.setSessionAccount(A, 'claude:acct-a', '/p/a.jsonl')
-    expect(h.sup.keptSessionAccounts()).toEqual([[A, 'claude:acct-a']])
-    expect(h.sup.keptSessionPath(A)).toBe('/p/a.jsonl')
+    expect(h.sup.keptSessionAccounts()).toEqual([[A, 'claude:acct-a', '/p/a.jsonl']])
     const handedOn = new TokenomicsSupervisor({
       forkChild: (() => { throw new Error('never started') }) as never, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {},
       sessionAccounts: [[A, 'claude:acct-a', '/p/a.jsonl']],
     })
-    expect(handedOn.keptSessionPath(A)).toBe('/p/a.jsonl')
+    expect(handedOn.keptSessionAccounts()).toEqual([[A, 'claude:acct-a', '/p/a.jsonl']])
     handedOn.shutdown()
   })
 
@@ -1091,9 +1090,11 @@ describe('usage index: watching on demand (TK1)', () => {
     h = harness({ autoReady: false })
     const id = (i: number) => `${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`
     for (let i = 0; i <= 4096; i++) h.sup.setSessionAccount(id(i), 'claude:acct-a', `/p/${i}.jsonl`)
-    expect(h.sup.keptSessionAccounts()).toHaveLength(4096)
-    expect(h.sup.keptSessionPath(id(0))).toBeUndefined()
-    expect(h.sup.keptSessionPath(id(4096))).toBe('/p/4096.jsonl')
+    const kept = h.sup.keptSessionAccounts()
+    expect(kept).toHaveLength(4096)
+    expect(kept[0]).toEqual([id(1), 'claude:acct-a', '/p/1.jsonl'])
+    expect(kept.at(-1)).toEqual([id(4096), 'claude:acct-a', '/p/4096.jsonl'])
+    expect(kept.some(([sessionId]) => sessionId === id(0))).toBe(false)
   })
 
   describe('whenReady', () => {
