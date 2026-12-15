@@ -21,9 +21,10 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   CLICK_ACTIONABLE_MS, CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
-  clickKept, clickOrRead, clickWords, countFrames, domClick, readClickPage,
+  bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, readClickPage, stripColour,
   type ClickKeep, type ClickReadings, type ClickTarget,
 } from '../e2e/helpers/launch-stall'
+import { CAPTURED, ELECTRON_VERSION, PLAYWRIGHT_VERSION, WORKER_ENV } from './fixtures/playwright-1.63-click-errors'
 import {
   QUIT_EVENT_BOUND_MS, QUIT_EXIT_CEILING_MS, QUIT_STAMP_LINE, QUIT_STUCK_BOUND_MS, appLogFromQuit, armQuitStamp, cpuBusyPct, cpuTimesOf, parseQuitStamp, quitProblems, quitReading,
 } from '../e2e/helpers/quit-reading'
@@ -35,21 +36,27 @@ function fakeClock(): void {
 }
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
 
-/** What Playwright throws when a click runs out its timeout: the call log's last line says how far the click got. */
-function timeoutError(lastLine = 'performing click action'): Error {
-  return Object.assign(new Error([
-    'locator.click: Timeout 10000ms exceeded.',
-    'Call log:',
-    "  - waiting for getByTestId('resume-sessions-dont-open')",
-    '  -   locator resolved to <button type="button">Don\'t open</button>',
-    '  - attempting click action',
-    '  -   waiting for element to be visible, enabled and stable',
-    '  -   element is visible, enabled and stable',
-    '  -   scrolling into view if needed',
-    '  -   done scrolling',
-    `  -   ${lastLine}`,
-    '',
-  ].join('\n')), { name: 'TimeoutError' })
+const ESC = String.fromCharCode(27)
+
+/**
+ * An error as Playwright threw it in a test worker (captured: tests/unit/fixtures/playwright-1.63-click-errors.ts): the message with the colour
+ * codes the worker puts in it, the name, and `log`, as captured. The call log's last line says how far a click got. NOT hand-written text: the first
+ * round's invented errors were plain, and a helper that matched them failed on the real ones (every call-log line is coloured in a worker).
+ */
+function realError(shape: keyof typeof CAPTURED): Error {
+  const c = CAPTURED[shape]
+  return Object.assign(new Error(c.message), { name: c.name }, c.log ? { log: [...c.log] } : {})
+}
+
+/** The same click error as it reads with colour off: the captured head line and Playwright's own uncoloured call log (`err.log`) under 'Call log:'. */
+function plainError(shape: keyof typeof CAPTURED): Error {
+  const c = CAPTURED[shape]
+  return Object.assign(new Error([c.message.split('\n')[0], 'Call log:', ...(c.log ?? []), ''].join('\n')), { name: c.name })
+}
+
+/** What a click that runs out its timeout costs: its limit. The fake clock moves, as it does in a real run (a retry loop on a clock that stands still never ends). */
+function tookTheLimit(ms: number): void {
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(ms)
 }
 
 type FakeEl = {
@@ -81,7 +88,7 @@ function fakeTarget(over: Partial<ClickTarget> = {}, el: FakeEl = fakeEl()): { t
   const evaluates: Array<{ arg: unknown; options: unknown }> = []
   const pageReads: unknown[] = []
   const target: ClickTarget = {
-    click: async (options) => { clicks.push(options); throw timeoutError() },
+    click: async (options) => { clicks.push(options); tookTheLimit(options.timeout); throw realError('stallAtInput') },
     evaluate: async (fn, arg, options) => { evaluates.push({ arg, options }); return fn(el as unknown as HTMLElement) },
     page: () => ({
       evaluate: async (fn, arg) => {
@@ -267,8 +274,137 @@ describe('clickOrRead: a click that does not finish', () => {
   })
 })
 
-describe('clickOrRead: a click that still waits to be allowed to click is not an input stall', () => {
-  const WAITING = 'waiting for element to be visible, enabled and stable'
+describe('the captured errors: what Playwright throws in a test worker (colour on)', () => {
+  const clickShapes = ['stallAtInput', 'coveredByOverlay', 'hiddenNeverVisible', 'disabled', 'noSuchElement', 'deliveredThenNavigation'] as const
+
+  it('are captured, not written: from the Playwright this repo has (minor version), in a worker that had FORCE_COLOR=1, every message coloured', () => {
+    expect(WORKER_ENV.FORCE_COLOR).toBe('1')
+    expect(ELECTRON_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
+    for (const [shape, c] of Object.entries(CAPTURED)) expect(c.message, shape).toContain(ESC)
+    // Playwright's own wording changes between minor versions (the call log is what clickOrRead reads): a newer one says so here, and is captured again.
+    const installed = (JSON.parse(readFileSync(resolve(__dirname, '../../node_modules/@playwright/test/package.json'), 'utf8')) as { version: string }).version
+    const minor = (v: string): string => v.split('.').slice(0, 2).join('.')
+    expect(minor(installed), `@playwright/test is ${installed}, the fixture was captured from ${PLAYWRIGHT_VERSION}: capture the errors again (tests/unit/fixtures/playwright-1.63-click-errors.ts says how) and read the call-log lines clickOrRead matches`).toBe(minor(PLAYWRIGHT_VERSION))
+  })
+
+  it('the stall\'s last call-log line is, as Playwright wrote it, wrapped in a colour pair of its own (the shape the first round never saw): it does NOT equal the plain line', () => {
+    const last = CAPTURED.stallAtInput.message.split('\n').filter(Boolean).at(-1)
+    expect(last).toBe(`${ESC}[2m    - performing click action${ESC}[22m`)
+    expect(last).not.toBe('performing click action')
+  })
+
+  it.each(clickShapes)('%s: with the codes out, the message is its head, "Call log:" and Playwright\'s own uncoloured call log (err.log), line for line', (shape) => {
+    const c = CAPTURED[shape]
+    const lines = stripColour(c.message).split('\n').filter(Boolean)
+    expect(lines).toEqual([c.message.split('\n')[0], 'Call log:', ...(c.log ?? [])])
+    expect(stripColour(c.message)).not.toContain(ESC)
+  })
+
+  it('stripColour takes out colour codes and nothing else: plain text, brackets and digits stay as they are', () => {
+    expect(stripColour('plain [2m text 22m')).toBe('plain [2m text 22m')
+    expect(stripColour(`${ESC}[2m  - a [1] b${ESC}[22m`)).toBe('  - a [1] b')
+    expect(stripColour(`${ESC}[31mred${ESC}[39m ${ESC}[1;32mbold green${ESC}[0m`)).toBe('red bold green')
+    expect(stripColour('')).toBe('')
+  })
+})
+
+describe('clickOrRead on errors captured from Playwright in a worker', () => {
+  beforeEach(() => { fakeClock(); stubPage((): unknown => undefined) })
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it.each([['coloured, as a worker throws it', realError], ['plain, with colour off', plainError]] as const)('the input stall (%s): one reading, ONE line, a DOM click, its effect asserted, and not tried again', async (_how, make) => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const effect = vi.fn(async () => undefined)
+    const log = vi.fn()
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tookTheLimit(options.timeout); throw make('stallAtInput') } }, el)
+    const out = await clickOrRead(f.target, 'resume-sessions-dont-open', effect, { log })
+    expect(out.via).toBe('dom click')
+    if (out.via !== 'dom click') throw new Error('unreachable')
+    expect(out.readings.stoppedAt).toBe('performing click action')
+    expect(f.clicks).toHaveLength(1)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(String(log.mock.calls[0][0])).toContain('stopped at: performing click action)')
+    expect(el.click).toHaveBeenCalledTimes(1)
+    expect(effect).toHaveBeenCalledTimes(1)
+    // What is kept and said holds no colour code.
+    expect(String(log.mock.calls[0][0])).not.toContain(ESC)
+    expect(JSON.stringify(out.readings)).not.toContain(ESC)
+  })
+
+  it('a click delivered and then waiting on a navigation: thrown at once as it came (coloured), one click try, no reading, no line, no DOM click', async () => {
+    const delivered = realError('deliveredThenNavigation')
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tookTheLimit(options.timeout); throw delivered } })
+    const log = vi.fn()
+    await expect(clickOrRead(f.target, 'x', async () => undefined, { log })).rejects.toBe(delivered)
+    expect(f.clicks).toHaveLength(1)
+    expect(f.pageReads).toEqual([])
+    expect(f.evaluates).toEqual([])
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('a strict-mode violation is not a timeout: thrown as Playwright threw it, with no reading and no DOM click', async () => {
+    const failure = realError('strictModeViolation')
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); throw failure } })
+    const log = vi.fn()
+    await expect(clickOrRead(f.target, 'x', async () => undefined, { log })).rejects.toBe(failure)
+    expect(f.clicks).toHaveLength(1)
+    expect(f.pageReads).toEqual([])
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('an effect that fails with the real expect() timeout (name Error, "Timeout:  1500ms", no call log) after a click that answered: thrown as it came, nothing read, no DOM click', async () => {
+    const effectFailure = realError('expectCountTimeout')
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options) } })
+    const log = vi.fn()
+    await expect(clickOrRead(f.target, 'x', async () => { throw effectFailure }, { log })).rejects.toBe(effectFailure)
+    expect(f.clicks).toHaveLength(1)
+    expect(f.pageReads).toEqual([])
+    expect(f.evaluates).toEqual([])
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('the same real expect() failure after a DOM click: the error says which click and that the DOM click ran, and holds no colour code', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const f = fakeTarget({}, el)
+    const err = await clickOrRead(f.target, 'resume-sessions-dont-open', async () => { throw realError('expectCountTimeout') }, { log: vi.fn() }).then(() => null, (e: unknown) => e as Error)
+    expect(err).toBeInstanceOf(Error)
+    expect(err!.message).toContain('the DOM click ran, and its effect did not follow')
+    expect(err!.message).toContain('toHaveCount(expected) failed')
+    expect(err!.message).toContain('Received: 0')
+    expect(err!.message).not.toContain(ESC)
+  })
+
+  it('a reading that threw a coloured Playwright error keeps its text plain: no colour code (and no half of one) in the kept error', async () => {
+    const r = await bounded(() => { throw realError('stallAtInput') }, 1000)
+    expect(r.outcome).toBe('threw')
+    if (r.outcome !== 'threw') throw new Error('unreachable')
+    expect(r.error).not.toContain(ESC)
+    expect(r.error).not.toMatch(/\[\d+(;\d+)*m/)
+    expect(r.error).toContain('locator.click: Timeout 1500ms exceeded. Call log: - waiting for getByTestId')
+    expect(r.error).toHaveLength(300)
+  })
+
+  it('clickKept: when the page\'s own reading threw a coloured error, the readings, the attachment and the line are plain', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const recorded: Array<[string, unknown]> = []
+    const attached: string[] = []
+    const log = vi.fn()
+    const f = fakeTarget({ page: () => ({ evaluate: async () => { throw realError('coveredByOverlay') } }) }, el)
+    await clickKept(f.target, 'resume', async () => undefined, {
+      dataDir: 'F:\\scratch\\ccc-data-1', repoRoot: 'F:\\scratch\\repo', record: (k, v) => { recorded.push([k, v]) }, attach: async (_n, b) => { attached.push(b) }, log,
+    })
+    expect(recorded).toHaveLength(1)
+    for (const text of [JSON.stringify(recorded[0][1]), attached[0], String(log.mock.calls[0][0])]) {
+      expect(text).not.toContain(ESC)
+      expect(text).toContain('locator.click: Timeout 2000ms exceeded. Call log: - waiting for getByTestId(')
+    }
+  })
+})
+
+describe('clickOrRead: a click that still waits to be allowed to click is not an input stall (errors captured from Playwright in a worker)', () => {
   beforeEach(() => { fakeClock(); stubPage((): unknown => undefined) })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -276,7 +412,7 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     const effect = vi.fn(async () => undefined)
     const log = vi.fn()
     let tries = 0
-    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 3) throw timeoutError(WAITING) } })
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 3) throw realError(tries === 1 ? 'hiddenNeverVisible' : 'disabled') } })
     const out = await clickOrRead(f.target, 'resume', effect, { log })
     expect(out.via).toBe('click')
     expect(f.clicks).toEqual([{ timeout: CLICK_LIMIT_MS }, { timeout: CLICK_LIMIT_MS }, { timeout: CLICK_LIMIT_MS }])
@@ -286,22 +422,21 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     expect(log).not.toHaveBeenCalled()
   })
 
-  it('is tried again when an overlay covers the element (the call log ends at "retrying click action" after an earlier "performing click action"), and not read as an input stall', async () => {
-    const covered = timeoutError('performing click action\n  -   <div class="overlay"> intercepts pointer events\n  - retrying click action')
+  it('is tried again when an overlay covers the element (the call log ends at "waiting 500ms" after "retrying click action"), and not read as an input stall', async () => {
     const log = vi.fn()
     let tries = 0
-    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 2) throw covered } })
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); if (tries < 2) throw realError('coveredByOverlay') } })
     expect((await clickOrRead(f.target, 'x', async () => undefined, { log })).via).toBe('click')
     expect(f.clicks).toHaveLength(2)
     expect(log).not.toHaveBeenCalled()
     expect(f.evaluates).toEqual([])
   })
 
-  it('gives up at CLICK_ACTIONABLE_MS with the click\'s own timeout error as Playwright threw it (the element was never clickable: that is the test\'s failure, as before), and makes no DOM click', async () => {
+  it.each(['coveredByOverlay', 'hiddenNeverVisible', 'disabled', 'noSuchElement'] as const)('%s: gives up at CLICK_ACTIONABLE_MS with the click\'s own timeout error as Playwright threw it (the element was never clickable: that is the test\'s failure, as before), and makes no DOM click', async (shape) => {
     expect(CLICK_ACTIONABLE_MS).toBe(60_000)
     const errors: Error[] = []
     const log = vi.fn()
-    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); vi.advanceTimersByTime(CLICK_LIMIT_MS); const e = timeoutError(WAITING); errors.push(e); throw e } })
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); vi.advanceTimersByTime(CLICK_LIMIT_MS); const e = realError(shape); errors.push(e); throw e } })
     const thrown = await clickOrRead(f.target, 'x', async () => undefined, { log }).then(() => null, (e: unknown) => e)
     expect(thrown).toBe(errors[errors.length - 1])
     expect(f.clicks).toHaveLength(CLICK_ACTIONABLE_MS / CLICK_LIMIT_MS)
@@ -312,8 +447,8 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
   })
 
   it('a click that was delivered and then waited on a navigation is thrown at once and never clicked again (a second click would repeat what the first did)', async () => {
-    const delivered = timeoutError('performing click action\n  -   waiting for scheduled navigations to finish')
-    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); throw delivered } })
+    const delivered = realError('deliveredThenNavigation')
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tookTheLimit(options.timeout); throw delivered } })
     await expect(clickOrRead(f.target, 'x', async () => undefined, { log: vi.fn() })).rejects.toBe(delivered)
     expect(f.clicks).toHaveLength(1)
     expect(f.evaluates).toEqual([])
@@ -324,7 +459,7 @@ describe('clickOrRead: a click that still waits to be allowed to click is not an
     stubPage((): unknown => el)
     const log = vi.fn()
     let tries = 0
-    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); throw timeoutError(tries < 2 ? WAITING : 'performing click action') } }, el)
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); tries++; vi.advanceTimersByTime(CLICK_LIMIT_MS); throw realError(tries < 2 ? 'hiddenNeverVisible' : 'stallAtInput') } }, el)
     const out = await clickOrRead(f.target, 'x', async () => undefined, { log })
     expect(out.via).toBe('dom click')
     expect(f.clicks).toHaveLength(2)
@@ -634,13 +769,33 @@ describe('the two specs use them (read as text: they run only in the dispatched 
 
   it('hang-record: the stuck case waits at most 5 s for the log folder\'s drive to be idle and requires the guard\'s line when it was; when it was not, the missing line is kept with that reading', () => {
     const c = code(hang)
-    expect(c).toContain('Date.now() - waitedFrom < 5_000')
     // The wait is readQuit's `ready` step: after the hook is armed, just before the request is timed and sent, so the read is the last thing before the quit.
+    // One fresh read of the worker is ALWAYS taken there, before the idle test (a loop that tested the earlier reading first would keep that older one when it was idle).
+    const ready = c.slice(c.indexOf('readQuit(third.app, third.dataDir, 60_000, async () => {'), c.indexOf('logDriveWaitedMs = Date.now() - waitedFrom'))
+    expect(ready).toMatch(/for \(;;\) \{\n\s*const s = await hangState\(third\.app\)\n\s*logDriveReadFresh = s !== null\n\s*logDriveState = s\?\.drives\.find\(\(d\) => d\.drive === logDrive\) \?\? logDriveState\n\s*if \(\(logDriveState\?\.ok && !logDriveState\.busy\) \|\| Date\.now\(\) - waitedFrom >= 5_000\) break\n\s*await sleep\(50\)/)
+    expect(ready).not.toContain('while (')
+    expect(c).toContain('logDriveWaitedMs, logDriveReadFresh }')
     expect(c).toContain('readQuit(third.app, third.dataDir, 60_000, async () => {')
     expect(c.indexOf('await ready?.()')).toBeGreaterThan(c.indexOf('armed = await app.evaluate(armQuitStamp, stampFile)'))
     expect(c.indexOf('await ready?.()')).toBeLessThan(c.indexOf('const cpu0 = cpuTimesOf(os.cpus())'))
     expect(c).toContain('logDriveIdleBeforeQuit: logDriveIdle')
     expect(c).toMatch(/if \(logDriveIdle\) expect\(said, [^\n]*\)\.toHaveLength\(1\)\n\s*else expect\(said\.length, [^\n]*\)\.toBeLessThanOrEqual\(1\)/)
+  })
+
+  it('every error text the helper matches or keeps goes through stripColour (a worker colours Playwright\'s errors), and so do the two specs\' own readings of one', () => {
+    const stall = code(read('../e2e/helpers/launch-stall.ts'))
+    // The message of an error is read in exactly three places in the helper (oneLine, isClickTimeout, callLogOf), each through the one strip.
+    expect(stall.match(/\.message \?\? /g)).toHaveLength(3)
+    expect(stall.match(/stripColour\(String\(/g)).toHaveLength(3)
+    expect(stall).toMatch(/const oneLine = [^\n]*\n\s*const text = stripColour\(String\(\(err as Error\)\?\.message \?\? err\)\)\.replace\(/)
+    expect(stall).toMatch(/\/Timeout \\d\+ms exceeded\/\.test\(stripColour\(String\(e\?\.message \?\? ''\)\)\)/)
+    expect(stall).toMatch(/const lines = stripColour\(String\(\(err as \{ message\?: unknown \} \| null \| undefined\)\?\.message \?\? err\)\)\.split/)
+    // The strip is built from the character code: the source holds no control character.
+    expect(readFileSync(resolve(__dirname, '../e2e/helpers/launch-stall.ts'), 'utf8')).not.toContain(ESC)
+    expect(code(hang)).toContain("armed = `not armed: ${stripColour(String((err as Error)?.message ?? err)).replace(")
+    expect(code(crash)).toContain('the page did not answer: ${stripColour(String(e))}')
+    expect(hang).toContain("import { clickKept, stripColour } from './helpers/launch-stall'")
+    expect(crash).toContain("import { clickKept, stripColour } from './helpers/launch-stall'")
   })
 
   it('hang-record: the stuck case finds the guard\'s line by the same wording as the controls (quitGuardLines), whatever the count of drives it names: "a drive does", "2 drives do", "a drive is slow"', () => {
@@ -661,7 +816,7 @@ describe('the two specs use them (read as text: they run only in the dispatched 
       expect(c, name).not.toContain('clickOrRead(')
       expect(c, name).toMatch(/clickKept\(locator, label, effect, \{/)
       expect(c.match(/clickKept\(/g), name).toHaveLength(1)
-      expect(src, name).toContain("import { clickKept } from './helpers/launch-stall'")
+      expect(src, name).toContain("import { clickKept, stripColour } from './helpers/launch-stall'")
       // One shared helper: neither spec carries its own copy of the scrub, record and attach.
       expect(c, name).not.toContain('scrubValue(')
     }

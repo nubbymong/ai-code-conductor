@@ -224,10 +224,24 @@ export class LaunchStallError extends Error {
   }
 }
 
-/** An error's message on one line, scrubbed (when a scrub is given) and then cut to its first `max` characters: a cut made first could leave a part
- *  of what the scrub would have taken. A scrub that throws leaves nothing of the message. */
+/** Colour codes: SGR, which is all Playwright's `colors` writes (ESC, `[`, numbers and `;`, `m`). Built from the character code so the source holds no control character. */
+const COLOUR_CODES = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
+
+/**
+ * The colour codes of an error's text taken out. Playwright colours an error thrown in a test worker: the runner starts every worker with
+ * FORCE_COLOR=1 (over whatever the job set), and `colors.dim(log.join('\n'))` wraps EACH line of a call log in a pair of its own, so the line reads
+ * `ESC[2m    - performing click action ESC[22m` and never equals `performing click action`. Captured from Playwright 1.63 in a worker:
+ * tests/unit/fixtures/playwright-1.63-click-errors.ts. Text that is matched, or kept in a reading, goes through this first: it is the one strip
+ * of this module's error text (oneLine, isClickTimeout, callLogOf), and the specs' own readings use it too.
+ */
+export function stripColour(text: string): string {
+  return text.replace(COLOUR_CODES, '')
+}
+
+/** An error's message on one line, its colour codes out, scrubbed (when a scrub is given) and then cut to its first `max` characters: a cut made
+ *  first could leave a part of what the scrub would have taken, or half a colour code. A scrub that throws leaves nothing of the message. */
 const oneLine = (err: unknown, max = 300, scrub?: (text: string) => string): string => {
-  const text = String((err as Error)?.message ?? err).replace(/\s+/g, ' ').trim()
+  const text = stripColour(String((err as Error)?.message ?? err)).replace(/\s+/g, ' ').trim()
   if (!scrub) return text.slice(0, max)
   try {
     return scrub(text).slice(0, max)
@@ -513,6 +527,11 @@ export async function settleStall(err: LaunchStallError, keep: StallCalls['keep'
  * last try's own timeout error is thrown as it came. A click that was delivered and then waited on a navigation is thrown at once, never
  * clicked again.
  *
+ * The call log is read from the error's message after its colour codes are taken out (stripColour): in a test worker Playwright colours every
+ * line of it, and a line read with its codes would never be `performing click action`, so the stall would be taken for a click still waiting and
+ * retried until CLICK_ACTIONABLE_MS with no reading (round 2 of the lane found this; the first round's unit tests had plain-text errors). The unit
+ * tests now use errors captured from Playwright in a worker (tests/unit/fixtures/playwright-1.63-click-errors.ts).
+ *
  * What the DevTools input path does is not changed or explained here: the stall itself stays an open upstream behaviour. This only stops it
  * from deciding a test, and leaves the reading each time. */
 
@@ -587,12 +606,13 @@ export function clickWords(r: ClickReadings): string {
 /** Playwright's click timeout (its TimeoutError), as the fake locators of the unit test throw it too. */
 function isClickTimeout(err: unknown): boolean {
   const e = err as { name?: unknown; message?: unknown } | null | undefined
-  return e?.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(String(e?.message ?? ''))
+  return e?.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(stripColour(String(e?.message ?? '')))
 }
 
-/** The lines of a timeout's call log, each without its dash; none when the error has no call log. */
+/** The lines of a timeout's call log, colour codes out, each without its dash and its indent; none when the error has no call log. The message of
+ *  an error thrown in a test worker is coloured (stripColour): read as it comes, no line would ever equal `performing click action`. */
 function callLogOf(err: unknown): string[] {
-  const lines = String((err as { message?: unknown } | null | undefined)?.message ?? err).split(/\r?\n/).map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean)
+  const lines = stripColour(String((err as { message?: unknown } | null | undefined)?.message ?? err)).split(/\r?\n/).map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean)
   const at = lines.indexOf('Call log:')
   return at >= 0 ? lines.slice(at + 1) : []
 }

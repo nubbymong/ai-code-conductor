@@ -95,7 +95,7 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { holdOpsProblem } from './helpers/hang-ops'
 import { localEvidenceScrub, scrubEvidence } from './helpers/launch-evidence'
-import { clickKept } from './helpers/launch-stall'
+import { clickKept, stripColour } from './helpers/launch-stall'
 import {
   appLogFromQuit, armQuitStamp, cpuBusyPct, cpuTimesOf, parseQuitStamp, quitProblems, quitReading, type CpuTimes, type QuitReading,
 } from './helpers/quit-reading'
@@ -201,7 +201,8 @@ async function readQuit(app: ElectronApplication, dataDir: string, ms: number, r
   try {
     armed = await app.evaluate(armQuitStamp, stampFile)
   } catch (err) {
-    armed = `not armed: ${String((err as Error)?.message ?? err).replace(/\s+/g, ' ').slice(0, 120)}`
+    // Playwright colours an error thrown in a worker; what is kept is plain.
+    armed = `not armed: ${stripColour(String((err as Error)?.message ?? err)).replace(/\s+/g, ' ').slice(0, 120)}`
   }
   await ready?.()
   const cpu0 = cpuTimesOf(os.cpus())
@@ -521,21 +522,26 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       // before the request, so the one gap left is a log write that starts after
       // that read and is still in flight 250 ms later at the quit event (the
       // event came 25 to 173 ms after the request in the runs read); the kept
-      // reading and app.log would show it.
+      // reading and app.log would show it. One fresh read is always taken there
+      // (the earlier `state` is never the one kept), and `logDriveReadFresh` says
+      // whether the last read of the worker answered.
       const logDrive = driveOf(third.dataDir)
       let logDriveState = state.drives.find((d) => d.drive === logDrive) ?? null
       let logDriveWaitedMs = 0
+      let logDriveReadFresh = false
       stuckQuit = await readQuit(third.app, third.dataDir, 60_000, async () => {
         const waitedFrom = Date.now()
-        while (!(logDriveState?.ok && !logDriveState.busy) && Date.now() - waitedFrom < 5_000) {
-          await sleep(50)
+        for (;;) {
           const s = await hangState(third.app)
+          logDriveReadFresh = s !== null
           logDriveState = s?.drives.find((d) => d.drive === logDrive) ?? logDriveState
+          if ((logDriveState?.ok && !logDriveState.busy) || Date.now() - waitedFrom >= 5_000) break
+          await sleep(50)
         }
         logDriveWaitedMs = Date.now() - waitedFrom
       })
       const logDriveIdle = !!logDriveState && logDriveState.ok && !logDriveState.busy
-      stuckExtra = { logDrive, logDriveBeforeQuit: logDriveState, logDriveIdleBeforeQuit: logDriveIdle, logDriveWaitedMs }
+      stuckExtra = { logDrive, logDriveBeforeQuit: logDriveState, logDriveIdleBeforeQuit: logDriveIdle, logDriveWaitedMs, logDriveReadFresh }
       const stuckLog = appLogText(third.dataDir)
       stuckTail = quitLogTail(third.dataDir, stuckLog)
       // The quit guard ends this process itself, at the quit event: its whole quit is held to the app's own 5 s, not the controls' 15 s ceiling.

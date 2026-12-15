@@ -67,7 +67,7 @@ import { spawnSync } from 'node:child_process'
 import { test, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
-import { clickKept } from './helpers/launch-stall'
+import { clickKept, stripColour } from './helpers/launch-stall'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -210,7 +210,7 @@ const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume pr
 /** What the window shows when a step does not come: its text (raced, so a page that does not answer says so) and a screenshot, kept in OUT. */
 async function screenOf(page: Page, tag: string): Promise<string> {
   const race = <T>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p, sleep(ms).then(() => null)])
-  const text = (await race(page.evaluate(() => document.body?.innerText ?? '').catch((e: unknown) => `the page did not answer: ${String(e)}`), 5_000)) ?? 'the page did not answer in 5 s'
+  const text = (await race(page.evaluate(() => document.body?.innerText ?? '').catch((e: unknown) => `the page did not answer: ${stripColour(String(e))}`), 5_000)) ?? 'the page did not answer in 5 s'
   fs.mkdirSync(OUT, { recursive: true })
   await race(page.screenshot({ path: path.join(OUT, `${tag}-${process.platform}.png`) }).catch(() => null), 10_000)
   fs.writeFileSync(path.join(OUT, `${tag}-${process.platform}.txt`), text)
