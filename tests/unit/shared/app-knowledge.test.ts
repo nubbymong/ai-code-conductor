@@ -2434,7 +2434,9 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.actionTarget).toBe('settings')
     expect(t.variants.primary.body).toContain(`**Settings, General, Terminal, ${AGENT_SWITCH}**`)
-    expect(t.variants.primary.body).toContain('**off by default**')
+    // 2.1.3-beta.38 (RECP3 PR 3): on by default, and an off stays off.
+    expect(t.variants.primary.body).toContain('**On by default** from 2.1.3-beta.38')
+    expect(t.variants.primary.body).not.toContain('**off by default**')
     // 2.1.3-beta.38 (RECP3 PR 2): ended after a crash on a Mac or Linux only.
     expect(t.variants.primary.body).toContain('On a Mac or Linux it is ended after a crash and its tab resumes the conversation.')
     expect(t.provider).toBeUndefined()
@@ -3501,7 +3503,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')
     const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
-    expect(whatsNew).toContain('Windows remote sessions preview: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).')
+    // 2.1.3-beta.38 release sweep: remote sessions are no longer a Windows
+    // preview behind a setting, so the line names neither.
+    expect(whatsNew).toContain('Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).')
     expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A Codex review from a Linux x86-64 tab runs there')
   })
 

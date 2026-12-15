@@ -441,7 +441,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Give your agent a browser to drive',
         title: 'Agent tools',
-        body: '**Vision** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen. The app starts its headless Chrome/Edge when it starts; **Start browser** and **Stop browser** are in the **MCP server** row\'s menu in **Services**.\n\nClick the **spanner** in the sidebar for **Agent tools**: one row each for Vision, the Agent Canvas and Code review, with the machines whose sessions are using it now and its switch. The switch in the page\'s header turns them all on or off.\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup).',
+        body: '**Vision** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen. The app starts its headless Chrome/Edge when it starts; **Start browser** and **Stop browser** are in the **MCP server** row\'s menu in **Services**.\n\nClick the **spanner** in the sidebar for **Agent tools**: one row each for Vision, the Agent Canvas and Code review, with the machines whose sessions are using it now and its switch. The switch in the page\'s header turns them all on or off. The Vision row also has the **Host screenshots** switch, for the tool that pulls pictures from this computer into a session, even over SSH.\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup).',
         actionLabel: 'Open Agent tools',
         actionTarget: 'vision',
         focusHint: 'Sidebar -- Agent tools (the spanner)',
@@ -1827,9 +1827,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 23,
     variants: {
       primary: {
-        shortText: 'Claude Code and Codex can run inside the session helper',
+        shortText: 'Claude Code and Codex sessions run in the session helper',
         title: 'Sessions Through the Session Helper',
-        body: 'A preview, **off by default**: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. The **Machines** page then lists them under their tab names, each with its account and **End**.\n\nOn Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with nothing said, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted: its status line says **Disconnected**, with **Reconnect**. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
+        body: '**On by default** from 2.1.3-beta.38: **Settings, General, Terminal, Claude Code and Codex sessions through the session helper** starts each Claude Code or Codex session on this computer inside the **session helper**, launched exactly as before. Turn it off there, and an off stays off. The **Machines** page lists them under their tab names, each with its account and **End**.\n\nOn Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation. It does keep running if the app only freezes for a while, and each tab shows it again once the app answers. If a tab\'s session was lost all the same, the tab starts it again by itself, at most once a minute, with nothing said, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted: its status line says **Disconnected**, with **Reconnect**. On Windows, ending one also ends every program it started, even one in a window of its own. SSH sessions are not affected, and Terminal only tabs and partner terminals have their own switch just above it.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, under Terminal',
@@ -1915,7 +1915,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Sign an account in on another machine',
         title: 'Accounts on a Machine',
-        body: 'With a machine added for **Remote sessions through the session helper** (a preview), sign an account in there from the **Accounts** page: open the account, then choose **Sign in on** the machine in its **Machines** row\'s menu. A tab on the machine runs that assistant\'s own sign-in: Claude Code\'s, which you approve as you would here, or Codex\'s device sign-in, which shows a code to enter in your browser. It closes itself once the machine reads the account as signed in. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\nThe **Machines** row counts the machines an account is signed in on. On the **Machines** page a machine\'s bar lists the accounts signed in there, with **Sign out**, and **Remove** signs them out first. A tab through the helper then starts on its config\'s account (a Codex config with no account, on the machine\'s own Codex sign-in). If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
+        body: 'With a machine added on the **Machines** page, sign an account in there from the **Accounts** page: open the account, then choose **Sign in on** the machine in its **Machines** row\'s menu. A tab on the machine runs that assistant\'s own sign-in: Claude Code\'s, which you approve as you would here, or Codex\'s device sign-in, which shows a code to enter in your browser. It closes itself once the machine reads the account as signed in. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\nThe **Machines** row counts the machines an account is signed in on. On the **Machines** page a machine\'s bar lists the accounts signed in there, with **Sign out**, and **Remove** signs them out first. A tab through the helper then starts on its config\'s account (a Codex config with no account, on the machine\'s own Codex sign-in). If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
         focusHint: 'The Accounts page -- an account\'s details, Machines',
@@ -2198,7 +2198,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch a session\'s account from its status line',
         title: 'Switch Account, Least Used First',
-        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**, whose accounts open beside the menu. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine.',
+        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**, whose accounts open beside the menu. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine. The dialog that asks which account a session starts on lists the accounts the same way.',
         focusHint: 'A session\'s status line -- the account at the far left',
       },
     },
@@ -2357,7 +2357,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'After an update, a notice says what came back',
         title: 'The Notice After an Update',
-        body: 'When you choose **Keep running** at an update, a notice at the top right of the tabs says what came of them: how many tabs are back and how many kept running, each SSH tab that waits for a click and why it was not kept, and the terminals and sessions that start when you open them.\n\nPress a tab\'s name in it to go to that tab. **Start the rest** starts every tab still waiting without switching to it, and **Dismiss** puts the notice away. A session that stopped in the update because its session helper ended while the app was closed is named first, in amber, and restarts with its conversation.',
+        body: 'When you choose **Keep running** at an update, a notice at the top right of the tabs says what came of them: how many tabs are back and how many kept running, each SSH tab that waits for a click and why it was not kept, and the terminals and sessions that start when you open them.\n\nPress a tab\'s name in it to go to that tab. **Start the rest** starts every tab still waiting without switching to it, and **Dismiss** puts the notice away. A session that stopped in the update because its session helper ended while the app was closed is named first, in amber, and restarts with its conversation.\n\nOn Windows the same notice comes after a crash, naming a held session that stopped while the app was closed.',
         actionLabel: 'Got it',
       },
     },
@@ -2394,6 +2394,57 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'On Claude Code 2.1.337 or later, **Ask Conductor** has a look of its own: the app\'s mark in its welcome, **Conducting** while it works, and a **band above its prompt** with your machines online, their session helpers healthy or needing a check, and your accounts by their week (green under 50%, amber from 50%, red from 90%), live from the app.\n\nType **/machines** or **/accounts** for the same figures as a pane; **Esc**, or the same command again, closes it. Both only read. An older Claude Code starts Ask Conductor without them.',
         actionLabel: 'Open Ask Conductor',
         actionTarget: 'ask-conductor',
+      },
+    },
+  },
+
+  // 2.1.3-beta.38 release sweep: the one menu's keys, which a user would not
+  // find alone; Model and Effort as menus on every session's status line;
+  // a Codex session's credits and the header refresh.
+  {
+    id: 'tip.menu-keys',
+    category: 'ui-navigation',
+    complexity: 'simple',
+    priority: 45,
+    variants: {
+      primary: {
+        shortText: 'Every menu in the app takes the same keys',
+        title: 'One Menu, One Set of Keys',
+        body: 'Every right-click and **...** menu in the app works the same way, and always opens inside the window. The **arrow keys** walk its items, **Enter** or **Space** picks one, and **Escape** or **Tab** closes it. On a row with a right-click menu, the **menu key** or **Shift+F10** opens it.\n\n\u2022 An item that cannot be used now stays in the menu and says why on a line under it\n\u2022 An item that ends in an arrow, such as **Switch account**, opens its own menu beside it: **Right** opens it, **Left** goes back\n\u2022 An item that asks something first ends in an ellipsis, and **End**, **Delete** and **Remove** are red\n\u2022 A click outside a menu only closes it, so a right-click there never pastes into a terminal',
+        focusHint: 'Right-click a session in the sidebar',
+      },
+    },
+  },
+
+  {
+    id: 'tip.model-effort-menus',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 58,
+    requires: ['sessions.create-config'],
+    variants: {
+      primary: {
+        shortText: 'Model and Effort on the status line are menus',
+        title: 'Model and Effort, on Every Session',
+        body: '**Model** and **Effort**, on the status line of every session, are each a menu. **Model** lists the current models, with the older versions folded under **More versions**. **Effort** lists only the levels the running model runs, and its tick is that session\'s own level, so a level picked on one tab never shows ticked on another.\n\nOn Claude Code a pick types `/model` or `/effort` for you, only while Claude Code waits at its empty prompt. On Codex 0.164.0 or later a pick applies at once; on an older Codex either opens Codex\'s own picker, and a Codex session that is not running keeps the pick for its next start.',
+        focusHint: 'A session\'s status line -- Model and Effort',
+      },
+    },
+  },
+
+  {
+    id: 'tip.codex-credits',
+    category: 'tokenomics',
+    complexity: 'simple',
+    priority: 50,
+    provider: 'codex',
+    requires: ['sessions.codex-config'],
+    variants: {
+      primary: {
+        shortText: 'A Codex session shows its account\'s credits',
+        title: 'Codex Credits and the Header Refresh',
+        body: 'A Codex session\'s status line shows the account\'s **credits** after its 5-hour and weekly meters, where a Claude session shows extra usage: **credits: 1,250**, or **credits: Unlimited**, a count of Codex credits, never money. Once Codex has reported on the account with neither window, it shows the credits alone, or **Limits: not reported**, instead of a meter that waits. The usage strip at the foot of the window does the same, and the **Accounts** page shows such an account\'s credits as its figure. A session on another machine shows none yet (see Known issues in the Feature Guide).\n\nThe Codex part of the session\'s header has the same **refresh** as a Claude session\'s: it checks the account\'s Codex sign-in and its chatgpt.com sign-in again.',
+        focusHint: 'A Codex session\'s status line, after its meters',
       },
     },
   },

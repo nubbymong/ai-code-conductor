@@ -194,12 +194,13 @@ page and its channel, is merged; see 2026-12-14-b38-agent-tools-page.md).
 ### Cited lines that moved
 
 The brief's citations held: the known issue at app-knowledge.ts 501, the
-warning at changelog.ts 54, the Services tip at tips-library.ts 1774, the
-user guide's Services section at 361, the PR 1 pin at app-knowledge.test.ts
-4846. The README's Services line is in the Agent tools and overlay
-paragraphs (74 and on), not 79 (the Watchdog's). The walkthrough's
-Services line is at training-steps.ts 861 (the Settings step); the Agent
-tools step is at 395.
+warning at changelog.ts 54, the Services tip (then at tips-library.ts
+1774; at the beta.38 release sweep its id is at 1790), the user guide's
+Services section at 361, the PR 1 pin at app-knowledge.test.ts 4846.
+The README's Services line is in the Agent tools and overlay paragraphs
+(74 and on), not 79 (the Watchdog's). The walkthrough's Services line is
+at training-steps.ts 861 (the Settings step); the Agent tools step is at
+395.
 
 At the beta.38 merge (the aggregate had added above them, and this lane
 deleted the two PR 1 lines): the Services tip is at tips-library.ts 1790
