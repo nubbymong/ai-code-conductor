@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { buildClaudeLaunchCommand, CLAUDE_NETWORK_FOLDER_REFUSAL, LAUNCHER_PROGRAM_LOOKUP } from '../../../src/main/spawn-claude-command'
+import { buildClaudeLaunchCommand, CLAUDE_NETWORK_FOLDER_REFUSAL, LAUNCHER_PROGRAM_LOOKUP } from '../../../src/main/providers/claude/launch-line'
 
 // The picker cases assume node.exe is found (pickerNodeFound, 2.1.1-beta.3):
 // answered here, never by this runner's PATH (spawn-claude-no-node covers

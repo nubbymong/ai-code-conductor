@@ -72,7 +72,7 @@ vi.mock('../../../src/main/logging/codex-log-binder', () => ({
     noteRollout: (sid: string, r: { path: string } | null) => { h.rec('binder.noteRollout')(sid, r ? r.path : null); h.probe?.('binder.noteRollout', sid) },
   }),
 }))
-vi.mock('../../../src/main/spawn-claude-command', () => ({ buildResumeTranscriptPath: (cwd: string, uuid: string) => `${cwd}/t/${uuid}.jsonl` }))
+vi.mock('../../../src/main/providers/claude/launch-line', () => ({ buildResumeTranscriptPath: (cwd: string, uuid: string) => `${cwd}/t/${uuid}.jsonl` }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, p?: string) => h.rec('captureClaudeAccount')(sid, p),
   pushAccountIdentity: (sid: string) => h.rec('pushAccountIdentity')(sid),

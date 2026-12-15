@@ -43,7 +43,7 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
   issueMcpSessionToken: () => 'tok',
 }))
 
-const { buildClaudeLaunchCommand, _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
+const { buildClaudeLaunchCommand, _resetPickerNodeFoundForTest } = await import('../../../src/main/providers/claude/launch-line')
 const { PS_SET_LOCATION } = await import('../../../src/main/terminal-launch-line')
 const { OWNER_ONLY_SCRIPT, OWNER_ONLY_READ_SCRIPT, OWNER_ONLY_INSIDE_SCRIPT } = await import('../../../src/main/owner-only-folders')
 const { powerShellProfileLookupCommand } = await import('../../../src/main/windows-programs')

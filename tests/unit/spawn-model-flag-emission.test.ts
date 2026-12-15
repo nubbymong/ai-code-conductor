@@ -22,7 +22,7 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { modelFlag } from '../../src/main/spawn-claude-command'
+import { modelFlag } from '../../src/main/providers/claude/launch-line'
 
 const PTY_MANAGER = path.join(__dirname, '..', '..', 'src', 'main', 'pty-manager.ts')
 

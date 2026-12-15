@@ -86,7 +86,7 @@ import { createColorQueryResponder, terminalReplyColors, type ColorQueryResponde
 import { shouldRegisterRun } from '../logging/should-register-run'
 import { getLogSupervisor } from '../logging/logging-service'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
-import { buildResumeTranscriptPath } from '../spawn-claude-command'
+import { buildResumeTranscriptPath } from '../providers/claude/launch-line'
 import { carryLaunched } from './carry-doors'
 import { clearClaudeAccount, getAccountIdentity, stopWatchingAccountIdentity } from '../claude-account-identity'
 import { unregisterCodexReviewSession, releaseMcpSessionProvider, recordHeldToolSession, getConductorMcpPort } from '../conductor-mcp-server'

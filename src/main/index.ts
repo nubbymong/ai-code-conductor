@@ -47,7 +47,7 @@ import { composeProviders, flushPendingProviderCliKills } from './providers/comp
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
-import { startClaudeAtBoot } from './claude-start-lookup'
+import { startClaudeAtBoot } from './providers/claude/start-lookup'
 import { startClaudeProfileRead } from './login-env'
 import { profileReadWantedAfterStartLookup } from './profile-read-at-start'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'

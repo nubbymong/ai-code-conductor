@@ -16,13 +16,13 @@ import { createRequire } from 'node:module'
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
+vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()
   return { ...actual, pickerNodeFor: () => ({ node: 'C:\\Program Files\\nodejs\\node.exe', skipped: null }) }
 })
 
-import { buildClaudeDirectLaunch, type ClaudeDirectLaunchOptions } from '../../../src/main/claude-direct-launch'
-import { quoteArgForShell } from '../../../src/main/spawn-claude-command'
+import { buildClaudeDirectLaunch, type ClaudeDirectLaunchOptions } from '../../../src/main/providers/claude/direct-launch'
+import { quoteArgForShell } from '../../../src/main/providers/claude/launch-line'
 import { SessionHelperManager, nodePtyCommandLine } from '../../../src/main/session-helper/manager'
 import { checkLaunch, type LaunchSpec } from '../../../src/main/session-helper/protocol'
 

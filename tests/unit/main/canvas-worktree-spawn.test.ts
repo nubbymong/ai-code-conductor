@@ -70,8 +70,8 @@ vi.mock('electron', () => ({
 // transcript file exists. The stub returns exactly what the real helper returns
 // on a successful gate — `{ resumeUuid: target.uuid, claudeCwd: target.cwd }` —
 // so the poisoned value arrives by the production route.
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
+vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()),
   resolveResumeLaunch: (target?: { uuid: string; cwd: string }) =>
     target ? { resumeUuid: target.uuid, claudeCwd: target.cwd } : null,
 }))

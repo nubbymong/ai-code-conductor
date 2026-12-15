@@ -36,7 +36,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { AGENTS_ENV, agentsEnvValue } from '../../../src/main/terminal-launch-line'
-import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, quoteArgForShell, type BuildClaudeLaunchCommandOptions } from '../../../src/main/spawn-claude-command'
+import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, quoteArgForShell, type BuildClaudeLaunchCommandOptions } from '../../../src/main/providers/claude/launch-line'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
 
 const BS = String.fromCharCode(92)

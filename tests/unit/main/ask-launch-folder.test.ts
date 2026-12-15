@@ -64,8 +64,8 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (
 // The Claude resume's own disk checks are upstream of what is under test: the
 // stub answers as the real helper does when the conversation's folder and
 // transcript exist (canvas-root-provenance.test.ts does the same).
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
+vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()),
   resolveResumeLaunch: (target?: { uuid: string; cwd: string }) => (target ? { resumeUuid: target.uuid, claudeCwd: target.cwd } : null),
 }))
 vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal) => ({

@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
   onBound: null as ((waitMs: number) => void) | null,
   log: [] as string[],
 }))
-vi.mock('../../../src/main/claude-start-lookup', () => ({
+vi.mock('../../../src/main/providers/claude/start-lookup', () => ({
   claudeStartLookupSettled: (waitMs?: number, onBound?: (waitMs: number) => void) => {
     h.order.push('look settled asked')
     h.waitMs = waitMs

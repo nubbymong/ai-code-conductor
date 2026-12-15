@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { quoteArgForShell } from '../../src/main/spawn-claude-command'
+import { quoteArgForShell } from '../../src/main/providers/claude/launch-line'
 import { spawnOptionsSchema } from '../../src/main/ipc/pty-handlers'
 
 // #144: the --model value is interpolated into the launch COMMAND STRING. 1M

@@ -34,7 +34,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { buildClaudeLaunchCommand, quoteArgForShell, _resetPickerNodeFoundForTest } from '../../../src/main/spawn-claude-command'
+import { buildClaudeLaunchCommand, quoteArgForShell, _resetPickerNodeFoundForTest } from '../../../src/main/providers/claude/launch-line'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
 
 const BS = String.fromCharCode(92)

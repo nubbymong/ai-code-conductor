@@ -87,8 +87,8 @@ vi.mock('../../../src/main/restart-resume-target', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/restart-resume-target')>()),
   captureResumeTarget: (_sid: string, readable: boolean) => (readable ? h.capture : null),
 }))
-vi.mock('../../../src/main/claude-direct-launch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/claude-direct-launch')>()
+vi.mock('../../../src/main/providers/claude/direct-launch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/direct-launch')>()
   return { ...actual, claudeShellLine: (...a: Parameters<typeof actual.claudeShellLine>) => { if (h.failShell) throw new Error('the launch line could not be built'); return actual.claudeShellLine(...a) } }
 })
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => {

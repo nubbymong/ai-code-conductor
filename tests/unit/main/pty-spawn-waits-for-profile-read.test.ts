@@ -96,8 +96,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 // The start's look for Claude Code (claude-start-lookup.ts): pending while
 // `pending`, answered when the test opens its gate.
 const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {} }))
-vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
+vi.mock('../../../src/main/providers/claude/start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/start-lookup')>()),
   claudeStartLookupPending: () => lookup.pending,
   awaitClaudeStartLookup: () => lookup.settled,
 }))
@@ -106,7 +106,7 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { _configureLoginEnvForTest, profileForLaunch, profileReadPending, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_YET } = await import('../../../src/main/login-env')
 type ProfileCapture = import('../../../src/main/login-env').ProfileCapture
 const { recordClaudeOnWindows, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
-const { claudeStartWay, CLAUDE_NOT_NATIVE, START_IN_POWERSHELL_ON } = await import('../../../src/main/claude-direct-launch')
+const { claudeStartWay, CLAUDE_NOT_NATIVE, START_IN_POWERSHELL_ON } = await import('../../../src/main/providers/claude/direct-launch')
 const { windowsEnvValue } = await import('../../../src/main/windows-programs')
 
 /** The app's window as trusted-sender.ts reads it, so pty:tabsRestored is heard. */

@@ -23,7 +23,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const mod = await import('../../../src/main/spawn-claude-command')
+const mod = await import('../../../src/main/providers/claude/launch-line')
 const { buildClaudeLaunchCommand, quoteArgForShell, LAUNCHER_PROGRAM_LOOKUP } = mod
 const { logInfo } = await import('../../../src/main/debug-logger')
 

@@ -121,7 +121,7 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ launchRefusal: () => null, remoteLaunchRefusal: () => null, localLaunchRefusal: () => null, prepareLaunch: async () => ({ ok: false, message: 'n/a' }) }) }))
 vi.mock('../../../src/main/script-folders', async (orig) => ({ ...(await orig<any>()), scriptFoldersPending: () => false, awaitScriptFolders: () => Promise.resolve() }))
-vi.mock('../../../src/main/claude-start-lookup', () => ({
+vi.mock('../../../src/main/providers/claude/start-lookup', () => ({
   CLAUDE_START_LOOKUP_WAIT_MS: 15_000,
   claudeStartLookupPending: () => h.lookupPending,
   awaitClaudeStartLookup: () => h.lookupSettled,
@@ -135,7 +135,7 @@ const { countUnleasedAgentSessions, isSessionLiveOrStarting, isSessionWritable, 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
 const { _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
-const { buildClaudeSignInLine } = await import('../../../src/main/spawn-claude-command')
+const { buildClaudeSignInLine } = await import('../../../src/main/providers/claude/launch-line')
 const { resolveCwd } = await import('../../../src/main/path-utils')
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } }
 registerPtyHandlers(() => fakeWin as never)

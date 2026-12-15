@@ -6,7 +6,7 @@
 // are. Pure; nothing is started (the PowerShell run of the same lines is
 // spawn-claude-user-args-powershell.test.ts, CI and VM only).
 import { describe, it, expect, vi } from 'vitest'
-import { buildClaudeLaunchCommand, claudeUserArgsOnLine } from '../../../src/main/spawn-claude-command'
+import { buildClaudeLaunchCommand, claudeUserArgsOnLine } from '../../../src/main/providers/claude/launch-line'
 import { CLAUDE_ARG_TABLE, claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 
 // The Windows picker route assumes node.exe is found (pickerNodeFound,

@@ -95,9 +95,9 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const { startClaudeLookup, startClaudeAtBoot, claudeStartLookupPending, awaitClaudeStartLookup, claudeStartLookupSettled, CLAUDE_START_LOOKUP_WAIT_MS, CLAUDE_START_DEADLINE_MS, _resetClaudeStartLookupForTest } =
-  await import('../../../src/main/claude-start-lookup')
-type Boot = import('../../../src/main/claude-start-lookup').ClaudeStartAtBoot
-type Steps = import('../../../src/main/claude-start-lookup').ClaudeStartLookupSteps
+  await import('../../../src/main/providers/claude/start-lookup')
+type Boot = import('../../../src/main/providers/claude/start-lookup').ClaudeStartAtBoot
+type Steps = import('../../../src/main/providers/claude/start-lookup').ClaudeStartLookupSteps
 const { claudeCliProbeAllowed, setClaudeCliProbeAllowed, _resetClaudeCliVersionForTest } = await import('../../../src/main/claude-cli-version')
 const { refreshWindowsPath } = await import('../../../src/main/windows-path-refresh')
 const { POWERSHELL_PROFILE_LOOKUP_TIMEOUT_MS } = await import('../../../src/main/windows-programs')

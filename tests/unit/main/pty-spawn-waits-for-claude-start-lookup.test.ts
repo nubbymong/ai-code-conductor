@@ -59,7 +59,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 // Each wait is recorded with what the handler passed it: nothing, so the
 // bound is the module's own CLAUDE_START_LOOKUP_WAIT_MS.
 const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {}, waits: [] as unknown[][] }))
-vi.mock('../../../src/main/claude-start-lookup', () => ({
+vi.mock('../../../src/main/providers/claude/start-lookup', () => ({
   CLAUDE_START_LOOKUP_WAIT_MS: 15_000,
   claudeStartLookupPending: () => lookup.pending,
   awaitClaudeStartLookup: (...passed: unknown[]) => { lookup.waits.push(passed); return lookup.settled },

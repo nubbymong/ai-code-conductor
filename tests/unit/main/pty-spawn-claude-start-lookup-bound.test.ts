@@ -120,14 +120,14 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 
 // The start module itself: not a stand-in.
 const { startClaudeLookup, claudeStartLookupPending, CLAUDE_START_LOOKUP_WAIT_MS, CLAUDE_START_DEADLINE_MS, _resetClaudeStartLookupForTest } =
-  await import('../../../src/main/claude-start-lookup')
+  await import('../../../src/main/providers/claude/start-lookup')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 // The launch's own walk: the real module, and the real answers a launch reads.
-const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
+const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
 const { recentClaudeOnWindows, recordClaudeOnWindows, CLAUDE_LOOKUP_REUSE_MS, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 // The look for node.exe, which runs the resume list: the real module, and the real answer it keeps.
-const { pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
+const { pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/providers/claude/launch-line')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 

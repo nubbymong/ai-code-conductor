@@ -22,7 +22,7 @@
  * on Windows the value carries no `"` and always ends in a space.
  */
 import { describe, it, expect } from 'vitest'
-import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand } from '../../../src/main/spawn-claude-command'
+import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand } from '../../../src/main/providers/claude/launch-line'
 import { askPromptEnvValue, askPromptRef, secretRef } from '../../../src/main/terminal-launch-line'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
 

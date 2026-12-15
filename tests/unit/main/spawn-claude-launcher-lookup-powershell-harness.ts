@@ -37,7 +37,7 @@ import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { buildClaudeLaunchCommand, LAUNCHER_PROGRAM_LOOKUP, _resetPickerNodeFoundForTest } from '../../../src/main/spawn-claude-command'
+import { buildClaudeLaunchCommand, LAUNCHER_PROGRAM_LOOKUP, _resetPickerNodeFoundForTest } from '../../../src/main/providers/claude/launch-line'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
 import { itemsOfPart } from '../../helpers/items-of-part'
 

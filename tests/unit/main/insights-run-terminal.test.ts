@@ -69,7 +69,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   listProfiles: () => h.profiles,
 }))
 vi.mock('../../../src/main/update-watcher', () => ({ getInstallPath: () => h.installPath, getProjectRootPath: () => '' }))
-vi.mock('../../../src/main/claude-launch-walk', () => ({ awaitClaudeLaunchWalk: async () => {} }))
+vi.mock('../../../src/main/providers/claude/launch-walk', () => ({ awaitClaudeLaunchWalk: async () => {} }))
 vi.mock('../../../src/main/pty-manager', async () => ({
   resolveClaudeForPty: () => ({ cmd: RESOLVED, args: [] }),
   withProfileHome: (await vi.importActual<typeof import('../../../src/main/account-profiles')>('../../../src/main/account-profiles')).withProfileHome,

@@ -82,8 +82,8 @@ vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal)
   ...(await importOriginal<typeof import('../../../src/main/logging/transcript-discovery')>()),
   resolveResumeTargetFromTranscript: () => (h.transcriptCwd ? { uuid: '11111111-2222-3333-4444-555555555555', cwd: h.transcriptCwd } : null),
 }))
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
+vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()),
   resolveResumeLaunch: (target?: { uuid: string; cwd: string }) => (target ? { resumeUuid: target.uuid, claudeCwd: target.cwd } : null),
 }))
 vi.mock('../../../src/main/canvas/canvas-store', async (importOriginal) => {

@@ -32,8 +32,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 })
 
 import { SESSION_NAME_ENV, launchSessionName, remoteSessionNameArgs, sessionNameEnvValue, sessionNameRef, sshSessionNameFlag } from '../../../src/main/session-name-launch'
-import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
-import { buildClaudeDirectLaunch } from '../../../src/main/claude-direct-launch'
+import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/providers/claude/launch-line'
+import { buildClaudeDirectLaunch } from '../../../src/main/providers/claude/direct-launch'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
 import { buildTmuxLaunchCommand } from '../../../src/main/ssh-tmux'
 import { cleanSessionName, sessionNameForWindowsShell } from '../../../src/shared/session-name'

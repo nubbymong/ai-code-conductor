@@ -55,8 +55,8 @@ vi.mock('../../../src/main/debug-logger', () => {
   const sink = (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) }
   return { logInfo: sink, logWarn: sink, logError: sink, logDebug: sink }
 })
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
+vi.mock('../../../src/main/providers/claude/launch-line', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-line')>()
   return {
     ...actual,
     resolveResumeLaunch: () => null,
@@ -109,7 +109,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { _setProfileReadingForTest, _configureLoginEnvForTest, PROFILE_NOT_READ_YET } = await import('../../../src/main/login-env')
-const { START_IN_POWERSHELL_ON, CLAUDE_NOT_NATIVE } = await import('../../../src/main/claude-direct-launch')
+const { START_IN_POWERSHELL_ON, CLAUDE_NOT_NATIVE } = await import('../../../src/main/providers/claude/direct-launch')
 const { AGENTS_ENV } = await import('../../../src/main/terminal-launch-line')
 
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as Parameters<typeof spawnPty>[0]
