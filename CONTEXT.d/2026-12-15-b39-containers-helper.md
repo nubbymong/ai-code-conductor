@@ -477,11 +477,42 @@ sudo rows failed on their words; both Linux legs red on those two files):
   mark, End reaching the machine, and the start after the none mark reading its
   container, never attaching again); the launch pin is red under a mutant that
   gives the sudo answer and under one that keeps the config's command.
-- The user-facing surfaces need no container exception: What's New, the Feature
-  Guide's Remote sessions paragraph and the User Guide say that a tab whose
-  session an older version left under tmux is attached to, says Under tmux with
-  End, and starts new where none runs. That is true of a container config in
-  the fixed build.
+- Where the step's launch starts (the second integration check, MAJOR). The tmux
+  route of a container config used to start the holder in the config's folder on
+  the machine (`remoteCwd(ssh.remotePath)`), a folder that may exist only inside
+  the container: the 2.1.2 path made it with a `cd` after the container hop, and
+  the same `cd` on the host failed harmlessly. A holder asked to spawn into a
+  missing `current_dir` fails before the step runs, so there was no attach, no
+  none mark and no automatic start again, and the user's Restart then took the
+  container route beside the old CLI still under tmux, the cost the order fix
+  exists to remove. The step ends the launch before any wrapper's `cd`, so that
+  launch needs no folder: `launchSsh` (`index.ts` `startThroughHelper`) drops
+  `remotePath` for a container config on the tmux route and for nothing else, so
+  the launch starts in the machine's home. It is narrower than dropping it from
+  `sshHere`: `sameFolder` and `keepingConversation` still read the config's
+  folder, as the container route after the none mark does, and a tab that is not
+  a container config keeps its own folder as the launch's cwd. Pin:
+  `tmux-reattach-tab.test.ts`, each way a config names its container (docker exec
+  line, Runtime, containerRef) with a `remotePath` of `/workspace`, under each
+  standing (restored with no mark, its own session in the left-running registry,
+  a Re-attach): the launch's cwd is the machine's home and the folder is in no
+  part of the launch; red before the fix (9 cases), and a plain tmux tab keeps
+  its own folder.
+- What a restore of a container tab costs. A container tab is never marked kept
+  (`keptByHelper.ts` marks kept tabs only), so on a machine whose logind is not
+  `on` the route reads every restored container tab as `restoredUnmarked`
+  (`route.ts`, `cleanUp !== 'on'`). Every such tab goes through the step and its
+  none mark first at every app start, not only after the upgrade, and is then
+  started again on its container route. That is one extra short launch on the
+  machine per restored container tab; it is the price of attaching to a session
+  an earlier build may have left, and there is no mark to tell the two apart.
+- The user-facing surfaces need no container exception, except one word: What's New,
+  the Feature Guide's Remote sessions paragraph and the User Guide say that a tab
+  whose session an older version left under tmux is attached to, says Under tmux
+  with End, and starts new where none runs. That is true of a container config in
+  the fixed build, but "kept" is not: a container tab is never kept yet (the known
+  issue "A container session is not kept yet"), so What's New and the User Guide
+  say that a tab in a container is not kept yet.
 - The NOT-YET list is 9 keys on the merged tree: the tmux lane's 9 with
   `container` out and `containerPostCommand` in; the pin in
   `saved-shape-map.test.ts` says 9.
