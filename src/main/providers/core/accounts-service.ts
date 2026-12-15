@@ -37,7 +37,7 @@ import {
   earlierManagedRealms,
   resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey,
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
-  providerNotSetUpMessage,
+  providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
 import type {
   ProviderId, ProviderRegistryDoc, RegistryResult, AuthMethod, KnownAuthState, AccountLifecycle, SessionBinding,
@@ -408,7 +408,8 @@ function allowanceOfReading(r: UsageReading): ProviderUsageAllowance {
     if (resetsAt !== undefined && (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt))) return {}
     return { kind: 'budget', budget: { currency, used, limit, ...(resetsAt !== undefined ? { resetsAt } : {}) } }
   }
-  return typeof kind === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(kind) ? ({ kind } as unknown as ProviderUsageAllowance) : {}
+  const unknown = unknownUsageKind(kind)
+  return unknown ? { kind: unknown } : {}
 }
 
 export class AccountsService {
