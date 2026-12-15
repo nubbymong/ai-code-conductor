@@ -39,6 +39,8 @@ export interface ContainerEntry {
 /** What the machines answer carries of an entry: no time, never an id or a secret. */
 export type ContainerEntryView = Omit<ContainerEntry, 'addedAt'>
 
+/** The longest container name the app keeps (the engines keep far shorter ones; a record file holds a bound, not a free length). */
+export const CONTAINER_NAME_MAX = 255
 /** The most entries one machine keeps. */
 export const CONTAINER_ENTRIES_MAX = 100
 /** The longest image text an entry keeps. */
@@ -48,6 +50,23 @@ export const CONTAINER_IMAGE_MAX = 200
 const IMAGE_RE = /^[\x21-\x7e]+$/
 const KEYS: ReadonlySet<string> = new Set(['name', 'engine', 'sudo', 'mode', 'shell', 'image', 'addedAt'])
 
+/** Whether `v` is a name the app keeps: the one name rule every container command is built from, at most CONTAINER_NAME_MAX. */
+function isKeptName(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= CONTAINER_NAME_MAX && CONTAINER_NAME_RE.test(v)
+}
+
+/**
+ * A config's `containerRef` as it reads: the name exactly as written (nothing is
+ * trimmed or guessed), or null where it does not read (not text, outside the
+ * name rule, over the longest). The route and the sidebar's badge both read it
+ * here, so no surface reads one saved value two ways. A config that HAS the
+ * field (any value but undefined) is a container config either way: the route
+ * refuses it as Runtime not valid when this says null.
+ */
+export function readContainerRef(v: unknown): string | null {
+  return isKeptName(v) ? v : null
+}
+
 /** Why an entry does not read, or the entry. */
 export type ContainerEntryRead = { ok: true; entry: ContainerEntry } | { ok: false; why: string }
 
@@ -56,7 +75,7 @@ export function readContainerEntry(v: unknown): ContainerEntryRead {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, why: 'it is not an object' }
   const o = v as Record<string, unknown>
   for (const k of Object.keys(o)) if (!KEYS.has(k)) return { ok: false, why: 'it holds a field an entry does not' }
-  if (typeof o.name !== 'string' || !CONTAINER_NAME_RE.test(o.name)) return { ok: false, why: 'its name does not read' }
+  if (!isKeptName(o.name)) return { ok: false, why: 'its name does not read' }
   if (o.engine !== 'docker' && o.engine !== 'podman') return { ok: false, why: 'its engine is neither docker nor podman' }
   if (typeof o.sudo !== 'boolean') return { ok: false, why: 'its sudo is not true or false' }
   if (o.mode !== 'join' && o.mode !== 'start') return { ok: false, why: 'its mode is neither join nor start' }

@@ -171,7 +171,8 @@
  *
  * This file imports nothing of Electron.
  */
-import { CONTAINER_NAME_RE, composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { readContainerRef } from '../../shared/container-entries'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import type { HostPair } from './manifest'
@@ -565,7 +566,7 @@ function routeOf(i: RouteInput): Route {
   // (sshConfig.containerRef). A name that reads is a container the helper does not enter yet, for a
   // CLI tab and a Terminal only tab alike (the caller starts nothing on the usual path for it:
   // CONTAINER_REF_WHY); one that does not read is a Runtime that does not read.
-  if (ssh.containerRef !== undefined) return today(typeof ssh.containerRef === 'string' && CONTAINER_NAME_RE.test(ssh.containerRef) ? 'container' : 'containerUnread')
+  if (ssh.containerRef !== undefined) return today(readContainerRef(ssh.containerRef) !== null ? 'container' : 'containerUnread')
   if (!composesEntry(ssh)) return today('containerUnread')
   const container = isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
   if (container && !i.shellOnly) return today('container')

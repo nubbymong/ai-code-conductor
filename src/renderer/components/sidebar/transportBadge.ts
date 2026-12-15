@@ -24,6 +24,7 @@
 // badge rule is the same either way: container wins.)
 import type { SshConfig, SshRuntime } from '../../../shared/types'
 import { isContainerRuntime, parseDockerPostCommand } from '../../../shared/container-command'
+import { readContainerRef } from '../../../shared/container-entries'
 
 export type TransportBadgeKind = 'none' | 'container' | 'persistent' | 'ssh'
 
@@ -46,9 +47,10 @@ function legacyContainerName(ssh?: SshBadgeInput): string {
   return typeof ssh?.dockerContainer === 'string' ? ssh.dockerContainer.trim() : ''
 }
 
-/** 2.1.3-beta.39 (containers under machines): the container a config names under its machine; '' where none. */
+/** 2.1.3-beta.39 (containers under machines): the container a config names under its machine, as the route
+ *  reads it (one reader: nothing trimmed); '' where none or where it does not read. */
 function containerRefName(ssh?: SshBadgeInput): string {
-  return typeof ssh?.containerRef === 'string' ? ssh.containerRef.trim() : ''
+  return readContainerRef(ssh?.containerRef) ?? ''
 }
 
 /**

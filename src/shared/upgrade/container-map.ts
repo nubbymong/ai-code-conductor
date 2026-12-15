@@ -33,7 +33,7 @@
  * tests/unit/architecture/old-data-imports.test.ts), because it outlives the
  * old session code as old-data.ts does.
  */
-import { CONTAINER_ENTRIES_MAX, type ContainerEntry } from '../container-entries'
+import { CONTAINER_ENTRIES_MAX, CONTAINER_NAME_MAX, type ContainerEntry } from '../container-entries'
 import type { OldConfig, OldContainer } from './old-data'
 
 export interface ContainerMapMachine {
@@ -78,6 +78,8 @@ export function containerMap(configs: readonly OldConfig[], at: number): Contain
     const ssh = c.ssh!
     if (ssh.containerUnread) { out.refused.push(c.id); continue }
     if (ssh.container === null) continue
+    // The old-data reader keeps a name by the name rule alone; an entry holds none over the longest.
+    if (ssh.container.name.length > CONTAINER_NAME_MAX) { out.refused.push(c.id); continue }
     const target = `${ssh.user}@${ssh.host}:${ssh.port}`
     const entry = entryOf(ssh.container, at)
     const have = machines.get(target) ?? []
