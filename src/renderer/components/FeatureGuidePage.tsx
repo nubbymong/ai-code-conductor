@@ -128,9 +128,12 @@ export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, op
     // Only a new ask: the steps, or the callback, changing shows nothing again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openCard])
+  // Once per ask: the effect is set up again when a hidden page is shown
+  // (PageHost), and the reader is not taken back up to a card they read past.
+  const scrolledTo = useRef<GuideCardRequest | null>(null)
   useEffect(() => {
-    if (!shownCard) return
-    const frame = requestAnimationFrame(() => scrollCardIntoView(shownCard.id))
+    if (!shownCard || scrolledTo.current === shownCard) return
+    const frame = requestAnimationFrame(() => { scrolledTo.current = shownCard; scrollCardIntoView(shownCard.id) })
     return () => cancelAnimationFrame(frame)
   }, [shownCard])
 

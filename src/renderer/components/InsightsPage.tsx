@@ -179,19 +179,33 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
 
   // A changed account choice closes an open confirmation: it named the other
   // one. So does a run starting, from this page or a roll-up.
-  useEffect(() => { setConfirming(false) }, [selected.value])
+  // (The effect is set up again when a hidden page is shown, PageHost: only a
+  // changed choice closes it.)
+  const choiceSeen = useRef(selected.value)
+  useEffect(() => {
+    if (choiceSeen.current === selected.value) return
+    choiceSeen.current = selected.value
+    setConfirming(false)
+  }, [selected.value])
   useEffect(() => { if (status === 'running' || status === 'extracting_kpis' || batchActive) setConfirming(false) }, [status, batchActive])
 
+  // The run whose report is drawn. The effect below is set up again when a hidden
+  // page is shown (PageHost) and when the catalogue is read again: the same run
+  // is read again quietly, its report stays on screen, and its help stays as it is.
+  const drawnRunId = useRef<string | null>(null)
   useEffect(() => {
     if (!selectedRunId) {
+      drawnRunId.current = null
       setParsed(null)
       setCurrentKpis(null)
       setPreviousKpis(null)
       return
     }
 
-    setLoading(true)
-    setHelpOpen(false)
+    if (drawnRunId.current !== selectedRunId) {
+      setLoading(true)
+      setHelpOpen(false)
+    }
     const sel = catalogue?.runs.find((r) => r.id === selectedRunId)
     // P4.7: a Codex report is data (report.json), checked and drawn as text;
     // Claude's is its report.html, parsed into the same cards.
@@ -201,11 +215,13 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
       window.electronAPI.insights.getReport(selectedRunId),
       window.electronAPI.insights.getKpis(selectedRunId),
     ]).then(([text, kpis]) => {
+      drawnRunId.current = selectedRunId
       setParsed(text ? (codexRun ? parseCodexInsightsReport(text) : parseInsightsReport(text)) : null)
       setCurrentKpis(kpis)
       setLoading(false)
     }).catch(() => {
       // A read main could not make is no report, never a page left waiting.
+      drawnRunId.current = null
       setParsed(null)
       setCurrentKpis(null)
       setLoading(false)
