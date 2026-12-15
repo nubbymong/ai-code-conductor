@@ -55,9 +55,15 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   case only, on purpose: a quit that ran while the log drive was busy no longer fails on the line.
   The wait is readQuit's `ready` step, taken after the quit hook is armed and just before the
   request is sent. It ALWAYS takes one fresh read of the worker, ahead of the idle test (round 1
-  tested the earlier reading first, so an idle one was kept and no fresh read was taken), and keeps
-  `logDriveReadFresh` with the reading: false when the worker's last read gave no answer and the
-  older state was kept. The one gap left is a log write that starts after that read and is still in
+  tested the earlier reading first, so an idle one was kept and no fresh read was taken). Only a
+  read that answered AND listed the log drive counts as fresh (round 3: round 2 kept the older
+  reading, and set `logDriveReadFresh` true, when the worker did not answer or did not list the
+  drive): the drive state is replaced only by such a read, the wait stops on it alone, and the drive
+  is called idle only on it. When the last read was not one, the older reading stays for the message
+  and in the kept reading with `logDriveReadFresh` false, the guard's line is allowed and not
+  required, and the quit is judged as before. One state ask can itself take 5 s (hangStateForTest
+  answers null after 5 s), so this wait is about 10 s at the most, not 5 s. The one gap left is a
+  log write that starts after that read and is still in
   flight 250 ms later at the 'quit' event (the event came 25 to 173 ms after the request in the
   runs read). The guard words its line by how many
   drives it counts ("a drive does not answer", "2 drives do not answer", "a drive is slow to
@@ -97,15 +103,35 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
     1076, 1118, 2325, 2346, 2357) keep a Playwright error text in a reading, so the same codes can
     reach their kept JSON. As far as read they are cosmetic there (nothing matches that text) and are
     named for a later pass.
-  - The fixtures are CAPTURED, not written: tests/unit/fixtures/playwright-1.63-click-errors.ts
-    holds eight errors as Playwright 1.63.0 threw them in a `playwright test` worker (FORCE_COLOR=1)
+  - The fixtures are CAPTURED, not written: tests/unit/fixtures/playwright-click-errors.ts
+    holds eight errors as Playwright 1.66.0 threw them in a `playwright test` worker (FORCE_COLOR=1)
     against a scratch page in Electron 45.6.1: the input stall, a click behind an overlay, a hidden
     and a disabled element, a missing element, a click delivered and then waiting on a navigation,
-    a strict-mode violation and an expect() count timeout. A test reads the installed
-    @playwright/test and FAILS when its minor version differs from the capture, saying to capture
-    again: Playwright's call-log wording is what clickOrRead matches, and a bump that changes it
-    would otherwise show only as a stall nobody read. That test is one `it`: drop it if a minor bump
-    should not block unrelated work.
+    a strict-mode violation and an expect() count timeout. 1.66.0 is the Playwright package-lock.json
+    pins and CI installs with `npm ci` (round 3, below, says what round 2 got wrong about that).
+  - Round 3, the Playwright version. Round 2 captured the errors from 1.63.0, which is what a
+    shared node_modules that is older than the lock holds on the PC the lane was built on, and
+    described them as "the Playwright this repo has". The lock has 1.66.0 (since 13 Dec, before the lane
+    base): CI's three reports for run 49656890492 all carry config.version 1.66.0. Round 2's unit test
+    compared the installed Playwright's minor version with the capture's, so it passed on that PC and was
+    RED in every CI unit job, which would have turned the beta.39 aggregate red at attempt 1. No CI run had
+    run that file: all four dispatches of the branch were snap_e2e only, with no unit job. It would also
+    have gone red on every Dependabot minor bump of Playwright, wording changed or not. It is deleted.
+    What replaced it: PLAYWRIGHT_WORDING in tests/e2e/helpers/launch-stall.ts lists the three lines of
+    Playwright's own source clickOrRead depends on (the log `performing <action> action`; the line
+    `waiting for scheduled navigations to finish` right after `<action> action done`; an error's message,
+    `Call log:` and the dimmed, newline-joined call log), and the unit suite looks each up in the
+    installed playwright-core (lib/*.js, no version number compared). A bump that rewords one fails
+    there, naming the line, and the errors are captured again. Each line is found in 1.63.0 and in 1.66.0.
+    The errors were captured again from 1.66.0: the three tarballs (@playwright/test, playwright,
+    playwright-core) from npm into a scratch folder, each one's sha512 checked against the lock's
+    `integrity`, extracted under a scratch node_modules, a scratch spec outside the repo run with that
+    cli.js against a bare Electron (this repo's app was not started; nothing was installed in the repo or on
+    the PC). The eight messages and call logs of the kept run are byte for byte the ones 1.63.0 gave. The
+    number of polls in the expect() shape varies between runs (15 in the kept run and in 1.63.0, 7 in the
+    first run of 1.66.0), so no test depends on it. That first run of 1.66.0 also gave "Target page,
+    context or browser has been closed" for the navigation click (the scratch window was gone before the
+    click, the cause not found): not the shape wanted, so the capture was run again and the second run kept.
   - Only a click whose call log stops at "performing click action" (the input sent and never
     acknowledged), or that does not even answer Playwright's own timeout, is the stall. A click that
     timed out BEFORE the input was sent (still waiting for the element to be visible, enabled and
@@ -117,13 +143,21 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
     waited on a navigation is thrown at once, never clicked a second time.
 - The DevTools input stall itself (Input.dispatchMouseEvent and key presses never acknowledged in a
   freshly relaunched app, see CONTEXT.d/2026-12-13-b38-escape-stall.md) STAYS an open upstream
-  behaviour. This lane does not fix it and makes no product change; it only stops the specs from
-  failing on it by chance and leaves readings when it happens.
+  behaviour. This lane does not fix it and makes no product change. It only stops a stalled CLICK
+  after the specs' own relaunch (launchAt, and hang-record's relaunch) from deciding a test, and
+  leaves readings when it happens. The launch-time Escape press of launchIsolatedApp
+  (tests/e2e/helpers/electron-app.ts, outside this lane's files) is unchanged, and the specs that
+  start through it still fail by chance on it: see "What PR 1 leaves for later PRs".
 
 ### Proof
 
-- tests/unit/e2e-snap-steady.test.ts: 64 cases after review round 2 (43 after round 1, 31 in the
-  first build). Red before the code existed (17 of 17 on the clickOrRead cases), green after.
+- tests/unit/e2e-snap-steady.test.ts: 71 cases after review round 3 (64 after round 2, 43 after
+  round 1, 31 in the first build). Round 3: the new wording cases and the changed log-drive pin were
+  written first and failed (8 failed | 63 passed (71): the seven wording cases, whose function did not
+  exist, and the pin against the old spec); the old version test, run against the lock's 1.66.0
+  package.json, failed (1 failed | 63 passed (64): "@playwright/test is 1.66.0, the fixture was
+  captured from 1.63.0"); after the code, 71 of 71, and 169 of 169 with the three other e2e unit
+  files (e2e-launch-stall, e2e-launch-evidence, e2e-hang-ops). Red before the code existed (17 of 17 on the clickOrRead cases), green after.
   Round 1's cases were red on the first build (12 of them) and green after; two that already held
   (an effect that times out is never read as a click stall, and the stamp line is one text in both
   directions) were shown red by mutating the helper, then restored. Round 2: the click cases now
@@ -142,8 +176,27 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
 - First build, two green runs of ci.yml with snap_e2e=true: 49632336375 (head 24a0f8d23, before the
   comment-only commit and this fragment) and 49636555043 (head 3eb7e2bcc, the first build's final
   head), both success at attempt 1, hang-record 5 passed, crash-keepers 3 passed and 3 skipped.
-  The review round's own run is named in the pull request, as it is dispatched after this
-  fragment is committed.
+  A review round's own run is not named in this fragment: it is dispatched on the head that holds
+  the fragment, so the fragment cannot name it, and there is no pull request. The run of each final
+  head is named in the lane report to the orchestrator.
+- Round 2's run, 49656890492 (ci.yml, snap_e2e=true only, head 14c3a264f, attempt 1, never re-run):
+  FAILURE, in a step this lane does not own. Snap e2e (windows-2025) job 152944633094, step "Run the
+  Accounts page layout check" (tests/e2e/accounts-page.spec.ts:224, its launch at :96 through
+  launchIsolatedApp, electron-app.ts:357, into pressOrRead, launch-stall.ts:489): LaunchStallError
+  "escape unanswered (Escape 1 of 3: no answer in 10000 ms)". The readings: main answered in 19 ms,
+  the renderer in 17 ms (page visible, hasFocus true), 65 frames in 1001 ms, the native key was sent
+  in 4 ms and the page saw none of it, a fresh DevTools session's key got no answer in 2004 ms, the
+  press was still unanswered at 19 s; the window visible, not focused, at -10000,-10000. That step ran
+  BEFORE the hang record and crash keepers steps, and the failing path is unchanged by this lane (a
+  press that gets no answer never reaches oneLine's strip). This lane's own steps passed in that run:
+  hang record 5 passed (2.7 m), crash keepers 3 passed and 3 skipped (8.3 m), and no `[click-stall]`
+  line (every relaunch click answered). The stall's cause is unproven and stays the open upstream
+  behaviour above. The same failure with the same readings is in three runs of other heads, in three
+  other steps: 49266003946 (crash keepers), 49286116892 (Services) and 49468174757 (hang record).
+- The readings round 2's run kept for this lane: quit-control-1 to 3 quitMs 229, 184 and 175,
+  msToQuitEvent 28, 27 and 26, cpuBusyPct 70, 78 and 59.6; quit-one-stuck quitMs 197, msToQuitEvent
+  147, msQuitToExit 50, cpuBusyPct 100 (the log drive busy at the first read, idle after the fresh
+  one; the guard's line written once); idle-no-watchdog quitMs 250.
 - Round 2 ran the helper once against a REAL stalled click in a real worker, outside CI, in a
   scratch `playwright test` spec (bare Electron 45.6.1, a one-button page whose first mousedown
   holds the renderer for 9 s; click limit 1500 ms, 4000 ms to be clickable). Round 1's helper: the
@@ -154,7 +207,9 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   retried to its 4000 ms and thrown as Playwright threw it, no line. A click delivered into a
   navigation to a server answering 12 s late was thrown at once at 3025 ms, tried once. The
   recipe is in the fixture file's header; it is NOT checked in as an e2e self-test (one more
-  Electron launch in the Snap job, the orchestrator's call).
+  Electron launch in the Snap job, the orchestrator's call). That run used 1.63.0, the copy on the PC;
+  the helper's matching of the 1.66.0 errors is shown by the unit suite on the 1.66.0 capture, which
+  is identical to the 1.63.0 one.
 - CI run 49632336375 (ci.yml, snap_e2e=true, head 24a0f8d23), Snap e2e (windows-2025) job
   152856556217: success. hang-record 5 passed (2.8 m), crash-keepers 3 passed and 3 skipped
   (8.3 m), every test once. The new readings, first time on a real app: quit-control-1 to 3
@@ -178,9 +233,11 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   edit another entry's fragment, and its open point on the quit-all-answering budget miss is
   answered here.
 
-- Round 2: one more file the brief did not list, tests/unit/fixtures/playwright-1.63-click-errors.ts
-  (the captured errors; the repo's one other fixture is a .ts file beside it). The Playwright
-  version test named above is a call of mine and the one thing to drop if it is unwanted.
+- Round 2: one more file the brief did not list, tests/unit/fixtures/playwright-click-errors.ts
+  (the captured errors; the repo's one other fixture is a .ts file beside it; named for 1.63 until
+  round 3, which renamed it as it no longer holds any one version's name). The version test round 2
+  added as a call of mine is gone: round 3 replaced it with the wording check, as the escalated
+  review ruled.
 - Review round 1, two calls made deliberately: the stuck case's whole quit is held to 5000 ms (the
   reviewer's option; the quit guard ends that process itself, it was never above 640 ms in 58 runs,
   and it was a 5 s check before this lane), and the budget a click may wait to be allowed to click
@@ -197,6 +254,23 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
 - The fallback has run in CI never: no click stalled in any run of rounds 1 or 2. It has run once
   against a real stalled click in a scratch worker (above), and in the unit suite on captured
   errors.
+- The launch-time Escape stall is NOT this lane's and is NOT fixed by it: Escape 1 of 3, the first
+  input sent to a freshly launched app, in launchIsolatedApp (tests/e2e/helpers/electron-app.ts).
+  Both specs of this lane start their apps through it (hang-record.spec.ts five times,
+  crash-keepers.spec.ts twice), so Snap e2e still fails by chance on it: four sightings, in four
+  different steps, by the review's count about 1 Snap run in 16: 49266003946 (crash keepers),
+  49286116892 (Services), 49468174757 (hang record) and 49656890492 (Accounts page layout, above).
+  The readings are the same each time. A press fallback that keeps the SAME app has nothing to
+  support it: a fresh DevTools session's key is unanswered too, and the page sees no key by either
+  path. What is left is a root cause through the escape stall stress job (ci.yml, escape_stall_stress),
+  or discarding the stalled app and starting again with its readings kept; the second is a retry and
+  needs the orchestrator's explicit decision against the owner's rule. The escape-stall fragment
+  (CONTEXT.d/2026-12-13-b38-escape-stall.md) is another entry's and stays as it is; this lane's
+  headline, Snap e2e that stops failing by chance, is therefore not met by this PR alone.
+- A stalled native click that is delivered late (after the 10 s limit, before the DOM click) is not
+  cancelled by Playwright: it can land at coordinates where the dialog no longer is. The effect check
+  covers the first click that completes; a late red from that would at least leave the readings.
+  No run has shown it.
 - The paste e2e job (macOS and Linux) also runs crash-keepers.spec.ts. clickOrRead is written
   cross-platform and its fallback is covered by the unit suite, but this lane dispatched only
   snap_e2e, so it has not run there.
