@@ -427,6 +427,12 @@ function versionLabelOf(version: CanvasVersion): { label: string; up: boolean } 
  *      private to the live session that holds it. The store cannot tell whether a
  *      session is open; liveness is the PTY registry's answer in the app and the
  *      check's named session in a test. An oracle that throws counts as live.
+ *      Rests on `completed` (absent: unfinished) and `sessionId` (the owner now).
+ *      The fact: the store holds no record of whether a session is open, so no
+ *      number of the owner's store can show this rule firing. The first two
+ *      views of the real-store check run the asking session alone; a third view
+ *      runs each other session that owns unfinished work in turn and asserts
+ *      its work leaves the page.
  *   R3 PROJECT: `cwd`, stamped at first render and never rewritten, compared with
  *      `sameProjectDir`. Another project's canvas is left out; the asking
  *      session's own canvas is never left out. Rests on `cwd`: 133 of 135 carry
