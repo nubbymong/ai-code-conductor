@@ -99,7 +99,7 @@ export function claudePartOf(opts: SpawnOptions): ClaudeSpawnPart {
  *  settings of the part: classic terminal copy and paste (default on), clickable
  *  questions (default off), background tasks (default off). An absent setting
  *  is the default. */
-export function claudeProtectiveEnv(flags: Pick<ClaudeSpawnPart, 'classicTerminalCopyPaste' | 'clickableQuestions' | 'disableBackgroundTasks'>): Record<string, string> {
+export function claudeProtectiveEnv(flags: { readonly [K in 'classicTerminalCopyPaste' | 'clickableQuestions' | 'disableBackgroundTasks']?: unknown }): Record<string, string> {
   const env: Record<string, string> = {}
   // Disable CC's mouse mode + alternate screen when classic copy/paste is
   // on (default true). Disabling mouse lets xterm own the mouse → classic text selection
@@ -132,11 +132,8 @@ export function claudeProtectiveEnv(flags: Pick<ClaudeSpawnPart, 'classicTermina
  *  settings, so a `claude` the user starts by hand in any tab, or the app starts
  *  in a sign-in tab, is held to the same protective settings. */
 export function claudeTerminalTabEnv(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
-  return claudeProtectiveEnv({
-    classicTerminalCopyPaste: settings?.classicTerminalCopyPaste !== false,
-    clickableQuestions: settings?.clickableQuestions === true,
-    disableBackgroundTasks: settings?.disableBackgroundTasks !== false,
-  })
+  // The settings go straight in: claudeProtectiveEnv holds the one copy of each default.
+  return claudeProtectiveEnv(settings ?? {})
 }
 
 /** Claude Code's list of plugin folders to load for one session, read from
@@ -304,7 +301,7 @@ export function elevatedKeptVariables(env: Readonly<Record<string, string | unde
 export function buildClaudeLocalSpawn(
   opts: SpawnOptions,
   source: NodeJS.ProcessEnv = process.env,
-  terminalEnv: Readonly<Record<string, string>> = {},
+  terminalEnv?: Readonly<Record<string, string>>,
 ): { cmd: string; args: string[]; env: Record<string, string> } {
   const part = claudePartOf(opts)
   const env: Record<string, string> = { ...source, CLAUDE_MULTI_SESSION_ID: opts.sessionId } as Record<string, string>
@@ -384,8 +381,13 @@ export function buildClaudeLocalSpawn(
   // A Claude session stamps them from its own part (claudeProtectiveEnv). A
   // terminal tab starts no harness, so it carries what the registered harnesses
   // say a terminal tab carries (SessionProvider.terminalTabEnv, merged by the
-  // caller as `terminalEnv`), Claude Code's among them.
-  Object.assign(env, opts.shellOnly ? terminalEnv : claudeProtectiveEnv(part))
+  // caller as `terminalEnv`), Claude Code's among them. It fails closed: a
+  // shell the caller handed no answer for (the argument left out) carries
+  // Claude Code's own defaults, the same as a session with no setting, so a
+  // caller that forgets the argument never starts a tab with the mouse and
+  // the alternate screen left to a hand-run `claude`. Only an answer given,
+  // an empty one included (every setting opted out), is taken as it is.
+  Object.assign(env, opts.shellOnly ? (terminalEnv ?? claudeTerminalTabEnv(null)) : claudeProtectiveEnv(part))
 
   // POSIX: the same shell the CLI probes use (login-shell.ts), so a box the
   // probe passes is a box the launch can spawn on. This used to hard-code
