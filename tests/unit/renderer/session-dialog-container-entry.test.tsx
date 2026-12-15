@@ -87,6 +87,7 @@ describe('SessionDialog\'s Runtime section with an entry under the machine', () 
 
   beforeEach(() => {
     save.mockReset()
+    ;(window as any).electronAPI.credentials.delete.mockClear()
     save.mockResolvedValue({ ok: true, message: 'Saved.' })
     useHostAccountsStore.getState().setMachines({ available: true, machines: [machine()] } as any)
     container = document.createElement('div')

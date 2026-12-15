@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { TerminalConfig, ProviderId, CodexOptions, useConfigStore } from '../stores/configStore'
 import { CodexFormFields } from './SessionDialog/CodexFormFields'
+import { entryChange, entryOnMachine, formOfEntry } from './SessionDialog/container-entry'
 import { registryHostAccounts } from '../utils/hostProviderAccounts'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, bucketLegacyColorToKey, type IdentityColorKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -478,6 +479,22 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     void useHostAccountsStore.getState().load().catch(() => undefined).finally(() => { if (open) setMachinesAsked(true) })
     return () => { open = false }
   }, [sessionType])
+  // 2.1.3-beta.39 (containers under machines): the entry the config's machine keeps for the container
+  // named here. Where there is one, the section shows its engine, mode, sudo and shell, and a save
+  // writes them to the entry (the one save door); the config's own runtime stays as it was.
+  const entryFound = sessionType === 'ssh' && runtimeType === 'container'
+    ? entryOnMachine(machineViews, sshHost.trim(), sshPort, sshUser.trim() || 'root', rtContainer)
+    : null
+  const entryKey = entryFound ? JSON.stringify([entryFound.did, entryFound.entry]) : ''
+  useEffect(() => {
+    if (!entryFound) return
+    const f = formOfEntry(entryFound.entry)
+    setRtEngine(f.engine); setRtMode(f.mode); setRtSudo(f.sudo); setRtShell(f.shell)
+    // The entry's own change is what moves the four; the form's edits do not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryKey])
+  const [entryRefusal, setEntryRefusal] = useState('')
+  const entrySaving = useRef(false)
   const remotePathProblem = (p: string): string | null => {
     const systems = machinesLoaded || machinesAsked ? machineSystemsOfCards(machineViews) : null
     return configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs, username: sshUser.trim() || 'root', host: sshHost.trim(), port: sshPort }, systems)
@@ -567,9 +584,24 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     return ''
   })()
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent, entrySaved = false) => {
     e.preventDefault()
     if (validationMsg || !uiProvider || !sessionType) return
+    // 2.1.3-beta.39: what the form changed of an entry's four goes to the entry first, through the one
+    // save door; the config is saved after it, and not at all where the door refuses.
+    const change = !entrySaved && entryFound ? entryChange(entryFound, { engine: rtEngine, mode: rtMode, sudo: rtSudo, shell: rtShell }) : null
+    if (change) {
+      if (entrySaving.current) return
+      entrySaving.current = true
+      setEntryRefusal('')
+      void window.electronAPI.machines.remote.saveContainer(change)
+        .then((r) => {
+          if (r.ok) { void useHostAccountsStore.getState().load({ force: true }).catch(() => undefined); handleSubmit(e, true) } else setEntryRefusal(r.message || 'The container was not saved.')
+        })
+        .catch(() => setEntryRefusal('The container was not saved.'))
+        .finally(() => { entrySaving.current = false })
+      return
+    }
 
     const provider: ProviderId = uiProvider === 'codex' ? 'codex' : 'claude'
     const shellOnly = uiProvider === 'terminal'
@@ -659,7 +691,12 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     const passwordSaved = isSsh && savePassword && (sshPassword.length > 0 || keepStoredPw)
     // Sudo secret is warranted by EITHER a container runtime that needs sudo
     // (its real home, item e) or a legacy free-text prep command.
-    const sudoWarranted = (runtimeType === 'container' && rtSudo) || postCommand.trim().length > 0
+    // 2.1.3-beta.39: a config whose own runtime keeps its copy keeps the sudo password that copy needs,
+    // whatever the entry says (nothing is lost to it).
+    const keptRuntime = entryFound && initialRuntime?.type === 'container' && initialRuntime.container === rtContainer.trim()
+      ? { ...initialRuntime, containerDir: rtDir.trim() || undefined }
+      : null
+    const sudoWarranted = (runtimeType === 'container' && (rtSudo || keptRuntime?.sudo === true)) || postCommand.trim().length > 0
     const sudoSaved = isSsh && sudoWarranted && saveSudo && (sudoPassword.length > 0 || keepStoredSudo)
 
     const config: Omit<TerminalConfig, 'id'> = {
@@ -686,7 +723,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
         // item e: structured runtime persists ONLY when the container choice is
         // made; 'host' stores nothing (undefined = default, same shape rule as
         // detachable below).
-        runtime: runtimeType === 'container' ? {
+        runtime: runtimeType === 'container' ? keptRuntime ?? {
           type: 'container',
           engine: rtEngine,
           container: rtContainer.trim(),
@@ -1173,7 +1210,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       <div className="grid grid-cols-[110px_1fr_150px] gap-2">
                         <div>
                           <label className="block text-xs text-[var(--text-secondary)] mb-1">Engine</label>
-                          <select value={rtEngine} onChange={(e) => setRtEngine(e.target.value as 'docker' | 'podman')} className={inputCls}>
+                          <select value={rtEngine} onChange={(e) => setRtEngine(e.target.value as 'docker' | 'podman')} className={inputCls} data-testid="runtime-engine">
                             <option value="docker">docker</option>
                             <option value="podman">podman</option>
                           </select>
@@ -1185,7 +1222,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                         </div>
                         <div>
                           <label className="block text-xs text-[var(--text-secondary)] mb-1">Mode</label>
-                          <select value={rtMode} onChange={(e) => setRtMode(e.target.value as 'exec' | 'start')} className={inputCls}>
+                          <select value={rtMode} onChange={(e) => setRtMode(e.target.value as 'exec' | 'start')} className={inputCls} data-testid="runtime-mode">
                             <option value="exec">Exec into running</option>
                             <option value="start">Start stopped</option>
                           </select>
@@ -1782,7 +1819,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
 
         {/* Footer: the validation slot names the next step; Save can never
             silently no-op again. */}
-        <DialogFooter left={<span className="text-xs" style={{ color: 'var(--status-warning)' }} role="status" data-testid="session-dialog-validation">{validationMsg}</span>}>
+        <DialogFooter left={<span className="text-xs" style={{ color: 'var(--status-warning)' }} role="status" data-testid="session-dialog-validation">{validationMsg || entryRefusal}</span>}>
           <DialogButton variant="ghost" onClick={onCancel} testId="session-dialog-cancel">Cancel</DialogButton>
           <DialogButton type="submit" variant="primary" disabled={!!validationMsg} testId="session-dialog-submit">
             {isEdit ? 'Save changes' : 'Create config'}
