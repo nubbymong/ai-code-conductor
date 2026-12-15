@@ -53,13 +53,22 @@
  * Each reading is one `[crash-keepers]` line and is kept in
  * crash-keepers-readings.json under CRASH_E2E_OUT (default
  * test-results/crash-keepers). No pull request or push runs it.
+ *
+ * 2.1.3-beta.39 (SNAP39): every click goes through clickOrRead
+ * (helpers/launch-stall.ts), bounded at 10 s with its effect asserted. A click
+ * Playwright cannot finish, as in run 49615652130 (the Don't open click after
+ * the relaunch: Input.dispatchMouseEvent never acknowledged), is read and
+ * logged as one `[click-stall]` line, then made through the DOM; a
+ * `click-stall-*` reading is kept and attached to the report.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { localEvidenceScrub, scrubEvidence, scrubValue } from './helpers/launch-evidence'
+import { clickOrRead } from './helpers/launch-stall'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -209,6 +218,25 @@ async function screenOf(page: Page, tag: string): Promise<string> {
   return text.replace(/\s+/g, ' ').trim().slice(0, 800)
 }
 
+/** The repo's folder, for the scrub of what a click stall keeps (a public artifact). */
+const REPO_ROOT = path.resolve(__dirname, '../..')
+
+/**
+ * One click in the app the spec started (2.1.3-beta.39, lane SNAP39), through clickOrRead (launch-stall.ts): bounded at 10 s, and a click
+ * Playwright cannot finish (Input.dispatchMouseEvent never acknowledged: CI run 49615652130 stopped here, at the Don't open click after
+ * launchAt's relaunch, with the element visible, enabled and stable and then 30 s of nothing) is read once, logged as one `[click-stall]`
+ * line, and made through the DOM. `effect` fails unless the click did what it is for, so a click that did nothing still fails. Every click of
+ * this spec goes through it; none is made with a bare locator.click.
+ */
+async function click(locator: Locator, label: string, effect: () => Promise<unknown>): Promise<void> {
+  const scrub = localEvidenceScrub(current.ctx?.dataDir, REPO_ROOT)
+  const out = await clickOrRead(locator, label, effect, { scrub: (text) => scrubEvidence(text, scrub) })
+  if (out.via !== 'dom click') return
+  const kept = scrubValue(out.readings, scrub)
+  record(`click-stall-${label}-${process.platform}`, kept)
+  await test.info().attach(`click-stall-${label}`, { body: JSON.stringify(kept, null, 2), contentType: 'application/json' })
+}
+
 /** Show each tab, so each starts (a restored tab starts, or takes its kept session over, once shown). */
 async function showEach(page: Page, ids: string[]): Promise<void> {
   const running = page.locator('[data-testid="panel-tab-running"]')
@@ -217,11 +245,10 @@ async function showEach(page: Page, ids: string[]): Promise<void> {
   } catch {
     throw new Error(`the sidebar's Running tab did not show; the window reads: ${await screenOf(page, 'no-running-tab')}`)
   }
-  await running.click()
+  await click(running, 'running-tab', () => expect(running).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 }))
   for (const id of ids) {
     await expect(page.locator(`[data-session-id="${id}"]`)).toHaveCount(1, { timeout: 45_000 })
-    await page.locator(`[data-session-id="${id}"]`).click()
-    await expect(page.locator(`[data-terminal-session="${id}"] .xterm`)).toHaveCount(1, { timeout: 30_000 })
+    await click(page.locator(`[data-session-id="${id}"]`), `session-tab-${id}`, () => expect(page.locator(`[data-terminal-session="${id}"] .xterm`)).toHaveCount(1, { timeout: 30_000 }))
   }
 }
 
@@ -229,7 +256,7 @@ async function showEach(page: Page, ids: string[]): Promise<void> {
 async function resumeAndShow(page: Page): Promise<void> {
   const prompt = resumePrompt(page)
   await expect(prompt).toBeVisible({ timeout: 30_000 })
-  await prompt.getByRole('button', { name: 'Resume' }).click()
+  await click(prompt.getByRole('button', { name: 'Resume' }), 'resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))
   await showEach(page, [TAB_A, TAB_B])
 }
 
@@ -625,8 +652,7 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       await expect(prompt).toContainText(LABEL[gone.tab])
       await expect(prompt).not.toContainText(LABEL[live.tab])
       // Don't open ends no live session: the live tab is still there, and takes its session back once shown.
-      await current.next.page.getByTestId('resume-sessions-dont-open').click()
-      await expect(prompt).toHaveCount(0, { timeout: 15_000 })
+      await click(current.next.page.getByTestId('resume-sessions-dont-open'), 'resume-sessions-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))
       await showEach(current.next.page, [live.tab])
       await until('the live one\'s take-over', 90_000, () => tookOver(run.dataDir, live.tab))
       record('one-ended', { live: live.tab, ended: gone.tab, lines: sessionLines(run.dataDir).slice(-40) })
@@ -756,8 +782,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         await expect(prompt).toBeVisible({ timeout: 30_000 })
         for (const id of [TAB_A, TAB_B]) await expect(prompt).toContainText(LABEL[id])
         // Resume: each tab comes back on its own account (the restore saves the set it brought back at once).
-        await prompt.getByRole('button', { name: 'Resume' }).click()
-        await expect(prompt).toHaveCount(0, { timeout: 15_000 })
+        await click(prompt.getByRole('button', { name: 'Resume' }), 'resume-after-relaunch', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))
         const after = await until('the set the resume saved', 30_000, () => {
           const set = savedSet()
           return set.savedAt > before.savedAt && TAB_A in set.accounts && TAB_B in set.accounts ? set : null

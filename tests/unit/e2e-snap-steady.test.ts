@@ -17,6 +17,8 @@
  * clock is vitest's.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import {
   CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
   clickOrRead, clickWords, countFrames, domClick, readClickPage,
@@ -432,5 +434,74 @@ describe('quit-reading: what a hang record quit keeps, and what it judges', () =
     expect(armQuitStamp(electron, 'f', { getBuiltinModule: () => ({ writeFileSync: () => { throw new Error('disk') } }), stdout: { write: (t: string) => { out.push(t) } } })).toBe('file+stdout')
     expect(() => listeners[2]()).not.toThrow()
     expect(out).toHaveLength(2)
+  })
+})
+
+describe('the two specs use them (read as text: they run only in the dispatched Snap e2e job)', () => {
+  const read = (rel: string): string => readFileSync(resolve(__dirname, rel), 'utf8').replace(/\r\n/g, '\n')
+  const hang = read('../e2e/hang-record.spec.ts')
+  const crash = read('../e2e/crash-keepers.spec.ts')
+  /** A spec's code without its comments, so what a comment says is not taken for a call. */
+  const code = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+  it('hang-record: every quit is read (readQuit) and judged by quitProblems, the 5 s bound on the quit event and a 15 s ceiling on the whole quit; no bare 5 s on the whole quit is left', () => {
+    const c = code(hang)
+    expect(c).not.toContain('timedQuit')
+    expect(c.match(/readQuit\(/g)).toHaveLength(4)
+    expect(c).toContain('quitProblems(stuckQuit)')
+    expect(c).toContain('controls.flatMap((c, i) => quitProblems(c)')
+    expect(c).not.toMatch(/toBeLessThan\(5_000\)/)
+    expect(hang).toContain("from './helpers/quit-reading'")
+  })
+
+  it('hang-record: each control keeps its line and its app.log from the quit before the folder is deleted, and the stuck case keeps its own', () => {
+    const c = code(hang)
+    expect(c).toContain('keepQuit(`quit-control-${i + 1}`, reading, tail, cycle)')
+    expect(c).toContain("keepQuit('quit-one-stuck', stuckQuit, stuckTail, stuckCycle")
+    // The log's tail is read (and its scrub made) while the data folder is still there: before closeIsolatedApp.
+    expect(c.indexOf('tail = quitLogTail(plain.dataDir, log)')).toBeGreaterThan(0)
+    expect(c.indexOf('tail = quitLogTail(plain.dataDir, log)')).toBeLessThan(c.indexOf('await closeIsolatedApp(plain)\n        if (reading)'))
+    expect(c).toContain("test.info().attach(key, { body: JSON.stringify({ ...line, appLog: tail }, null, 2), contentType: 'application/json' })")
+    expect(c).toContain("armQuitStamp, stampFile")
+    expect(c).toContain('cycleCpuBusyPct: cpuBusyPct(cycle.cpu, cpuTimesOf(os.cpus()))')
+  })
+
+  it('hang-record: the hold starts from a timer turn of main (holdMain), in both tests that hold; nothing calls the hook inside the evaluate itself', () => {
+    const c = code(hang)
+    expect(c.match(/__cccHoldMainForTest\(/g)).toHaveLength(1)
+    const hold = c.slice(c.indexOf('const holdMain ='), c.indexOf('async function click('))
+    expect(hold).toContain('setTimeout(() => {')
+    expect(hold).toContain('__cccHoldMainForTest(a.ms, a.file)')
+    expect(c.match(/holdMain\(app, /g)).toHaveLength(2)
+  })
+
+  it('hang-record: the stuck case waits at most 5 s for the log folder\'s drive to be idle and requires the guard\'s line when it was; when it was not, the missing line is kept with that reading', () => {
+    const c = code(hang)
+    expect(c).toContain('Date.now() - waitedFrom < 5_000')
+    expect(c).toContain('logDriveIdleBeforeQuit: logDriveIdle')
+    expect(c).toContain("if (logDriveIdle) expect(said, ")
+    expect(c).toContain('toHaveLength(1)')
+    expect(c).toContain('toBeLessThanOrEqual(1)')
+  })
+
+  it('hang-record and crash-keepers: no click is made with a bare locator.click; each goes through clickOrRead with an effect', () => {
+    for (const [name, src] of [['hang-record', hang], ['crash-keepers', crash]] as const) {
+      const c = code(src)
+      expect(c, name).not.toMatch(/\.click\(/)
+      expect(c, name).toMatch(/clickOrRead\(locator, label, effect, \{ scrub:/)
+      expect(src, name).toContain("import { clickOrRead } from './helpers/launch-stall'")
+    }
+    const dont = code(crash).split('\n').filter((l) => l.includes("'resume-sessions-dont-open'"))
+    expect(dont).toHaveLength(1)
+    expect(dont[0]).toContain("await click(current.next.page.getByTestId('resume-sessions-dont-open'), 'resume-sessions-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))")
+    // Every click of the relaunched app: the relaunch's own Resume, the Running tab, each tab.
+    expect(code(crash).match(/\bawait click\(/g)).toHaveLength(5)
+    expect(code(hang).match(/\bawait click\(/g)).toHaveLength(3)
+  })
+
+  it('hang-record: its comment says what the quit numbers are and where each bound is judged', () => {
+    for (const text of ['180 control quits', 'median 205 ms', '11 above 1 s, 3 above 5 s', '49590286151', '471, 6617 and 6081 ms', '58 runs', 'under 5000 ms', 'under 15000 ms', '49585253244', '49544405308']) {
+      expect(hang.slice(0, hang.indexOf("import fs from 'node:fs'")).replace(/\s*\n \* ?/g, ' '), text).toContain(text)
+    }
   })
 })
