@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.39] - 2026-12-15
+
+> A machine now keeps the containers you run sessions in. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine. Nothing is run in a container to do it, and every container tab starts as it did.
+
+### Added
+- A machine keeps its containers. The update writes each container your saved SSH configs name onto the machine they reach: its name, engine, mode, sudo and shell, never a password, a folder or a container id. The update page lists them under each machine, one line each. No config is changed, and nothing is run on a machine or in a container to do it.
+
+### Changed
+- In a config's Runtime section, a container its machine keeps shows the machine's engine, mode, sudo and shell, and a change to them is saved on the machine. The config keeps its own copy, and a container tab starts as it did.
+
 ## [2.1.3-beta.38] - 2026-12-13
 
 ### Warnings
@@ -2983,6 +2993,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36

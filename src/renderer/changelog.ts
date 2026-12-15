@@ -43,6 +43,15 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.39',
+    date: '2026-12-15',
+    highlights: 'A machine now keeps the containers you run sessions in. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine. Nothing is run in a container to do it, and every container tab starts as it did.',
+    changes: [
+      { type: 'feature', description: 'A machine keeps its containers. The update writes each container your saved SSH configs name onto the machine they reach: its name, engine, mode, sudo and shell, never a password, a folder or a container id. The update page lists them under each machine, one line each. No config is changed, and nothing is run on a machine or in a container to do it.' },
+      { type: 'improvement', description: 'In a config\'s Runtime section, a container its machine keeps shows the machine\'s engine, mode, sudo and shell, and a change to them is saved on the machine. The config keeps its own copy, and a container tab starts as it did.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.38',
     date: '2026-12-13',
     highlights: 'Every remote tab now runs through the session helper: there is no remote sessions setting and no old path to choose. A tab that cannot start says its state on the tab, with the one action that mends it, and the first start after the update lists each machine your saved SSH configs reach, to install the helper there. Claude Code and Codex sessions on this computer start through the session helper by default, and on Windows they outlive a crash: each comes back running in its tab at the next start within 30 minutes. The Conductor MCP page is now Agent tools, behind a spanner on the rail, and Start browser and Stop browser are in Services. Every right-click and ... menu is one menu, with the same keys and words. Every session\'s status bar has Model and Effort menus, and a Codex session\'s shows the account\'s credits. A command button can show in Selected configs, and a Command button can hold several secrets by name. On Linux a terminal now closes with the app.',
