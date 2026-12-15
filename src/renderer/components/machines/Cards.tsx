@@ -11,7 +11,8 @@
 // lit, the others step back (not one that needs you, or does not answer),
 // and a machine that needs a Check wears the low amber gradient and its one
 // Check pill in place of its state.
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
@@ -136,10 +137,9 @@ function NameField({ initial, fallback, onDone }: { initial: string; fallback: s
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
-  // Once: the effect is set up again when a hidden page is shown (PageHost), and
-  // a name half typed is not selected for the next key to replace.
-  const focused = useRef(false)
-  useEffect(() => { if (!focused.current) { focused.current = true; ref.current?.focus(); ref.current?.select() } }, [])
+  // Once: a hidden page's effects are set up again when it is shown (PageHost),
+  // and a name half typed is not selected for the next key to replace.
+  useOnChange(() => { ref.current?.focus(); ref.current?.select() }, [])
   const finish = (name: string | null) => {
     if (done.current) return
     done.current = true
@@ -189,7 +189,7 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
   const [renaming, setRenaming] = useState(false)
   // The new name shows at once; the next read of the list confirms it.
   const [written, setWritten] = useState<string | null>(null)
-  useEffect(() => { setWritten(null) }, [m.label])
+  useOnChange(() => { setWritten(null) }, [m.label])
   const name = written ?? machineLabel(m)
   const word = REMOTE_STATE_WORDS[state]
   const seen = m.lastSeen !== undefined ? seenLine(seenText(m.lastSeen, now)) : undefined

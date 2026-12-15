@@ -37,7 +37,7 @@ import { REMOTE_SIGN_IN_ANSWER_MAX } from '../../../shared/remote-sign-in'
 import { REMOTE_USER_MAX } from '../../../shared/remote-names'
 import { MACHINE_REASON_WORDS, reasonDataText } from '../../../shared/machine-reason-words'
 import { DialogButton } from '../ui/Dialog'
-import { usePageCloseEffect } from '../../stores/paneOcclusionStore'
+import { useOnChange, usePageCloseEffect } from '../../stores/paneOcclusionStore'
 import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { RightBarSection } from '../RightBar'
 import type { FillItem } from './model'
@@ -201,13 +201,14 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   usePageCloseEffect(() => { mounted.current = false })
   // Review finding 9: the panel opens on its first field.
   const hostField = useRef<HTMLInputElement>(null)
-  // Once: the effect is set up again when a hidden page is shown (PageHost), and
-  // the focus is not taken from the field the user was on.
-  const focused = useRef(false)
-  useEffect(() => { if (!focused.current) { focused.current = true; hostField.current?.focus() } }, [])
+  // Once: a hidden page's effects are set up again when it is shown (PageHost),
+  // and the focus is not taken from the field the user was on.
+  useOnChange(() => { hostField.current?.focus() }, [])
   // 2.1.3-beta.38 (the remote cutover): opened for a tab's config, filled
-  // with it once, as its Fill from config entry fills it.
-  useEffect(() => { if (initial) pick(initial) }, [initial?.configId])
+  // with it once per config, as its Fill from config entry fills it, and not
+  // again when the page is shown (the password, the key file and the answer
+  // to Connect would go).
+  useOnChange(() => { if (initial) pick(initial) }, [initial?.configId])
   // The page's names as they are now, for an answer that lands after a read.
   const latest = useRef({ nameOf })
   latest.current = { nameOf }
