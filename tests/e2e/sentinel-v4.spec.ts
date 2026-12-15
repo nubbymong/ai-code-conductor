@@ -253,7 +253,8 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     const held = (await readState())!.findings.filter((f) => f.id.startsWith(`${B}-update:`))
     record('handled-at-start', held.map((f) => ({ id: f.id, status: f.status, severity: f.severity, closedBy: f.closedBy })))
     const seeded = held.find((f) => f.id === HANDLED_SEEDED.id)
-    expect([seeded?.status, seeded?.closedBy]).toEqual(['dismissed', HANDLED_ENTRY])
+    // Closed, and a warning like every analysis finding: none is left in the file as breaking.
+    expect([seeded?.status, seeded?.severity, seeded?.closedBy]).toEqual(['dismissed', 'warn', HANDLED_ENTRY])
     FINDINGS.push(...held)
     await takeOver(serviceStatus())
     await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS))
@@ -319,8 +320,19 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await expect(row(A).locator('[data-testid="sentinel-finding"]')).toHaveCount(3)
     await expect(row(A).locator('[data-find="e2e-w1"]')).toHaveCount(0)
     await expect(row(A).locator(`[data-testid="sentinel-row-${A}-count"]`)).toHaveText('2')
+    // One finding's details open (no new shot): the chevron turned, its name read whole (it goes on to more lines
+    // when open and is one cut line when closed), then At, Since, what was found and Copy under the line.
+    const opened = row(A).locator('[data-find="e2e-h1"]')
+    await expect(opened.locator('.sen-find-n')).toHaveCSS('white-space', 'nowrap')
+    await opened.locator('[data-testid="sentinel-finding-open"]').click()
+    await expect(opened.locator('[data-testid="sentinel-finding-open"]')).toHaveAttribute('aria-expanded', 'true')
+    await expect(opened).toHaveAttribute('data-open', '')
+    await expect(opened.locator('.sen-find-n')).toHaveCSS('white-space', 'normal')
+    await expect(opened.locator('[data-testid="sentinel-finding-evidence"]')).toBeVisible()
     await atRest()
     await overlay().screenshot({ path: path.join(OUT, 'sentinel-dismissed.png') })
+    await opened.locator('[data-testid="sentinel-finding-open"]').click()
+    await expect(opened.locator('[data-testid="sentinel-finding-open"]')).toHaveAttribute('aria-expanded', 'false')
     // Put back for the cases that follow.
     await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS))
   })
