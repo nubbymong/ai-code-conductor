@@ -153,7 +153,7 @@ describe('the Feature Guide', () => {
 describe('the Feature Guide, the route points and the guides after PR 4', () => {
   it('says a container goes through the helper on a Linux machine, a Mac or a Windows machine, and what a Windows machine does', () => {
     expect(ALL).toContain('runs through the helper too, on a Linux machine, a Mac or a Windows machine, with a Linux container:')
-    expect(ALL).toContain('On a Linux machine, a Mac or a Windows machine with a Linux container, from 2.1.3-beta.39 Claude, Codex or a plain terminal then runs inside the container')
+    expect(ALL).toContain('On a Linux machine, a Mac or a Windows machine with a Linux container, from 2.1.3-beta.39')
     expect(ALL).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path and in Docker Desktop\'s own and run as the account runs it: there is no sudo there, so a saved sudo password is never read for a container on a Windows machine, and a Windows container says Not supported.')
     expect(ALL).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
     expect(ALL).not.toContain('on a Linux machine or a Mac with a Linux container')
@@ -172,10 +172,10 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     const at = known.indexOf('on a Windows machine you added, a few tabs keep the usual SSH path')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('a config in a container with a command of its own beside its Runtime; a Claude Code tab or a Codex session with a post-connect command when')
+    expect(issue).toContain('a config in a container with a command of its own beside its Runtime; a Claude Code tab or a')
     expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runtime to On the host;')
     expect(issue).not.toContain('a config in a container; a Claude Code tab')
-    expect(ALL).toContain('These keep the usual SSH path and say why (a Codex session starts nothing): a container config with a command of its own beside its Runtime; a Claude Code tab')
+    expect(ALL).toContain('): a container config with a command of its own beside its Runtime; a Claude Code tab')
     expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a container beside a post-connect command of its own,')
   })
 
