@@ -11,6 +11,7 @@
 // no sentence; the rules' "All must hold" aside and the
 // "No rules" line went (the count beside Add rule says what matches).
 import React, { useEffect, useLayoutEffect, useState } from 'react'
+import { useOnChange } from '../../../stores/paneOcclusionStore'
 import {
   ACCOUNT_VIEW_NAME_MAX, ACCOUNT_VIEW_RULES_MAX, EXPIRES_WITHIN_DAYS_MAX, type AccountView as SavedView, type AccountViewRule,
 } from '../../../../shared/account-views'
@@ -155,7 +156,8 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
   const [error, setError] = useState<string | null>(null)
 
   // Another view opened in the same bar: its own name and rules.
-  useEffect(() => { setName(view.name); setRules([...view.rules]); setError(null) }, [view.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Not again when the page is shown after a hide: what was typed would go.
+  useOnChange(() => { setName(view.name); setRules([...view.rules]); setError(null) }, [view.id])
   useEffect(() => { onDraft(rules) }, [rules, onDraft])
   useLayoutEffect(() => { onName(name) }, [name, onName])
 

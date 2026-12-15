@@ -8,7 +8,8 @@
 // root's host asks the question and runs it. A machine's name is its Open
 // only where the app can show that machine (onOpen): never a button that
 // does nothing.
-import React, { useEffect, useId, useState } from 'react'
+import React, { useId, useState } from 'react'
+import { useOnChange } from '../../../stores/paneOcclusionStore'
 import { DotsButton, ItemMenu, type MenuEntry } from '../../ui/ItemMenu'
 import { FormRow, MUTED } from '../usage-parts'
 import type { AccountMachines } from '../machineRows'
@@ -38,11 +39,12 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
   // Open by itself while a sign-in tab runs (its row says Signing in).
   const signing = rows.some((r) => r.kind === 'signing-in')
   const [open, setOpen] = useState(signing)
-  useEffect(() => { setOpen(signing) }, [accountKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (signing) setOpen(true) }, [signing])
+  // Not at a show of a hidden page: the list the reader opened stays open.
+  useOnChange(() => { setOpen(signing) }, [accountKey])
+  useOnChange(() => { if (signing) setOpen(true) }, [signing])
   const listId = useId()
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null)
-  useEffect(() => { setMenuAt(null) }, [accountKey])
+  useOnChange(() => { setMenuAt(null) }, [accountKey])
   return (
     <>
       <FormRow label={MACHINES} testId="accounts-machines">
