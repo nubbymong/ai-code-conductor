@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe P14 (ADR-030, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+"""Probe P14 (ADR-030, probe table; plan 2.1.3-beta.25 phase 1).
 
 QUESTION
   Can one centrally held Codex sign-in be used on more than one machine at
@@ -14,7 +14,7 @@ DECISION LINE (written before measuring)
     change) and takes a turn; B, with its copy unchanged, still takes a turn;
     B then renews by itself (its tokens change) and takes a turn; and A, after
     B's renewal, takes a turn.
-    Decides: Lend for Codex (beta.28, aicc_planning#443) lends one centrally
+    Decides: Lend for Codex (beta.28) lends one centrally
     held Codex sign-in to several machines at once, each copy renewing on its
     own.
   P14 FAIL when, after the first two turns passed and A renewed: A's turn
@@ -164,7 +164,7 @@ def host_phase(a):
         os.write(fd, data.encode())
         os.close(fd)
         with open(os.path.join(chome, 'config.toml'), 'w') as f:
-            f.write('# P14 probe (aicc_planning#483): a throwaway Codex home holding a copy of one shared test sign-in.\n'
+            f.write('# P14 probe: a throwaway Codex home holding a copy of one shared test sign-in.\n'
                     'cli_auth_credentials_store = "file"\ncheck_for_update_on_startup = false\n')
         v = subprocess.run([codex, '--version'], capture_output=True, text=True, timeout=30,
                            env={'PATH': '/usr/bin:/bin', 'HOME': home, 'CODEX_HOME': chome})

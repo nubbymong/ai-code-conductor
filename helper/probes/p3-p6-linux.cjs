@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Probes P3 and P6 (ADR-030; plan 2.1.3-beta.13, section C2, aicc_planning#377),
+ * Probes P3 and P6 (ADR-030; plan 2.1.3-beta.13, section C2),
  * on remote Linux hosts, with the static Linux helper (the `helper-linux-musl`
  * artifact of the Helper (ubuntu-latest) CI job).
  *

@@ -1386,7 +1386,7 @@ fn offered(reply: &Value) -> Vec<String> {
     }
 }
 
-/// The hand-over (2.1.3-beta.31, planning #536, plan step L13.3): the main
+/// The hand-over (2.1.3-beta.31, plan step L13.3): the main
 /// agent's Stop in a session that asked for the inbox is answered with the
 /// held items. The hook mode prints one JSON object that blocks the stop
 /// with their lines as its reason, says it printed them, and exits 0 inside
@@ -1841,7 +1841,7 @@ fn numbers(event: &Value) -> (Option<u64>, Option<u64>, Option<u64>) {
     (num(event, "spent"), num(event, "held"), num(event, "refused"))
 }
 
-/// The numbers (2.1.3-beta.31, planning #536, plan step L13.4, fact F12): to
+/// The numbers (2.1.3-beta.31, plan step L13.4, fact F12): to
 /// an app that acked `inbox`, an event whose hook mode said what it spent
 /// carries that, how long the event waited in the holder (`held`), and how
 /// many connections the door turned away since the holder last wrote an

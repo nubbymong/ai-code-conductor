@@ -447,7 +447,7 @@ pub(crate) unsafe fn new_job() -> io::Result<usize> {
 /// A pseudoconsole's host (`conhost.exe`) is a child of the process that
 /// makes the pseudoconsole, and only `ClosePseudoConsole` ends it on purpose.
 /// A process that exits, or is ended, without that call can leave the host
-/// running (aicc_planning#317). From this call on, every child this process
+/// running. From this call on, every child this process
 /// starts is in the job (the job allows no child to leave it), the host
 /// included, so none outlives this process however it ends. A terminal's
 /// child is moved on into the terminal's own job, which is then nested in

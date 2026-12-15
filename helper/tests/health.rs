@@ -1,5 +1,5 @@
 //! The holder's own report (capability `health`, helper 0.3.0, plan
-//! 2.1.3-beta.32 lane L17 step L17.1, planning #552; protocol section 15,
+//! 2.1.3-beta.32 lane L17 step L17.1; protocol section 15,
 //! "The holder's report"): a holder started with `hold --detach`, and test
 //! connections standing in for the app, which ask `health.read` and read
 //! `health.report`. On every OS the Helper jobs run. The recorded cases (the

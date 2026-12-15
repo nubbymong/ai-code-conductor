@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Probe P13, the keychain unlock follow-up (ADR-030, probe table; plan
-# 2.1.3-beta.25 phase 1, aicc_planning#483). Written after P13's run on the
+# 2.1.3-beta.25 phase 1). Written after P13's run on the
 # macOS 27 test VM, whose part (c) found the login keychain refusing an SSH
 # session ("User interaction is not allowed", exit 36) while the test user was
 # signed in at the desktop. That run did not try to unlock the keychain from

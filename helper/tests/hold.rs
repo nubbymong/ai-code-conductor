@@ -171,7 +171,7 @@ fn a_terminal_can_be_resized_and_a_missing_program_is_an_error() {
     assert!(Holder::start(&[], PtySize::default(), 1024).is_err());
 }
 
-/// aicc_planning#317: the self-test's terminal is closed before the self-test
+/// The self-test's terminal is closed before the self-test
 /// moves on. When `end_terminal` returns, the child's exit is known, which
 /// the holder records only after it has closed the terminal and let its
 /// output drain. A self-test that only stopped the child left the closing to the

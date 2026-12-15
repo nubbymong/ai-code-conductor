@@ -1,5 +1,5 @@
 //! The status line of a Codex session through its holder (2.1.3-beta.25 plan
-//! phase 3, aicc_planning#481). Codex has no status line command; it writes
+//! phase 3). Codex has no status line command; it writes
 //! one session file per conversation, `rollout-<stamp>-<conversation>.jsonl`,
 //! under `sessions/<year>/<month>/<day>/` in its home folder (`CODEX_HOME`,
 //! else `~/.codex`), and the app on the user's own computer tails that file

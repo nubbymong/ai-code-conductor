@@ -1,6 +1,6 @@
 //! The field mode (`aicc-helper field --file <path under home> --key <dotted
 //! key>`, from 2.1.3-beta.19) as a program, the way the app runs it on a
-//! remote machine for a helper tab's account (aicc_planning#434): the string
+//! remote machine for a helper tab's account: the string
 //! at the key of a JSON file in the home folder it is given (`HOME`) and one
 //! line end, or nothing at all, and exit 0 whatever the file holds; exit 2 on
 //! a command line it does not take. Nothing ever goes to standard error on

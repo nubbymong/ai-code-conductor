@@ -1,5 +1,5 @@
 <#
-Probe P2 (ADR-030 and ADR-029, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+Probe P2 (ADR-030 and ADR-029, probe table; plan 2.1.3-beta.25 phase 1).
 
 QUESTION
   Do saved passwords pass through askpass with the Windows ssh client? Started

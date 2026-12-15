@@ -1,11 +1,11 @@
-//! The session's sudo asks through a holder (2.1.3-beta.26, planning #488;
+//! The session's sudo asks through a holder (2.1.3-beta.26;
 //! protocol section 15, capability `sudo`, `sudo.rs`): the asker mode run
 //! as sudo runs an askpass (`sudo -A`: its prompt as the argument, the
 //! launch's `AICC_SUDO_TOKEN`, `AICC_SUDO_STORE` and `AICC_SUDO_SESSION`
 //! set), a holder started with `hold --detach`, and a test connection
 //! standing in for the app, which acks `sudo` beside `local` and answers.
 //!
-//! planning #488's review: an ask the app gives no password for is asked in
+//! An ask the app gives no password for is asked in
 //! the terminal (`sudo.rs` `tty::ask`). An asker this file starts itself is
 //! in a process group of its own, so it never asks in the terminal `cargo
 //! test` runs in; the one that asks in a terminal runs in a launch's.
@@ -191,7 +191,7 @@ fn launch_env() -> Value {
     launch_env_with(&[])
 }
 
-/// `launch_env`, with `extra` first (planning #488's review).
+/// `launch_env`, with `extra` first.
 fn launch_env_with(extra: &[(&str, &str)]) -> Value {
     let mut seen: Vec<String> = extra.iter().map(|(k, _)| k.to_uppercase()).collect();
     let mut env: Vec<(String, Value)> = extra.iter().map(|(k, v)| ((*k).to_string(), Value::str(v))).collect();
@@ -225,7 +225,7 @@ fn attach(app: &mut App) {
 }
 
 /// Start the asker mode as sudo starts an askpass. In a process group of its
-/// own (planning #488's review): never in the foreground of the terminal
+/// own: never in the foreground of the terminal
 /// `cargo test` runs in, so an ask the app gives no password for is never
 /// asked there.
 fn asker(store_dir: &Folder, sid: &str) -> Child {
@@ -329,7 +329,7 @@ fn screen_until(app: &mut App, shown: &mut Vec<u8>, want: &[u8], until: Instant)
     }
 }
 
-/// planning #488's review (MINOR): the app gives no password (it declines,
+/// The app gives no password (it declines,
 /// as it does every ask after its one answer), so the asker asks in the
 /// terminal, as an askpass on a terminal does: sudo's prompt shown there,
 /// the line typed read with echo off and printed for sudo, so a wrong saved

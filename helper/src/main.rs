@@ -72,7 +72,7 @@
 //! none of it, prints nothing and exits 0; 1 when standard input cannot be
 //! read, 2 given any argument (`wait.rs`). It is for a script that holds its
 //! exec open for a tab's life, such as the Windows anchor (protocol section 4).
-//! `tools` (from 2.1.3-beta.32, planning #535) prints one line of JSON, the
+//! `tools` (from 2.1.3-beta.32) prints one line of JSON, the
 //! virtual machine and container tools this machine holds, as counts only,
 //! and exits 0; 1 when standard output cannot be written, 2 given any
 //! argument (`tools.rs`, protocol section 4).
@@ -178,14 +178,14 @@ fn main() -> ExitCode {
     // The hook mode first, from the raw arguments: `args()` panics on one
     // that is not Unicode, and the hook mode must never print or fail.
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
-    // The askpass mode first (2.1.3-beta.26, planning #487; askpass.rs): ssh
+    // The askpass mode first (2.1.3-beta.26; askpass.rs): ssh
     // on the app's computer runs this program with its prompt when the app
     // gave that ssh AICC_ASKPASS_TOKEN. A first argument that is one of the
     // helper's own commands is that command, token or not.
     if aicc_helper::askpass::asked(&raw) {
         return aicc_helper::askpass::command(&raw);
     }
-    // 2.1.3-beta.26 (planning #488): sudo in a tab's post-connect command
+    // 2.1.3-beta.26: sudo in a tab's post-connect command
     // runs this program as its askpass (`sudo -A`) when the app's wrapper
     // gave it the launch's AICC_SUDO_TOKEN; the same rule for a first
     // argument that is one of the helper's own commands.
@@ -367,8 +367,8 @@ fn cmd_selftest(args: &[String]) -> ExitCode {
 }
 
 /// The self-test's terminal host (`conhost.exe`) is its child, and outlived
-/// it when it ended, or was ended, before it closed its terminal
-/// (aicc_planning#317). In a job that ends with the self-test, everything it
+/// it when it ended, or was ended, before it closed its terminal.
+/// In a job that ends with the self-test, everything it
 /// starts ends with it. The self-test still runs when the job cannot be made;
 /// the note goes to standard error, which the app keeps in its log and never
 /// reads as the result.

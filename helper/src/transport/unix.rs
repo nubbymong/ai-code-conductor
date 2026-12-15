@@ -135,7 +135,7 @@ pub struct Stream {
 /// That socket never waits: a read gives what is still buffered, then the
 /// end of the stream, and a write fails at once. So the refusal is no error
 /// here, and the read or write that follows says how the connection ended,
-/// as it does on Linux (aicc_planning#396). It counts only when a read on
+/// as it does on Linux. It counts only when a read on
 /// the socket would not wait now; any other refusal is the error it was.
 #[cfg(target_vendor = "apple")]
 fn set_unless_ended(fd: RawFd, set: io::Result<()>) -> io::Result<()> {
@@ -809,7 +809,7 @@ mod tests {
         assert_eq!(n, 1, "the listener did not close the refused peer in 10 seconds");
     }
 
-    /// The test above in the order that raced on macOS (aicc_planning#396):
+    /// The test above in the order that raced on macOS:
     /// the listener has already closed the refused peer when that peer sets
     /// its timeouts. macOS refuses to set any socket option on a connection that
     /// has ended both ways (EINVAL); the peer still becomes a stream, takes

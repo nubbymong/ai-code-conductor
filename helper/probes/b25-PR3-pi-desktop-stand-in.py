@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe PR3 (ADR-032, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+"""Probe PR3 (ADR-032, probe table; plan 2.1.3-beta.25 phase 1).
 
 QUESTION
   On the Raspberry Pi 5 (arm64), a Linux host with a desktop: what are

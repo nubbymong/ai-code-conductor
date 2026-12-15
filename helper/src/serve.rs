@@ -16,8 +16,8 @@
 //! (`due_to_end`). Every clock is monotonic (`Instant`), never the wall
 //! clock. Ending ends the whole process tree.
 //!
-//! The app process that launched it (capability `app`, from 2.1.3-beta.24,
-//! aicc_planning#473): a launch may name the app's own process (`appPid`).
+//! The app process that launched it (capability `app`, from 2.1.3-beta.24):
+//! a launch may name the app's own process (`appPid`).
 //! The holder then reads that process's start stamp at once, while it sends
 //! the launch (`AppProcess`), and a clock holder does not run out while that
 //! same process runs: an app whose main process stalls for minutes, so that
@@ -169,7 +169,7 @@
 //! from it.
 //!
 //! The holder's report (capability `health`, from helper 0.3.0, plan
-//! 2.1.3-beta.32 lane L17, planning #552; `health.rs`): a connection that
+//! 2.1.3-beta.32 lane L17; `health.rs`): a connection that
 //! acked `health`, with or without `local`, may ask how the holder process
 //! itself is doing (`health.read`, answered `health.report`): its version,
 //! how long it has run, whether it holds a launched session, its own CPU
@@ -244,7 +244,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The session's canvas decisions (2.1.3-beta.31, planning #536): the
+/// The session's canvas decisions (2.1.3-beta.31): the
 /// crate's `inbox` module (`lib.rs`), read by the serve loop. Named here
 /// as well, so `serve::inbox` (the hook mode's path to it) stays as it was.
 pub use crate::inbox;
@@ -269,7 +269,7 @@ pub const STATUS_CAP: &str = "status";
 /// `file.put` from the connection attached to the terminal (`paste.rs`).
 pub const PASTE_CAP: &str = paste::CAP;
 /// The capability that says the holder takes `appPid` in a launch and in an
-/// attach (from 2.1.3-beta.24, aicc_planning#473): the app's own process,
+/// attach (from 2.1.3-beta.24): the app's own process,
 /// which keeps a clock holder past its away time while it runs
 /// (`AppProcess`). An app reads it from the hello and sends the field only
 /// to a holder that offers it; it need not ack it, and an ack of it changes
@@ -290,19 +290,19 @@ pub const WAYLAND_CAP: &str = crate::wayland::CAP;
 /// of it changes nothing.
 #[cfg(windows)]
 pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
-/// The capability that allows the session's sudo asks (from 2.1.3-beta.26,
-/// planning #488; `sudo.rs`): `sudo.ask` from a connection that acked it
+/// The capability that allows the session's sudo asks (from 2.1.3-beta.26;
+/// `sudo.rs`): `sudo.ask` from a connection that acked it
 /// without `local` (the asker mode's), passed to the connection attached to
 /// the terminal when that one acked it beside `local` (the app's), and
 /// `sudo.answer` from that one back.
 pub const SUDO_CAP: &str = sudo::CAP;
 /// The capability that keeps the session's canvas decisions (from
-/// 2.1.3-beta.31, planning #536; `inbox.rs`): acked beside `local` by the
+/// 2.1.3-beta.31; `inbox.rs`): acked beside `local` by the
 /// app's connection, which alone may send the inbox frames, and by the hook
 /// mode beside `hooks`.
 pub const INBOX_CAP: &str = inbox::CAP;
 /// The capability that allows the holder's own report (from helper 0.3.0,
-/// plan 2.1.3-beta.32 lane L17, planning #552; `health.rs`): `health.read`
+/// plan 2.1.3-beta.32 lane L17; `health.rs`): `health.read`
 /// from a connection that acked it, with or without `local`, answered
 /// `health.report`. It is read-only: it changes nothing in the session.
 pub const HEALTH_CAP: &str = health::CAP;
@@ -393,7 +393,7 @@ const LAUNCH_WAIT: Duration = Duration::from_secs(30);
 pub const APP_LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// The app process that launched the session, or that attached to it last
-/// naming itself (`appPid`, from 2.1.3-beta.24, aicc_planning#473): its id,
+/// naming itself (`appPid`, from 2.1.3-beta.24): its id,
 /// and its start stamp (`pids::running_stamp`) read when the launch or the
 /// attach came, while that process was sending it. A clock holder does not
 /// run out while that same process runs (`counted_away`). The id with
@@ -433,7 +433,7 @@ pub fn counted_away(away_for: Option<Duration>, app_seen_ago: Option<Duration>) 
 }
 
 /// The app process a holder keeps after an attach that was taken (from
-/// 2.1.3-beta.24, the reviewer of aicc_planning#473): `named` is None when
+/// 2.1.3-beta.24): `named` is None when
 /// the attach named no process (the one `before` stays: an older app, or a
 /// client that is not the app), else the look the holder took at the process
 /// it named, which takes the place of the one before, a look that found
@@ -519,12 +519,12 @@ struct Conn {
     /// Set once its `hello.ack` named `screen` and `title`: its `screen.rows`
     /// carry the screen's title.
     title: AtomicBool,
-    /// Set once its `hello.ack` named `sudo` beside `local` (2.1.3-beta.26,
-    /// planning #488): while it is attached to the terminal it is passed the
+    /// Set once its `hello.ack` named `sudo` beside `local` (2.1.3-beta.26):
+    /// while it is attached to the terminal it is passed the
     /// session's sudo asks, and it answers them.
     sudo: AtomicBool,
-    /// Set once its `hello.ack` named `inbox` beside `local` (2.1.3-beta.31,
-    /// planning #536): while it is attached to the terminal of a session
+    /// Set once its `hello.ack` named `inbox` beside `local` (2.1.3-beta.31):
+    /// while it is attached to the terminal of a session
     /// whose launch asked for the inbox, it may send the inbox frames.
     inbox: AtomicBool,
     /// The holder's count of `error` messages sent since it started
@@ -914,10 +914,10 @@ struct Serve {
     /// alone, never with another lock held.
     #[cfg(target_os = "linux")]
     wayland: Mutex<Option<Arc<crate::wayland::Endpoint>>>,
-    /// The sudo asks passed to the app and not answered yet (2.1.3-beta.26,
-    /// planning #488; `sudo.rs`). Taken alone, never with another lock held.
+    /// The sudo asks passed to the app and not answered yet (2.1.3-beta.26;
+    /// `sudo.rs`). Taken alone, never with another lock held.
     sudo_asks: Mutex<SudoAsks>,
-    /// The session's canvas decisions (2.1.3-beta.31, planning #536;
+    /// The session's canvas decisions (2.1.3-beta.31;
     /// `inbox.rs`): the last lock of all, never held while anything is
     /// written to a connection.
     inbox: Mutex<inbox::Inbox>,
@@ -1451,7 +1451,7 @@ impl Serve {
         }
     }
 
-    /// One of the app's inbox frames (2.1.3-beta.31, planning #536;
+    /// One of the app's inbox frames (2.1.3-beta.31;
     /// `inbox.rs`), from `conn`, which acked `inbox` beside `local`: taken
     /// only while it is the connection attached to the terminal
     /// (`not-connected` otherwise), and only in a session whose launch asked
@@ -2601,8 +2601,8 @@ impl Serve {
                         }
                         continue;
                     }
-                    // The holder's own report (`health`, helper 0.3.0,
-                    // planning #552): read here, only on a connection that
+                    // The holder's own report (`health`, helper 0.3.0):
+                    // read here, only on a connection that
                     // acked `health`, with or without `local`, and answered
                     // at once. Otherwise it is a type the connection does not
                     // allow, below.
@@ -3034,7 +3034,7 @@ impl Serve {
             }
         };
         // Taken: the app process this attach named keeps the holder from now
-        // on (aicc_planning#473); one that names none leaves it as it was.
+        // on; one that names none leaves it as it was.
         {
             let mut pin = lock(&self.app);
             *pin = pinned_after_attach(*pin, named);
@@ -3188,7 +3188,7 @@ impl Serve {
         }
     }
 
-    /// 2.1.3-beta.26 (planning #488): an asker's `sudo.ask`, passed to the
+    /// 2.1.3-beta.26: an asker's `sudo.ask`, passed to the
     /// connection attached to the terminal when that one acked `sudo` (the
     /// app's), under its gate as a hook event goes, as `sudo.ask` with the
     /// holder's number for it. With no such connection the asker is answered
@@ -3233,7 +3233,7 @@ impl Serve {
         }
     }
 
-    /// 2.1.3-beta.26 (planning #488): the app's `sudo.answer`, for an ask
+    /// 2.1.3-beta.26: the app's `sudo.answer`, for an ask
     /// passed to this connection and still open: `sudo.passed` to the app,
     /// then the password (`sudo.answered`) or `declined` to the asker. Any
     /// other is answered `not-found`.
@@ -3922,7 +3922,7 @@ mod tests {
         }
     }
 
-    /// `sudo` (2.1.3-beta.26, planning #488) is offered on every system, last
+    /// `sudo` (2.1.3-beta.26) is offered on every system, last
     /// until `inbox` came after it (2.1.3-beta.31). An ack of it beside
     /// `local` is an app's, which answers the session's sudo asks; one
     /// without `local` is the asker mode's, which asks. It allows no other
@@ -3941,7 +3941,7 @@ mod tests {
         }
     }
 
-    /// `inbox` (2.1.3-beta.31, planning #536, plan step L13.3) is offered
+    /// `inbox` (2.1.3-beta.31, plan step L13.3) is offered
     /// on every system, last until `health` came after it (helper 0.3.0).
     /// The app's connection acks it beside `local`, the hook mode beside
     /// `hooks` (`hook::INBOX_ACK_CAPS`), and only when the hello offers it:
@@ -3965,7 +3965,7 @@ mod tests {
         }
     }
 
-    /// `health` (helper 0.3.0, plan 2.1.3-beta.32 lane L17, planning #552)
+    /// `health` (helper 0.3.0, plan 2.1.3-beta.32 lane L17)
     /// is offered on every system, last until `usage` came after it (helper
     /// 0.4.0): the holder's own report. An ack of it, with `local` or
     /// without, is asked for and allows nothing else; an ack without it asks
@@ -4030,7 +4030,7 @@ mod tests {
         );
     }
 
-    /// aicc_planning#473: a clock holder counts as away from the later of
+    /// A clock holder counts as away from the later of
     /// the last detach or drop and the last look that found the app process
     /// that launched it running. While that process runs (each look finds
     /// it), the holder never runs out, however long nobody is attached (a
@@ -4069,7 +4069,7 @@ mod tests {
         assert!(!AppProcess { pid: 0, stamp: me.stamp }.runs());
     }
 
-    /// An attach taken (the reviewer of aicc_planning#473): one that names
+    /// An attach taken: one that names
     /// its app's process puts that process in place of the one before, a
     /// process that could not be read included (then none keeps the holder);
     /// one that names none leaves the one before as it is.

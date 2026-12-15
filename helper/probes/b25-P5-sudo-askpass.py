@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe P5 (ADR-030 and ADR-029, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+"""Probe P5 (ADR-030 and ADR-029, probe table; plan 2.1.3-beta.25 phase 1).
 
 QUESTION
   Can sudo be answered without a terminal, through askpass frames? From an

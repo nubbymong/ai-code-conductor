@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Probe PR2 (ADR-032, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+"""Probe PR2 (ADR-032, probe table; plan 2.1.3-beta.25 phase 1).
 
 QUESTION
   On a Linux host with no display and nothing installed but the helper: does
@@ -752,7 +752,7 @@ class Run:
             os.makedirs(p, mode=0o700, exist_ok=True)
         work = d['work']
         toml = '\n'.join([
-            '# PR2 probe (aicc_planning#483): a throwaway Codex home. The model is a loopback stand-in; no account, no network.',
+            '# PR2 probe: a throwaway Codex home. The model is a loopback stand-in; no account, no network.',
             'model = "gpt-5.5"', 'model_provider = "pr2probe"', 'check_for_update_on_startup = false', '',
             '[model_providers.pr2probe]', 'name = "pr2 probe"', 'base_url = "http://127.0.0.1:%d/v1"' % self.model.port,
             'env_key = "PR2_PROBE_KEY"', 'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',

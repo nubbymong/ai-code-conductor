@@ -41,7 +41,7 @@
 //!
 //! With `AICC_FAKE_CLI_AS=claude` in its environment (and neither `--sleep`
 //! nor `--while`) it is a stand-in for Claude Code's screen and hooks
-//! instead (2.1.3-beta.31, planning #536, lane L7r; `claude` below): it
+//! instead (2.1.3-beta.31, lane L7r; `claude` below): it
 //! draws Claude Code's prompt box and footer as the app reads them
 //! (src/shared/claude-screen.ts), takes keys in raw mode, and runs the
 //! SessionStart, UserPromptSubmit and Stop hooks its `--settings` name

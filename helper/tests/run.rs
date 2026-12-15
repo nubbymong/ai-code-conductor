@@ -1,7 +1,7 @@
 //! The run mode (`aicc-helper run --nonce <n> --timeout <seconds>`, from
 //! 2.1.3-beta.21, ADR-030 protocol change 6, docs/remote/helper-protocol.md
 //! section 4) as a program, the way the app runs it on a remote machine for
-//! a review there (nubbymong/aicc_planning#446): the request line and the
+//! a review there: the request line and the
 //! program's input on standard input; the program started from its argv
 //! alone, with no shell, in its folder, with its environment alone; its
 //! output copied up to the cap, its errors up to theirs; its whole session

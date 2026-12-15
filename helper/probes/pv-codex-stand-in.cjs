@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // A stand-in Codex for the review line of the remote-helper-e2e job
-// (2.1.3-beta.21 plan, phase 6, 6.3's CI line; aicc_planning#446). The job
+// (2.1.3-beta.21 plan, phase 6, 6.3's CI line). The job
 // puts it on the sshd account's login PATH as `codex` (beside the fake
 // `claude`), and tests/live/remote-review.live.ts runs probes PV1 and PV2 and
 // a review through it, with REMOTE_REVIEW_CODEX=stand-in. A host line (Rocky,

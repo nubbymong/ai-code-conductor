@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The aicc_planning#449 prompt list on a macOS host, as far as SSH can see it
-# (plan 2.1.3-beta.25 phase 1, aicc_planning#483). Runs on the test PC; the only
+# The prompt list on a macOS host, as far as SSH can see it
+# (plan 2.1.3-beta.25 phase 1). Runs on the test PC; the only
 # program it starts here is ssh. It only reads on the host.
 #
 # QUESTION
@@ -20,7 +20,7 @@
 #   "449 OWED <the screen checks>", listing for each program and moment what SSH
 #   saw and what the owner checks at the Mac (plan n3).
 #   Decides: the list the owner works through at the Mac before macOS hosts
-#   (2.1.3-beta.27) and the Mac-permissions work (aicc_planning#447/#448/#449)
+#   (2.1.3-beta.27) and the Mac-permissions work
 #   are built. A program SSH already shows as quarantined, unsigned with no
 #   team, or rejected by Gatekeeper goes on the list as a prompt to expect.
 #   "449 NOT RUN" when the host does not answer or a program is missing.

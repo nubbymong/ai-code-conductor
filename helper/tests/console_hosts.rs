@@ -1,4 +1,4 @@
-//! aicc_planning #330: when the app is ended from outside, a console host it
+//! When the app is ended from outside, a console host it
 //! made for a tab can keep running, with no app left to close it. At its next
 //! start the app runs `aicc-helper console-hosts` with the pid and creation
 //! time it recorded for the run before, and that ends each such host, and
@@ -18,7 +18,7 @@
 //! run's own handle is held to the end, so its pid stays the run's, as it does
 //! when a process still has a handle to an app that was ended.
 //!
-//! aicc_planning #363: while the app runs, a terminal on Windows' own ConPTY
+//! While the app runs, a terminal on Windows' own ConPTY
 //! whose program ended by itself keeps its console host, because node-pty
 //! forgets the pseudoconsole, unclosed, when the program exits. The app times
 //! the terminal's start and, after the program's exit, runs `aicc-helper
