@@ -2434,7 +2434,9 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.actionTarget).toBe('settings')
     expect(t.variants.primary.body).toContain(`**Settings, General, Terminal, ${AGENT_SWITCH}**`)
-    expect(t.variants.primary.body).toContain('**off by default**')
+    // 2.1.3-beta.38 (RECP3 PR 3): on by default, and an off stays off.
+    expect(t.variants.primary.body).toContain('**On by default** from 2.1.3-beta.38')
+    expect(t.variants.primary.body).not.toContain('**off by default**')
     // 2.1.3-beta.38 (RECP3 PR 2): ended after a crash on a Mac or Linux only.
     expect(t.variants.primary.body).toContain('On a Mac or Linux it is ended after a crash and its tab resumes the conversation.')
     expect(t.provider).toBeUndefined()

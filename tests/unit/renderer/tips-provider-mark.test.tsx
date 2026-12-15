@@ -61,6 +61,8 @@ const CODEX_ONLY = [
   'tip.codex-claude-review-on-machine',
   // 2.1.3-beta.25: a Codex session on a Linux machine through the helper.
   'tip.codex-on-machine',
+  // 2.1.3-beta.38 release sweep: a Codex session's credits and the header refresh.
+  'tip.codex-credits',
 ]
 
 describe('which tips carry a mark', () => {
