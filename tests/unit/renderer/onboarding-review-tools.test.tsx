@@ -130,28 +130,37 @@ describe('Transparency recap', () => {
     return c?.querySelector('.gh-d')?.textContent ?? ''
   }
 
-  it('discloses Claude review among the tools that are on', () => {
+  // The Agent Canvas has no switch (2.1.3-beta.39) but its tools reach every
+  // session while the master is on, so the recap names it as always on: a
+  // user with every switch off still reads that one tool can reach a session.
+  it('discloses Claude review among the tools that are on, and the Agent Canvas, which is always on', () => {
     setSettings({ codexEnabled: true })
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 3 tools (Vision, Codex review, Claude review)')
+    expect(toolsValue()).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
   })
 
   it('leaves Claude review out only when its own switch is off; Codex off leaves out Codex review alone', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
     renderStep()
-    expect(toolsValue()).toBe('On: 2 of 3 tools (Vision, Codex review)')
+    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Codex review, Agent Canvas)')
     act(() => { root.unmount() })
     root = createRoot(container)
     setSettings({ codexEnabled: false })
     renderStep()
-    expect(toolsValue()).toBe('On: 2 of 3 tools (Vision, Claude review)')
+    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
+  })
+
+  it('with every switch off the Agent Canvas is still named: it has none', () => {
+    setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false, codexReview: false, claudeReview: false } })
+    renderStep()
+    expect(toolsValue()).toBe('On: 1 of 4 tools (Agent Canvas)')
   })
 
   // The recap's own Codex row: onboarding-transparency-recap.test.tsx.
   it('leaves out Codex review while the user has not answered', () => {
     setSettings({})
     renderStep()
-    expect(toolsValue()).toBe('On: 2 of 3 tools (Vision, Claude review)')
+    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
   })
 })
 
@@ -169,6 +178,6 @@ describe('no Host screenshots in onboarding', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } as never })
     act(() => { root.render(React.createElement(TransparencyStep, { onNext: () => {}, onBack: () => {} })) })
     const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Built-in Tools')
-    expect(c?.querySelector('.gh-d')?.textContent).toBe('On: 3 of 3 tools (Vision, Codex review, Claude review)')
+    expect(c?.querySelector('.gh-d')?.textContent).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
   })
 })
