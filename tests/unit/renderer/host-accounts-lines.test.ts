@@ -87,12 +87,17 @@ describe('which machine a tab runs on, and which saved config a sign-in tab star
     const post = cfg('q', 'Rocky', { postCommand: 'docker exec -it x bash' })
     const container = cfg('c', 'Rocky', { runtime: { type: 'container', container: 'x' } })
     const windows = cfg('w', 'Rocky', { remoteOs: 'windows' })
+    // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine is not one
+    // the machine's own sign-in tab starts from.
+    const under = cfg('u', 'Rocky', { containerRef: 'maps-dev' })
     const other = cfg('o', 'Rocky other', {})
     const added = cfg('a', 'Rocky', {})
     const elsewhere = cfg('e', 'Rocky', { host: 'pi.lan' })
     // 2.1.3-beta.32 (plan D41): with no saved config that
     // serves, the tab starts from one made from the machine's own record.
     expect(signInConfigFor(ROCKY, [post, container, elsewhere])?.id).toBe('machine:' + DID)
+    expect(signInConfigFor(ROCKY, [under, post, container, elsewhere])?.id).toBe('machine:' + DID)
+    expect(signInConfigFor(ROCKY, [under, added])?.id).toBe('a')
     // 2.1.3-beta.31 (plan step L10.5): a config marked Windows
     // by hand is taken too, as a dialog-made one (no Remote OS) always was:
     // the machine, not the config, says it is Windows.
