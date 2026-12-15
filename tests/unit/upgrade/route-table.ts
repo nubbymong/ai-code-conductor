@@ -5,7 +5,9 @@
  * savedSshOf), its machine by the one matcher (findByTarget), this build's
  * helper, and the standing a session left running under tmux gives its
  * config (index.ts configUnderTmux: a registry entry not kept by the
- * helper, by config id). The outcome: 'helper', or the route's reason key.
+ * helper, by config id). The outcome: 'helper', or the route's reason key;
+ * 2.1.3-beta.39 (lane LEG39, PR 1): a tab the helper attaches to under tmux
+ * reads the key the route names in `tmux` (the helper takes it, not kept).
  */
 import { routeSshTab } from '../../../src/main/remote-helper/route'
 import type { RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -39,5 +41,5 @@ export function routeOf(configId: string, configs: unknown, old: OldData, m: Rem
     ...(config.provider !== DEFAULT_PROVIDER_ID ? { helperOnly: true } : {}),
     passwordSignIn: null,
   })
-  return route.via === 'helper' ? 'helper' : route.reason
+  return route.via === 'helper' ? (route.tmux?.reason ?? 'helper') : route.reason
 }

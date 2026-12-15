@@ -1,0 +1,137 @@
+/**
+ * The route of a tab whose session an earlier build left running under tmux
+ * (2.1.3-beta.39, lane LEG39, PR 1): the three standings that kept the usual
+ * SSH path until then (the tab's own session last started there this run, a
+ * tab the restore brought back with no mark, a config with a session left
+ * running) go through the session helper, which attaches to that session
+ * (tmux-reattach.ts). By hand, one row per case:
+ *
+ * - the route is the helper's, with the away clock, not kept (`noReattach`),
+ *   and says which standing in `tmux` (reason and words); nothing keeps such
+ *   a tab by the helper: its session is tmux's, ended by End;
+ * - every other rule still comes first: a machine not added, a failed Check,
+ *   another helper, a container, a password the app cannot sign in with, a
+ *   post-connect shell the helper cannot wrap; the NOT-YET ones still start
+ *   on the usual path, with their own reason (no longer the tmux one);
+ * - a tab with no tmux there never has the field: a Windows machine, a
+ *   helper-only tab (Codex), a plain terminal, a plain SSH tab, a kept tab,
+ *   and a restored tab where logind reads `on`.
+ */
+import { describe, it, expect } from 'vitest'
+import { ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import { REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, routeNoteOf } from '../../../src/shared/remote-machines'
+
+const SHA = 'a'.repeat(64)
+const OTHER = 'b'.repeat(64)
+const LINUX: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'ubuntu.lan', port: 22, user: 'dev', label: 'Ubuntu', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
+  path: '/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+}
+const ON: RemoteMachineRecord = { ...LINUX, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+const UNREAD: RemoteMachineRecord = { ...LINUX, logind: { kill: '', exclude: '', linger: '' } }
+const UNKNOWN: RemoteMachineRecord = { ...LINUX, logind: undefined }
+const MAC: RemoteMachineRecord = { ...LINUX, os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', logind: undefined }
+const WINDOWS: RemoteMachineRecord = {
+  ...LINUX, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+  claudePath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\claude.cmd', path: '', logind: undefined,
+  flavour: 'windows', outerShell: 'cmd', jobReading: 'left', systemRoot: 'C:\\Windows', local: 'C:\\Users\\dev\\AppData\\Local\\aicc',
+}
+const FISH: RemoteMachineRecord = { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }
+
+const PERSISTENT: SSHOptions = { host: 'ubuntu.lan', port: 22, username: 'dev', remotePath: '~' }
+const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const OWN: PersistentStanding = { ...NEW, sessionUnderTmux: true }
+const RESTORED: PersistentStanding = { ...NEW, restoredUnmarked: true }
+const CONFIG: PersistentStanding = { ...NEW, configUnderTmux: true }
+
+const route = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: false, machine: LINUX, bundledSha256: () => SHA, standing: OWN, ...o })
+const tmux = (reason: 'sessionUnderTmux' | 'restoredUnmarked' | 'configUnderTmux') => ({ reason, why: ROUTE_WHY[reason] })
+
+describe('a tab under tmux goes through the helper, not kept, saying which standing', () => {
+  const standings = [['sessionUnderTmux', OWN], ['restoredUnmarked', RESTORED], ['configUnderTmux', CONFIG]] as const
+
+  for (const [reason, standing] of standings) {
+    it(`${reason}: the away clock, not kept, on a machine whose logind does not end processes`, () => {
+      expect(route({ standing })).toEqual({ via: 'helper', machine: LINUX, kind: 'away', noReattach: true, tmux: tmux(reason) })
+    })
+
+    it(`${reason}: on a Mac, and where logind gave the Check no answer or no record read it`, () => {
+      for (const machine of [MAC, UNREAD, UNKNOWN]) {
+        expect(route({ standing, machine }), machine.os + String(machine.logind?.kill)).toEqual({ via: 'helper', machine, kind: 'away', noReattach: true, tmux: tmux(reason) })
+      }
+    })
+  }
+
+  it('where logind ends processes at logout (on) its holder is anchored, as every tab\'s there; sessionUnderTmux and configUnderTmux name tmux, restoredUnmarked does not (no session there outlived its connection)', () => {
+    expect(route({ standing: OWN, machine: ON })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true, noReattach: true, tmux: tmux('sessionUnderTmux') })
+    expect(route({ standing: CONFIG, machine: ON })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true, noReattach: true, tmux: tmux('configUnderTmux') })
+    expect(route({ standing: RESTORED, machine: ON })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true, noReattach: true })
+  })
+
+  it('more than one standing: the tab\'s own session first, then a restore with no mark, then the config\'s', () => {
+    expect(route({ standing: { ...OWN, restoredUnmarked: true, configUnderTmux: true } })).toMatchObject({ tmux: { reason: 'sessionUnderTmux' } })
+    expect(route({ standing: { ...NEW, restoredUnmarked: true, configUnderTmux: true } })).toMatchObject({ tmux: { reason: 'restoredUnmarked' } })
+  })
+
+  it('another helper file there: the tab waits for the update, then starts as a tab under tmux', () => {
+    const old: RemoteMachineRecord = { ...LINUX, helper: { ...LINUX.helper, sha256: OTHER } }
+    expect(route({ standing: CONFIG, machine: old })).toEqual({ via: 'helper', machine: old, kind: 'away', noReattach: true, tmux: tmux('configUnderTmux'), otherHelper: true })
+  })
+
+  it('the key says Under tmux, with End, and no sentence of the usual SSH path', () => {
+    for (const [reason] of standings) {
+      expect(REMOTE_ROUTE_STATES[reason]).toEqual({ state: 'Under tmux', action: 'end' })
+      expect(REMOTE_ROUTE_REASONS[reason].class, reason).toBe('helper')
+      expect(ROUTE_WHY[reason], reason).not.toMatch(/usual (SSH )?path/i)
+      expect(routeNoteOf(reason, ROUTE_WHY[reason]), reason).not.toMatch(/usual SSH path|cannot start/)
+    }
+  })
+})
+
+describe('every other rule still comes first', () => {
+  it('a machine not added, a failed Check, no build of the helper: nothing starts, with that reason', () => {
+    expect(route({ machine: undefined })).toMatchObject({ via: 'nothing', reason: 'notAdded' })
+    expect(route({ machine: { ...LINUX, check: { at: 1, ok: false, detail: 'failed' } } })).toMatchObject({ via: 'nothing', reason: 'notChecked' })
+    expect(route({ bundledSha256: () => null })).toMatchObject({ via: 'nothing', reason: 'noHelper' })
+  })
+
+  it('the helper update failed: nothing starts (Helper update failed, Retry)', () => {
+    expect(route({ machine: { ...LINUX, helper: { ...LINUX.helper, sha256: OTHER } }, otherHelperFailed: true })).toMatchObject({ via: 'nothing', reason: 'oldHelper' })
+  })
+
+  it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
+    expect(route({ ssh: { ...PERSISTENT, runtime: { type: 'docker', container: 'box' } } as SSHOptions })).toMatchObject({ via: 'today', reason: 'container' })
+    expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
+    expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
+    expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
+  })
+
+  it('a saved password the app cannot use: nothing starts', () => {
+    expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: null, savedPassword: 'none saved here' })).toMatchObject({ via: 'nothing', reason: 'passwordSaved' })
+  })
+})
+
+describe('a tab with no tmux under it never has the field', () => {
+  it('a new tab, a kept tab and a plain SSH tab', () => {
+    expect(route({ standing: NEW })).toEqual({ via: 'helper', machine: LINUX, kind: 'until-ended' })
+    expect(route({ standing: { ...OWN, marked: true } })).toEqual({ via: 'helper', machine: LINUX, kind: 'until-ended' })
+    expect(route({ ssh: { ...PERSISTENT, detachable: false }, standing: OWN })).toEqual({ via: 'helper', machine: LINUX, kind: 'away' })
+  })
+
+  it('a Terminal only tab, and the partner terminal beside any SSH tab', () => {
+    for (const standing of [OWN, RESTORED, CONFIG]) expect(route({ shellOnly: true, standing })).toEqual({ via: 'helper', machine: LINUX, kind: 'away' })
+  })
+
+  it('a helper-only tab (Codex): it has no tmux session, so no standing holds it', () => {
+    for (const standing of [OWN, RESTORED, CONFIG]) expect(route({ helperOnly: true, standing })).toEqual({ via: 'helper', machine: LINUX, kind: 'until-ended' })
+  })
+
+  it('a Windows machine has no tmux: a standing the app should never give there is ignored', () => {
+    for (const standing of [OWN, RESTORED, CONFIG]) expect(route({ machine: WINDOWS, standing })).toMatchObject({ via: 'helper', kind: 'until-ended' })
+    for (const standing of [OWN, RESTORED, CONFIG]) expect(route({ machine: WINDOWS, standing })).not.toHaveProperty('tmux')
+  })
+})

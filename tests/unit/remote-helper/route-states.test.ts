@@ -77,9 +77,9 @@ describe('every reason key has a state and at most one action', () => {
       windowsCmdPercent: ['Usual SSH path', null],
       postCommandOpens: ['Usual SSH path', null],
       password: ['Usual SSH path', null],
-      sessionUnderTmux: ['Usual SSH path', 'End'],
-      restoredUnmarked: ['Usual SSH path', 'End'],
-      configUnderTmux: ['Usual SSH path', null],
+      sessionUnderTmux: ['Under tmux', 'End'],
+      restoredUnmarked: ['Under tmux', 'End'],
+      configUnderTmux: ['Under tmux', 'End'],
     }
     for (const k of KEYS) {
       const { state, action } = REMOTE_ROUTE_STATES[k]
