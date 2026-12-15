@@ -218,7 +218,7 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
   })
 })
 
-// planning #567 (lane L16): Quick Start as the approved sidebar mockup v7
+// Lane L16: Quick Start as the approved sidebar mockup v7
 // draws it. Its label: Services v3 a3 dropped the big section labels ("I
 // dont thik we need the 'ACTIVE SESIONS' header ot the 'QUICK START' HEADER
 // labels - get more room back"); then, at Accounts and Machines R2, the owner

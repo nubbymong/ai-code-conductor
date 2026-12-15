@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #399 (2.1.3-beta.16, plan section B4) and aicc_planning#413 (2.1.3-beta.17,
- * plan section C2): a broadcast press on a button folded into its band's
+ * #399 (2.1.3-beta.16, plan section B4) and 2.1.3-beta.17
+ * (plan section C2): a broadcast press on a button folded into its band's
  * overflow list asks as it does on the bar: the same chooser, All or the
  * sessions picked. The overflow row hands the Shift key on to the
  * CommandBar's press (CommandBar.tsx, BandOverflow onRun); without it, a

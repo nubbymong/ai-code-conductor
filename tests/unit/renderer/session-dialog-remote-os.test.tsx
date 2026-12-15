@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.31 (plan steps L10.3 and L10.4, planning #543): the New Session
+ * 2.1.3-beta.31 (plan steps L10.3 and L10.4): the New Session
  * dialog's folder rule reads the machine at the user, host and port typed in
  * the form, from the machines added on the Machines page (their cards'
  * kind), not only the saved config's own Remote OS, which nothing in the app

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// planning #542: the session store's reorderSessions, and the order surviving
+// the session store's reorderSessions, and the order surviving
 // a save and a restore.
 //
 // The sidebar, the tab strip and the saved session set all read the store's

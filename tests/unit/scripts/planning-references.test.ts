@@ -80,7 +80,7 @@ const FROZEN: Listed = {
  * Rule 3: the most matching lines every other tracked file may hold together:
  * the count on the merge this guard landed with. It only goes down.
  */
-const OTHER_LINES_CEILING = 2999
+const OTHER_LINES_CEILING = 2471
 
 type Hit = { path: string; line: number; text: string }
 type Rules = { closed: Listed; frozen: Listed; noneAtAll: readonly string[]; ceiling: number }

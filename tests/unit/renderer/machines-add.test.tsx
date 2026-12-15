@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Add a machine (2.1.3-beta.32, lane L6; planning #551 and the approved
+// Add a machine (2.1.3-beta.32, lane L6; the approved
 // mockup "Accounts and Machines" v3's Add panel): the machine itself, in the
 // right bar. Its address, user, port and sign-in, then its name; "Fill from
 // config" only fills the form in, from any saved SSH config, an inactive one
@@ -274,7 +274,7 @@ describe('the two steps: connect, then install', () => {
   })
 })
 
-// 2.1.3-beta.32 step L5.5 (planning #551; the approved mockup v3's Add
+// 2.1.3-beta.32 step L5.5 (the approved mockup v3's Add
 // panel): under the sign-in, the Key side's key file (typed, or picked with
 // Browse) and the Password side's password, which Connect's first contact
 // uses in place of ssh's own question. Fill from a config that keeps a

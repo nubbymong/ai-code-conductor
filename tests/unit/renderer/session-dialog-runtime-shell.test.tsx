@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * rc.15 review R1 (aicc_planning#45): the container runtime's "Shell inside"
+ * rc.15 review R1: the container runtime's "Shell inside"
  * control. A config converted from a legacy `... sh` line keeps sh (a sh-only
  * image has no bash to exec); the control lets the user go back to bash, so a
  * converted config is not stuck on sh with no way out (review round 2). It is

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// 2.1.3-beta.31, planning #533 (plan 3.3, L5.1, L5.2, L5.4): a Switch Account
+// 2.1.3-beta.31 (plan 3.3, L5.1, L5.2, L5.4): a Switch Account
 // of a Claude Code tab that is on a conversation asks first, before anything
 // is killed: carry the conversation, or start a new one. Cancel changes
-// nothing. 2.1.3-beta.33 (plan D48, planning #550, the approved mockup v3):
+// nothing. 2.1.3-beta.33 (plan D48, the approved mockup v3):
 // the question is its title and three actions, Carry conversation focused. "Start a new conversation" restarts with the spawn's
 // `freshConversation` mark (takeFreshConversation: main then resumes none,
 // tests/unit/main/fresh-conversation.test.ts) and no resume picker; "Carry
@@ -96,7 +96,7 @@ afterEach(() => {
 })
 
 describe('L5.1: the question before anything is killed', () => {
-  // 2.1.3-beta.33 (plan D48; planning #550, the approved mockup v3): the
+  // 2.1.3-beta.33 (plan D48; the approved mockup v3): the
   // question is its title and three actions, Carry conversation focused.
   it('a tab on a conversation asks; its title and three actions only, Carry conversation focused, and nothing is killed or moved yet', async () => {
     await mount(tab())

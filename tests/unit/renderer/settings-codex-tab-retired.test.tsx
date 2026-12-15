@@ -108,7 +108,7 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
 
   it('the Codex training step', () => {
     const step = trainingSteps.find((s) => s.id === 'codex-provider')!
-    // Lane 1.2 of nubbymong/aicc_planning#499: a Codex account is added on
+    // A Codex account is added on
     // the Accounts page; Settings, Accounts keeps the provider switch.
     expect(step.howToTrigger!.find((h) => h.label === 'Auth')!.value).toBe('The Accounts page: Add account')
     expect(step.proTip).toContain('Sign in once per Codex account on the Accounts page')
@@ -123,14 +123,14 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
 
   it('the Feature Guide: the Codex section and the troubleshooting section', () => {
     const codex = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'codex')!
-    // nubbymong/aicc_planning#499 (F3): Codex is turned on on the Providers
+    // Codex is turned on on the Providers
     // card; its accounts are added on the Accounts page.
     expect(codex.body).toContain('Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page: sign in with ChatGPT or an API key')
     // Device-code sign-in is off (experimental upstream): never advertised.
     expect(codex.body).not.toMatch(/device code/i)
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(`${s.title} ${s.body}`, s.id).not.toMatch(OLD_POINTER)
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes('check the Codex row on the Providers card in Settings, Accounts'))).toBe(true)
-    // 2.1.3-beta.31 (planning #534): Check sign-in is in the account's details.
+    // 2.1.3-beta.31: Check sign-in is in the account's details.
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("Check sign-in, in an account's details, asks Codex again"))).toBe(true)
   })
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The GitHub sign-in card (OAuthDeviceFlow): what happens to its device flow,
- * and where Tab goes while it shows (aicc_planning#501, follow-up 6).
+ * and where Tab goes while it shows.
  *
  *   - A card that goes mid sign-in (its Settings tab closed, the setup step
  *     left) cancels the flow, once. Main used to keep polling GitHub for the

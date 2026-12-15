@@ -4,7 +4,7 @@
 // frames 1 to 4, Claude Code rows only): what a row of a machine's Accounts
 // and Remove's question say of one account's sign-in on one machine, per
 // state of its last read. (Frame 1's account cards and their count went with
-// the Account usage page, nubbymong/aicc_planning#499; frame 3's mark on a
+// the Account usage page; frame 3's mark on a
 // Switch Account row went with the new list, 2.1.3-beta.33, #550.)
 //
 // PURE: utils/hostAccounts.ts only, no React, no IPC.
@@ -29,7 +29,7 @@ describe('Sign in on a machine (its hover text)', () => {
   })
 })
 
-// 2.1.3-beta.23 (aicc_planning#464, the approved mockup's one-line rows):
+// 2.1.3-beta.23 (the approved mockup's one-line rows):
 // the row is on the machine's own card, so its words leave the machine's
 // name out ("Signed in", "Unknown"); `sub` is its hover text.
 describe('a row of a machine\'s Accounts (frame 4)', () => {
@@ -90,22 +90,22 @@ describe('which machine a tab runs on, and which saved config a sign-in tab star
     const other = cfg('o', 'Rocky other', {})
     const added = cfg('a', 'Rocky', {})
     const elsewhere = cfg('e', 'Rocky', { host: 'pi.lan' })
-    // 2.1.3-beta.32 (plan D41, planning #551): with no saved config that
+    // 2.1.3-beta.32 (plan D41): with no saved config that
     // serves, the tab starts from one made from the machine's own record.
     expect(signInConfigFor(ROCKY, [post, container, elsewhere])?.id).toBe('machine:' + DID)
-    // 2.1.3-beta.31 (plan step L10.5, planning #543): a config marked Windows
+    // 2.1.3-beta.31 (plan step L10.5): a config marked Windows
     // by hand is taken too, as a dialog-made one (no Remote OS) always was:
     // the machine, not the config, says it is Windows.
     expect(signInConfigFor(ROCKY, [post, container, windows, elsewhere])?.id).toBe('w')
     expect(signInConfigFor(ROCKY, [post, container, added, elsewhere])?.id).toBe('a')
     expect(signInConfigFor(ROCKY, [cfg('w2', 'Rocky other', { remoteOs: 'windows' }), windows])?.id).toBe('w')
-    // 2.1.3-beta.26 (planning #487): a config that keeps a password is taken, after every key one.
+    // 2.1.3-beta.26: a config that keeps a password is taken, after every key one.
     expect(signInConfigFor(ROCKY, [password, post, container, elsewhere])?.id).toBe('p')
     expect(signInConfigFor(ROCKY, [password, post, container, windows, elsewhere])?.id).toBe('w')
     expect(signInConfigFor(ROCKY, [post, cfg('wp', 'Rocky', { remoteOs: 'windows', hasPassword: true })])?.id).toBe('wp')
     expect(signInConfigFor(ROCKY, [password, other, added])?.id).toBe('a')
     expect(signInConfigFor(ROCKY, [password, other])?.id).toBe('o')
-    // 2.1.3-beta.26 (planning #486): a post-connect command that is no container is taken (the tab takes the target only).
+    // 2.1.3-beta.26: a post-connect command that is no container is taken (the tab takes the target only).
     const steps = cfg('s', 'Rocky', { postCommand: 'cd /srv && source .venv/bin/activate' })
     expect(signInConfigFor(ROCKY, [password, post, container, steps])?.id).toBe('s')
   })
@@ -446,7 +446,7 @@ describe('a sign-in tab for a machine with no saved config (2.1.3-beta.32, plan 
     expect(recordSignInConfig({ target: 'dev@build-box.lan:22', label: '' })).toMatchObject({ id: RECORD_CONFIG_PREFIX + 'dev@build-box.lan:22', label: 'dev@build-box.lan:22' })
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): a machine that signs in with
+  // 2.1.3-beta.32 step L5.5: a machine that signs in with
   // its saved password has one too, the same as a key machine's: no
   // password in it and no saved config named (main's askpass gives its ssh
   // the password kept under the machine's id). Only a target that is not

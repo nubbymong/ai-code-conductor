@@ -2,8 +2,8 @@
 /**
  * The paste e2e (tests/e2e/paste-unix.spec.ts, the Linux case without xclip)
  * reads the toast the app draws for Claude Code's missing clipboard program,
- * and expects its words, not the paste module's sentence (planning #553,
- * 2.1.3-beta.32: a note is drawn as a state and a hint, the sentence only on
+ * and expects its words, not the paste module's sentence
+ * (2.1.3-beta.32: a note is drawn as a state and a hint, the sentence only on
  * the toast's title). That spec runs only on a dispatch of the paste-e2e job,
  * so what it expects is run here against the REAL toast
  * (components/TabToast.tsx), through the same two functions the spec uses

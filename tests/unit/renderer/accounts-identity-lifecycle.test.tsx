@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The identity editor (row 7) and Settings, Accounts' archived accounts
- * (row 10), after nubbymong/aicc_planning#499 lane 1.2. The editor is the
+ * (row 10). The editor is the
  * one an account's line opens on the Accounts page (Edit); it is driven here
  * through a chip that opens it as a line does, so its own behaviour (name,
  * colour, group, links, how it closes and where it sits) is tested apart

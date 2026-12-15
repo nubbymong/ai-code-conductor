@@ -9,7 +9,7 @@
  * turned-off provider has no such button. WP2 commit 6g: a provider main
  * has not looked for yet ("not checked yet") gets the same button, reading
  * "Check now". A row first shown with its CLI not found has already looked
- * once by itself (aicc_planning#288): the counts below include that look.
+ * once by itself: the counts below include that look.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'

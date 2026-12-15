@@ -385,7 +385,7 @@ const sheetOf = (selector: string): string => (selector === '.attention-pulse-bg
 describe('the renderer\'s signals (#555, D12 to D14)', () => {
   it('working is still: the card\'s state pill carries no animated class, and the context bar\'s sweep and the old chip\'s pulse are gone', () => {
     // Rendered through React, as the card mounts it: the state pill in its
-    // working state (planning #567: it took the working chip's place; review
+    // working state (it took the working chip's place; review
     // finding 5). Every class on it and inside it (.st-pill, .st-mark, its
     // presence slot and its mark) is held to the stylesheet's animations.
     const Pill = CardStatePill as FunctionComponent<Parameters<typeof CardStatePill>[0]>

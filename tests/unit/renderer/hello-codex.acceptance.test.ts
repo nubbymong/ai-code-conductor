@@ -544,7 +544,7 @@ describe('Hello Codex: the pages', () => {
     expect(byTest('hc-dot-1')!.className).toContain('wn-fdot')
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): amended again. Codex runs
+  // 2.1.3-beta.25 plan phase 2: amended again. Codex runs
   // on a Linux machine through the session helper, a preview off by default;
   // the dialog offers SSH for Codex and says how it runs there.
   it('AC8 (amended): the first page says Codex sessions run on this computer and, as a preview, on a Linux machine; the launch page says SSH runs Codex through the session helper only and the dialog says so', async () => {

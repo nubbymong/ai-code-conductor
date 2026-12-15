@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, S34): a start that left
+ * 2.1.3-beta.31, lane L16, S34: a start that left
  * a Claude Code session's saved extra CLI arguments out says so on screen,
  * once, in the launch-note place above the terminal (never in its buffer:
  * VM finding V1, a new PTY's first frame on Windows clears a line written

@@ -10,7 +10,7 @@
  *  - a marked SSH session's spawn carries remoteVia 'helper', so main never
  *    starts it on the usual SSH path (tmux would start a second CLI beside the
  *    one its holder keeps); an unmarked one's, and a local one's, carry none.
- *  - planning #489's recheck (F5): main's catch-up answer (ssh.getState)
+ *  - main's catch-up answer (ssh.getState)
  *    gives how the helper holds the session to a view that missed its
  *    start's push (a renderer reload); a push that lands first wins, and a
  *    view gone by the answer takes nothing.
@@ -160,7 +160,7 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise
 let flowState: ((msg: { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) | null = null
 let fireExit: ((code: number) => void) | null = null
 type FlowMsg = { state: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }
-/** planning #489's recheck (F5): main's answer to the catch-up ask (ssh.getState),
+/** main's answer to the catch-up ask (ssh.getState),
  *  given at once unless the test holds the answers back (held). */
 const catchUp = { answer: { state: 'connecting' } as FlowMsg, hold: false, held: [] as Array<(v: FlowMsg) => void> }
 /** The session's output, as main sends it to the view listening now. */
@@ -286,7 +286,7 @@ describe('the mark of a tab the session helper keeps, between main and the rende
     expect(saved.count).toBe(1)
   })
 
-  // planning #489's review (MINOR): how the helper holds the session, from
+  // How the helper holds the session, from
   // its start's flow state, for the header pill and the config's chip.
   it('a flow-state push that says the session is held by a connection, or not kept, keeps it on the session, unsaved; the usual path\'s states, and a start that started nothing, clear it', async () => {
     mount(sshSession(), true)
@@ -312,7 +312,7 @@ describe('the mark of a tab the session helper keeps, between main and the rende
     expect(saved.count).toBe(0)
   })
 
-  // planning #489's recheck (F5): a view that missed its start's push (a
+  // A view that missed its start's push (a
   // renderer reload) takes the hold from main's catch-up answer.
   it('main\'s catch-up answer gives the hold to a view that missed the push: held by a connection, not kept', async () => {
     catchUp.answer = { state: SSH_THROUGH_HELPER, anchored: true, noReattach: true }

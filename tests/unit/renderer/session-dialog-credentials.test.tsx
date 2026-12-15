@@ -269,9 +269,9 @@ describe('SessionDialog validation gates (#188)', () => {
     ) as HTMLButtonElement
   }
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH
+  // 2.1.3-beta.25 plan phase 2: Codex runs over SSH
   // through the session helper, so a Codex×SSH config is a valid one. Plan
-  // phase 4 (aicc_planning#482): it runs on the Codex account picked for it
+  // phase 4: it runs on the Codex account picked for it
   // ON THAT MACHINE (that account's own folder there), or on the machine's own
   // sign-in, and an edit keeps the account it was saved on there, judged
   // only once the accounts snapshot has arrived (none has here).
@@ -399,7 +399,7 @@ describe('SessionDialog validation gates (#188)', () => {
   ] as const)('refuses the SSH remote directory %j, naming the character in the door\'s sentence', async (remotePath, words, remoteOs) => {
     const refused = vi.fn()
     renderFolder(remotePath, refused, remoteOs)
-    // 2.1.3-beta.31 (lane L10's fix round, planning #543): the dialog reads the machines added on the
+    // 2.1.3-beta.31 (lane L10's fix round): the dialog reads the machines added on the
     // Machines page when it opens, and a folder only a Windows machine takes (here `\`) waits for that
     // read; this file gives no machines door, so the read ends at once with none, and the door's sentence follows.
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })

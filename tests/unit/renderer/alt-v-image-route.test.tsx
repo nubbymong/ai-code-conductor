@@ -13,7 +13,7 @@
  *    the renderer types naming the saved file, never its path (Q9);
  *  - main's note for what was not pasted goes to the session's paste hint.
  * (main's path-route answer, behind the test switch, ran the beta.20 path
- * flow until it went in 2.1.3-beta.22: aicc_planning#459; its case went
+ * flow until it went in 2.1.3-beta.22; its case went
  * with it.)
  * Red on 0c54a1c6: Alt+V saved the picture and typed its path (or pasted it
  * through pty.submitImage), into a plain terminal and a partner shell too,

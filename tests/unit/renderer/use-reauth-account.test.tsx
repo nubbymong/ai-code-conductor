@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * rc.14 review F7 (aicc_planning#51): re-authenticating an EXISTING account
+ * rc.14 review F7: re-authenticating an EXISTING account
  * must not report success until the credentials actually change.
  *
  * refreshIdentity only reads the identity file, and an expired account still
@@ -337,7 +337,7 @@ describe('the two writes of a /login (the sign-in guard)', () => {
   })
 })
 
-// nubbymong/aicc_planning#444: the tab is a re-auth of an existing account, so
+// The tab is a re-auth of an existing account, so
 // its banner says so (signInAgain), not "Setting up a new account".
 describe('a re-auth tab is marked as one', () => {
   it('the session it opens carries signInAgain beside needsLogin', async () => {

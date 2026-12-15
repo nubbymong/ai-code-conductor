@@ -1,5 +1,5 @@
-// What an account card shows and where it goes (2.1.3-beta.32,
-// nubbymong/aicc_planning#534 and #564; the approved "Accounts page" mockup
+// What an account card shows and where it goes (2.1.3-beta.32;
+// the approved "Accounts page" mockup
 // v1): cards.ts's rules.
 //  - The weekly order: the states first (usable, out, to sign in, inactive),
 //    then the least of the week used; never the 5h window's order (the room

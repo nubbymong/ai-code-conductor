@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// This computer's card on the Machines page (2.1.3-beta.23,
-// aicc_planning#464; planning #518; 2.1.3-beta.32 lane L6, the approved
+// This computer's card on the Machines page (2.1.3-beta.23;
+// 2.1.3-beta.32 lane L6, the approved
 // mockup "Accounts and Machines" v3): its system's mark, its name, its
 // helper's state word, its system and architecture as main reads them, its
 // tools' stamps, the sessions running on it as a count and chips, and its
@@ -112,7 +112,7 @@ describe('This computer\'s card', () => {
   })
 })
 
-// Planning #518 section 9 item 4, and the mockup v3: accounts live on the
+// The mockup v3: accounts live on the
 // Accounts page. The card shows how many as one count, which opens the
 // bar's Accounts (the accounts signed in here or in use here, the owner's
 // rule of 8 Dec 2026; one whose sign-in was not read, as here, stays listed,

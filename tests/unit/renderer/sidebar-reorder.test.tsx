@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// planning #542: drag to reorder inside a group, in the sidebar.
+// drag to reorder inside a group, in the sidebar.
 //
 // The owner (2026-12-07): "I want to beable to drag to reorder items within a
 // group." Rows are dragged inside their own list only (a group, a section's

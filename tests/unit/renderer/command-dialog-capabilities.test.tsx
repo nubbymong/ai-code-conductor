@@ -16,7 +16,7 @@
  * hand-rolled object whose functions can be asserted; ids are fixed; the Ask
  * Conductor launcher (loaded by dynamic import) is a spy.
  *
- * 2.1.3-beta.31 (aicc_planning#539): the dialog's words name no harness: the
+ * 2.1.3-beta.31: the dialog's words name no harness: the
  * main pane of an agent session is "the agent", whichever runs there, and an
  * SSH session's still names its host. Red on b522f332f ("to Codex",
  * "Submitted to Codex", "to Claude on build-box", "Claude terminal").

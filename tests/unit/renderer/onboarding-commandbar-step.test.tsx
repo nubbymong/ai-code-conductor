@@ -40,7 +40,7 @@ describe('the command-bar welcome page', () => {
     expect(byUx('commandbar-sub')!.textContent).toContain('Nothing you had was changed')
   })
 
-  // 2.1.3-beta.31 (aicc_planning#538 changes 1, 5, 7 and 8; lane L11 fix
+  // 2.1.3-beta.31 (5, 7 and 8; lane L11 fix
   // round 1): only a shell cluster has a mark (chips.tsx TargetMark), the
   // bar names no assistant, the pills moved to the status strip, and
   // Announce opens the Global buttons, with no menu of its own.

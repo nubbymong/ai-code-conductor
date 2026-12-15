@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// rc.14 review F12 (aicc_planning#56): closing a CONTAINER session tab must end
+// rc.14 review F12: closing a CONTAINER session tab must end
 // the session-scoped claude inside the container.
 //
 // Container sessions force tmux persistence off, so the ordinary close never

@@ -151,7 +151,7 @@ describe('BottomBar -- slim runtime footer', () => {
     expect(pill!.classList.contains('footer-update-pulse')).toBe(true)
   })
 
-  // aicc_planning#369: the pill's title names the version on offer, its
+  // The pill's title names the version on offer, its
   // prerelease part kept, before the installed one.
   it("the Update pill's title names the offered beta, then the installed version", async () => {
     updateAvailableResolved = true

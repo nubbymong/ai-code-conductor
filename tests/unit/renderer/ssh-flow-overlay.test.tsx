@@ -70,7 +70,7 @@ const mount = () =>
   act(() => { root.render(<SshFlowOverlay sessionId="s1" hasPostCommand={false} shellOnly={false} enabled />) })
 const push = (msg: { state: string; info?: string }) => act(() => { flowCb?.(msg) })
 
-// rc.14 review F1 round 2 (aicc_planning#45): a failed container entry offers
+// rc.14 review F1 round 2: a failed container entry offers
 // Run again (the post-command re-run main accepts from this exact state), not
 // Retry Launch (which main answers by re-emitting the failure).
 describe('SshFlowOverlay failed container entry', () => {
@@ -147,7 +147,7 @@ describe('SshFlowOverlay persistence-unavailable warning gate', () => {
   })
 })
 
-// rc.15 review R1 (aicc_planning#45): two new main-side outcomes. 'unverified'
+// rc.15 review R1: two new main-side outcomes. 'unverified'
 // = the post-connect command finished but nothing proved where it landed
 // (a start -ai attach, a free-text command): the overlay must WARN that the
 // launch may run on the SSH host or a non-shell process and make it an
@@ -376,7 +376,7 @@ describe('SshFlowOverlay while the post-connect command runs', () => {
   })
 })
 
-// 2.1.3-beta.17 A2 (aicc_planning#411): a tab through the session helper on its
+// 2.1.3-beta.17 A2: a tab through the session helper on its
 // machine has no SSH flow: main answers the catch-up with `through-helper`,
 // and the overlay shows no card (no Waiting for SSH login, no Launch Claude).
 describe('SshFlowOverlay on a tab through the session helper', () => {

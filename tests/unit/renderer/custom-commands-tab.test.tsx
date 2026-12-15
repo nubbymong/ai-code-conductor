@@ -14,7 +14,7 @@
  *     name the live session, a dead session is "a closed session", and the
  *     Logs row points at the General privacy toggle;
  *   - Snap: while the folder holds pictures an earlier build kept, one line
- *     with their count and size and Clear (2.1.3-beta.32, planning #554:
+ *     with their count and size and Clear (2.1.3-beta.32:
  *     auto-delete went, the app keeps none now); the card is drawn on every
  *     system, with a state where it has nothing else ("No pictures" on macOS and Linux;
  *     "Not readable" on every system when the folder cannot be read); and there is no Button
@@ -297,7 +297,7 @@ describe('Core tools card -- where hidden tools come back', () => {
 describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2.1.3-beta.32)', () => {
   // Mutation to prove this can fail: put the Button colour swatches back in
   // the Snap card. Nothing draws the Snap button in that colour (the button's
-  // only read of it went with the path route, aicc_planning#459, and it was
+  // only read of it went with the path route, and it was
   // ignored there), so the control would do nothing.
   it('has no Button colour: nothing draws the Snap button in one', async () => {
     await renderReady()

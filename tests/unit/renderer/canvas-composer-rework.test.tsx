@@ -271,7 +271,7 @@ describe('the decision says what the user is deciding on (W11)', () => {
 
   // [host] P4.11 (PR 4 VM checkpoint O3): the line the agent reads says "1 note",
   // not "1 notes"; its shape is otherwise the one the canvas skills describe.
-  // 2.1.3-beta.31 (planning #536): it names its canvas too, so the agent asks
+  // 2.1.3-beta.31: it names its canvas too, so the agent asks
   // for that canvas's review (review ids repeat across canvases).
   it('the review marker line counts its notes in the right number, and names its review and canvas', () => {
     const C = '0123456789abcdef01234567'

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// [host] The chatgpt.com store a Codex account's line follows
-// (nubbymong/aicc_planning#499, lane 1.2). These were the Settings row's
+// [host] The chatgpt.com store a Codex account's line follows.
+// These were the Settings row's
 // tests (codex-web-account-row.test.tsx); the row is gone, and what they
 // proved is the store's: which account's sign-in is running (the line's
 // words and Cancel read it, accounts-line-parity.test.tsx), one at a time,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning #211, follow-up: the first setup screens (SetupDialog:
+ * follow-up: the first setup screens (SetupDialog:
  * choose the app's folders, install and set up Claude Code) replace the
  * whole app, and App draws no title bar while they show. The main window has
  * no frame on Windows and Linux, so those screens had Exit only: no

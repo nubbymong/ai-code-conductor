@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 2.1.3-beta.32 D53 (planning #563): smart copy, from fact F15's frames.
+ * Plan 2.1.3-beta.32 D53: smart copy, from fact F15's frames.
  *
  * Each F15 recording (tests/fixtures/b32-capture/, run 48072645785: Claude
  * Code in linux-x64/, the second CLI in second-linux-pinned/, each at 80 and

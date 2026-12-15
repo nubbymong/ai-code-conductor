@@ -1,7 +1,7 @@
 /**
  * The plan of the one-row bar, without React: which band, which cluster, which
  * section group, and whether a button can run here (ADR-018 D1, D3-D5, D9).
- * 2.1.3-beta.31 (aicc_planning#538 changes 5 to 7): the clusters go agent,
+ * 2.1.3-beta.31: the clusters go agent,
  * page, main shell, partner, the same for every harness; only a shell cluster
  * has a title (its mark); a prompt's title names "the agent", never a
  * harness. Red on b522f332f (the partner before the page, an agent mark

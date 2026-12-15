@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The Accounts dashboard's merged sessions (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, plan 3.1 "Sessions per account"), as the page
+// plan 3.1 "Sessions per account"), as the page
 // reads them: useAccountSessions over a stubbed bridge (L2 fix round, review
 // MAJOR: the renderer's wiring behind every count had no test of its own).
 //  - each source counts a session once, by its app session id;

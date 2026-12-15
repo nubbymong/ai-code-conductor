@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Lane 1.2 of nubbymong/aicc_planning#499: every ability a Settings,
+// Every ability a Settings,
 // Accounts row had, on the account's line on the Accounts page, BEFORE the
 // row went. One test per ability (the old test each replaces is named in
 // CONTEXT.d/2026-12-03-b27-accounts-page-lane-1-2.md):
@@ -23,7 +23,7 @@
 //    (accounts-surface's external acknowledgement);
 //  - the web layer: Sign in again while signed in, Sign out once expired
 //    (AccountWebSession, codex-web-account-row).
-// Since 2.1.3-beta.31 (nubbymong/aicc_planning#534) the open line is the
+// Since 2.1.3-beta.31 the open line is the
 // right bar's details, open on the selected line (rowOf), its menu the "..."
 // in the bar's head, Make inactive its Active switch, and the name and colour
 // are edited in place; the identity editor keeps the group and the links.
@@ -603,7 +603,7 @@ describe('the name, colour and links of a line’s account', () => {
     await click(one('accounts-edit-identity', row))
     const editor = inBody(`accounts-identity-${registryKey(1)}`)
     expect(editor).not.toBeNull()
-    // No explanatory sentence is drawn (planning #565); it is the hover of the button and of the editor's heading (review F8, round F2n).
+    // No explanatory sentence is drawn; it is the hover of the button and of the editor's heading (review F8, round F2n).
     expect(editor!.textContent).not.toContain('show on every linked account')
     expect(one('accounts-edit-identity', row)!.title).toBe('Name, colour and group show on every linked account.')
     expect(inBody(`accounts-identity-${registryKey(1)}-heading`)!.title).toBe('Name, colour and group show on every linked account.')

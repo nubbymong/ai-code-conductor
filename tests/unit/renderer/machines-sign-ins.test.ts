@@ -1,5 +1,5 @@
 // What the Machines page judges of each account's sign-in (2.1.3-beta.32, lane
-// L6, follow-up round F2n; planning #540). A registry account's sign-in is the
+// L6, follow-up round F2n). A registry account's sign-in is the
 // state the app's account snapshot keeps (registrySignedIn); localAccountRows
 // keeps or drops an account on it and hands the sign-in it judged to the row;
 // the bar's "N signed in" counts every row but one known signed out

@@ -203,7 +203,7 @@ describe('the gates the library depends on', () => {
     expect(bad).toEqual([])
   })
 
-  // aicc_planning#499, round 3 (F2): the Accounts page took the
+  // Round 3 (F2): the Accounts page took the
   // account actions out of Settings, Accounts. A tip whose focus hint names the
   // page must also open it: its button read Open Settings and landed on a page
   // where those accounts and actions no longer are.

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Accounts page's data (nubbymong/aicc_planning#499), ported from
+// The Accounts page's data, ported from
 // account-usage-panel-streaming.test.tsx: the loading half of the Account
 // usage page lives on as useAccountsPageData, behaviour unchanged, and these
 // mount the real route (AccountsRoute: the hook, the actions, the page) with
@@ -13,7 +13,7 @@
 // every meter reads what is USED; #510: the groups are In use, Not in use and
 // Not usable now. Added for the page: each profile's claude.ai session and
 // sign-in flow are read once (accountWeb.webStatus, a local read).
-// 2.1.3-beta.31 (nubbymong/aicc_planning#534): the page is a dashboard. These
+// 2.1.3-beta.31: the page is a dashboard. These
 // open it on the All context (every line, every group; #510's "Not in use" is
 // "Available"); a line's details are the right bar (a single account's open
 // by themselves); its rare actions the "..." there; the sort and the provider
@@ -350,7 +350,7 @@ describe('the Accounts page: every line at once, meters animating until each rea
     expect(onNavigateToSessions).toHaveBeenCalledTimes(1)
   })
 
-  // nubbymong/aicc_planning#444 review P4-1: the sign-in tab is told why, so
+  // The sign-in tab is told why, so
   // its banner says which account to choose (not the duplicate's own).
   it('a duplicate line\'s sign-in opens the sign-in with its reason, naming the other line', async () => {
     list.mockResolvedValue([profile('a'), profile('b', { name: 'Work' })])
@@ -605,7 +605,7 @@ describe('a stream that never ends', () => {
   })
 })
 
-// The sort and the provider filter (aicc_planning#445) went with 2.1.3-beta.31
+// The sort and the provider filter went with 2.1.3-beta.31
 // (#534): the contexts and the overview's tiles replaced them, and the
 // Available group is in room order (account-usage-grid.test.ts).
 
@@ -1140,7 +1140,7 @@ describe('what the page keeps while the app runs', () => {
   })
 })
 
-// Lane 1.2 of nubbymong/aicc_planning#499: what the Settings rows read that
+// What the Settings rows read that
 // the line now needs (the old settings/AccountWebSession.tsx and the Codex row's chatgpt.com line).
 describe('the web sign-in, as the Settings rows followed it', () => {
   type Source = ReturnType<typeof useAccountsPageData>
@@ -1227,7 +1227,7 @@ describe('the web sign-in, as the Settings rows followed it', () => {
   })
 })
 
-// 2.1.3-beta.32 (nubbymong/aicc_planning#540, plan D37 and D54; the approved
+// 2.1.3-beta.32 (plan D37 and D54; the approved
 // "Accounts page" mockup v1): the bar's Machines row through the real route,
 // actions and stores. The page reads the machines once it is on screen
 // (hostAccountsStore.load, main's held answer); Adopt asks the store, and the
@@ -1305,7 +1305,7 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
   })
 
   it('Sign in on a machine no config reaches: one short line under the row (D57), the whole reason its hover; once one does: the sign-in tab, and the row says Signing in', async () => {
-    // Step L5.5 (planning #551): every machine whose record reads as
+    // Step L5.5: every machine whose record reads as
     // user@host:port, key or password, gets a sign-in config made from its
     // record (recordSignInConfig, pinned in host-signin-notice.test.tsx). So
     // the refusal is a record whose address does not read as one, with none

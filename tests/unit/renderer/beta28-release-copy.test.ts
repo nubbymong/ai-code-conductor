@@ -88,7 +88,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     // AGENT_AWAY_SECS); only one a version before 2.1.3-beta.38 started still
     // has the terminals' two minutes, and its tab resumes if it ends.
     expect(flat(section('known-issues'))).toContain('With Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(flat(section('machines'))).toContain('you choose Keep running on the update dialog and the new version opens within 30 minutes of the old one closing (two minutes for a session that a version before 2.1.3-beta.38 started)')
   })
 
@@ -191,7 +191,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(shape).toContain('the name and plan, then the email and the account\'s roles, with the email shortened first when there is not room')
     expect(shape).toContain('How many tabs run on an account is on its open line, in a Running row.')
     expect(shape).toContain('A per-model limit at 90% or more is named in place of a reset time, for example Opus 92% used.')
-    // planning #518: the rule is the Machines page's too, so it moved to the shared row parts.
+    // The rule is the Machines page's too, so it moved to the shared row parts.
     expect(read('src/renderer/components/rows/layout.ts')).toContain("export const ROW_RULE = 'var(--border-strong)'")
 
     const estimate = line('A figure on the Accounts page that is an estimate is marked ~')
@@ -211,7 +211,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
 
     const limited = line('When Anthropic\'s rate limit makes the app\'s background check wait')
     expect(limited).toContain('the Usage heading now says so once for the page: Background check rate limited, with a countdown to when it retries. An open line says Rate limited and the countdown on its Usage read row.')
-    // 2.1.3-beta.32 (planning #565, no sentence): the page says the state, and
+    // 2.1.3-beta.32 (no sentence): the page says the state, and
     // whose check waits is its tooltip. The beta.28 entry stays as it shipped.
     // Lane L7's review (F7): the page's words live in words.ts.
     expect(read('src/renderer/components/accounts/words.ts')).toContain("export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'")
@@ -239,7 +239,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('no surface says one account line is the only one open', () => {
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toMatch(/One line is open at a time/i)
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!
-    // 2.1.3-beta.31 (planning #534): lines no longer open; a line opens the
+    // 2.1.3-beta.31: lines no longer open; a line opens the
     // account's details in the right bar, and Escape closes them.
     expect(JSON.stringify(tip.variants)).not.toContain('Several lines can be open at once')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/one line is open at a time/i)
@@ -250,7 +250,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
 
   it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on.')
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on.')
   })
@@ -268,19 +268,19 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
 
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
     const readme = read('README.md')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
     // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage
     // heading; the countdown is a line under the page's contexts.
     // beta31-release-copy.test.ts pins the new sentence.
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(readme).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
   })
 
   it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {
     const closing = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
     expect(closing).toContain('So does the start after an update from 2.1.3-beta.27 or earlier, once: the version you update from marks the tabs it saves, and those versions do not.')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(closing).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
     expect(closing).toContain('Close all ends every session and closes its tab, except that an SSH Persistent session keeps running on its host while its tab closes.')
   })

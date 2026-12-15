@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#469: the update channel follows the build until the user
+ * The update channel follows the build until the user
  * picks one. A beta build used the stable channel until the first-run Review
  * page saved beta, so the title bar's Beta chip and the footer's Beta pill
  * were missing on every first-run page before it, and for good on a beta

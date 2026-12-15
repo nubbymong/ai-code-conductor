@@ -7,17 +7,17 @@
  * ended session (Q2); each session's own prompt path decides and the pressed
  * tab shows one count (Q3); only a simple prompt can go to every session:
  * Global, no arguments, no remembered Ctrl+click arguments, no secret (Q4).
- * aicc_planning#413 (2.1.3-beta.17, plan section C2): every broadcast press
+ * 2.1.3-beta.17, plan section C2: every broadcast press
  * asks, All or the sessions picked; the chooser's list (broadcastChoices) and
  * the sessions its answer reaches at the press (liveBroadcastPick).
  * The CommandBar's own wiring is in commandbar-broadcast.test.tsx.
- * aicc_planning#538 (2.1.3-beta.31, plan D24, fix round 1): a session sent
+ * 2.1.3-beta.31, plan D24, fix round 1: a session sent
  * the text without characters its prompt could not take (main's `leftOut`
  * on a sent answer) is counted, and the note names it; red on 2da16e413,
  * whose tally had no such count. Plan section 7, A11: an announcement's
  * text carries no control character but the line feed and the tab (a CRLF
  * or a lone CR becomes a line feed); red on 2da16e413, which sent them.
- * planning #553 (2.1.3-beta.32, lane L19, from lane L18's hand-over): the
+ * 2.1.3-beta.32, lane L19, from lane L18's hand-over: the
  * tally counts each session that got nothing by its cause, a Claude Code
  * screen by its why word apart from busy and ended ("1 question on screen",
  * "1 prompt not found"), and keeps the sessions that missed it for Send
@@ -237,7 +237,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
     const { miss, ...rest } = over
     return { total: 0, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { ...{ busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, ...miss }, misses: [], ...rest }
   }
-  // planning #553: the words the approved mockup's NOTES table draws.
+  // The words the approved mockup's NOTES table draws.
   it.each([
     ['the mockup\'s: all sent', tally({ total: 8, sent: 8 }), { text: 'Sent to 8 sessions', tone: 'ok' }],
     ['one not delivered, busy', tally({ total: 3, sent: 2, miss: { busy: 1 } }), { text: 'Not delivered to 1 session', hint: '1 busy', tone: 'needs' }],

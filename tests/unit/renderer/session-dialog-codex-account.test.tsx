@@ -137,7 +137,7 @@ describe('the Codex account picker', () => {
     window.addEventListener('app:openAccounts', opened as EventListener)
     act(() => { (warn.querySelector('button') as HTMLButtonElement).click() })
     window.removeEventListener('app:openAccounts', opened as EventListener)
-    // An account notice opens the Accounts page (lane 1.2, planning #499).
+    // An account notice opens the Accounts page.
     expect(opened).toHaveBeenCalledTimes(1)
   })
 
@@ -289,7 +289,7 @@ describe('F9: what holds a new Codex config back', () => {
     expect(card('Provider', 'Claude Code').closest('label')!.querySelector('[data-testid="provider-glyph-claude"] svg')).not.toBeNull()
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // 2.1.3-beta.25 plan phase 2: Codex runs on another
   // machine through the session helper, on that machine's own Codex sign-in.
   it('offers SSH and SSH Persistent for Codex, and says once how Codex runs there', () => {
     render()
@@ -303,7 +303,7 @@ describe('F9: what holds a new Codex config back', () => {
     expect(container.textContent).not.toMatch(/this computer only|can't run over SSH/)
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.5, screen S9): the remote
+  // 2.1.3-beta.30 (plan step L2.5, screen S9): the remote
   // sessions preview is in the app on every system (Settings draws its switch
   // on each), so the note is the one text everywhere. Until then macOS and
   // Linux said the preview was in the app on Windows and to choose Local.
@@ -361,7 +361,7 @@ describe('F9: what holds a new Codex config back', () => {
     expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
   })
 
-  // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): a Codex config on another
+  // 2.1.3-beta.25 plan phase 4: a Codex config on another
   // machine runs on one of its Codex accounts signed in there.
   it('a Codex config on another machine saves the Codex account picked for it there; this computer\'s own sign-in and an account that cannot start are not offered', () => {
     const onConfirm = render()

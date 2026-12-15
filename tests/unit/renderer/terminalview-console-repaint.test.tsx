@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#394: on Windows, TerminalView puts a terminal's output through
+ * On Windows, TerminalView puts a terminal's output through
  * the console repaint aligner (terminal/consoleRepaint.ts) and tells it each
  * size it sends to the PTY (the unmount's restore apart: its terminal is gone;
  * console-repaint-after-resize.test.ts reads every send in TerminalView's

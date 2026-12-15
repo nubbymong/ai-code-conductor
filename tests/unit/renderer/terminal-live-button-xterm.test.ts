@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// aicc_planning#421 (beta.17 C10): measured first, on the app's xterm (@xterm/xterm 6.0.0)
+// beta.17 C10: measured first, on the app's xterm (@xterm/xterm 6.0.0)
 // in jsdom, with its cell measured as 9x17 as console-repaint-narrow-keep.test.ts does.
 //
 // TerminalView showed its Live (scroll to bottom) button from its wheel listener on the

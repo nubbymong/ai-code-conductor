@@ -3,7 +3,7 @@ import { usePasteHintStore, type TabNoticeInput } from '../../../src/renderer/st
 import { PASTE_MAY_BE_SENT_NOTE, PASTE_NOTES } from '../../../src/shared/clipboard-paste'
 
 // Unit 5 W2: per-session transient paste feedback. Since 2.1.3-beta.32
-// (planning #553, lane L19) each tab's notice is drawn as its toast
+// (lane L19) each tab's notice is drawn as its toast
 // (components/TabToast.tsx): one at a time in a tab, the times of the
 // approved mockup's NOTES table (5 s, "May already be sent" 7 s, a send 3.2 s),
 // and a notice that needs an answer, or Disconnected, waits with no time.

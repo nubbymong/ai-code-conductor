@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// aicc_planning#304 (beta.7 B2): the four per-session broadcast channels
+// beta.7 B2: the four per-session broadcast channels
 // (statusline, effort, watchdog, account identity) are listened to once for
 // all sessions. Each TerminalView used to add its own preload listener, so
 // with N sessions open every message crossed the context bridge N times.
@@ -97,7 +97,7 @@ describe('session broadcast router: one listener per channel for all sessions', 
 
   it('a tick for one session reaches only that session', () => {
     act(() => { root.render(hosts(ids(25))) })
-    // A status line's share rides with its window (planning #508).
+    // A status line's share rides with its window.
     bridge.emit('statusline', { sessionId: 's7', contextUsedPercent: 33, contextWindowSize: 200000 })
     bridge.emit('effort', { sessionId: 's3', effortLevel: 'high' })
     bridge.emit('watchdog', { sessionId: 's5', armed: true, status: 'monitoring', waitUntil: null, gaveUp: false, checks: { rateLimit: true, overload: true, safeguard: true } })

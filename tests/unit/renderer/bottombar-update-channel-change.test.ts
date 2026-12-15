@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#455: the footer Update pill must follow the update channel the
+ * The footer Update pill must follow the update channel the
  * user picks, on the first-run Review page or in Settings. Before that bug was
  * fixed, nothing checked again until the next 30-minute timer, so after a
  * switch to beta a waiting beta showed in Settings "Check now" but not in the
  * footer. (Back then the first check ran on the stable default and onboarding
- * then saved beta for a beta build. Since aicc_planning#469 a build starts on
+ * then saved beta for a beta build. A build starts on
  * its own channel, so a pick by the user is what still changes it.)
  *
  * The REAL settings store is used (not a fixed mock), and the channel is
@@ -30,7 +30,7 @@ const RUNNING_VERSION = '2.1.3-beta.20'
 ;(globalThis as any).__BUILD_TIME__ = '2026-11-29T00:00:00.000Z'
 
 // A user on this beta build who chose stable: only a real choice keeps a
-// beta build on stable (aicc_planning#469).
+// beta build on stable.
 const CHOSE_STABLE = { updateChannel: 'stable', updateChannelChosen: true } as const
 
 // What main has on disk for the settings key, and what it would offer.

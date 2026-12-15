@@ -402,7 +402,7 @@ describe('keyboard parity inside a band', () => {
     expect(document.activeElement).toBe(chip('g2'))
     expect(moveCommand).not.toHaveBeenCalled()
     // One stop per band is in the tab order (roving tabindex): its first chip,
-    // but in the Global band Announce, before it (aicc_planning#538).
+    // but in the Global band Announce, before it.
     expect(byTestId('command-announce')!.tabIndex).toBe(0)
     expect(chip('g1').tabIndex).toBe(-1)
     expect(chip('g2').tabIndex).toBe(-1)

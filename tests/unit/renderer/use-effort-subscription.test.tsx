@@ -14,7 +14,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-// Every hook a test mounts is unmounted after it (aicc_planning#304): the
+// Every hook a test mounts is unmounted after it: the
 // hooks share one router per channel, which reads the bridge when it binds
 // and releases it on the last unsubscribe. A hook left mounted would keep
 // the previous test's mock bound.

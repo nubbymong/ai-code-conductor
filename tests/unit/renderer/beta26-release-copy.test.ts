@@ -4,13 +4,13 @@
 //   - the entry names the page as the app does (Account usage), uses the app's
 //     own label After connecting, run command, carries the go-back warning, and
 //     drops the sentence that said a lapsed account is checked every few minutes
-//     (the app renews no sign-in since aicc_planning#509);
+//     (the app renews no sign-in);
 //   - the remote session helper's lines say which shapes still keep the usual
 //     SSH path, and a Codex session on a machine whose logind gave no answer
 //     goes through the helper, not kept;
 //   - the Feature Guide reference, the Machines tour step, the user guide and the
-//     README say where the context meter, the cost and the limit bars come from
-//     (aicc_planning#508), that a GitHub sign-in ends with its window (#504),
+//     README say where the context meter, the cost and the limit bars come from,
+//     that a GitHub sign-in ends with its window (#504),
 //     that a hidden Agent Canvas hears no keys (#505), and what the helper now
 //     carries.
 import { describe, it, expect } from 'vitest'
@@ -178,7 +178,7 @@ describe('the Machines tour step, the user guide and the README', () => {
   it('the Machines step says what a machine card and a session there now have', () => {
     const step = trainingSteps.find((s) => s.id === 'machines')!
     const text = flat(step.highlights.join(' '))
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(text).toContain('Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found.')
     // 2.1.3-beta.34: the Restart menu is gone; the one Restart does the same, and installs a waiting update first.
     expect(text).toContain('has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')

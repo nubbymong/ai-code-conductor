@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.32 (lane L15; planning #566 and #532; the approved "Notices and
+ * 2.1.3-beta.32 (lane L15; the approved "Notices and
  * dialogs" mockup v1): what the renderer shows of a tab's helper update and
  * re-attach, and the two dialogs, in the mockup's words, each kept to the
  * owner's rule (#565: a state and 1-3 word actions, no sentence) by the

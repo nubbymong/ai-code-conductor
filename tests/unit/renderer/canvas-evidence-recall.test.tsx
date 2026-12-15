@@ -244,7 +244,7 @@ describe('the honest gaps', () => {
   })
 })
 
-// aicc_planning#505: the arrow keys step the evidence only while its canvas is
+// The arrow keys step the evidence only while its canvas is
 // on screen. A recall left open in a hidden session (its tab display:none, the
 // pane kept mounted) stepped on the arrows pressed in the session in front.
 describe('the recall in a hidden session (#505)', () => {

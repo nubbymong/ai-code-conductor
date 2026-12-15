@@ -129,8 +129,8 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   'App.tsx': { max: 11, what: 'the "Name this machine" modal and the closing overlay' },
   'components/BottomBar.tsx': { max: 1, what: 'the CLI-not-found confirm modal' },
   'components/github/GitHubPanel.tsx': { max: 1, what: 'the setup modal' },
-  // components/TabBar.tsx left this list in 2.1.3-beta.32 (planning #567,
-  // lane L16): its hits were the tabs' own palette classes, which moved to
+  // components/TabBar.tsx left this list in 2.1.3-beta.32
+  // (lane L16): its hits were the tabs' own palette classes, which moved to
   // styles.css (.tab), so the file is policed in full now.
   // components/CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud
   // agents is retired (replaced in 2.2), and its page, menu and all, is now
@@ -296,7 +296,7 @@ describe('#360 — dialog backdrops never close on click', () => {
   it('a mousedown-dismissing backdrop guards the context-menu gesture', () => {
     // No exceptions: the three backdrops #360 found unguarded (the terminal
     // menu, the toolbar popup, the config-load-failed popover) are guarded
-    // now (plan 2.1.3-beta.32, planning #563).
+    // now (plan 2.1.3-beta.32).
     const offenders = policed
       .filter((s) => MOUSEDOWN_BACKDROP.test(s.src) && !/isContextMenuGesture/.test(s.src))
       .map((s) => s.rel)

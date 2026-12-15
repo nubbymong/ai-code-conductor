@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The approved "Accounts page" mockup v1 (2.1.3-beta.32,
-// nubbymong/aicc_planning#534 and #540, canvas 583a78fb501131b78882fb78),
+// canvas 583a78fb501131b78882fb78),
 // and its v2 (2.1.3-beta.33 lane V2, canvas ba7f756cc922d4c5915f4098: one
 // card width in two left-aligned columns, the week as one pie, the 5h mark,
 // a card that answers the pointer, a round colour dot),

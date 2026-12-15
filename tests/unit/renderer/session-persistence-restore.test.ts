@@ -11,14 +11,14 @@ import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
 
 // Typed with its argument, so a case reads what was written (save.mock.calls[n][0]).
 const save = vi.fn(async (_state: SessionState) => true)
-// aicc_planning#104: the save-time resume-target lookup, set per case (null:
+// The save-time resume-target lookup, set per case (null:
 // the lookup finds nothing).
 type Target = { uuid: string; cwd: string } | null
 let lookup: (id: string) => Promise<Target> = async () => null
-/** aicc_planning#423: what main is told the restore brought back, with the
+/** What main is told the restore brought back, with the
  *  store's sessions at that moment. */
 const tabsToldRestored: Array<{ tabs: Array<{ id: string; cwd?: string }>; inStore: string[] }> = []
-/** aicc_planning#515: the ids main is told an after-update restore brings
+/** The ids main is told an after-update restore brings
  *  back (pty:tabsComingBack), with the store's sessions at that moment. */
 const tabsToldComingBack: Array<{ ids: string[]; inStore: string[] }> = []
 ;(globalThis as any).window = (globalThis as any).window ?? {}
@@ -378,7 +378,7 @@ describe('restoreSavedSessions -- the indexing opt-out (P3.12, row 31)', () => {
   })
 })
 
-// aicc_planning#104: main's session:save carries a session's conversation
+// main's session:save carries a session's conversation
 // forward when a save-time lookup fails (session-resume-enrich.ts, pinned in
 // tests/unit/main/). What it needs from the renderer: the restore's immediate
 // save hands it each restored target before the spawn takes it, and from then
@@ -488,7 +488,7 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
     ])
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab runs through
+  // 2.1.3-beta.25 plan phase 2: a Codex tab runs through
   // the session helper only, never on tmux, so a restored one with no mark
   // (its start started nothing) names no config: it would hold a new Codex
   // tab of that config back for a tmux session that is not there.
@@ -553,7 +553,7 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
 })
 
 /**
- * aicc_planning#515 (fix round 4): a start after an update the user chose
+ * Fix round 4: a start after an update the user chose
  * Save sessions for restores at the resume prompt's turn, after the release
  * notes. Main hears at the startup load which tabs come back
  * (tellMainTabsComingBack, pty:tabsComingBack, ids alone), so a session the

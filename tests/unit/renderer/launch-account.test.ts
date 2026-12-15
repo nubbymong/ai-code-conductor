@@ -330,7 +330,7 @@ describe('the binding rides config -> session -> saved session; the acknowledgem
   })
 })
 
-// Plan phase 4 fix round 2 (aicc_planning#482): a Codex tab on another machine
+// Plan phase 4 fix round 2: a Codex tab on another machine
 // on an account this computer starts no session on now starts nothing,
 // saying so as a launch here does; the dialog says the same of the account.
 describe('a saved account of a tab on another machine', () => {

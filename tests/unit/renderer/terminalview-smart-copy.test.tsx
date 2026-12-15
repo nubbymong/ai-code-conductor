@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 2.1.3-beta.32 D53 (planning #563): every copy path of the REAL
+ * Plan 2.1.3-beta.32 D53: every copy path of the REAL
  * TerminalView (xterm and IPC mocked; harness: terminalview-right-click-area's)
  * copies through smart copy with the tab's own row of the table, and the menu
  * carries "Copy one line". lib/smartCopy.ts is tested on F15's frames in
@@ -347,7 +347,7 @@ describe('TerminalView: every copy path copies through smart copy with the tab\'
       expect(menuOpen()).toBe(false)
     })
 
-    // Planning #563: Shift+right-click keeps a selection for the menu, the
+    // Shift+right-click keeps a selection for the menu, the
     // only way its copy items get one.
     it(`${name}: Shift+right-click on a selection opens the menu with it kept: nothing copied, nothing cleared`, async () => {
       const term = await mount(props)

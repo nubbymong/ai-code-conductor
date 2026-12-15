@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Accounts rail entry (nubbymong/aicc_planning#499). It replaces the
+// The Accounts rail entry. It replaces the
 // Account usage entry, which usage track MP4, D4 showed only with 2+ accounts
 // across the providers that were on. The Accounts page is where every account
 // is added, signed in and managed, so it is always on the rail: with no

@@ -2,7 +2,7 @@
 /**
  * P5.5: a Codex session's model and permissions preset pills.
  *
- * 2.1.3-beta.31 (aicc_planning#538 change 8): the Permissions and Model pills
+ * 2.1.3-beta.31: the Permissions and Model pills
  * moved from the command row to the session's status strip, beside Compact,
  * where Claude Code's Model pill is, each with its note. The command row is
  * then the same row in every harness: a Codex session's draws no pill, and
@@ -573,7 +573,7 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     }
   })
 
-  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on a Codex session on
+  // 2.1.3-beta.25 plan phase 3: on a Codex session on
   // another machine through the session helper, the pill has main type
   // /model by the run screen's rule, reading the holder's screen there with
   // the stricter check (pty:submitCommand); nothing is written from this

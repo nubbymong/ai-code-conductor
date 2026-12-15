@@ -1047,7 +1047,7 @@ describe('contrast: the page header breadcrumb, the selected Settings tab and sm
     expect(end).toBeGreaterThan(start)
     const sources: [string, string][] = [
       ['SettingsPage.tsx', SETTINGS.slice(0, start) + SETTINGS.slice(end)],
-      // Lane 1.2 of nubbymong/aicc_planning#499: what Settings, Accounts
+      // What Settings, Accounts
       // keeps, and the identity editor an account's line opens.
       ['settings/accounts/AccountsSurface.tsx', read('settings/accounts/AccountsSurface.tsx')],
       ['settings/accounts/ManagedAccountsSection.tsx', read('settings/accounts/ManagedAccountsSection.tsx')],
@@ -1099,12 +1099,12 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
   it('the tint laid under the overlay is the one the components set (neither the card nor the tab sets one inline now)', () => {
     const row = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/sidebar/SessionRow.tsx'), 'utf8')
     const bar = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/TabBar.tsx'), 'utf8')
-    // The approved card (planning #567): its surfaces are the stylesheet's
+    // The approved card: its surfaces are the stylesheet's
     // (styles.css .session-card), and its needs-you layer is the amber lobe
     // from its right edge, measured in sidebar-card-contrast.test.ts.
     expect(row).not.toMatch(/backgroundColor = identity/)
     expect(row).toMatch(/className="cd-need attention-pulse-bg"/)
-    // The approved tab (planning #567): its surfaces are the stylesheet's
+    // The approved tab: its surfaces are the stylesheet's
     // (styles.css .tab), and a tab that needs you wears lane L19's light, not
     // the pulse; both are measured in sidebar-card-contrast.test.ts.
     expect(bar).not.toMatch(/backgroundColor = color \+ '12'/)
@@ -1112,7 +1112,7 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
   })
 
   it('the attention card sets its small print to the secondary text, in styles.css, and only its text: the context meter keeps --text-muted (round 1)', () => {
-    // The approved card (planning #567): the card's small print is drawn in
+    // The approved card: the card's small print is drawn in
     // --ink-2, which a card that needs you (or carries an alert) sets to the
     // secondary text; the meter's fill (.meter-neutral) keeps --text-muted.
     const rule = /\.session-card:is\(\[data-attention="true"\], \[data-alert="true"\]\)\s*\{([^}]*)\}/.exec(CSS)

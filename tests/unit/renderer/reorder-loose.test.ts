@@ -7,7 +7,7 @@
 // a group you had not touched. The loose list is where array order IS visible
 // order, so it is the one place a drag can mean what it looks like it means.
 //
-// planning #542: it is now reorderWithinScope over the loose ids, so only the
+// It is now reorderWithinScope over the loose ids, so only the
 // slots the loose configs hold are permuted: every grouped config keeps its
 // INDEX, where the old splice kept only its relative place.
 

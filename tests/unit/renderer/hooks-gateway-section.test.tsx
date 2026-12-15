@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// aicc_planning #314: the HTTP Hooks Gateway card describes only what exists.
+// the HTTP Hooks Gateway card describes only what exists.
 // It used to carry a permanently disabled "Desktop notifications (coming soon)"
 // checkbox and say the gateway was the foundation for "upcoming" desktop
 // notifications. Nothing behind either was ever built, so both are gone and

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The recheck of aicc_planning#473: a session terminal that starts again on
+ * A session terminal that starts again on
  * its own while its partner terminal runs on (restartSessionNow
  * `keepPartner`, utils/heldTerminalLost.ts) mounts only its own view again.
  * The partner's view, with its output, is not mounted again: the tab keeps

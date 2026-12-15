@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// The Switch Account menu and dialog (2.1.3-beta.33, nubbymong/aicc_planning
-// #550; the approved "Switch Account menu and dialog" mockup v3, canvas
+// The Switch Account menu and dialog (2.1.3-beta.33;
+// the approved "Switch Account menu and dialog" mockup v3, canvas
 // 3cf08e6dd503d4b516a60166):
 //  - the session menu lists the accounts signed in on the tab's machine, Not
 //    in use then In use, the least used first, a tick on the tab's own, then

@@ -1,5 +1,5 @@
 /**
- * aicc_planning#88: the session dialog's SSH card said "plain session", and
+ * The session dialog's SSH card said "plain session", and
  * users took "plain" to mean no AI, the word the Terminal only card uses for
  * exactly that. The sidebar-marks showcase page described the blue SSH mark
  * with the same word ("A plain remote session"). It now says what tells the

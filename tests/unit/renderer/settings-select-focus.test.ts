@@ -76,7 +76,7 @@ describe('Settings, Accounts fields: a clearly visible keyboard focus (WP2 final
   // browser) switched their outline off and showed only a faint border tint.
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components', rel), 'utf8')
   // P3.2: the rename field moved into the identity editor. Lane 1.2 of
-  // nubbymong/aicc_planning#499: where claude.ai sign-in and artifacts open
+  // where claude.ai sign-in and artifacts open
   // stay in Settings, Accounts (AccountsSurface); an account's sign-in flow
   // and browser are on its line on the Accounts page (SignInLayers).
   const FILES = ['settings/accounts/AccountsSurface.tsx', 'accounts/SignInLayers.tsx', 'settings/accounts/IdentityEditor.tsx']
@@ -134,7 +134,7 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components', rel), 'utf8')
   const FILES = [
     'SettingsPage.tsx', 'settings/AccountIsolationNotice.tsx',
-    // Lane 1.2 of nubbymong/aicc_planning#499: what Settings, Accounts keeps,
+    // What Settings, Accounts keeps,
     // and the identity editor an account's line opens.
     'settings/accounts/AccountsSurface.tsx', 'settings/accounts/ManagedAccountsSection.tsx', 'settings/accounts/IdentityEditor.tsx',
     // What the rows moved to on the line: its sign-in layers, the conflict
@@ -199,10 +199,10 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       // The colour swatches (in the identity editor since P3.2): the outset
       // form, outside a selected swatch's own ring.
       ['settings/accounts/IdentityEditor.tsx', 'data-testid={`${testId}-colour-', 1, 'focus-ring-strong-outset'],
-      // Lane 1.2 of nubbymong/aicc_planning#499: the account chip's Edit,
+      // The account chip's Edit,
       // "Go to" a session holding the account and Add account are the
       // line's and the page's buttons, each a LineButton (checked below).
-      // planning #518: the LineButton is the Machines page's too, in the shared row parts.
+      // The LineButton is the Machines page's too, in the shared row parts.
       ['rows/RowParts.tsx', 'export function LineButton', 1, 'focus-ring-strong'],
       // 2.1.3-beta.31: What to do, on a refused or unchecked launch's line in
       // the account's details (What account isolation changed, the toggle

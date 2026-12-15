@@ -1,4 +1,4 @@
-// The Accounts page's seven states as test data (nubbymong/aicc_planning#499),
+// The Accounts page's seven states as test data,
 // rewritten from the approved mockup's seeds (design head 29a9a08b7) in the
 // page's own model: `profiles` (the app's account profiles) and `registry`
 // (the accounts the provider registry manages itself).

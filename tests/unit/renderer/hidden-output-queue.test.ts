@@ -1,4 +1,4 @@
-// aicc_planning#303: a terminal that is not on screen takes its output in
+// A terminal that is not on screen takes its output in
 // batches; the one on screen writes every chunk at once. This file pins the
 // queue itself on fake timers. Its wiring into TerminalView (shown, exit
 // line, resume nudge, screen reads, unmount) is pinned on the mounted view in

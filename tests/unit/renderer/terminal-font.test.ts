@@ -1,4 +1,4 @@
-// aicc_planning #313: the terminal's font options and the capped, cancellable
+// The terminal's font options and the capped, cancellable
 // waits for its faces (src/renderer/components/terminal/terminalFont.ts).
 // TerminalView's use of them is in terminalview-font-wait.test.tsx.
 import { describe, it, expect, vi } from 'vitest'

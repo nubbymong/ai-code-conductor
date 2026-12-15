@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning #211: the onboarding pages cover the whole window, title bar
+ * The onboarding pages cover the whole window, title bar
  * included, and the main window has no frame on Windows and Linux. So a page
  * drawn in the onboarding shell (setup, release notes, and the one-time pages
  * shown in it after an upgrade) had no way to move, minimize, maximize or

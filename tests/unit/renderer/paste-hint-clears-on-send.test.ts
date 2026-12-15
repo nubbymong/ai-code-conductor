@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.31 lane L7f (planning #536; the owner's report of 2026-12-08):
+ * 2.1.3-beta.31 lane L7f (the owner's report of 2026-12-08):
  * the paste hint about a picture that may be at the session's prompt (not
  * seen there, may already be there or sent, there and unsent) goes as soon as
  * that prompt is sent, which the session's UserPromptSubmit hook event says,
@@ -93,7 +93,7 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
 
   it('the hint\'s own time running out ends the watch', () => {
     applyPasteResult('s8', notPasted('no-placeholder', PASTE_MAY_BE_SENT_NOTE), HOW)
-    // "May already be sent" stays 7 s in the tab's toast (planning #553, the
+    // "May already be sent" stays 7 s in the tab's toast (the
     // approved mockup's NOTES table; it was 3 s).
     vi.advanceTimersByTime(6_900)
     expect(hint('s8')).toBe(PASTE_MAY_BE_SENT_NOTE)

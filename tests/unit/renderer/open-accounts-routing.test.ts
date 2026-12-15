@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Lane 1.2 of nubbymong/aicc_planning#499: where a launch notice's Open
+// where a launch notice's Open
 // Accounts goes. A notice about the account (none chosen, none left) opens
 // the Accounts page, where accounts are added and fixed; one about the
 // provider (not checked, not set up) opens Settings, Accounts, where its

@@ -1,7 +1,7 @@
 // The Accounts page's width budget (2.1.3-beta.33 lane V2, the approved
 // "Accounts page" mockup v2, canvas ba7f756cc922d4c5915f4098: one card
-// width, CARD_WIDTH_PX; first beta.32's mockup v1, planning
-// #534; first planning #518's Resets column), measured in the font the page
+// width, CARD_WIDTH_PX; first beta.32's mockup v1;
+// first the Resets column), measured in the font the page
 // draws in.
 //
 // jsdom lays nothing out, and the e2e spec (tests/e2e/accounts-page.spec.ts)

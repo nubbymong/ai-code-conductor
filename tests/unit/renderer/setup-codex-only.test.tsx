@@ -21,7 +21,7 @@
  *     the start-up Claude CLI step reads the saved setting before the CLI;
  *     App routes through it (the one source check: App cannot be rendered).
  *     What the harness then shows is in onboarding-provider-flow.test.tsx;
- *   - aicc_planning#456: the Claude CLI step is offered once on a fresh
+ *   - the Claude CLI step is offered once on a fresh
  *     install (signed out, or "Use Codex only"), though App's start-up runs
  *     inside first-run setup's config load, before its stamp; a later start
  *     that still finds the CLI not ready offers it again. Run with React's
@@ -298,7 +298,7 @@ describe('App wiring (setup-handoff.ts)', () => {
   })
 })
 
-// aicc_planning#456: on a fresh install with Claude Code signed out, the
+// On a fresh install with Claude Code signed out, the
 // "Claude CLI Setup" screen came back right after first-run setup closed.
 // App cannot be rendered here, so the parts of it this needs are copied below
 // as App has them (the source check at the end holds App to them), and run

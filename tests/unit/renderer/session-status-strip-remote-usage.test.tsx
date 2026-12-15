@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The status strip of a tab through the session helper on another machine
- * (plan 2.1.3-beta.19, section 3; aicc_planning#434): where this computer
+ * (plan 2.1.3-beta.19, section 3): where this computer
  * holds the tab's account, its per-model weekly bars and extra usage, from
  * this computer's own reading; where it does not, the strip says "not
  * available" with the reason, beside the five-hour and weekly figures the
@@ -240,7 +240,7 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(n.classList.contains('shrink-0')).toBe(false)
     expect(n.getAttribute('title')).toMatch(/^Not available: this machine uses its own sign-in\./)
     // Nothing else beside the row takes the space it needs: every other child of the strip's row is shrink-0,
-    // but the controls (2.1.3-beta.31, aicc_planning#538 change 8), whose minimum is their pills and
+    // but the controls (2.1.3-beta.31), whose minimum is their pills and
     // buttons: they give way only by a Codex pill's note, which is cut to nothing first.
     for (const el of [...n.parentElement!.children]) {
       if (el === middle || el === n) continue
@@ -261,11 +261,11 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
    * this pins the classes; tests/e2e/session-strip-1280.spec.ts measures
    * them in the real app at 1280x768. Red on 38e0edcb. Since PR 763 fix
    * round 10 the row is the text row inside the strip's telemetry, and the
-   * meters follow it there (the next case). planning #525 fix round 2: the
+   * meters follow it there (the next case). The
    * track sits in the meter's give box, beside the window in brackets where
    * a session has an auto-compact level, and still gives way down to its
    * 24 px floor (`min-w-6`; round 1's 48 px floor, `min-w-12`, cut the row
-   * at 1280). planning #526: the box counts its floor and grows with the
+   * at 1280). The box counts its floor and grows with the
    * room left, and the cost, the lines changed and the duration sit in a
    * give box of their own after it (the next describe), which gives way only
    * once the context box is at its floor; every other item of the row keeps
@@ -303,11 +303,11 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(track.classList.contains('shrink-0')).toBe(false)
     expect(pct.textContent).toBe('0%')
     expect(pct.classList.contains('shrink-0')).toBe(true)
-    // planning #526: in the row the box counts its floor and grows with the
+    // In the row the box counts its floor and grows with the
     // room left, up to its whole content, so it gives way before the figures.
     for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), c).toBe(true)
     // The cost, the lines changed and the duration: in their own give box,
-    // the row's last item, each whole in it (planning #526).
+    // the row's last item, each whole in it.
     const figures = middle.querySelector(':scope > [data-testid="strip-figures"]') as HTMLElement
     expect(figures).not.toBeNull()
     expect(middle.lastElementChild).toBe(figures)
@@ -390,7 +390,7 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
 })
 
 /**
- * planning #526: at 1280x768 on a helper tab a working session's text row was
+ * At 1280x768 on a helper tab a working session's text row was
  * cut at its right end, "2h 14m" past it and "-38" part cut: 73 px short in
  * the headless probe of tests/e2e/session-strip-1280.spec.ts, on released
  * 2.1.3-beta.28 as on the integration branch, and 62 px with an auto-compact
@@ -512,7 +512,7 @@ describe('the duration, then the lines changed, then the cost give way, each who
     expect(costTitle()).toBe(OWN + '\nDuration 2h 14m')
     working({ linesRemoved: 0 })
     expect(costTitle()).toBe(OWN + '\nLines changed +152\nDuration 2h 14m')
-    // Alone, the cost's title is exactly as it was before planning #526.
+    // Alone, the cost's title is exactly as it was before the lines and duration were added.
     working({}, { showLinesChanged: false, showDuration: false })
     expect(costTitle()).toBe(OWN)
     // The same first line for a session that is not a Claude Code one (its wording is the cost's own).
@@ -593,11 +593,11 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
 })
 
 /**
- * planning #498, then 2.1.3-beta.34 (the approved "Restart session" mockup
+ * Then 2.1.3-beta.34 (the approved "Restart session" mockup
  * v2, D1): every tab has the one Restart (components/RestartControl.tsx,
  * tested in tests/unit/renderer/restart-control.test.tsx); a tab its machine
  * keeps through the session helper has Reconnect beside it, and the Restart
- * menu of planning #498 is gone.
+ * menu is gone.
  */
 describe('the Restart of a tab on another machine (2.1.3-beta.34)', () => {
   it('a helper tab its machine keeps: the one Restart, and Reconnect beside it; no Restart menu', () => {

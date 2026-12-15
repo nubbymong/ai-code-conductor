@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// The Machines page's other machines (2.1.3-beta.32, lane L6; planning #540
-// and #551, the approved mockup "Accounts and Machines" v3): each machine a
+// The Machines page's other machines (2.1.3-beta.32, lane L6;
+// the approved mockup "Accounts and Machines" v3): each machine a
 // tile, two to a row and one under 600 px of list; its state in a word
 // (Reachable, Not reachable, Checking; Needs Check as its one Check pill);
 // the contexts in place of the filter bar, each with its count above 0; its

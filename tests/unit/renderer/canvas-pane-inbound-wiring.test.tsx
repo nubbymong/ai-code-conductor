@@ -259,7 +259,7 @@ describe('the not-delivered notices are told the open canvas (P4.1 review RA-2)'
   })
 })
 
-// 2.1.3-beta.31 (planning #536, RC2; lane L7): a decision the app's record
+// 2.1.3-beta.31 (RC2; lane L7): a decision the app's record
 // lists as not reached is shown once, by the record's notice (with Send again
 // and Copy); the pushed "did not get" line for the same decision is let go,
 // so it is neither shown twice nor left behind once the record delivers it.

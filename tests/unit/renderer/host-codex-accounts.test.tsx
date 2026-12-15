@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a
+// 2.1.3-beta.25 plan phase 4: Codex accounts sign in on a
 // machine, as Claude Code's have since 2.1.3-beta.20, on the renderer's side:
 // - which provider's accounts are registry accounts is its descriptor's word
 //   (Codex's), and a Codex tab names its account by providerAccountId, on its
@@ -13,7 +13,7 @@
 // - Switch Account on a Codex tab through the helper switches its
 //   providerAccountId, or opens the notice for an account not signed in there;
 // (A Codex account's sign-in on each machine is the Machines page's since
-// nubbymong/aicc_planning#499: the Accounts page has no per-machine lines.)
+// the Accounts page has no per-machine lines.)
 //
 // PURE: the real components over fake stores and window.electronAPI, no IPC.
 import React from 'react'
@@ -281,7 +281,7 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(document.body.textContent).not.toMatch(/Remote Control|device sign-in/)
   })
 
-  // 2.1.3-beta.33 (planning #550): the notice is the Switch Account dialog,
+  // 2.1.3-beta.33: the notice is the Switch Account dialog,
   // with no sentence; its Sign in runs Codex's own sign-in on that machine.
   it('the not-signed-in notice of a Codex session: the Codex accounts, Sign in runs Codex\'s own sign-in there; no Remote Control, no Claude Code account', async () => {
     useHostAccountsStore.setState({ machines: [ROCKY as never] })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #567 (2.1.3-beta.32, lane L16), review finding 1: the tab strip
+ * 2.1.3-beta.32, lane L16: review finding 1: the tab strip
  * hides its scrollbar as mockup v7 does, so it must also have what v7 draws
  * with it (.over, its overflow() and overRowHtml()): the strip fades at an
  * end with more behind it, a plain wheel turns it, the open tab is always

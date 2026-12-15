@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The status strip's pickers take no key while a page tab is in front
- * (aicc_planning#501, follow-up 2).
+ * The status strip's pickers take no key while a page tab is in front.
  *
  * The Switch account picker (and the Model and effort picker) is a
  * ToolbarPopup in the session strip, which sits in the session area. App keeps

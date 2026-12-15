@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Plan 2.1.3-beta.32, lane L9 (planning #550).
+// Plan 2.1.3-beta.32, lane L9.
 //  - D49: a sign-in tab closes itself, with its card, when its sign-in
 //    program ended with exit code 0 AND the machine reads the account as
 //    signed in there, whether or not a tab waits on it; any other end keeps

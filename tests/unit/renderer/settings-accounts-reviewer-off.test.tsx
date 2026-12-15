@@ -5,7 +5,7 @@
  * set, reviews use the default account." is not shown for a provider that
  * is off, Claude Code or Codex.
  *
- * Lane 1.2 of nubbymong/aicc_planning#499 moved the Claude card's accounts
+ * The Claude card's accounts went
  * to the Accounts page: this file was accounts-panel-claude-card.test.tsx.
  * Its add-button and notes tests went with the card (the page's own Add
  * account, its Claude Code off line and its foot: accounts-page.test.tsx

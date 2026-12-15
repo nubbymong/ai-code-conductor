@@ -8,7 +8,7 @@
  * animation's own values in inject-attention-styles.test.ts; this file pins what
  * the markup gives them to work with: the card carries data-attention (the
  * stylesheet's muted-text rule keys on it) exactly while its overlay is drawn.
- * The tab (planning #567, mockup v7) says it with lane L19's needs-you mark
+ * The tab (mockup v7) says it with lane L19's needs-you mark
  * and light, and its name is the primary text colour while it does.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -107,7 +107,7 @@ describe('the attention tab (P3.16a, U4)', () => {
     render([makeSession({ id: 'a', label: 'Active one' }), makeSession({ id: 'b', label: 'Needs you', needsAttention: true })], 'a')
     const t = tab('Needs you')
     expect(t.getAttribute('data-attention')).toBe('true')
-    // The approved tab (planning #567, mockup v7): lane L19's mark and light,
+    // The approved tab (mockup v7): lane L19's mark and light,
     // one light only (the identity pulse it had before is gone).
     expect(t.querySelector('[data-testid="tab-needs-you-mark"]')).not.toBeNull()
     expect(t.querySelector('[data-testid="tab-needs-you-glow"]')).not.toBeNull()

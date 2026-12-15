@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// aicc_planning#414 (beta.17 C5b): what a narrowing's paint placed by bringing xterm's
+// beta.17 C5b: what a narrowing's paint placed by bringing xterm's
 // rows down (src/renderer/components/terminal/consoleRepaint.ts, bringRowsDown) does to
 // a selection and to a view the user has scrolled up.
 //

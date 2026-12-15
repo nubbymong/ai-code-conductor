@@ -1,4 +1,4 @@
-// planning #542: drag to reorder inside one list of the sidebar (a group, a
+// Drag to reorder inside one list of the sidebar (a group, a
 // section's loose list, the unsectioned loose list).
 //
 // The store's flat array is the one source of order, and each list is that

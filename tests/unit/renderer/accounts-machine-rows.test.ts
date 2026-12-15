@@ -1,5 +1,5 @@
 // The Accounts bar's Machines row, its rule (2.1.3-beta.32,
-// nubbymong/aicc_planning#540, plan D37 and D54; the approved "Accounts
+// plan D37 and D54; the approved "Accounts
 // page" mockup v1): machineRows.ts accountMachines.
 //  - D54's table decides each machine's place: signed in there (its own
 //    folder, or the machine's own sign-in) is a row and counts; used there

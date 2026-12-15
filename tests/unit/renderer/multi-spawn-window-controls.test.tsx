@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning #211, follow-up: the Multi Spawn page (shown once after an
+ * follow-up: the Multi Spawn page (shown once after an
  * upgrade, MultiSpawnStartupPage) covers the whole window with an opaque
  * backdrop, title bar included, and the main window has no frame on Windows
  * and Linux. It had no minimize, maximize or close, and App did not make the

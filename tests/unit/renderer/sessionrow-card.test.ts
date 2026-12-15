@@ -58,7 +58,7 @@ describe('SessionRow card', () => {
   // 2.1.3-beta.18 release smoke (crop-sidebar-attention-card.png): with
   // ATTENTION, SSH, the working mark, the type mark and XHIGH on one card the
   // badges took the whole row and "S18 Ubuntu A" read "S..". The approved
-  // card (planning #567, mockup v7) keeps the top row to the name and ONE
+  // card (mockup v7) keeps the top row to the name and ONE
   // small pill (where it runs, its state); the type, the model and the effort
   // live in the harness pill on the bottom row. jsdom cannot lay out a row,
   // so this holds the structure that keeps the name its room.
@@ -93,7 +93,7 @@ describe('SessionRow card', () => {
     expect(container.querySelector('.card-focus')).toBeTruthy()
   })
 
-  // The approved card (planning #567, mockup v7): a card is on or off, and
+  // The approved card (mockup v7): a card is on or off, and
   // the stylesheet draws both from two marks on it: aria-current (selected)
   // and --sc, the session's own colour as channels (styles.css .session-card).
   it('the selected card is marked aria-current and carries its own colour as channels', () => {

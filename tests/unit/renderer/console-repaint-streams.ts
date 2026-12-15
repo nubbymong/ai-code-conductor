@@ -1,4 +1,4 @@
-// aicc_planning#394: beta.15 M1 recorded what the console built into Windows sent a
+// beta.15 M1 recorded what the console built into Windows sent a
 // plain terminal (PowerShell, both helper switches off) on the published beta.14,
 // Windows 11 build 22621, while its window changed size. Each recording is the tail
 // of one run: the console's own output of 10,000 lines of `long N ` and 250 `y`
@@ -99,7 +99,7 @@ export function consoleLine(n: number, cols: number, rows: number, clear?: 'star
 }
 
 /**
- * beta.14 C8's VM line (aicc_planning#392, an unsigned build of 441823db,
+ * beta.14 C8's VM line (an unsigned build of 441823db,
  * plain terminals through the session helper on, 22 Nov): a held terminal
  * restored after the window changed size. Its replay, written at the holder's
  * size, is the app's notice and the console's own output of the lines the

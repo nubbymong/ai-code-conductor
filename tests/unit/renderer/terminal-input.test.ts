@@ -79,7 +79,7 @@ describe('decideContextMenuAction', () => {
     expect(decide({ classicMode: false })).toBe('menu')
   })
 
-  // Planning #563: Shift held asks for the menu. A selection is kept for its
+  // Shift held asks for the menu. A selection is kept for its
   // Copy, Copy one line and Copy as shown (before, a selection always copied
   // and the menu only ever opened with nothing selected); with nothing
   // selected Shift never blind-pastes.
@@ -144,7 +144,7 @@ describe('resolveContextMenuIntent (the term.modes and buffer wiring)', () => {
   // A fake terminal exposing just the slice the resolver reads. This is the glue
   // that a pure-function test of decideContextMenuAction cannot cover: a flip of
   // the mouseTrackingMode compare in resolveContextMenuIntent must FAIL here, and
-  // so must a paste that ignores where the click landed (aicc_planning#497).
+  // so must a paste that ignores where the click landed.
   //
   // The default screen is a plain shell: output above, the prompt on the last
   // row with the cursor on it. baseY is 1 so the cursor's row is only right when
@@ -417,7 +417,7 @@ describe('isClickOnInputArea (where a blind right-click paste may land)', () => 
   })
 })
 
-// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): a tab started with
+// 2.1.3-beta.31 lane L16g: a tab started with
 // --agent. Claude Code 2.1.332 then draws the agent's name at the right end of
 // its prompt box's TOP border ("──── aicc-e2e-agent ─"); the bottom border
 // stays plain. The screens are lane L16's fixtures, one source with the screen

@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1):
+// 2.1.3-beta.31, lane L1 (plan section 3.1):
 // the Accounts page's saved views and context (`accountViews`,
 // `accountContext`) replace its sort and provider filter
 // (`accountUsageSort`, `accountUsageProvider`). The migration drops the two

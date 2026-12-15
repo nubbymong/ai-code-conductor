@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The Services overlay against the approved Services v3 (2.1.3-beta.32, plan
- * v3.3 lane L17 step L17.2, planning #552; canvas 3a630ec365a28249cda4d8c6,
+ * v3.3 lane L17 step L17.2; canvas 3a630ec365a28249cda4d8c6,
  * R3). The App section's rows are in conductor-services-panel.test.tsx.
  *
  *  - Simple, the default: This computer and each added machine, by its own
@@ -17,7 +17,7 @@
  *    breaking the line;
  *  - the overlay reads the helpers' reports when it opens and every 10 s
  *    while it is open, and no more once it closes;
- *  - the no-sentence check (planning #565) on the whole overlay, both views;
+ *  - the no-sentence check on the whole overlay, both views;
  *  - the model's own rules (servicesModel.ts);
  *  - review round 2: a machine whose tab gave up its link stays unreachable
  *    until a link opens, a Check answers or the tab is closed; a tab that has

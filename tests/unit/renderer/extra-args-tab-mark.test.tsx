@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning #544 part 2 (lane L16.3; plan S31, S34, S36): a Claude Code
+ * Lane L16.3; plan S31, S34, S36: a Claude Code
  * session's extra CLI arguments on its tab and its sidebar row. A channel
  * wears a small monochrome inbound arrow, and the tooltip names it and says
  * what it can do; the other accepted options add tooltip lines; saved

@@ -1,5 +1,5 @@
 /**
- * aicc_planning #313: the GPU terminal drew its text in 10px sans-serif.
+ * The GPU terminal drew its text in 10px sans-serif.
  *
  * Measured on the test VM (2.1.3-beta.6, Electron 44.11.3, WebGL renderer):
  * the 2D canvas ignores a font value that starts with whitespace, and

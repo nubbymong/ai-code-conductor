@@ -3,7 +3,7 @@
 //
 // Covers the graceful-fail effort gate (effortLive) and the live Fast Mode flag
 // (fastMode) that the statusline subscription writes onto the session, and the
-// "no reading" mark that a later reading clears (aicc_planning#292). Uses the
+// "no reading" mark that a later reading clears. Uses the
 // same local renderHook shim as use-effort-subscription.test.tsx (this repo does
 // not depend on @testing-library/react).
 import React from 'react'
@@ -15,7 +15,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-// Every hook a test mounts is unmounted after it (aicc_planning#304): the
+// Every hook a test mounts is unmounted after it: the
 // hooks share one router per channel, which reads the bridge when it binds
 // and releases it on the last unsubscribe. A hook left mounted would keep
 // the previous test's mock bound.
@@ -75,7 +75,7 @@ describe('useStatuslineSubscription -- effort graceful-fail', () => {
 describe('useStatuslineSubscription -- account identity (Phase 3 harmonise-remote)', () => {
   it('LOCAL sessions never take accountEmail/accountColour from a tick (v1.5.9 anti-clobber)', () => {
     renderHook(() => useStatuslineSubscription('s1'))
-    // A status line's share rides with its window (planning #508: a share
+    // A status line's share rides with its window (a share
     // without one is no reading).
     act(() => { cb!({ sessionId: 's1', accountEmail: 'other@x.com', accountColour: 'mauve', contextUsedPercent: 10, contextWindowSize: 200000 }) })
     const s = useSessionStore.getState().sessions[0]
@@ -108,7 +108,7 @@ describe('useStatuslineSubscription -- account identity (Phase 3 harmonise-remot
   })
 })
 
-// aicc_planning#292: the "no reading" mark (D3) is sent once, and readings can
+// The "no reading" mark (D3) is sent once, and readings can
 // still arrive after it. A reading is what the strip's placeholder rule reads:
 // a non-empty bucket list, a 5-hour figure or a weekly figure (2.1.3-beta.19
 // fix round 5: Claude Code can report the weekly window alone, and the strip
@@ -179,7 +179,7 @@ describe('useStatuslineSubscription -- fast mode', () => {
   })
 })
 
-// 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
+// 2.1.3-beta.19 section 3: a tab through the session
 // helper. Main says why it names no account, or shows no per-model bars; the
 // store keeps exactly one of the label and the reason, each start setting it
 // again, and bars that arrive clear the usage reason.

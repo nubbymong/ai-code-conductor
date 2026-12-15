@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning #313: TerminalView builds its terminal only once the terminal
+ * TerminalView builds its terminal only once the terminal
  * font has loaded (capped), so xterm's cell measure and the WebGL glyph atlas
  * never see a stand-in face. jsdom has no fonts or canvas: document.fonts.load
  * is a controlled promise here, and the proof is when `new Terminal` runs.

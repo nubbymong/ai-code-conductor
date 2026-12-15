@@ -6,7 +6,7 @@
  *     still my account" ran past a narrow card's state cell);
  *   - a hyphenated label keeps to one line, for display only (#181 item 2).
  *
- * Lane 1.2 of nubbymong/aicc_planning#499: this was
+ * This was
  * account-row-layout.test.tsx. The account row's grid went with Settings'
  * account rows; an account's line on the Accounts page has its own layout
  * (accounts-page.test.tsx, "the neatness pass"). The mapping is in the

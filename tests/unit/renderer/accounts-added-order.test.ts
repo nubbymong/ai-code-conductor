@@ -1,6 +1,6 @@
 /**
- * The order accounts are listed in: the order they were added
- * (aicc_planning#381). The pure selectors the Accounts page and the
+ * The order accounts are listed in: the order they were added.
+ * The pure selectors the Accounts page and the
  * choosers read.
  *
  * Verifies:
@@ -12,7 +12,7 @@
  *     for the choosers that use it;
  *   - which providers' own accounts are listed beside Claude's.
  *
- * Lane 1.2 of nubbymong/aicc_planning#499: this was
+ * This was
  * accounts-steady-order-filter.test.tsx. Settings, Accounts no longer lists
  * accounts, and the All / Active / Inactive filter went with its lists (the
  * page's In use, Not in use and Not usable now groups replace it, and a

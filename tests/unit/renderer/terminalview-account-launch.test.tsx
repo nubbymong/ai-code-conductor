@@ -174,7 +174,7 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise
 let fireExit: ((code: number) => void) | null = null
 /** Main's Plan mode note for a Codex tab on another machine, by the session it was listened for. */
 const planNotes = new Map<string, (why: string) => void>()
-/** Main's usual-path line for an SSH tab (planning #531), by the session it was listened for. */
+/** Main's usual-path line for an SSH tab, by the session it was listened for. */
 const usualNotes = new Map<string, (note: string) => void>()
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
@@ -504,7 +504,7 @@ describe("a Codex session's account reaches pty:spawn", () => {
 
   // P3.8 round 3 (CM): Codex's footer says how much context is LEFT, and it
   // once read as a full, red meter (the VM capture of 0.155.1's raw bytes).
-  // planning #508: a Codex session's reading is its status line's (the
+  // A Codex session's reading is its status line's (the
   // rollout's share, tokens and window, as one), so the footer is no reading
   // at all: never a full meter, and never a second figure beside the first.
   it("takes no reading from Codex's \"100% context left\" footer", async () => {
@@ -518,7 +518,7 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(readings()).toEqual([])
   })
 
-  // Lane L19 recheck MINOR 2 (planning #553): the P3.6 bar above the
+  // Lane L19 recheck MINOR 2: the P3.6 bar above the
   // terminal is gone, with its look (VM findings V4 and W1: its muted text,
   // and the corner it kept clear of the floating GitHub button). The note is
   // the tab's toast, read as a state and a few words, the sentence on its
@@ -536,7 +536,7 @@ describe("a Codex session's account reaches pty:spawn", () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex tab on another
+// 2.1.3-beta.25 plan phase 2: a Codex tab on another
 // machine runs on that machine's own Codex sign-in, so no account of this
 // computer is resolved or confirmed for it, whatever its saved one asks here.
 describe('a Codex session on another machine', () => {
@@ -602,7 +602,7 @@ describe('a Codex session on another machine', () => {
   })
 })
 
-// 2.1.3-beta.30 (planning #531, the tab half): an SSH tab whose start took
+// 2.1.3-beta.30 (the tab half): an SSH tab whose start took
 // the usual SSH path while the session helper switch is on is told why on
 // its own channel (remote-helper/index.ts, before the usual path starts), and
 // the note above its terminal says so, outside its buffer. Listened to from
@@ -651,7 +651,7 @@ describe('an SSH tab told it took the usual SSH path', () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 4, follow-up round (aicc_planning#482): a Codex tab
+// 2.1.3-beta.25 plan phase 4, follow-up round: a Codex tab
 // on another machine whose saved account this computer starts no session on
 // now (inactive, archived or blocked) starts nothing, saying so as a launch
 // here does, when it cannot attach to a session the helper keeps for it. A
@@ -1645,7 +1645,7 @@ describe("a later launch on this computer's own sign-in", () => {
   })
 })
 
-// planning #533 (plan 3.3, L5.2): a Switch Account's "Start a new
+// Plan 3.3, L5.2: a Switch Account's "Start a new
 // conversation" marks its Restart (utils/freshConversation.ts), and this
 // view's launch spends the mark. The spawn then carries freshConversation and
 // no resume, a restored tab's target included, which goes for good (a
@@ -1685,7 +1685,7 @@ describe('a launch its Restart marked to start a new conversation', () => {
     expect('freshConversation' in spawn.mock.calls[2][1]).toBe(false)
   })
 
-  // planning #533 (L5.2): a start through the session helper that asked for a new
+  // L5.2: a start through the session helper that asked for a new
   // conversation is noted as one (stores/hostAccountsStore), so the notice for
   // a start main then refuses for its account carries none and keeps the ask
   // (tests/unit/renderer/host-signin-notice.test.tsx).

@@ -2,7 +2,7 @@
 /**
  * Snap's Rectangle: the capture is asked only once the menu is closed and two
  * frames have passed, so the menu is off the screen before the new Snap
- * pictures it (plan 2.1.3-beta.17 C3, aicc_planning#406). A hidden page makes
+ * pictures it (plan 2.1.3-beta.17 C3). A hidden page makes
  * no frames and shows nothing: it asks at once, or as soon as it hides.
  * Frames are this file's own (requestAnimationFrame stubbed): each runFrame()
  * is one frame. The real-screen reading is snap-e2e's D12
@@ -135,7 +135,7 @@ describe('Snap, Rectangle: the menu closes before the capture is asked', () => {
     usePasteHintStore.getState().clear('s1')
   })
 
-  // 2.1.3-beta.22 (ADR-032, aicc_planning#459): the path route's answer, a
+  // 2.1.3-beta.22 (ADR-032): the path route's answer, a
   // saved file and the session's image line, went with the route. Neither
   // that shape nor a bare path (beta.20's) is sent anywhere now. Red with the
   // route put back: its answer ran beta.20's path flow (sendImageToSession).
@@ -158,7 +158,7 @@ describe('Snap, Rectangle: the menu closes before the capture is asked', () => {
 // a press with no desktop to capture ('[snap] new engine: no desktop to
 // capture (exit 3) ... nothing captured') opened nothing and told nobody. It
 // now says so in one plain line where Snap was pressed: the tab's notice (its
-// toast since planning #553, TabToast); a cancelled press still says nothing.
+// toast, TabToast); a cancelled press still says nothing.
 describe('Snap, Rectangle: a press with no desktop to capture says so', () => {
   it('shows one plain line for this session, sends nothing; a cancelled press shows none', async () => {
     const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')

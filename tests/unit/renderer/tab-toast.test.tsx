@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #553 (2.1.3-beta.32, lane L19): a tab's notices are its toast, a
+ * 2.1.3-beta.32, lane L19: a tab's notices are its toast, a
  * lip out of the top-left corner of its status line
  * (src/renderer/components/TabToast.tsx), drawn from the approved "Notices
  * and dialogs" mockup v1 (canvas 08b4724ed85379c60447085e). The owner, 8 Dec
@@ -448,7 +448,7 @@ describe('announced, and on the keyboard', () => {
 })
 
 // Review MAJOR (fix round 1): the approved mockup's "Review 1 not delivered"
-// row is the canvas decision notice (planning #536). A decision main's record
+// row is the canvas decision notice. A decision main's record
 // has not delivered is the tab's toast: its reason in a few words, Send
 // again, and More with Copy line and Dismiss after it; the full sentence is
 // its title. One on its way needs nothing of the user and is not raised.

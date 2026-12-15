@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 //
-// Section 3.4 of the 2.1.3-beta.32 plan, row by row (lane L6; planning #540,
-// the owner's rule of 8 Dec 2026, #565): the Machines page draws a state,
+// Section 3.4 of the 2.1.3-beta.32 plan, row by row (lane L6;
+// the owner's rule of 8 Dec 2026): the Machines page draws a state,
 // then one to three words of action, and one reason line for a refusal,
 // never main's own sentence. Each row of the section's two tables is a test
 // here: the first, each spot of the page and what it is built to say; the
 // second, each text main sends and the words the page draws in its place.
-// (Planning #518's held-row words, Go to tab and the account each session
+// (the held-row words, Go to tab and the account each session
 // runs on carry on in the same rows.)
 //
 // PURE: the real page over a fake window.electronAPI.machines, no IPC.

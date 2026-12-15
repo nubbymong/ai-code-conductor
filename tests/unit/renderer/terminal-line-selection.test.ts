@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// aicc_planning#422 (beta.17 C10) and #424 (C11): a selection (a triple-click's line, a drag
+// beta.17 C10 and C11: a selection (a triple-click's line, a drag
 // over part of a line) across a change of the columns only, on the app's xterm
 // (@xterm/xterm 6.0.0) in jsdom, its cell measured as 9x17 as
 // console-repaint-narrow-keep.test.ts does. The clicks and drags go through xterm's own

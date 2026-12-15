@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact and the model pill on
+// 2.1.3-beta.25 plan phase 3: Compact and the model pill on
 // a Codex session on another machine through the session helper have main
 // type their command (pty:submitCommand), reading the holder's screen there
 // with the stricter check, not this computer's copy of the screen

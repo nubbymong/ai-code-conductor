@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings, Accounts after nubbymong/aicc_planning#499 (lane 1.2): providers
+ * Settings, Accounts: providers
  * and defaults. Rendered from a fixture snapshot, with
  * window.electronAPI.providerAccounts mocked. Dialogs portal to
  * document.body, so every query here is on the document.
@@ -563,7 +563,7 @@ describe('registry, adoption and pending setups', () => {
     expect(pa.probeExternal).not.toHaveBeenCalled()
   })
 
-  // nubbymong/aicc_planning#499 (review): the two subheads under the
+  // Review: the two subheads under the
   // accounts read alike, 12 px with the same space under them.
   it('Archived (N) and Unfinished setups read alike', () => {
     const setup = { accountId: 'acc-half', providerId: 'codex' as const, method: 'browser' as const, state: 'credentials-written' as const, external: false, createdAt: 1, signingIn: false }
@@ -709,7 +709,7 @@ describe('where claude.ai sign-in and the artifacts open', () => {
     const select = q('web-sign-in-mode') as HTMLSelectElement
     expect(select.value).toBe('window')
     expect(Array.from(select.options).map((o) => o.value)).toEqual(['window', 'pane'])
-    // nubbymong/aicc_planning#499: both choices name the pane alike, and an
+    // Both choices name the pane alike, and an
     // account's line that still opens there says so in the same words.
     expect(Array.from(select.options).map((o) => o.text)).toEqual(['Sign-in window (default)', 'In-app browser pane'])
     expect(Array.from((q('artifacts-open-target') as HTMLSelectElement).options).map((o) => o.text)).toEqual(['Separate window (default)', 'In-app browser pane'])

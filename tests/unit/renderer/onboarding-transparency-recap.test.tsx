@@ -6,7 +6,7 @@
  * 1. Update channel. The row shows the channel matching the running build and
  *    never overrides a choice the user actually made. In the app the settings
  *    store already holds the build's channel once settings load
- *    (effectiveUpdateChannel, aicc_planning#469; pinned in
+ *    (effectiveUpdateChannel; pinned in
  *    update-channel-follows-build.test.tsx). These cases set the store
  *    directly, not through hydrate, so they pin the page's own write too.
  * 2. Session events. The hooks gateway is on by default and opens a loopback

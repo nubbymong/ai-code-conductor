@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#450 (2.1.3-beta.21, plan block 7): a send-a-prompt button that
+ * 2.1.3-beta.21, plan block 7: a send-a-prompt button that
  * is not set to "Send to every open session" can still go to all sessions
  * once, from its right-click menu. "Send to all sessions…" opens the same
  * chooser a broadcast press opens (All, or the sessions picked), through the

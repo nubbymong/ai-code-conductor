@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #567 (2.1.3-beta.32), follow-up F3n finding 7: three harness pills
+ * 2.1.3-beta.32: follow-up F3n finding 7: three harness pills
  * had grown (the session card's, the Accounts page's, the Machines page's),
  * one with a faint inset ring and a background of its own. The owner's
  * Services R1 rule is one pill on every page: flat and dark, the harness's
