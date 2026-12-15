@@ -68,8 +68,8 @@
   --surface-sunken: #0c121a;
   --surface-overlay: #222c39;
 
-  /* A machine's mark on its Machines page card (planning #518,
-     MachineMark.tsx): a low relief in the card's own surface, so its five
+  /* A machine's mark on its Machines page card
+     (MachineMark.tsx): a low relief in the card's own surface, so its five
      tones are the panel's colour, lighter and darker. Solid colours, not
      see-through, so where two edges meet they do not add up. Tuned on this
      dark panel, where the light edge is 1.74:1 and the faces 1.05:1 to
@@ -123,7 +123,7 @@
   --status-danger: #f08a8a;
   --status-info: #5b9df0;
 
-  /* Effort, by level (planning #567, the approved card mockup v7): the
+  /* Effort, by level (the approved card mockup v7): the
      harness pill's last word, in its level's colour so it reads apart from
      the model. Quiet levels are grey, then teal, then blue; everything above
      high is one hot pink, told apart by form (max in capitals, ultracode and
@@ -140,7 +140,7 @@
   --effort-ultra: #ff7fc2;
   --effort-persistent: #ff7fc2;
 
-  /* The sidebar's cards, tabs and pills (planning #567, mockup v7). Needs
+  /* The sidebar's cards, tabs and pills (mockup v7). Needs
      you: the mark's fill, the ink on it, and the amber that comes in from a
      card's right edge. Asleep, and the app putting something right by itself
      (a Watchdog retry). A harness the app has no colour for, the ink of a
@@ -249,7 +249,7 @@
   --surface-sunken: #d6dce6;
   --surface-overlay: #f6f8fb;
 
-  /* A machine's mark (planning #518), tuned for this panel: the dark
+  /* A machine's mark, tuned for this panel: the dark
      strengths gave a light edge of 1.07:1 that hardly shows, a 7.2:1 black
      shade, a 3.7:1 hole and faces of 1.01:1 to 1.02:1. The relief mirrors
      the dark one instead: the edge whose side has room is the strong one, as
@@ -409,7 +409,7 @@ body {
 /* While a page covers the whole window (the onboarding pages, the one-time
    pages and introduction drawn in the same shell, and the Multi Spawn page),
    App makes the app behind it inert, and then that app declares no drag or
-   no-drag region at all (aicc_planning #211). Those pages come BEFORE it in
+   no-drag region at all. Those pages come BEFORE it in
    the DOM. If Electron folds the regions in DOM order (a drag region is
    added, a no-drag region is cut out, the later one wins), the hidden title
    bar would otherwise mark the top 40px as drag again after the page's own
@@ -445,8 +445,8 @@ body {
 /* Header/section dividers inside a settings card. */
 .settings-divider { border-color: var(--border-subtle) !important; }
 
-/* A machine card's facts line on the Machines page (planning #518,
-   MachineRows.tsx Facts): the facts wrap with no dot at a line's start. Each
+/* A machine card's facts line on the Machines page
+   (MachineRows.tsx Facts): the facts wrap with no dot at a line's start. Each
    fact carries its middle dot in its own left padding, and the line is
    pulled left by that much inside a clipped box. A group of facts read as
    one thing (a machine's CLIs) lays out as its facts. */
@@ -517,7 +517,7 @@ input[type="range"] {
 }
 /* ====================================================================
    The sidebar's session card, its two pills, the tab headers and the title
-   bar's pills (planning #567; 2.1.3-beta.32 lane L16), as the approved
+   bar's pills (2.1.3-beta.32 lane L16), as the approved
    "Sidebar session cards" mockup v7 draws them: v6, approved with note a7
    (canvas 6c79d992240ffd63898464e0, review R6), with the Services R1 harness
    pill (one flat dark pill, its logo in the harness colour) and both a3
@@ -2486,7 +2486,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 }
 
 /* ====================================================================
-   The tab toast (planning #553; 2.1.3-beta.32, lane L19), from the approved
+   The tab toast (2.1.3-beta.32, lane L19), from the approved
    "Notices and dialogs" mockup v1 (canvas 08b4724ed85379c60447085e).
    A tab's short notice is a lip that rises out of the top-left corner of
    that tab's status line. It is the status line's own surface, so the two
@@ -2572,7 +2572,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
    mockup draws it (its index.html :384-399 and its v7 tab layer :777-801).
    Under the pointer, and while the tab or its close button has the keyboard's
    focus ring, the mark steps one place left for the close button, so neither
-   hides it (planning #567, the sidebar mockup v7's tab layer, lane L16; it
+   hides it (the sidebar mockup v7's tab layer, lane L16; it
    gave its place before, the notices mockup's :398). While it is on, a
    tab that is not the open one is lit in its own colour from its left edge
    (:389, :783-785; the open tab is not, :800), at the mockup's brightest

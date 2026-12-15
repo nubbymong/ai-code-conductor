@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): a canvas
+ * 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): a canvas
  * decision (a submitted review, an approval) that has not reached the agent,
  * as the session's tab and the Agent Canvas show it: the line, the reason in
  * plain words, Send again and Copy, and Dismiss once it is copied.

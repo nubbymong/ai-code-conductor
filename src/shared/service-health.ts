@@ -99,7 +99,7 @@ export interface WatchdogSessionMonitor {
    *  triggers BY DESIGN, so the sleep indicator skips it (RC8). Computed only
    *  for silent sessions — the only ones the moon consults. */
   hasMonitors?: boolean
-  /** 2.1.3-beta.32 D52 (aicc_planning #562): true while Claude Code lists
+  /** 2.1.3-beta.32 D52: true while Claude Code lists
    *  background tasks (sub-agents, workflows) under the session's prompt and
    *  the time on one of them changed, or a row appeared, within the last
    *  120 s, as the Watchdog's scans read them. Read at every scan, silent or
@@ -255,7 +255,7 @@ export function computeThroughput(prev: ThroughputSample | null, next: Throughpu
 // -- the helpers' reports (2.1.3-beta.32, plan v3.3 lane L17 step L17.2) --------
 
 /**
- * Planning #552: what main read of each machine's session helper, for the
+ * What main read of each machine's session helper, for the
  * Services overlay. A helper is one holder process per session
  * (src/shared/helper-status.ts), so a machine's figures are its holders'
  * added up: the holders the app has a connection to now, each asked on that

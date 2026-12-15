@@ -64,8 +64,8 @@ export const CLI_AUTH_METHOD_LABELS: Record<CliAuthMethod, string> = {
   console: 'Anthropic Console (API billing)',
 }
 
-/** The same choices as an account's line on the Accounts page names them
- *  (nubbymong/aicc_planning#499): short enough for one line. The picker's
+/** The same choices as an account's line on the Accounts page names them:
+ *  short enough for one line. The picker's
  *  options keep the full labels above. */
 export const CLI_AUTH_METHOD_SHORT_LABELS: Record<CliAuthMethod, string> = {
   claudeai: 'Claude subscription',

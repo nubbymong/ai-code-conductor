@@ -27,19 +27,19 @@ export interface ProfileAuthInfo {
   refreshTokenExpiresAt?: number
   subscriptionType?: string
   /** The plan's usage tier beside it (`claudeAiOauth.rateLimitTier`), a raw
-   *  code. Not a secret. Since nubbymong/aicc_planning#511 it no longer names
+   *  code. Not a secret. It no longer names
    *  the plan pill: `planDisplayName` does. */
   rateLimitTier?: string
-  /** The plan's name as the account itself reports it (nubbymong/aicc_planning
-   *  #511): `oauthAccount.planDisplayName` in the profile's `.claude.json`,
+  /** The plan's name as the account itself reports it:
+   *  `oauthAccount.planDisplayName` in the profile's `.claude.json`,
    *  which Claude Code writes from the plan name Anthropic's OAuth profile
    *  answer carries (`organization.plan_display_name`). Display text, not a
    *  secret, already checked by accountPlanLabel's shape rule. */
   planDisplayName?: string
   /** The organisation the account belongs to, as Claude Code records it
    *  (`oauthAccount.organizationName` in the profile's `.claude.json`):
-   *  display text, not a secret; trimmed and at most 120 characters
-   *  (nubbymong/aicc_planning#499). */
+   *  display text, not a secret; trimmed and at most 120 characters.
+   */
   organizationName?: string
   /**
    * When the credentials file was last written, epoch ms. This is how a past
@@ -72,7 +72,7 @@ export interface ProfileAuthInfo {
 // The plan pill's text is the plan name the account itself reports
 // (`planDisplayName`, read at run time from the account record Claude Code
 // keeps), never a name this build maps from a tier code: see
-// shared/account-plan.ts (nubbymong/aicc_planning#511).
+// shared/account-plan.ts.
 
 export type AuthWindowTone = 'expired' | 'critical' | 'warning' | 'ok' | 'unknown'
 

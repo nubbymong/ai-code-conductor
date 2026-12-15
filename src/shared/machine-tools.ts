@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan v3.2 D31 to D35, D55; planning #535): what a machine
+ * 2.1.3-beta.32 (plan v3.2 D31 to D35, D55): what a machine
  * hosts, as stamps on its card and rows in its bar. The contract lane (L0)
  * sets the shapes here; lane L4 prints the helper's tools line in Rust, and
  * lane L5 reads it (remote Check, and This computer's own call) and fills

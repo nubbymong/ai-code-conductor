@@ -263,7 +263,7 @@ interface ScannedWord {
 
 /** `\` is bash's escape, `` ` `` is PowerShell's. ANY escape ANYWHERE in the
  *  text rules out ALL of it: every line of a multi-line command, not only
- *  the line it sits on (aicc_planning#82). Escapes are what fool a quote
+ *  the line it sits on. Escapes are what fool a quote
  *  scanner (an escaped quote read as a real quote region), and they are rare
  *  in a command/arguments field, so the safe-and-simple rule is to refuse to
  *  place a secret in any text that carries one. Moving the secret to another line of the same command does not help;
@@ -484,7 +484,7 @@ export function substituteSecretTokens(
   return out + text.slice(cursor)
 }
 
-/** aicc_planning#82: the escape rule is whole-text (see ESCAPE_CHARS), so the
+/** The escape rule is whole-text (see ESCAPE_CHARS), so the
  *  message says so. It used to say the secret was "on a line" with an escape
  *  and offered "move the secret to a line without one", which cannot work in a
  *  multi-line command: an escape on ANY line still blocks it. */

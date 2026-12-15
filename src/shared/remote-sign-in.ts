@@ -1,5 +1,5 @@
 // A key passphrase or a password the user types for the session helper's ssh
-// (2.1.3-beta.26, planning #487): main asks (remote-helper/askpass.ts, through
+// (2.1.3-beta.26): main asks (remote-helper/askpass.ts, through
 // remote-helper/sign-in-dialog.ts and IPC.REMOTE_SIGN_IN_ASK), the renderer's
 // RemoteSignInDialog shows it, and its answer comes back once
 // (IPC.REMOTE_SIGN_IN_ANSWER). Shared by both processes.

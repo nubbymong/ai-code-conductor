@@ -37,13 +37,13 @@ export interface HeldSession {
    *  (an Insights report), not a tab's session. Its label names the report;
    *  ending it stops its CLI and the report fails, and no tab resumes it. */
   run?: boolean
-  /** Planning #518: the id of the tab that shows it, for the page's Go to
+  /** The id of the tab that shows it, for the page's Go to
    *  tab: an agent session's record label, a plain or partner terminal's
    *  base tab id. Main's own (toHeld), set only while `tabOpen`, and only in
    *  the shape of the app's own session ids (REATTACH_TAB_ID); absent for a
    *  report (`run`). The page only reads it: no door takes it back. */
   tabId?: string
-  /** Planning #518: the account an agent session's tab runs on, as the
+  /** The account an agent session's tab runs on, as the
    *  app's last save of its tabs names it (its registry account id,
    *  providerAccountId, when it has one, else its profileId), for the row
    *  to name it. The page looks it up under the session's own provider
@@ -98,7 +98,7 @@ export interface MachineStatus {
     stillHolds?: { terminals: number; runs: number }
   }
   sessions: HeldSession[]
-  /** 2.1.3-beta.23 (aicc_planning#464): this computer's system, for its
+  /** 2.1.3-beta.23: this computer's system, for its
    *  card's mark and OS line. Main adds it to every status answer the app's
    *  window gets (machines-handlers.ts). A failed read sends no system: the
    *  card's mark and OS line then come from the platform, with the system's
@@ -149,7 +149,7 @@ export const HELD_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$/
 export const MACHINES_NO_ANSWER = 'The session helper did not answer.'
 
 /**
- * 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading, by a
+ * 2.1.3-beta.32 (plan D55): This computer's tools reading, by a
  * call of its own (machines:tools), never part of status. Main runs the tools
  * mode of the helper file bundled with the app, whatever the helper's switch
  * or state, and answers from its last reading while that is under

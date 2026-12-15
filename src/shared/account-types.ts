@@ -21,7 +21,7 @@ export interface AccountProfile {
    *  accounts list and the switcher, marked inactive, but cannot be selected. */
   active?: boolean
   createdAt: number
-  /** 2.1.3-beta.31 (nubbymong/aicc_planning#534): a throwaway account, one
+  /** 2.1.3-beta.31: a throwaway account, one
    *  with a known day on which it drops to the free plan. Missing => not one. */
   throwaway?: boolean
   /** With `throwaway`: that day, as the user entered it (THROWAWAY_DATE_RE).

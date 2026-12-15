@@ -1,5 +1,5 @@
 /**
- * Saved views on the Accounts page (nubbymong/aicc_planning#534; plan section
+ * Saved views on the Accounts page (plan section
  * 3.1 and D22). A view is a name and a list of rules, all of which must hold.
  *
  * 2.1.3-beta.31. Lane L0 fixed the shapes; lane L1 (this file's code) adds

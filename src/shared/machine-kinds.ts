@@ -1,6 +1,6 @@
 /**
- * What kind of machine a Machines page card shows (2.1.3-beta.23,
- * aicc_planning#464): the mark it leads with, and the system's name and
+ * What kind of machine a Machines page card shows (2.1.3-beta.23):
+ * the mark it leads with, and the system's name and
  * version beside it.
  *
  * Main reads a remote machine's system at each Check (its probe, scripts.ts

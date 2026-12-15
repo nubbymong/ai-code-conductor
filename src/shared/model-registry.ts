@@ -67,7 +67,7 @@ export interface ModelRegistry {
    *  order instead, so a fetched file cannot change it. */
   shippedOrder?: string[]
   /** Set in memory by withInstalledCodexModels when the Codex models are the
-   *  installed Codex's own list (aicc_planning#362): the version that printed
+   *  installed Codex's own list: the version that printed
    *  it. Never part of a file: withInstalledCodexModels sets or clears it on
    *  every registry the app's readers get. */
   installedCodex?: { version: string }
@@ -977,7 +977,7 @@ export function codexModelShown(registry: ModelRegistry, sources: CodexModelSour
   return { name, level }
 }
 
-// ── The Codex models from the installed Codex's own list (aicc_planning#362) ──
+// ── The Codex models from the installed Codex's own list ──
 
 /** The models the installed Codex lists in its own picker, read from it
  *  (`codex debug models --bundled`, main), each with the reasoning levels it
@@ -1080,7 +1080,7 @@ export interface ModelCoverageResult {
   /** The Codex half (P3.8 round 2, GS): Codex ids the registry lists more
    *  than once; they cover nothing and fail the check. */
   duplicates?: string[]
-  /** The Codex half (aicc_planning#362): listed ids a Claude model of the
+  /** The Codex half: listed ids a Claude model of the
    *  registry has as its id or an alias; the Codex picker never offers them,
    *  and they fail the check. */
   taken?: string[]
@@ -1157,7 +1157,7 @@ export function evaluateModelCoverage(
  * nothing and fails the check (the pickers would disagree about it); a file
  * whose `models` is not a list reads as empty.
  *
- * aicc_planning#362: a listed id the registry lacks (`missing`) no longer
+ * A listed id the registry lacks (`missing`) no longer
  * fails it. The Codex picker offers the installed Codex's own list, so a model
  * Codex adds needs no registry row (withInstalledCodexModels). What still
  * fails, besides an empty list and a duplicate, is a listed id that a Claude

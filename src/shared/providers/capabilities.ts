@@ -93,7 +93,7 @@ export const CAPABILITY_OPERATION: Readonly<Record<CapabilityKey, CapabilityBack
   // Cloud agents ship through cloud-agent-manager.ts, not through
   // SessionProvider: nothing here backs the key yet.
   'session.cloud': null,
-  // 2.1.3-beta.25 phase 2 (aicc_planning#481): a session on another machine
+  // 2.1.3-beta.25 phase 2: a session on another machine
   // runs through the session helper there by the provider's remote launch
   // (its `launch`, a dotted member), for Codex only that way; no longer the
   // usual SSH path's configureRemoteSettings, which Codex never gets.

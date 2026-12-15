@@ -1,6 +1,6 @@
 /**
- * 2.1.3-beta.32 (plan v3.2 D57, D36 and section 3.4's two tables; section 3.10
- * for planning #566): the Machines page's short words.
+ * 2.1.3-beta.32 (plan v3.2 D57, D36 and section 3.4's two tables; section 3.10):
+ * the Machines page's short words.
  *
  * Main's reasons are sentences, for the log and for the lines a tab prints,
  * and they stay as they are. Each known one gets a short code beside its
@@ -14,7 +14,7 @@
  * the approved mockup's words differ (D4); lane L5 only adds a code it finds
  * missing.
  *
- * The owner's rule for UI text (8 Dec 2026, planning #565): no explanatory
+ * The owner's rule for UI text (8 Dec 2026): no explanatory
  * sentences; a state word or a short line, plus one to three word actions.
  * Every line here is at most 60 characters with no full stop at its end
  * (tests/unit/shared/machine-reason-words.test.ts).
@@ -36,7 +36,7 @@ export type MachineReasonPlace =
   | 'needs-check'
   /** The notice at the foot of the bar, after an action. */
   | 'action'
-  /** The helper's own update on a machine (planning #566): on the tab that
+  /** The helper's own update on a machine: on the tab that
    *  waits for it, and on the machine's card. */
   | 'helper-update'
   /** Adding a machine: the Add list's entry, Connect's answer, and the
@@ -82,7 +82,7 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'persistent-usual-path',
   'persistent-unknown',
   'sessions-not-listed',
-  // The helper upgrades itself (planning #566, lane L15).
+  // The helper upgrades itself (lane L15).
   'helper-updating',
   'helper-update-failed',
   // Adding a machine (remote-helper/machines.ts candidates and askAgain;
@@ -143,7 +143,7 @@ function frozenTable<K extends string>(table: Record<K, MachineReasonWords>): Re
 
 /**
  * D57's table (section 3.4, "Reasons from main"), and the two states of
- * planning #566 (section 3.10). The comment before each names main's text
+ * The comment before each names main's text
  * the code stands beside.
  */
 export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineReasonWords>> = frozenTable<MachineReasonCode>({
@@ -217,7 +217,7 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'persistent-unknown': { place: 'connection', row: 'SSH Persistent', line: REMOTE_ROUTE_STATES.cleanUpUnknown.state, action: REMOTE_ROUTE_ACTION_WORDS.check },
   // A machine whose sessions were not listed (RemoteMachineSessions, ok false).
   'sessions-not-listed': { place: 'connection', row: 'Sessions', line: 'Not listed' },
-  // Planning #566: the helper installs itself after an app update.
+  // The helper installs itself after an app update.
   'helper-updating': { place: 'helper-update', line: 'Updating helper' },
   // 2.1.3-beta.38: the same state as a tab's route (REMOTE_ROUTE_STATES.oldHelper).
   'helper-update-failed': { place: 'helper-update', line: REMOTE_ROUTE_STATES.oldHelper.state, action: REMOTE_ROUTE_ACTION_WORDS.retry },

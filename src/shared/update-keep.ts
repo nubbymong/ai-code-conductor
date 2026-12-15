@@ -1,5 +1,5 @@
 /**
- * aicc_planning#514: the update dialog's one question to main, and its answer.
+ * The update dialog's one question to main, and its answer.
  *
  * The dialog says what each choice does to the tabs open now, and how many of
  * them an app update keeps running is main's to say: the session helper's own

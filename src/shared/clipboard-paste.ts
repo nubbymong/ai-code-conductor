@@ -9,7 +9,7 @@
  * already hold what the CLI reads, then sends the CLI's own paste key as one
  * write. No file path is typed or pasted into any session (ADR-032 decision
  * 1). The path route 2.1.3-beta.21 kept behind a test switch for its proof
- * was deleted in 2.1.3-beta.22 (aicc_planning#459), with its answers.
+ * was deleted in 2.1.3-beta.22, with its answers.
  */
 import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
 
@@ -132,7 +132,7 @@ export function noteForPlatform(note: string, platform: string | undefined): str
   return note.replace(/\bAlt\+V\b/g, imagePasteKeyName(platform))
 }
 
-/** 2.1.3-beta.31 (planning #536, plan S28): a hint line for a picture the
+/** 2.1.3-beta.31 (plan S28): a hint line for a picture the
  *  session did not show, with why in plain words after it when the last
  *  reading of the session's prompt said (shared/claude-screen.ts). Only a
  *  word CLAUDE_NOT_READY_WORDS lists adds words; any other adds nothing. */
@@ -141,7 +141,7 @@ export function withNotSeenWhy(note: string, why: string | undefined): string {
   return `${note} The app could not see it because ${CLAUDE_NOT_READY_WORDS[why as keyof typeof CLAUDE_NOT_READY_WORDS]}.`
 }
 
-/** 2.1.3-beta.31 (lane L7f, planning #536; the owner's report of 2026-12-08):
+/** 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08):
  *  the word a clipboard paste's door answers with its `no-placeholder` when no
  *  new placeholder was seen but the session's prompt may have been sent after
  *  the key, so the picture may have gone with it: the prompt's pictures fell

@@ -27,7 +27,7 @@ export function extraArgsBaseProblem(v: unknown): string | null {
 // backslashes, so each word is matched with its backslashes removed and in
 // lower case: no other spelling of a refused option or word passes.
 //
-// aicc_planning #544 part 2 (2.1.3-beta.31, plan D26 to D28, lane L16): one
+// 2.1.3-beta.31, plan D26 to D28, lane L16: one
 // row per option of Claude Code's, each with its own decision and its own
 // reason, in place of the families the 2.1.1 hardening refused them by.
 // Checked against Claude Code 2.1.332, the build the app pins: every option of
@@ -94,7 +94,7 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['init', 'maintenance'], decision: 'one-start', why: `runs the project's Setup hooks before the conversation, so every start, Restart included, would run them again; run claude --init once ${IN_A_TERMINAL_TAB}` },
   // -- refused, for a reason of its own ---------------------------------------
   { names: ['settings'], decision: 'kept', why: 'replaces the settings file the app gives every session, which carries its hooks, status line and tools (Claude Code keeps only the last --settings); put settings of your own in the project\'s .claude/settings.local.json' },
-  // aicc_planning #544 part 2, review fix round 2 (the cut rule of the
+  // Review fix round 2 (the cut rule of the
   // round's brief): refused again, each with its own reason. The settings
   // file the app gives every session copies the user's settings and folds
   // in the hooks of the user, project and local settings files (a --settings
@@ -148,7 +148,7 @@ const CLAUDE_DRIVE_PATH_RE = /^[A-Za-z]:[\\/]/
 const CLAUDE_NETWORK_PATH_RE = /^[\\/]{2}/
 /**
  * A path value's check (--mcp-config, --plugin-dir, --plugin-dir-no-mcp).
- * aicc_planning #544 part 2, review fix round (MINOR): no comma (no folder or
+ * Review fix round (MINOR): no comma (no folder or
  * file this field names needs one, and some of Claude Code's options read a
  * comma as the end of one value: --setting-sources, --debug); no network
  * path, in either form, so the two are refused alike (the file is fetched
@@ -236,7 +236,7 @@ const CLAUDE_COMMAND_WORD_RE = /^(?:[a-z][a-z0-9-]*|\/[^/]*)$/
  *  so is a channel in the value place of a channel option (below). */
 const CLAUDE_ADDRESS_WORD_RE = /^[a-z][a-z0-9+.-]+:/
 
-// -- Channels (aicc_planning #544) --------------------------------------------
+// -- Channels --------------------------------------------
 // A channel is an MCP server that pushes messages into the running session
 // (Claude Code's channels, a research preview). Claude Code takes them as
 //   --channels <entry...>                                (on Anthropic's allowlist)
@@ -390,7 +390,7 @@ function claudeExtraArgWordsProblem(v: string, ctx: ClaudeExtraArgsContext = {},
     } else if (w.startsWith('@')) {
       return `"${word}": PowerShell reads a word that starts with @ as a variable`
     } else if (w.startsWith('=')) {
-      // aicc_planning #544 part 2, review fix round (MINOR; a fault that was
+      // Review fix round (MINOR; a fault that was
       // already there): zsh, the login shell of a Mac and of many hosts, reads
       // a word that starts with = as the full path of the command it names
       // (its EQUALS option, on by default), or stops the whole line when no
@@ -457,7 +457,7 @@ export function claudeExtraArgsProblem(v: unknown, ctx: ClaudeExtraArgsContext =
  *  sources, rust-v0.153.4 and rust-v0.155.1): `yolo`
  *  (--dangerously-bypass-approvals-and-sandbox) and `not-so-yolo`
  *  (--approve-for-me).
- *  aicc_planning #544 part 2 (lane L16.7): each family says its own reason in
+ *  lane L16.7: each family says its own reason in
  *  place of the one catch-all, naming the dialog's own control where it has
  *  one; nothing became allowed. `short`: its one-letter forms, as typed (-c is
  *  --config, -C is --cd). */

@@ -18,8 +18,8 @@ export interface UsageBucket {
   severity: UsageSeverity
   /** When this window's figure was read (epoch ms), set only when it is older
    *  than the reading it is shown with: a window a newer reading did not
-   *  report, kept from an older one with its own age
-   *  (nubbymong/aicc_planning#509). The Account usage card shows it beside
+   *  report, kept from an older one with its own age.
+   *  The Account usage card shows it beside
    *  the window ("as of 3 h ago"). */
   readingAt?: number
 }
@@ -106,7 +106,7 @@ export interface AllowanceReading {
 // ChatGPT plans as a ChatGPT sign-in reports them: the PlanType list of the
 // app-server schema, identical in CLI 0.153.4, 0.155.1 and 0.157.1. CLI
 // 0.170.0 adds promax, sci and sci_plus, named here as that CLI's own
-// display names give them (aicc_planning#348). 'unknown' is left out on
+// display names give them. 'unknown' is left out on
 // purpose: an unknown plan shows no pill rather than the word "Unknown".
 const PLAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
   free: 'Free',
@@ -145,13 +145,13 @@ export function planLabelFor(planType: unknown): string | null {
 // refresh and no request.
 // 'waiting' = a running session uses the account and has not reported a figure
 // yet, and none was fetched before: the account is not fetched while a session
-// uses it (aicc_planning#378), so the card waits for the session.
+// uses it, so the card waits for the session.
 export type AccountUsageStatus = 'ok' | 'needs-login' | 'error' | 'inactive' | 'off' | 'waiting'
 
 /** The `detail` of an `error` reading whose account is signed in and whose
  *  fresh figure did not load because its sign-in is being renewed. Main sets
  *  it (usage/account-usage.ts, resolveUsageOutcome) on a background check's
- *  answer; since nubbymong/aicc_planning#509 the page shows no Refreshing
+ *  answer; the page shows no Refreshing
  *  state (it asks for a read only through Refresh, on an account that says
  *  No reading since reset), so the card shows the account's last reading
  *  instead. */
@@ -159,13 +159,13 @@ export const USAGE_DETAIL_RENEWING = 'signed in, refreshing'
 
 /** The `detail` of an `error` reading of an idle account that has no reading
  *  at all yet: the background check reads it, or, with `estimate` set (no
- *  check will), a session that opens on it does (nubbymong/aicc_planning#509).
+ *  check will), a session that opens on it does.
  *  Main sets it (usage/account-usage.ts accountUsageNow) and the card compares
  *  with it exactly. */
 export const USAGE_DETAIL_NO_READING = 'no reading yet'
 
 // The `detail` of a `needs-login` reading (the card's "Sign in again"), one per
-// reason the user must sign in (nubbymong/aicc_planning#444). Main sets them
+// reason the user must sign in. Main sets them
 // (resolveUsageOutcome) and the card names the reason from them, compared
 // exactly, so neither side can reword one alone.
 /** No sign-in is stored for the account. */
@@ -227,16 +227,16 @@ export interface AccountUsage {
    *  since: nothing was tried, so it is not a refresh that failed. */
   stale?: boolean
   /** True when a running session uses the account: the page never fetches it
-   *  then (aicc_planning#378) and shows that session's figure, or the last one
+   *  then and shows that session's figure, or the last one
    *  fetched before it, whichever is newer. */
   inSession?: boolean
-  /** With `inSession` (nubbymong/aicc_planning#509): true when the figure is
+  /** With `inSession`: true when the figure is
    *  one its open session delivered on its status line (live, however long
    *  ago its last update was); false while no open session has delivered one
    *  yet, so the figure shown, if any, is an older one, with its own time. */
   sessionReading?: boolean
-  /** An idle account's place in the background check's queue
-   *  (nubbymong/aicc_planning#509): about when it is next read, epoch ms.
+  /** An idle account's place in the background check's queue:
+   *  about when it is next read, epoch ms.
    *  Absent for an account in use, parked or off, or before the check starts. */
   nextCheckAt?: number
   /** Set while a rate limit pauses the background check this idle account is

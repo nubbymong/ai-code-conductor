@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532): a
+ * 2.1.3-beta.32 (lane L15): a
  * tab's session helper update, as main tells the renderer (IPC
  * REMOTE_HELPER_UPDATE).
  *

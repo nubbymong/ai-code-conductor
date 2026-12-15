@@ -35,7 +35,7 @@ export const IPC = {
   DIALOG_OPEN_FOLDER: 'dialog:openFolder',
 
   // Clipboard. (clipboard:saveImage, which answered a saved picture's path,
-  // went with the path route in 2.1.3-beta.22: ADR-032, aicc_planning#459.)
+  // went with the path route in 2.1.3-beta.22: ADR-032.)
   // Main-process clipboard text read (#145). Focus-independent, unlike the
   // renderer's navigator.clipboard.readText(), and retried for Windows
   // delayed-render. Used by the terminal paste keybinding.
@@ -61,16 +61,16 @@ export const IPC = {
   PTY_KILL: 'pty:kill',
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
-  PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data (aicc_planning#392)
+  PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data
   PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
-  PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_USUAL_PATH_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab took the usual SSH path (a NOT-YET route) or started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30, planning #531; the key from 2.1.3-beta.38, the remote cutover)
-  PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens (aicc_planning#473)
+  PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_USUAL_PATH_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab took the usual SSH path (a NOT-YET route) or started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30; the key from 2.1.3-beta.38, the remote cutover)
+  PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens
   PTY_HELD_LINK: 'pty:heldLink',   // main -> renderer, one channel (not suffixed), payload { sessionId, link: 'up' | 'off' | 'none', terminal }: a tab's own terminal on this computer that the session helper holds says its link to its holder (2.1.3-beta.34, the approved "Restart session" mockup v2: Reconnect beside Restart)
   PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
-  PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder (aicc_planning#423), an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
-  PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored (aicc_planning#515)
-  PTY_TAB_SHOWN: 'pty:tabShown',   // renderer -> main: string, a tab shown and starting now (aicc_planning#423)
+  PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder, an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
+  PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored
+  PTY_TAB_SHOWN: 'pty:tabShown',   // renderer -> main: string, a tab shown and starting now
 
   // SSH connection-flow controller (manual mode user-gated stages).
   // Main->renderer notification is suffixed with :<sessionId> at runtime.
@@ -159,9 +159,9 @@ export const IPC = {
   UPDATE_CHECK: 'update:check',
   UPDATE_GET_VERSION: 'update:getVersion',
   UPDATE_INSTALL_RESTART: 'update:installAndRestart',
-  // aicc_planning#514: the update dialog's counts (read-only, counts only).
+  // The update dialog's counts (read-only, counts only).
   UPDATE_SESSIONS_KEPT: 'update:sessionsKept',
-  // 2.1.3-beta.34 (lane UH; planning #532): what came of each restored tab after an update (read-only; ids, outcomes and reason keys only).
+  // 2.1.3-beta.34 (lane UH): what came of each restored tab after an update (read-only; ids, outcomes and reason keys only).
   UPDATE_RESTORE_OUTCOMES: 'update:restoreOutcomes',
   UPDATE_HAS_SOURCE_PATH: 'update:hasSourcePath',
   UPDATE_GET_SOURCE_PATH: 'update:getSourcePath',
@@ -199,7 +199,7 @@ export const IPC = {
   // load this file (tests/unit/main/snap-overlay.test.ts holds the two equal).
   SNAP_OVERLAY_READY: 'snapOverlay:ready',
   SNAP_OVERLAY_ANSWER: 'snapOverlay:answer',
-  // 2.1.3-beta.32 (plan D17, D18, lane L0; planning #554): the pictures folder the app kept before this
+  // 2.1.3-beta.32 (plan D17, D18, lane L0): the pictures folder the app kept before this
   // beta, for the one Settings line: its count, size and oldest date, and Clear. Shapes in
   // shared/pictures.ts; served in ipc/screenshot-handlers.ts (lane L2), which also removed the
   // renderer's start-up clean-up channel: the sweep runs in main (pictures-sweep.ts).
@@ -264,7 +264,7 @@ export const IPC = {
   SERVICE_HEALTH_GET: 'serviceHealth:get',
   SERVICE_HEALTH_UPDATE: 'serviceHealth:update',
   SERVICE_RESTART: 'serviceHealth:restart',
-  // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports
+  // 2.1.3-beta.32 (lane L17 step L17.2): the helpers' reports
   // for the Services overlay; true while it is open -> HelperHealthSnapshot.
   HELPER_HEALTH_GET: 'serviceHealth:helpers',
   // 2.1.3-beta.36 (lane SVB): usage, read once each time the overlay's
@@ -300,7 +300,7 @@ export const IPC = {
   MACHINES_REMOTE_SESSIONS: 'machines:remote:sessions',      // -> RemoteSessionsState
   MACHINES_REMOTE_END_SESSION: 'machines:remote:endSession', // (did: string, sid: string) -> RemoteActionResult
   MACHINES_REMOTE_END_TAB: 'machines:remote:endTab',         // (sessionId: string, did?: string) -> RemoteActionResult
-  // planning #498: a tab's next Restart ends its CLI on its machine and launches it again on its conversation.
+  // A tab's next Restart ends its CLI on its machine and launches it again on its conversation.
   MACHINES_REMOTE_RESTART_PROGRAM: 'machines:remote:restartProgram', // (sessionId: string) -> RemoteActionResult
   // 2.1.3-beta.34 (Restart session v2, shapes in shared/program-update.ts): what main has read of the
   // harnesses' updates (and its push when that changes), and a restart's install step where the tab runs.
@@ -315,22 +315,22 @@ export const IPC = {
   MACHINES_REMOTE_ACCOUNT_SIGN_OUT: 'machines:remote:accountSignOut',   // (req: HostSignOutRequest) -> HostSignOutResult
   MACHINES_REMOTE_ACCOUNTS_CHANGED: 'machines:remote:accountsChanged',  // main -> renderer: HostMachineAccounts
   REMOTE_ACCOUNT_NOTICE: 'remote:accountNotice',                        // main -> renderer: HostAccountNotice
-  // 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update, one channel (not suffixed).
+  // 2.1.3-beta.32 (lane L15): a tab's session helper update, one channel (not suffixed).
   REMOTE_HELPER_UPDATE: 'remote:helperUpdate',                          // main -> renderer: HelperUpdateNotice (shared/helper-update.ts)
   // Round 2 (R1): Adopt, the user's own choice to make folders that read as another computer's this computer's again.
   MACHINES_REMOTE_ACCOUNTS_ADOPT: 'machines:remote:accountsAdopt',      // (req: HostAdoptRequest) -> HostAdoptResult
-  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the user types for the session helper's
+  // 2.1.3-beta.26: a key passphrase or a password the user types for the session helper's
   // ssh (shapes in shared/remote-sign-in.ts): main asks, and the renderer answers each question once.
   REMOTE_SIGN_IN_ASK: 'machines:remote:signInAsk', // main -> renderer: RemoteSignInAsk
   REMOTE_SIGN_IN_ANSWER: 'machines:remote:signInAnswer', // (a: RemoteSignInAnswer) -> boolean (it answered an open question)
-  // 2.1.3-beta.32 (plan v3.2 lane L0; planning #551, #535): Add a machine by the machine itself (Connect, a
+  // 2.1.3-beta.32 (plan v3.2 lane L0): Add a machine by the machine itself (Connect, a
   // read-only look, then Add on the question's token as today), rename in place, and This computer's tools
   // reading by a call of its own (D55). Shapes in shared/remote-machines.ts and shared/machines.ts; the
   // handlers come with lane L5.
   MACHINES_REMOTE_CONNECT: 'machines:remote:connect', // (req: RemoteConnectRequest) -> RemoteConnectAnswer; nothing is written there
   MACHINES_REMOTE_RENAME: 'machines:remote:rename',   // (did: string, name: string) -> RemoteActionResult; '' returns to the host's own name
   MACHINES_TOOLS: 'machines:tools',                   // (refresh: boolean) -> ThisComputerToolsAnswer; from memory under 60 s unless refresh
-  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel; planning #551): Browse for a key file. The
+  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel): Browse for a key file. The
   // system's file picker; the answer is a path, never the file (the app never opens or reads it).
   MACHINES_REMOTE_PICK_KEY_FILE: 'machines:remote:pickKeyFile', // () -> string | null
 
@@ -359,7 +359,7 @@ export const IPC = {
   // (session-input submitPrompt) and reads the Send or Type it only setting
   // itself; the renderer never sends the Enter.
   PTY_SUBMIT_PROMPT: 'pty:submitPrompt', // renderer -> main: { sessionId, text } -> PromptButtonResult
-  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+  // 2.1.3-beta.25 plan phase 3: Compact (the status
   // strip) or the model pill (the command bar) on a Codex session on another
   // machine through the session helper. Main types the command by the run
   // screen's rule, reading the holder's screen there (session-input
@@ -608,12 +608,12 @@ export const IPC = {
   // Usage track MP3: the bucket labels of the saved and live figures, for the
   // Settings toggles. Cached data only: no network and no credential read.
   ACCOUNT_USAGE_KNOWN_LABELS: 'accountUsage:knownLabels',
-  // nubbymong/aicc_planning#445: each active profile's newest figure, marked
+  // Each active profile's newest figure, marked
   // stale, so the Account usage page draws every card at once with its last
   // reading. Takes no input. Cached data only: no network, no credential read.
   ACCOUNT_USAGE_LAST_KNOWN: 'accountUsage:lastKnown',
 
-  // 2.1.3-beta.31, the Accounts dashboard (nubbymong/aicc_planning#534; plan
+  // 2.1.3-beta.31, the Accounts dashboard (plan
   // section 3.1). The names and their shapes only (the beta's contract, lane
   // L0): each handler and its preload bridge come together with the lane that
   // answers it (L1), so no renderer call can reach one before main answers it.
@@ -687,7 +687,7 @@ export const IPC = {
   CANVAS_AGENT_MARKER: 'canvas:agentMarker',           // renderer -> main (#580): { sessionId, canvasId, line } -> the one chat line that TELLS the agent a verdict/review was filed; owner-only against the named canvas, control-stripped, queued while the agent's turn is open and flushed at the boundary, never written blind into a streaming TUI
   CANVAS_AGENT_MARKER_UNDELIVERED: 'canvas:agentMarkerUndelivered', // push: main -> renderer (WP2 PR 4, P4.1): CanvasMarkerUndelivered -> a queued marker the submit primitive could not deliver (no ready prompt within the queue's bound, a prompt on screen, a write never drawn), or a Claude Code marker dropped untyped (claude-marker-typing.ts: held past the same bound, its run ended); the canvas shows it on the review it belongs to
   CANVAS_CLAUDE_MARKER_ASK: 'canvas:claudeMarkerAsk',  // push: main -> renderer: ClaudeMarkerAsk -> read (probe) or type a canvas marker at a Claude Code session's prompt, typed only when the session's own screen reads the ready, empty prompt (src/renderer/lib/claudePrompt.ts); id-correlated
-  // 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that have not reached its agent (canvas/decision-notices.ts), shown on its tab and the Agent Canvas with why, Send again and Copy.
+  // 2.1.3-beta.31 (RC2): the session's canvas decisions that have not reached its agent (canvas/decision-notices.ts), shown on its tab and the Agent Canvas with why, Send again and Copy.
   CANVAS_DECISION_NOTICES: 'canvas:decisionNotices',   // renderer -> main: { sessionId } -> CanvasDecisionNotice[]; the app window's main frame only
   CANVAS_DECISION_SEND_AGAIN: 'canvas:decisionSendAgain', // renderer -> main: { sessionId, key } -> { sent }: a listed decision handed to the typing again (a claim, typed once the prompt reads ready)
   CANVAS_DECISION_DISMISS: 'canvas:decisionDismiss',   // renderer -> main: { sessionId, key } -> { dismissed }: a listed decision leaves the record (offered only after Copy)
@@ -746,7 +746,7 @@ export function ptyPlanModeNoteChannel(sessionId: string): string {
   return `${IPC.PTY_PLAN_MODE_NOTE}:${sessionId}`
 }
 
-/** 2.1.3-beta.30 (planning #531): the per-session channel an SSH tab hears
+/** 2.1.3-beta.30: the per-session channel an SSH tab hears
  *  on why its start took the usual SSH path, and from 2.1.3-beta.38 (the
  *  remote cutover, ADR-046) why it started nothing, led by the reason's key
  *  (remote-helper/index.ts sayRouteNote; shared/remote-machines.ts
