@@ -1,0 +1,6 @@
+{
+  "schema": "wp1-harness-outside-packages/1",
+  "note": "R8 ratchet: harness code that still lives outside its package. `files` are files outside every package directory whose name holds a harness id; `importers` are files outside every package directory that import one of them. Both lists only shrink: tests/wp1/dependency-boundaries.test.ts R8 fails on a new entry and on a stale one.",
+  "files": [],
+  "importers": []
+}
