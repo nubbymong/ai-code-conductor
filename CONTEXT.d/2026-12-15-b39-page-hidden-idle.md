@@ -180,6 +180,51 @@ show is its catch-up, a consistency check, an effect already guarded by its own
 state, a menu that closes at a hide). The list has 51 entries and only shrinks:
 an entry that no longer matches fails, and `MAX_ALLOWED` goes down with it.
 
+The hook's limit, found in round three. It compares a key with the key of its
+LAST RUN, and a hidden page runs no effect, so a key that leaves and comes back
+while the page is hidden is no change. That is right for a value the effect
+mirrors, and wrong for an ASK a parent takes back and hands again with the same
+value. Settings was the one such effect: App clears the pending tab when the view
+leaves Settings, so after a hide the next use of a link that names the same tab
+looked like no change and Settings stayed on the tab the reader had pressed (it
+worked in beta.38 and at the round-one tip, where the effect was plain). Fixed
+the way the other asks already are: an ask carries its own identity.
+`SettingsTabRequest { tab, n }` (`SettingsPage.tsx`), `n` a counter App bumps for
+every ask (`askSettingsTab`, one function behind the app:openSettings listener
+and the three GitHub-tab links), and the effect is keyed on `n`, not on the tab's
+name. So the same tab asked again opens it again, whether Settings is on screen
+on another tab (which beta.38 did not do either) or comes back from a hide, and
+a show that carries no ask, or the ask it last had, changes nothing. The hook's
+comment and the conventions bullet say it: key an effect on what it mirrors,
+never on an ask.
+
+Every other effect moved onto the hook in round two, checked for the same
+mistake (a key that is a request and can repeat), by reading each of the 31
+sites:
+ - asks that carry their own identity, so a repeat is a new key: the Feature Guide
+   card (`FeatureGuidePage` openCard: a new `{ id }` object per ask in App, cleared
+   when shown), the Logs jump (`ChatTranscriptView` jumpNonce: `++jumpNonceRef`
+   in `useWindowedTurns`, a counter that is never reset), the Accounts rename
+   (`AccountDetails` focusName: `Date.now()` taken on a page that is on screen, so
+   two asks cannot share it);
+ - the fill of Add machine (`AddMachinePanel` `[initial?.configId]`): a repeat
+   ask for the config the open panel is already filled with did not refill it in
+   beta.38 either (same keys), and the panel is a new part after a close;
+ - values the effect mirrors, where a key that goes and comes back while hidden
+   is rightly no change (the thing shown is the same): the saved Accounts
+   context, the account or view shown (`AccountDetails` item key and name,
+   `MachinesRow` accountKey, `ViewEditor` view id, `AccountIsolationNotice`
+   profileId, `machines/Cards` label, `machines/Bars` name, `IdentityEditor`
+   initial name, `ProvidersCard` snapshot object, `AddAccount` suggestion and
+   provider, `FilterBar` search, `InsightsPage` choice, `CheckForUpdatesField`
+   channel, `accounts-ui` focusKey), the `GitHubConfigTab` refusal text, and the
+   `MachinesRow` signing flag;
+ - once-only effects (no keys): `AddMachinePanel` focus, `Cards` NameField focus,
+   `CodexRunConfirm` focus, `GitHubConfigTab` refusal clear.
+The one repeat that can still be missed is the `MachinesRow` signing flag (a
+second sign-in started and ended while the page is hidden, after the reader had
+closed the list): the list stays closed, one click opens it.
+
 Also round two: a page's dialog layer is rendered hidden and shown by its layout
 effect (a hidden page runs no layout effect, so a dialog opened by an answer that
 lands while hidden was drawn over the page in front); a focus trap set up again at
@@ -249,3 +294,9 @@ never hidden (`page-host-layers.test.tsx`); the chord guard back in
 and `page-on-change`); a migrated effect put back on `useEffect` (the scan names
 it); the dialog layer starting visible, the focus trap forgetting where focus was,
 and the identity editor not committing at the hide (`page-host-layers.test.tsx`).
+
+Round three: the Settings link keyed on the tab's name (two cases red in
+`page-hidden-idle.test.tsx`: the link asked again after a hide, and the same tab
+asked again while Settings is on screen on another tab); the effect on a plain
+`useEffect` keyed on the ask (the case that a show carrying the ask it last had
+changes nothing goes red). The red test was committed first, against the tip.
