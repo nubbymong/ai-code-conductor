@@ -20,7 +20,7 @@
  */
 import { createHash } from 'crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { containerDidOf, openContainer, resetContainers, sweepContainers, type ContainerDeps } from '../../../src/main/remote-helper/container'
+import { containerDidOf, openContainer, provisionalRecord, resetContainers, sweepContainers, type ContainerDeps } from '../../../src/main/remote-helper/container'
 import { hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
 import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
@@ -292,6 +292,13 @@ afterEach(() => resetContainers())
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
 
 describe('opening a container from a Windows machine', () => {
+  it('the record a tab launches from before its container is read is a Linux one: none of the Windows machine\'s own fields reach it', () => {
+    const p = provisionalRecord({ ...WIN, jobReading: 'left', outerShellPath: 'C:\\Windows\\System32\\cmd.exe', local: 'C:\\Users\\dev\\AppData\\Local' })
+    expect(p).toMatchObject({ os: 'Linux', home: '/', shell: '/bin/sh', shellIsSh: true })
+    for (const k of ['flavour', 'outerShell', 'outerShellPath', 'jobReading', 'systemRoot', 'local', 'containers', 'container']) expect(p, k).not.toHaveProperty(k)
+    expect(p.did).toBe(HOST_DID)
+  })
+
   it('reads its facts with the Windows table\'s script, then places the helper through the engine\'s exec, each exec the encoded form with the script on its input', async () => {
     const r = await openContainer(deps(), WIN, ENTRY, SECRET)
     expect(r.ok).toBe(true)

@@ -33,7 +33,14 @@
  *   (e) the seconds a start takes with placing, on the running container and
  *       on the stopped one (start, then place), measured;
  *   (f) the host-side facts by id: the name to its id, then the state, the
- *       system and the architecture, on both containers.
+ *       system and the architecture, on both containers;
+ *   (g) 2.1.3-beta.39 (PR 4): the container half of a Windows machine's exec:
+ *       the engine's own exec with the fixed frame (`IFS= read -r t; eval
+ *       "$t"`) as the script and the fixed script's text as the first input
+ *       line, which the frame reads and runs, the rest of the input (the
+ *       helper's bytes) reaching the script intact. The Windows machine's own
+ *       half (PowerShell starting the engine) is windows-container-real-ps.test.ts
+ *       (CI), against a stand-in engine; no runner has Docker Desktop.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'child_process'
@@ -41,7 +48,8 @@ import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { afterHashLine, execArgv, newNonce, readScriptResult, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { scriptCommand, type ScriptName } from '../../src/main/remote-helper/scripts'
+import { scriptCommand, scriptText, type ScriptName } from '../../src/main/remote-helper/scripts'
+import { WINDOWS_CONTAINER_FRAME } from '../../src/main/remote-helper/scripts-windows'
 import { parseSelfTestResult, parseVersionLine } from '../../src/main/session-helper/protocol'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { legOf } from './host-tools'
@@ -261,6 +269,28 @@ describe('the session helper inside a container (probes)', () => {
     note('stream-1mb', { code: r.code, bytes: r.raw.length, ms: r.ms })
     expect(r.raw.length).toBe(payload.length)
     expect(r.raw.equals(payload)).toBe(true)
+  })
+
+  it('(g) the frame: the fixed script\'s text is the first input line, run by the container\'s shell, and the bytes after it reach the script intact', () => {
+    const id = idOf(running)
+    const framed = (script: ScriptName, values: string[], rest?: Buffer): Ran => viaHost(`docker exec -i ${id} /bin/sh -c '${WINDOWS_CONTAINER_FRAME}' aicc ${values.join(' ')}`, Buffer.concat([Buffer.from(`${scriptText(script)}\n`, 'ascii'), rest ?? Buffer.alloc(0)]))
+    const np = newNonce()
+    const probe = framed('probe', [np, did, install])
+    const pr = readScriptResult(probe.out, np)
+    note('frame-probe', { out: probe.out.slice(0, 600), err: probe.err.slice(0, 300) })
+    expect(pr?.ok, `${probe.out} ${probe.err}`).toBe(true)
+    expect(pr?.values.get('os')).toBe(LEG.os)
+    // The upload: the helper's own bytes follow the text line, and the script's `head -c` takes exactly them.
+    const bytes = fs.readFileSync(helper.file)
+    const n1 = newNonce()
+    const up = framed('install', [n1, did, install, String(helper.size)], bytes)
+    const ur = readScriptResult(up.out, n1)
+    expect(ur?.ok, `${up.out} ${up.err}`).toBe(true)
+    expect(ur?.values.get('hash')).toBe(helper.sha256)
+    // What was staged is taken out again (the folder goes with the container's last session, as in (d)).
+    const nd = newNonce()
+    const gone = framed('discard', [nd, did, install, n1])
+    expect(readScriptResult(gone.out, nd)?.ok, `${gone.out} ${gone.err}`).toBe(true)
   })
 
   it('(c) the holder outlives the exec that started it and an ssh drop, and a new exec attaches to it again', async () => {

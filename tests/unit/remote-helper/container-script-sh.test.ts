@@ -21,6 +21,13 @@
  * - The saved sudo password is read from standard input once, whole (a blank
  *   at either end is part of it), given to sudo once in a start, and never
  *   printed.
+ * - 2.1.3-beta.39 (PR 4): the engine's usual install folders are after the
+ *   machine's own PATH (scripts.ts ENGINE_FOLDERS), because a Mac's non-login
+ *   sh holds neither /usr/local/bin nor ~/.docker/bin: an engine program that is
+ *   only in `$HOME/.docker/bin` is found, one in no folder of the list is not,
+ *   and the machine's own PATH still comes first. (The cases above run with the
+ *   list taken out of the script's text, so that an engine a runner has in one
+ *   of those folders cannot answer for them.)
  *
  * It runs on every system CI runs it on: dash on Ubuntu (the remote helper e2e
  * job's two Linux entries run it, ci.yml, and the pull request's unit job),
@@ -28,10 +35,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'child_process'
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync, chmodSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { scriptText } from '../../../src/main/remote-helper/scripts'
+import { ENGINE_PATH_WORDS, scriptText } from '../../../src/main/remote-helper/scripts'
 
 const NONCE = 'a'.repeat(32)
 const DID = 'b'.repeat(32)
@@ -110,7 +117,7 @@ sudo() {
 function run(scene: Scene, engine: 'docker' | 'podman', operation: 'inspect' | 'start', policy: 'plain' | 'n' | 'stdin', name: string, stdin = ''): { words: Map<string, string>; out: string; calls: string; auths: number } {
   const prefix = FAKES(engine)
   // The script runs on the shell's builtins and the stand-ins only: PATH is an empty folder, so no program of this system (a real docker, a real sudo) is ever found.
-  const r = spawnSync('/bin/sh', ['-c', `${prefix}\n${scriptText('container')}`, 'aicc', NONCE, DID, INSTALL, operation, engine, policy, name], {
+  const r = spawnSync('/bin/sh', ['-c', `${prefix}\n${scriptText('container').split(ENGINE_PATH_WORDS).join(':')}`, 'aicc', NONCE, DID, INSTALL, operation, engine, policy, name], {
     input: stdin,
     encoding: 'utf8',
     env: {
@@ -248,5 +255,50 @@ describe.skipIf(process.platform === 'win32')('the container script, on a real s
       const r = run({ ...SCENE, user: [`box:${ID_USER}:running:linux`] }, 'docker', 'inspect', 'plain', bad)
       expect(r.words.get('end'), bad).toBe('refused bad-name')
     }
+  })
+})
+
+/** An engine program as a file: it answers `ps` and an `inspect` of any name with `id`. */
+function engineFile(file: string, id: string): void {
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, `#!/bin/sh\ncase "$1" in\n  ps) exit 0;;\n  inspect) case "$5" in\n    "{{.Id}}") echo ${id};;\n    "{{.State.Status}}") echo running;;\n    "{{.Platform}}") echo linux;;\n  esac; exit 0;;\nesac\nexit 1\n`)
+  chmodSync(file, 0o755)
+}
+
+/** The container script as the machine runs it (its own text, the folders list in it), with `home` as the user's home and `path` as its PATH. */
+function runWithFolders(home: string, path: string): Map<string, string> {
+  const r = spawnSync('/bin/sh', ['-c', scriptText('container'), 'aicc', NONCE, DID, INSTALL, 'inspect', 'docker', 'plain', 'box'], { encoding: 'utf8', env: { PATH: path, HOME: home }, timeout: 20_000 })
+  const words = new Map<string, string>()
+  for (const line of r.stdout.split('\n')) {
+    const m = new RegExp(`^AICC-RESULT ${NONCE} (\\S+) ?(.*)$`).exec(line)
+    if (m) words.set(m[1], m[2])
+  }
+  return words
+}
+
+describe.skipIf(process.platform === 'win32')('the container script finds the engine in its usual install folders (a Mac\'s non-login sh has neither on its PATH)', () => {
+  it('an engine only in the home folder\'s .docker/bin is found, and read as it reads anywhere', () => {
+    const home = join(dir, 'home')
+    engineFile(join(home, '.docker', 'bin', 'docker'), ID_USER)
+    const words = runWithFolders(home, join(dir, 'empty'))
+    expect(words.get('end')).toBe('ok')
+    expect(words.get('id')).toBe(ID_USER)
+    expect(words.get('platform')).toBe('linux')
+  })
+
+  it('the same machine without that file has no engine; and a folder that is not on the list is not looked in', () => {
+    const home = join(dir, 'home')
+    mkdirSync(home, { recursive: true })
+    expect(runWithFolders(home, join(dir, 'empty')).get('end')).toBe('refused no-engine')
+    engineFile(join(home, 'bin', 'docker'), ID_USER)
+    engineFile(join(home, '.local', 'bin', 'docker'), ID_USER)
+    expect(runWithFolders(home, join(dir, 'empty')).get('end')).toBe('refused no-engine')
+  })
+
+  it('the machine\'s own PATH comes first: its engine is the one that answers, not the usual folder\'s', () => {
+    const home = join(dir, 'home')
+    engineFile(join(home, '.docker', 'bin', 'docker'), ID_USER)
+    engineFile(join(dir, 'own', 'docker'), ID_ROOT)
+    expect(runWithFolders(home, join(dir, 'own')).get('id')).toBe(ID_ROOT)
   })
 })
