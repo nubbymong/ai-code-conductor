@@ -297,9 +297,18 @@ describe('the analysis of a Codex update (P3.9)', () => {
     expect(buildAnalysisPrompt('x', 'claude', 'ab12cd34ef56ab78')).toContain('--- BEGIN CHANGELOG ab12cd34ef56ab78 ---\nx\n--- END CHANGELOG ab12cd34ef56ab78 ---')
   })
 
-  // SENT39: each key the app passes with -c is named in the Codex prompt, so a
-  // key added to the route record and not to the prompt fails here. A key is
-  // named exactly, or under a prefix that ends in .* and covers it.
+  // SENT39: each key the app passes with -c is named in the Codex prompt's own
+  // sentence about -c (not elsewhere in it: windows.sandbox is named again
+  // further on, for the Windows sandbox), so a key added to the route record
+  // and not to that sentence fails here. A key is named exactly, or under a
+  // prefix that ends in .* and covers it.
+  const cSentence = (p: string): string => {
+    const from = p.indexOf('-c key=value overrides (')
+    const to = p.indexOf('), --sandbox', from)
+    expect(from, 'the prompt has its sentence about -c').toBeGreaterThan(-1)
+    expect(to, 'and the sentence ends before --sandbox').toBeGreaterThan(from)
+    return p.slice(from, to)
+  }
   const promptNames = (p: string, key: string): boolean => {
     if (p.includes(key)) return true
     const parts = key.split('.')
@@ -313,16 +322,21 @@ describe('the analysis of a Codex update (P3.9)', () => {
 
   it('the Codex prompt names every key the app keeps on -c, as the route record lists them', () => {
     const p = buildAnalysisPrompt('## 0.177.4\n- a change', 'codex')!
+    const sentence = cSentence(p)
     const keys = dashCKeys()
     expect(keys.length).toBeGreaterThan(10)
-    for (const key of keys) expect(promptNames(p, key), key).toBe(true)
-    // The check can fail: a prompt without one of them, and a key the record has and the prompt does not.
-    expect(promptNames(p.replace('web_search', 'a_search'), 'web_search')).toBe(false)
-    expect(promptNames(p, 'some_new_key')).toBe(false)
-    expect(promptNames(p, 'another_group.some_key')).toBe(false)
+    for (const key of keys) expect(promptNames(sentence, key), key).toBe(true)
+    // The check can fail: a sentence without one of them, and a key the record has and the prompt does not.
+    expect(promptNames(sentence.replace('web_search', 'a_search'), 'web_search')).toBe(false)
+    // A key the prompt names elsewhere is not named in the sentence: the Windows sandbox key is named again further on.
+    expect(p.split('windows.sandbox').length).toBeGreaterThan(2)
+    expect(promptNames(sentence.replace('windows.sandbox, ', ''), 'windows.sandbox')).toBe(false)
+    expect(promptNames(p.replace('windows.sandbox, ', ''), 'windows.sandbox')).toBe(true)
+    expect(promptNames(sentence, 'some_new_key')).toBe(false)
+    expect(promptNames(sentence, 'another_group.some_key')).toBe(false)
     // A prefix covers only what is under it.
-    expect(promptNames(p, 'permissions.deep.key')).toBe(true)
-    expect(promptNames(p, 'mcp_servers.other.url')).toBe(false)
+    expect(promptNames(sentence, 'permissions.deep.key')).toBe(true)
+    expect(promptNames(sentence, 'mcp_servers.other.url')).toBe(false)
   })
 
   it("a Codex update's findings have their own ids, are marked as Codex's and carry no Claude Code version", () => {
