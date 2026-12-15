@@ -17,11 +17,12 @@ ten PRs, with no screen change and no user-visible change. Branch
   a key the list lacks. Types: `SpawnShared` (`providers/types.ts:22`),
   `SpawnOptions` with the one extra field (`:77`), `SpawnPartContract` (`:97`).
 - A harness part is one contract: its keys, the keys the window may send, the
-  keys it cannot start without, and a `parse(raw, 'main' | 'window')` that
-  refuses a field that is not its own, by name, and from the window also a field
-  the app builds itself ("is set by the app, never by the window"). A harness
-  gives only its zod schema and its two key lists to `defineSpawnPart`
-  (`providers/spawn-part.ts:57`); nothing in it names a harness.
+  keys it cannot start without, and a `parse(raw, origin)` (origin required:
+  `'main'` or `'window'`; anything but `'main'` gets the strict check) that
+  refuses a field that is not its own, by name, and, for a part that is not the
+  app's own, also a field the app builds itself ("is set by the app, never by the
+  window"). A harness gives only its zod schema and its two key lists to
+  `defineSpawnPart` (`providers/spawn-part.ts:57`); nothing in it names a harness.
 - Claude Code's part, 6 fields (`claude/spawn.ts:24`, contract `:84`): the
   window sends legacyVersion, agentsConfig, disableAutoMemory; main builds
   classicTerminalCopyPaste, clickableQuestions, disableBackgroundTasks.
@@ -32,8 +33,15 @@ ten PRs, with no screen change and no user-visible change. Branch
   that path any more.
 - The strip list is kept: `MAIN_INTERNAL_SPAWN_FIELDS` (refreshAwaited,
   projectGate, projectGateDirs, codexLaunch, `ipc/pty-handlers.ts:195`) still
-  drops what main sets for itself from a window request, and the part's parse
-  refuses main-only fields from the window as a second line.
+  drops what main sets for itself from a window request. The part's parse
+  refuses a main-only field by name for any caller that hands it one (tested),
+  but the door never does: it picks only the keys the window may send
+  (`windowPartOf`), so a request's app-only key is left out, never refused.
+  What keeps the window from setting one is that main builds the part from its
+  own values (Codex's local launch builds it field by field), not the parse. The
+  one app-only key a request shares by name is `resume` (a restored tab's
+  target): the shared schema holds it to a UUID and main works the part's own
+  `resume` out again from it and from the kept conversation.
 - The door's check of the request splits in two. The shared schema stays in
   `pty-handlers.ts`; the four harness-owned fields (legacyVersion, agentsConfig,
   disableAutoMemory, codexOptions) and the rule "codexOptions required when
@@ -114,8 +122,10 @@ part and its parse are PTY argv construction. Both are touched, so the change is
 security-sensitive by path; betas skip the pass, and this note stands in for it.
 What it says to attack in the release candidate: that no field the app builds
 for itself (realmLaunch above all, the proven program and its environment) can
-be set from the window; that a field of the other harness is refused and not
-ignored; that the values of the window's fields are checked by the same schemas
+be set from the window (it cannot because main builds the part from its own
+values, and the door leaves the request's copy out; the parse's refusal is a
+second line for another caller, not the door's); that a field of the other
+harness is refused and not ignored; that the values of the window's fields are checked by the same schemas
 as before (moved verbatim, not loosened); that the codexOptions-required rule
 still refuses a Codex start with none. No IPC channel was added, renamed or
 removed, and the preload is untouched.
@@ -132,6 +142,66 @@ is data only. This PR does not depend on any of them.
 None. No changelog entry (no user-visible change), no app-knowledge, tips, tour
 or README change, and no new IPC channel. `pty-manager.ts` is 9 lines shorter
 (6954 to 6945) and its cap in `scripts/ci/pr-numbers.mjs` is lowered with it.
+
+### Review round (a separate Opus review of the first tip)
+
+Every finding was taken in new commits on top; one was wrong.
+
+- MAJOR, the door's second half had no test through the handler. New
+  `tests/unit/main/pty-spawn-part-door.test.ts` drives the real `pty:spawn`
+  handler on a fake ipcMain with the real packages registered: a non-semver
+  legacy pin, the agent-template bounds (201 entries, a 201-character name, a
+  100,001-character prompt) and a wrong-typed field are refused with "Invalid
+  parameters" naming the field, nothing starts, and the same fields at their
+  bounds go ahead. Deleting the `requestPartProblems` throw turns 4 of its 8
+  cases red. The Codex part's window check cannot be reached through the handler
+  (the sanitizer defaults or drops what it would refuse first), so it is not
+  used as the wiring test; its schema is held by `spawn-parts.test.ts`.
+- MAJOR, the protective variables on a shell tab and a sign-in tab failed open.
+  The builder now fails closed: a shell built with no tab variables handed (the
+  argument left out) carries Claude Code's own defaults, as a session with no
+  setting does; only an answer given, an empty one included (every setting opted
+  out), is taken as it is. The cases in `spawn-parts.test.ts` that pinned the
+  fail-open result were turned over (red before, green after). The call in
+  `pty-manager.ts` is now pinned at the pty-manager level too:
+  `sign-in-tab-starts-claude.test.ts` records what the builder is handed for a
+  sign-in tab, a terminal tab, an elevated terminal tab and a session; dropping
+  the second argument of the shell build turns 3 of those 4 cases red. Those
+  cases read what the builder was handed, never this computer's environment.
+- MINOR, "the part's parse refuses main-only fields from the window as a second
+  line" was never true at the door. Corrected here, in the ADR-009 note, in the
+  doc comments on the contract (`types.ts`, `spawn-part.ts`) and on the
+  Codex part's `resume`, which says why it shares a name with a request field.
+  No key was renamed.
+- MINOR, `foldFlatSpawn` took `object` and cast. It now takes
+  `SpawnShared & Readonly<Record<string, unknown>>`: the 18 shared keys are
+  typed again at the one build site, the harness's keys ride beside them. A
+  string for `cols` at that call fails the typecheck now (it passed before).
+- MINOR, `parse`'s origin defaulted to the permissive branch. It is required,
+  and any word but `'main'` gets the strict check, so a caller that leaves it
+  out or misspells it is never given the unchecked one (a new case, red before).
+- MINOR, the elevated-shell case returned early on Windows and reported a pass.
+  It now runs as a Linux host through a platform mock on every platform, and
+  asserts the sudo arguments.
+- NITs: the doc path of `SPAWN_SHARED_KEYS` is corrected; the barrel's comment no
+  longer says it exports the adapter (it is imported from its own module, which
+  reads no registry); `claudeTerminalTabEnv` passes the settings straight to
+  `claudeProtectiveEnv`, so each default is written once in that file; the door
+  helper (`tests/helpers/spawn-door.ts`) registers the real packages whenever
+  the registry lacks them, with a case that is red against the old helper.
+- Not changed, and why. The reviewer's NIT that the header of
+  `spawn-parts.test.ts` repeats a line is mistaken: that sentence is once, on
+  lines 3 to 6. The commit-message notes on `c5c92d1a9` and `942f4c83f` cannot
+  be changed without amending; the merge message should say the profile-hold
+  fake keeps the real package's part, and that `942f4c83f` has a footer-spacing
+  warning, not an error.
+- Recorded for later. The Codex package now imports four value lists from an
+  app module (`sanitize-restored-spawn-options`: CODEX_MODEL_MAX,
+  CODEX_MODEL_RE, CODEX_EFFORTS, CODEX_PRESETS), and both packages import zod;
+  they join PR 10's list of the app modules a package imports, and PR 8 can move
+  the value lists into the package. `requestPartProblems` walks the closed
+  provider list, as the registry's own `providerMembers` and
+  `listProviderPackages` do; PR 10 opens the id and changes all three together.
 
 ### What this PR leaves for the later PRs
 
@@ -150,7 +220,7 @@ or README change, and no new IPC channel. `pty-manager.ts` is 9 lines shorter
   still counts them.
 - The seam gap list does not change here (this PR claims no cell).
 
-### Checks run, and what was not
+### Checks run, and what was not (the first tip; the review round's are below)
 
 Typecheck clean. Green on this PC: the builder suites (31 files), the 279 files
 that import the spawn door or the registry, the provider, architecture and wp1
@@ -187,3 +257,29 @@ Host-quarantined files edited here and never run on this PC:
 `claude-characterization` (its fake gets the real package's part) and
 `spawn-resume` (builds through the fold). CI ran both. Not needed for this PR: the SSH matrix
 (no SSH file changed), and the helper, installer and paste end-to-end jobs.
+
+### Review round: the checks
+
+- Red first, in `569dad6d8`: of the new and turned-over cases, two fail on the
+  source as it stood (the part's origin taken as unchecked when left out, and a
+  shell built with nothing handed carrying no protective variable); the other
+  new cases pin what already held and were shown red under a mutant instead.
+- Mutants, each applied by hand to the committed tree and reverted: the door's
+  throw removed from `pty-handlers.ts` (4 of the 8 cases in
+  `pty-spawn-part-door.test.ts` red); the second argument of the shell build
+  dropped in `pty-manager.ts` (3 of the 4 tab-variable cases in
+  `sign-in-tab-starts-claude.test.ts` red); the old door helper put back (its
+  one case red); a string for `cols` at the fold site (a typecheck error,
+  TS2322; the old `object` parameter took it).
+- Green on this PC with this session's four terminal-tab variables removed from
+  the environment: the touched and builder suites (33 files, 709 cases), the 279
+  files that import the door or the registry (4 batches, 6,462 cases), 97
+  provider, architecture and wp1 files (2,110 cases), and the CI guard set
+  (427 files, 64 host-quarantined files left to CI). The touched suites also
+  pass with the variables present. Typecheck clean. The legacy gate is green
+  first and last. The one red guard on this PC is the same as before this round:
+  `installer-branding-guard` (the pinned app-builder-lib is 26.18.0, the shared
+  node_modules holds 26.15.3); this change touches nothing it reads.
+- The run of `ci.yml` for this round, with the same inputs as the last green
+  run, is named in the lane's return; its link is not written here, because a
+  commit that records it would no longer be the tip it ran on.
