@@ -479,7 +479,7 @@ describe('this computer\'s carries, through its doors, write to the main log', (
 describe('the wiring on this computer', () => {
   const src = (p: string): string => fs.readFileSync(path.join(__dirname, '..', '..', '..', p), 'utf8')
   it('every local launch tells the carry its account and resumed conversation (none for a launch that runs no Claude Code here)', () => {
-    expect(src('src/main/sessions/launch-bindings.ts')).toContain("carryLaunched(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)")
+    expect(src('src/main/sessions/launch-bindings.ts')).toContain("carryLaunched(sessionId, claudeRunProvider ? { provider: runProvider, account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)")
   })
   it('the hooks\' transcript reports for a Claude Code session reach it, beside the binder', () => {
     const index = src('src/main/index.ts')

@@ -10,6 +10,8 @@
 // PURE: the accounts service on the WP1 harness's store, with the second
 // harness's usage port replaced by a stand-in that answers what a test says.
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import * as wp1 from '../../../wp1/accounts-harness'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../../src/shared/providers'
 import { AccountsService } from '../../../../src/main/providers/core'
@@ -82,5 +84,39 @@ describe('the usage view carries the reading\'s allowance kind', () => {
     const view = await viewOf(bad)
     expect(view).not.toHaveProperty('budget')
     expect(view.kind).not.toBe('budget')
+  })
+})
+
+describe('a kind this build does not know', () => {
+  it('is carried by its name alone, never as windows, and never with a budget', async () => {
+    const future = { buckets: [], readingAt: 5000, planLabel: null, kind: 'prepaid', budget: BUDGET } as unknown as UsageReading
+    const view = await viewOf(future)
+    expect(view.kind).toBe('prepaid')
+    expect(view).not.toHaveProperty('budget')
+  })
+
+  it('a kind that is not a plain lower-case word is carried as none', async () => {
+    const bad = { buckets: [], readingAt: 5000, planLabel: null, kind: 'Prepaid; DROP' } as unknown as UsageReading
+    const view = await viewOf(bad)
+    expect(view).not.toHaveProperty('kind')
+  })
+})
+
+describe('the shared type and the service say the same thing (the review\'s cast and comment findings)', () => {
+  const root = path.resolve(__dirname, '../../../..')
+  const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8')
+
+  it('an unknown kind is a member of the allowance type, so no double cast puts one in', () => {
+    expect(read('src/main/providers/core/accounts-service.ts')).not.toMatch(/as unknown as ProviderUsageAllowance/)
+    expect(read('src/shared/providers/accounts-view.ts')).toMatch(/ProviderUnknownUsageKind/)
+  })
+
+  it('no comment says the kind is not read yet: the service carries it and the cell guards it', () => {
+    // A comment's lines read as one: a phrase may run over the end of a line.
+    const prose = (file: string): string => read(file).replace(/\r?\n\s*\*\s*/g, ' ')
+    for (const file of ['src/shared/providers/accounts-view.ts', 'src/main/providers/core/package.ts']) {
+      expect(prose(file), file).not.toMatch(/does not read (a|the) kind yet/)
+      expect(prose(file), file).not.toMatch(/to carry it to the view, and does not yet/)
+    }
   })
 })

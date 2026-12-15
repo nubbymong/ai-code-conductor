@@ -16,7 +16,9 @@ import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../src/shared/providers'
 import { createClaudePackage, CLAUDE_MIN_MANAGED_CLI_VERSION } from '../../src/main/providers/claude'
 import { registerProviderPackage, _resetProviderRegistryForTest } from '../../src/main/providers/core'
 import type { ProviderPackage } from '../../src/main/providers/core'
-import { supportedVersionsOf, testedVersionOf } from '../../src/main/sentinel/supported-range'
+import { supportedVersionsOf, testedVersionOf, versionCheckOf } from '../../src/main/sentinel/supported-range'
+import { createClaudeVersionCheck } from '../../src/main/providers/claude/version-check'
+import type { ManifestEntry } from '../../src/main/providers/claude/version-check'
 
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
 const Cap = SECOND.charAt(0).toUpperCase() + SECOND.slice(1)
@@ -80,5 +82,59 @@ describe('Sentinel names no harness for it', () => {
     expect(text).not.toMatch(/PACKAGE_TESTED|SupportedVersions\(\)/)
     expect(text).toMatch(/supportedVersionsOf\(/)
     expect(text).toMatch(/testedVersionOf\(/)
+  })
+})
+
+// HDEF39 PR 2 fix round (the review's rows 7 and 8): the floors check of the
+// installed version is the package's (`setup.versionCheck`), not a function of
+// the sentinel folder that the Claude Code check calls by name. Sentinel asks
+// the registry for it through one door, `versionCheckOf`.
+describe('Sentinel reads a harness\'s version backstop from the registry', () => {
+  const gate = (id: string, minCcVersion: string, severity: ManifestEntry['severity'] = 'high'): ManifestEntry =>
+    ({ id, area: 'a', contract: 'c', files: [], failureMode: 'f', severity, configFixable: false, affectedFeature: 'logs', minCcVersion })
+  const stored = (...ids: string[]) => ids.map((id) => ({ id, kind: 'compat' as const, severity: 'high' as const, title: 't', evidence: 'e', status: 'open' as const, createdAt: 1 }))
+
+  it('Claude Code states one, the second harness none, and nothing is found for a harness that is not registered', async () => {
+    expect(claude().setup?.versionCheck).toBeDefined()
+    expect((await second()).setup?.versionCheck).toBeUndefined()
+    registerProviderPackage(claude())
+    registerProviderPackage(await second())
+    expect(versionCheckOf(DEFAULT_PROVIDER_ID)).not.toBeNull()
+    expect(versionCheckOf(SECOND)).toBeNull()
+    _resetProviderRegistryForTest()
+    expect(versionCheckOf(DEFAULT_PROVIDER_ID)).toBeNull()
+  })
+
+  it('the shipped manifest carries no floors, so the package raises nothing and retires every stored floor finding', () => {
+    registerProviderPackage(claude())
+    const check = versionCheckOf(DEFAULT_PROVIDER_ID)!
+    expect(check.raised('0.0.1')).toEqual([])
+    expect(check.retired(stored('minver:x', 'models:missing:a'), '2.1.0')).toEqual(['minver:x'])
+  })
+
+  it('a floor above the installed version is a finding of the same words and id as before; one at or below it is none', () => {
+    const check = createClaudeVersionCheck([gate('x', '2.5.0'), gate('y', '2.7.0', 'warn')])
+    const found = check.raised('2.4.0')
+    expect(found.map((f) => f.id)).toEqual(['minver:x'])
+    expect(found[0].title).toBe('Claude Code 2.4.0 is older than AI Code Conductor requires for: a')
+    expect(found[0].badgeText).toBe('Needs Claude Code 2.5.0+ — currently 2.4.0')
+    expect(check.raised('2.5.0')).toEqual([])
+  })
+
+  it('a stored floor finding closes once the installed version is past it, and only those', () => {
+    const check = createClaudeVersionCheck([gate('x', '2.5.0'), gate('y', '2.7.0')])
+    const s = stored('minver:x', 'minver:y', 'minver:gone', 'cc:2.6.0:1')
+    expect(check.retired(s, '2.6.0')).toEqual(['minver:x', 'minver:gone'])
+    expect(check.retired(s, '2.4.0')).toEqual(['minver:gone'])
+  })
+
+  it('the Claude Code check calls the package\'s, never the floors by name', () => {
+    const root = path.resolve(__dirname, '../..')
+    const text = fs.readFileSync(path.join(root, 'src/main/sentinel/index.ts'), 'utf8')
+    expect(text).not.toMatch(/minVersionFindings|staleMinVersionFindingIds/)
+    expect(text).not.toMatch(/sentinel-assumption-manifest/)
+    expect(text).toMatch(/versionCheckOf\(/)
+    const version = fs.readFileSync(path.join(root, 'src/main/sentinel/sentinel-version.ts'), 'utf8')
+    expect(version).not.toMatch(/minVersionFindings|staleMinVersionFindingIds/)
   })
 })

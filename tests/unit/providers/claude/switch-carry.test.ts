@@ -92,7 +92,7 @@ describe('the app reaches the doors through the registry\'s lifecycles', () => {
   it('every registered lifecycle that holds a carry is told, and one that holds none is left alone', async () => {
     registerProviderPackage(createClaudePackage())
     registerProviderPackage(await secondPackage())
-    carryLaunched('tab-1', { account: 'profile-a', resumes: null })
+    carryLaunched('tab-1', { provider: DEFAULT_PROVIDER_ID, account: 'profile-a', resumes: null })
     carryLaunched('tab-2', null)
     carryTranscriptReported('tab-1', '/projects/p/conv-9.jsonl')
     carryForgotten('tab-1')
@@ -102,6 +102,26 @@ describe('the app reaches the doors through the registry\'s lifecycles', () => {
       ['reported', 'tab-1', '/projects/p/conv-9.jsonl'],
       ['forget', 'tab-1'],
     ])
+  })
+
+  it('a launch reaches the launching harness\'s own carry with its payload; every other harness\'s is told none, so it arms nothing', async () => {
+    const other: Call[] = []
+    const theirs = {
+      launched: (...a: unknown[]) => { other.push(['launched', ...a]) },
+      reported: () => {},
+      forget: () => {},
+    }
+    const pkg = await secondPackage()
+    registerProviderPackage(createClaudePackage())
+    registerProviderPackage({ ...pkg, session: Object.create(pkg.session, { lifecycle: { value: { switchCarry: theirs } } }) })
+    carryLaunched('tab-1', { provider: DEFAULT_PROVIDER_ID, account: 'profile-a', resumes: 'conv-1' })
+    expect(calls).toEqual([['launched', 'tab-1', { account: 'profile-a', resumes: 'conv-1' }]])
+    expect(other).toEqual([['launched', 'tab-1', null]])
+    calls = []
+    other.length = 0
+    carryLaunched('tab-2', { provider: SECOND, account: 'profile-b', resumes: null })
+    expect(calls).toEqual([['launched', 'tab-2', null]])
+    expect(other).toEqual([['launched', 'tab-2', { account: 'profile-b', resumes: null }]])
   })
 
   it('a hook\'s prompt reaches the carries through the lifecycles\' hook door, once', () => {
