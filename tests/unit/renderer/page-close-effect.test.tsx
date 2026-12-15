@@ -71,6 +71,8 @@ const { default: OAuthDeviceFlow } = await import('../../../src/renderer/compone
 const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { useAccountSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
 const { AddMachinePanel } = await import('../../../src/renderer/components/machines/AddMachinePanel')
+const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
+const { PageToast } = await import('../../../src/renderer/components/machines/parts')
 const { useRemoteMachines } = await import('../../../src/renderer/components/machines/useRemoteMachines')
 const { useThisComputer } = await import('../../../src/renderer/components/machines/useThisComputer')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -171,8 +173,8 @@ describe('the GitHub device sign-in (OAuthDeviceFlow) in a page', () => {
 // ------------------------------------------------ the account sign-in (Add account)
 describe('the account sign-in (useSignInRun, Add account) in a page', () => {
   const cap = { enabled: true, labelExperimental: false }
-  // The provider whose add-account dialog has a device sign-in. Its id is spelled in parts: the legacy-name gate lists every test file that spells it whole.
-  const providerId = ['co', 'dex'].join('')
+  // The provider whose add-account dialog has a device sign-in: the second one PROVIDER_IDS lists (this file names no provider by its word: the WP1 gate, P13).
+  const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
   const provider: ProviderInstallationView = {
     providerId, displayName: 'Second provider', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
     signInMethods: { browser: cap, device: cap, apiKey: cap }, status: cap, logout: cap, inUse: 0,
@@ -281,6 +283,58 @@ describe('what a page reads after a hide and a show lands on the page', () => {
     await settle()
     expect(pick).toHaveBeenCalledTimes(1)
     expect((q('machines-add-key-file') as HTMLInputElement).value).toBe('/keys/id_ed25519')
+  })
+})
+
+// ----------------------------------------------------- what a show does to the page
+describe('a page shown again does not take what the user is doing from them', () => {
+  it('the Add machine panel does not pull the focus back to its first field at a show', async () => {
+    const Panel = () => (
+      <AddMachinePanel
+        fill={[]} passwordConfigs={new Set()} addedAt={() => undefined} nameOf={() => undefined}
+        onConnect={async () => null} onInstall={async () => ({ ok: true, message: '' })} onRename={async () => ({ ok: true, message: '' })}
+        onOpen={() => {}} onAdded={() => {}} onCancel={() => {}} onPickKeyFile={async () => null}
+      />
+    )
+    await show(<Panel />, true)
+    await settle()
+    const elsewhere = q('machines-add-key-browse')!
+    elsewhere.focus()
+    expect(document.activeElement).toBe(elsewhere)
+    await show(<Panel />, false)
+    await settle()
+    await show(<Panel />, true)
+    await settle()
+    expect(document.activeElement, 'the field the user was on keeps the focus').toBe(elsewhere)
+  })
+
+  it('a toast that has had its time while the page was hidden is gone when the page is shown, not shown again', async () => {
+    const gone = vi.fn()
+    const toast = { id: 1, ok: true, text: 'Saved' }
+    const Page = () => <PageToast toast={toast} onGone={gone} />
+    await show(<Page />, true)
+    await settle(1000)
+    expect(gone, 'one second into its four').not.toHaveBeenCalled()
+    await show(<Page />, false)
+    await settle(10 * 60_000)
+    await show(<Page />, true)
+    await settle(0)
+    expect(gone, 'its time was up long ago').toHaveBeenCalled()
+  })
+
+  it('a toast shown, hidden for a moment and shown again keeps the rest of its time', async () => {
+    const gone = vi.fn()
+    const toast = { id: 2, ok: true, text: 'Saved' }
+    const Page = () => <PageToast toast={toast} onGone={gone} />
+    await show(<Page />, true)
+    await settle(1000)
+    await show(<Page />, false)
+    await settle(500)
+    await show(<Page />, true)
+    await settle(1000)
+    expect(gone, 'about two and a half seconds in').not.toHaveBeenCalled()
+    await settle(3000)
+    expect(gone).toHaveBeenCalledTimes(1)
   })
 })
 

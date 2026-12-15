@@ -357,6 +357,122 @@ describe('a page shown again keeps what the user had open', () => {
     await settle()
     expect(useTokenomicsStore.getState().selected).toBeNull()
   })
+
+  const type = async (input: HTMLInputElement, value: string) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  }
+  const hide = async (c: PageCase) => { await act(async () => { root.render(tree(c, false)) }); await settle(0) }
+  const showAgain = async (c: PageCase) => { await act(async () => { root.render(tree(c, true)) }); await settle() }
+
+  it('Tokenomics: a Rescan that ended while the page was hidden does not stay on Rescanning', async () => {
+    const c = tokenomics()
+    const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+    await mountShown(c)
+    await act(async () => { useTokenomicsStore.setState({ rescanning: true }) })
+    await hide(c)
+    // Its end was pushed while the page listened to nothing; main says it is not indexing now.
+    await showAgain(c)
+    expect(useTokenomicsStore.getState().rescanning).toBe(false)
+  })
+
+  it('Tokenomics: a search typed just before leaving is applied when the page is shown again', async () => {
+    const c = tokenomics()
+    const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+    await mountShown(c)
+    await type(container.querySelector('input[placeholder="model, project\u2026"]') as HTMLInputElement, 'opus')
+    await hide(c)
+    expect(useTokenomicsStore.getState().filter.search ?? '').toBe('')
+    await showAgain(c)
+    expect(useTokenomicsStore.getState().filter.search).toBe('opus')
+    expect((container.querySelector('input[placeholder="model, project\u2026"]') as HTMLInputElement).value).toBe('opus')
+  })
+
+  // ---- Logs
+  const msg = (runId: number, idx: number, content: string) => ({ runId, idx, ts: NOW, role: 'user', kind: 'message', content, toolName: null, toolMeta: null })
+  const logsWith = (readMessages: (a: any) => unknown, extra: Record<string, unknown> = {}): PageCase => ({
+    ...CASES.find((c) => c.page === 'logs')!,
+    answers: { 'logs2.listSlots': SLOTS, 'logs2.turnSummary': [], 'logs2.readMessages': readMessages, ...extra },
+  })
+  const msgKeys = () => Array.from(container.querySelectorAll('[data-msgkey]')).map((n) => n.getAttribute('data-msgkey'))
+
+  it('Logs: an older page the reader loaded is kept through a hide and a show, and no loading row comes up', async () => {
+    const c = logsWith((a) => (a.dir === 'older' ? [msg(1, 1, 'one'), msg(1, 2, 'two')] : [msg(1, 3, 'three'), msg(1, 4, 'four')]))
+    await mountShown(c)
+    expect(msgKeys()).toEqual(['1:3', '1:4'])
+    // The reader is at the top (jsdom lays nothing out: every offset is 0): the next older page is read.
+    await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll')) })
+    await settle(0)
+    expect(msgKeys()).toEqual(['1:1', '1:2', '1:3', '1:4'])
+
+    await hide(c)
+    act(() => { root.render(tree(c, true)) })
+    expect(container.textContent, 'the first commit of the show').not.toContain('loading\u2026')
+    await settle()
+    expect(msgKeys()).toEqual(['1:1', '1:2', '1:3', '1:4'])
+  })
+
+  it('Logs: a search hit the reader jumped to is not jumped to again, nor the window read again, when the page is shown', async () => {
+    const reads: string[] = []
+    const HIT = { runId: 1, idx: 3, configId: 'c1', sessionId: 's1', snippet: 'three' }
+    const c = logsWith((a) => { reads.push(typeof a.anchor === 'string' ? a.anchor : a.dir ?? 'window'); return [msg(1, 3, 'three')] }, { 'logs2.search': [HIT] })
+    // A jump scrolls the hit into view; jsdom has no such call.
+    ;(HTMLElement.prototype as any).scrollIntoView = vi.fn()
+    await mountShown(c)
+    await type(container.querySelector('input[placeholder="Search all conversations"]') as HTMLInputElement, 'three')
+    await settle(400)
+    await click(Array.from(container.querySelectorAll('button')).find((b) => /three/.test(b.textContent || '')))
+    await settle()
+    expect(container.querySelector('[data-testid="chat-transcript"]'), 'the transcript is back, on the hit').not.toBeNull()
+    const before = reads.length
+
+    await hide(c)
+    await showAgain(c)
+    delete (HTMLElement.prototype as any).scrollIntoView
+    expect(reads.slice(before), 'reads made when the page came back').toEqual([])
+    expect(msgKeys()).toEqual(['1:3'])
+  })
+
+  // ---- Insights
+  it('Insights: the report stays drawn when the page is shown again: no spinner takes its place', async () => {
+    const { useInsightsStore } = await import('../../../src/renderer/stores/insightsStore')
+    const REPORT = '<h1>Weekly report</h1><div class="at-a-glance"><h2>At a glance</h2><div class="glance-section">all well</div></div>'
+    const c: PageCase = {
+      ...CASES.find((x) => x.page === 'insights')!,
+      answers: { 'insights.getCatalogue': { runs: [{ id: 'r1', timestamp: 1, status: 'complete' }] }, 'insights.isRunning': false, 'insights.getReport': REPORT, 'insights.getKpis': null },
+    }
+    await mountShown(c)
+    await act(async () => { useInsightsStore.setState({ selectedRunId: 'r1' }) })
+    await settle()
+    expect(container.textContent).toContain('Weekly report')
+
+    await hide(c)
+    act(() => { root.render(tree(c, true)) })
+    expect(container.textContent, 'the first commit of the show').not.toContain('Loading report')
+    expect(container.textContent).toContain('Weekly report')
+    await settle()
+    expect(container.textContent).toContain('Weekly report')
+  })
+
+  // ---- Feature Guide
+  it('Feature Guide: the card it was asked for is scrolled to once, not again at each show', async () => {
+    const { trainingSteps } = await import('../../../src/renderer/training-steps')
+    const step = trainingSteps.find((s) => s.section)!
+    const scroll = vi.fn()
+    ;(HTMLElement.prototype as any).scrollIntoView = scroll
+    try {
+      const c: PageCase = { ...CASES.find((x) => x.page === 'help')!, props: { guideCard: { id: step.id } } }
+      await mountShown(c)
+      expect(scroll, 'scrolled to the card it was asked for').toHaveBeenCalledTimes(1)
+      await hide(c)
+      await showAgain(c)
+      await hide(c)
+      await showAgain(c)
+      expect(scroll, 'not again at a show').toHaveBeenCalledTimes(1)
+    } finally {
+      delete (HTMLElement.prototype as any).scrollIntoView
+    }
+  })
 })
 
 describe('a hidden page stays still when its parent re-renders', () => {
