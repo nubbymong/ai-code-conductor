@@ -174,7 +174,6 @@ function machinesData(over: Partial<AccountMachinesData> = {}): AccountMachinesD
         [ELSEWHERE]: read(ELSEWHERE, 'not-signed-in', { elsewhere: [RESEARCH_ID] }),
       },
     },
-    switchOn: true,
     signingIn: [],
     ...over,
   }
@@ -517,12 +516,12 @@ describe('change 6: the bar says states, not sentences', () => {
     expect(document.body.textContent).not.toContain('cannot detect')
   })
 
-  it('the "..." menu: "Sign in again now" with no sentence under it', async () => {
+  it('the "..." menu: "Sign in again…" with no sentence under it', async () => {
     await draw(seed())
     await click(card(RESEARCH))
     await click(one('accounts-bar-menu'))
     const item = document.body.querySelector('[data-testid="accounts-bar-menu-sign-in-now"]')
-    expect(item?.textContent).toBe('Sign in again now')
+    expect(item?.textContent).toBe('Sign in again…')
   })
 })
 
@@ -669,10 +668,10 @@ describe('change 7: the Machines row (#540, D37, D54)', () => {
     expect(all('accounts-machine-row').map((r) => [r.dataset.kind, one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toEqual([['here', 'This computer', '1 session']])
   })
 
-  it('remote sessions off: the menu is there and greyed; signed in nowhere: "None", nothing to open', async () => {
-    await draw(seed({ machines: machinesData({ switchOn: false }) }))
-    await click(card(RESEARCH))
-    expect((one('accounts-machines-menu') as HTMLButtonElement).disabled).toBe(true)
+  // 2.1.3-beta.38 (the remote cutover): its first part, the menu greyed
+  // with remote sessions off, went with the switch.
+  it('signed in nowhere: "None", nothing to open', async () => {
+    await draw(seed())
     // Client C: its sign-in here has run out, and no machine read names it.
     await click(card(profileKey('cl1entc')))
     expect(one('accounts-machines-count')?.textContent).toBe('None')
@@ -714,7 +713,7 @@ describe('change 8: Add account and the view editor, without sentences', () => {
   })
 })
 
-describe('no sentence on the page or in the bar (planning #565)', () => {
+describe('no sentence on the page or in the bar', () => {
   it('the check finds a sentence: more than four words, or a full stop; a reason line and the data are not words', () => {
     const div = document.createElement('div')
     div.innerHTML = '<p data-testid="a">The app cannot detect the day</p><p data-testid="b">Inactive: not read.</p><p data-testid="c" data-reason="">EBUSY: resource busy or locked, try again later.</p><p data-testid="d">Live · 22 min ago</p><p data-testid="e">Sign in on Build box</p><p data-testid="f">Open...</p>'

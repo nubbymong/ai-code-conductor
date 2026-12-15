@@ -12,12 +12,17 @@ import { colourForEmail } from './account-color'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import type { IdentityColorKey } from '../shared/identity-colors'
 import { getLogSupervisor } from './logging/logging-service'
+import { accountOf, currentRun, setAccount, setRunAccount, type TabAccount } from './sessions/session-directory'
+import type { ProviderId } from '../shared/types'
 
 const bySession = new Map<string, string>()
-// sessionId -> the profileId the session spawned under (undefined => default/single-account).
-// Captured at spawn alongside the email, first-write-wins, so tokenomics can stamp a stable
-// account key that survives a friendly-name/email change.
-const profileBySession = new Map<string, string>()
+// S2.7.4: the sessions whose launch on this computer captured their account at
+// spawn, alongside the email, with the provider it was captured for: held
+// until the capture is let go of. The account itself (the profile, so
+// Tokenomics can stamp a stable account key that survives a friendly-name or
+// email change) is the tab's record's (session-directory.ts accountOf), read
+// through runProfile below.
+const captured = new Map<string, ProviderId>()
 
 export function getDefaultAccountEmail(): string | null {
   try {
@@ -33,6 +38,12 @@ export function getDefaultAccountEmail(): string | null {
   } catch { return null }
 }
 
+/** S2.7.4: the account a Claude Code launch on this computer runs on, as the
+ *  tab's record keeps it: its profile, or (null) the default account. */
+function launchAccount(profileId: string | undefined): TabAccount {
+  return { provider: 'claude', id: profileId || null }
+}
+
 /** Capture once at spawn. profileId undefined => single-account/default.
  *  Reads the account's shared PROFILE home (Bug 2: sessions of an account share it). */
 export function captureClaudeAccount(sessionId: string, profileId: string | undefined): void {
@@ -41,14 +52,17 @@ export function captureClaudeAccount(sessionId: string, profileId: string | unde
   // account restarts the same session id -- so the session now runs there: its
   // profile and account are read afresh, and every reader (live usage,
   // Tokenomics' local check, sessionsOnProfile) follows it.
-  if ((bySession.has(sessionId) || profileBySession.has(sessionId)) && profileBySession.get(sessionId) !== profileId) {
+  if ((bySession.has(sessionId) || captured.has(sessionId)) && (captured.has(sessionId) ? runProfile(sessionId) : undefined) !== profileId) {
     bySession.delete(sessionId)
-    profileBySession.delete(sessionId)
+    captured.delete(sessionId)
   }
   // Record the profileId first (before the email guard) so it is captured even on a
   // retry tick where the email read failed the first time. The first reading wins
-  // within one profile.
-  if (profileId && !profileBySession.has(sessionId)) profileBySession.set(sessionId, profileId)
+  // within one profile. S2.7.4: the tab runs on this launch's account
+  // (session-directory.ts accountOf).
+  const account = launchAccount(profileId)
+  captured.set(sessionId, account.provider)
+  setAccount(sessionId, account)
   if (bySession.has(sessionId)) return // drift-immune: the first reading wins within one profile
   const email = profileId
     ? readProfileAccountEmail(profileId)
@@ -57,12 +71,12 @@ export function captureClaudeAccount(sessionId: string, profileId: string | unde
 }
 export function getClaudeAccount(sessionId: string): string | null { return bySession.get(sessionId) ?? null }
 /** The profileId a session spawned under (undefined => default/single-account). */
-export function getClaudeProfileId(sessionId: string): string | undefined { return profileBySession.get(sessionId) }
+export function getClaudeProfileId(sessionId: string): string | undefined { return captured.has(sessionId) ? runProfile(sessionId) : undefined }
 export function getClaudeAccountMap(): ReadonlyMap<string, string> { return bySession }
 /** What captureClaudeAccount took for the session (its account and profile), and nothing else: S2.6 H1, a run's own
  *  release when its process is gone and its tab goes on, so the account mark of a newer run of the tab on another
  *  machine (below) stays. */
-export function forgetClaudeAccountCapture(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId) }
+export function forgetClaudeAccountCapture(sessionId: string): void { bySession.delete(sessionId); captured.delete(sessionId) }
 /** The session's end: its capture, and the account mark it had on another machine. */
 export function clearClaudeAccount(sessionId: string): void { forgetClaudeAccountCapture(sessionId); remoteProfileBySession.delete(sessionId) }
 
@@ -84,6 +98,16 @@ export function noteRemoteSessionProfile(sessionId: string, profileId: string): 
   if (!sessionId) return
   if (profileId) remoteProfileBySession.set(sessionId, profileId)
   else remoteProfileBySession.delete(sessionId)
+}
+
+/** S2.7.4: a session whose launch here captured no account (an SSH tab, on
+ *  its machine's own sign-in) runs on the account its status line names,
+ *  under its run's provider: that profile's, or (none held here) no account
+ *  known. A session that captured one (a tab on this computer's default
+ *  account reports its email too) keeps its launch's. */
+export function noteStatusLineAccount(sessionId: string, profileId: string | undefined): void {
+  if (!sessionId || captured.has(sessionId)) return
+  setRunAccount(sessionId, profileId)
 }
 
 /** The sessions on other machines that report as `profileId`'s account. */
@@ -214,6 +238,23 @@ export function recheckAll(): void {
 /** The profileId a live session is watching -- used by the capture-detected IPC
  *  handler to read the right shared profile home. */
 export function getWatchedProfileId(sessionId: string): string | undefined {
+  return watched.has(sessionId) ? runProfile(sessionId) : undefined
+}
+
+/** S2.7.4: the profile the session's Claude Code run here is on: the tab's
+ *  account (session-directory.ts accountOf) while it is this run's (its
+ *  capture's provider, and the tab's run now is of that provider or there is
+ *  none), the default account being no profile. Else the home its watch polls
+ *  (the same profile, both taken at the launch's bind): the tab was closed
+ *  while this run still ends (the close lets go of the field), a launch of
+ *  another kind is the tab's run while this one still ends (a tab's kind is
+ *  fixed by the app, so main alone is asked that), or the tab keeps no
+ *  record. */
+function runProfile(sessionId: string): string | undefined {
+  const account = accountOf(sessionId)
+  const kind = captured.get(sessionId)
+  const run = currentRun(sessionId)
+  if (account && kind !== undefined && account.provider === kind && (!run || run.agent === kind)) return account.id ?? undefined
   return watched.get(sessionId)
 }
 
@@ -241,13 +282,12 @@ export function detectedNewAccountEmail(profileId: string): string | null {
  *  home out from under the probe). */
 export function sessionsOnProfile(profileId: string): string[] {
   if (!profileId) return []
-  // A session is on the profile it runs on now: the active watcher's, when
-  // there is one (a restart on another profile re-registers it there), else
-  // the one captured at spawn.
+  // A session is on the profile it runs on now (S2.7.4: the tab's account,
+  // runProfile), each session with a watch or a capture held asked once, in
+  // the order the watches were started, then the captures.
   const out: string[] = []
-  for (const sessionId of new Set([...watched.keys(), ...profileBySession.keys()])) {
-    const pid = watched.has(sessionId) ? watched.get(sessionId) : profileBySession.get(sessionId)
-    if (pid === profileId) out.push(sessionId)
+  for (const sessionId of new Set([...watched.keys(), ...captured.keys()])) {
+    if (runProfile(sessionId) === profileId) out.push(sessionId)
   }
   return out
 }
@@ -392,6 +432,11 @@ async function followCredentialRotation(profileId: string): Promise<void> {
 /** Start polling a live session's identity file for mid-session account changes. */
 export function startWatchingAccountIdentity(sessionId: string, profileId: string | undefined): void {
   watched.set(sessionId, profileId)
+  // S2.7.4: the launch's account. Its one caller is the bind, right after the capture (the same profile), so the value
+  // is the capture's; kept for this module's own rule, from before the field: a session is on its watch's profile
+  // when it has one, else its capture's (claude-account-watch.test.ts pins a watch started onto the default account
+  // after a capture on a profile moving the in-use questions off that profile).
+  setAccount(sessionId, launchAccount(profileId))
   if (!pollTimer) {
     pollTimer = setInterval(() => { void recheckAllAsync() }, POLL_MS)
     // Never keep the process alive just for this poll.
@@ -432,7 +477,7 @@ export function classifyIdentityChange(
 /** Test seam. */
 export function _resetClaudeAccounts(): void {
   bySession.clear()
-  profileBySession.clear()
+  captured.clear()
   remoteProfileBySession.clear()
   watched.clear()
   lastMtimeMs.clear()
@@ -454,7 +499,9 @@ export function __isRecheckInFlightForTest(): boolean { return recheckInFlight }
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function identityStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
-    bySession: bySession.has(sessionId), profileBySession: profileBySession.has(sessionId), remoteProfileBySession: remoteProfileBySession.has(sessionId),
-    watched: watched.has(sessionId),
+    // S2.7.4: the capture of a profile (its profile the tab's record's) under the name the ledger reads, and the
+    // capture's own mark, which holds whatever the field and the watch say.
+    bySession: bySession.has(sessionId), profileBySession: getClaudeProfileId(sessionId) !== undefined, remoteProfileBySession: remoteProfileBySession.has(sessionId),
+    watched: watched.has(sessionId), captured: captured.has(sessionId),
   }
 }

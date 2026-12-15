@@ -10,13 +10,14 @@
  * own install, no user step), then starts again by its own Restart, which
  * attaches a kept session again. The renderer shows a state, never a
  * sentence: `updating` (Updating helper), `failed` (Helper update failed,
- * one reason line by the D57 codes, Retry). `usual-path`: the update failed
- * for a tab that has the usual SSH path; it starts again there, and the
- * usual path's own note says why.
+ * one reason line by the D57 codes, Retry). 2.1.3-beta.38 (the remote
+ * cutover): `usual-path` is gone; a tab that had the usual SSH path once
+ * started there after a failed update, and now says the failure, with Retry,
+ * as any tab does.
  */
 import { MACHINE_REASON_DATA_MAX, MACHINE_STATE_WORDS, isMachineReasonCode, machineReasonText, reasonDataText, type MachineReasonCode } from './machine-reason-words'
 
-export const HELPER_UPDATE_STATES = Object.freeze(['updating', 'updated', 'failed', 'usual-path'] as const)
+export const HELPER_UPDATE_STATES = Object.freeze(['updating', 'updated', 'failed'] as const)
 export type HelperUpdateState = (typeof HELPER_UPDATE_STATES)[number]
 
 export interface HelperUpdateNotice {

@@ -471,7 +471,7 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
     expect(fs.readFileSync(file, 'utf8')).toBe('{"secret":"x"}')
   })
 
-  it('takes a deny entry of the user\'s own off, alone, and the user keeps full control (aicc_planning#103)', () => {
+  it('takes a deny entry of the user\'s own off, alone, and the user keeps full control', () => {
     // A deny entry of a principal the step grants goes with `/remove:d`, in
     // the same invocation as the other removals and the grants (its allow
     // entry is replaced by `/grant:r`). This is that option on a real list.
@@ -669,7 +669,7 @@ function sddlOf(target: string): string {
  * Afterwards remove C:\acl-103 from the elevated PowerShell (icacls /reset /t,
  * then delete).
  */
-describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not own (aicc_planning#103, VM)', () => {
+describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not own (VM)', () => {
   it('leaves the user and SYSTEM full control and never an empty list, on the first call and the next', (ctx) => {
     const dir = process.env.CCC_ACL_FOREIGN_OWNED_DIR
     if (!dir) return ctx.skip('needs CCC_ACL_FOREIGN_OWNED_DIR, a folder an elevated helper made (see the comment above)')

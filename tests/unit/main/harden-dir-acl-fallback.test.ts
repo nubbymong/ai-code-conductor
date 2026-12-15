@@ -210,7 +210,7 @@ afterEach(() => {
   h.sim = null
 })
 
-describe.runIf(process.platform === 'win32')('the folder-rights step keeps the user\'s full control at every write (aicc_planning#103)', () => {
+describe.runIf(process.platform === 'win32')('the folder-rights step keeps the user\'s full control at every write', () => {
   it('whoever owns the folder, with every entry inherited and one that cannot be named back: the user and SYSTEM keep full control at every write', () => {
     // The folder is the Administrators group's, the process is not, and the
     // single replace is refused because one entry's account does not resolve,
@@ -543,14 +543,14 @@ describe('windowsAclRemovalArgs: a principal the step grants', () => {
     expect(windowsAclRemovalArgs([`${ME_P}:(F)`, `${ME_P}:(OI)(CI)(F)`, `${SYSTEM_P}:(F)`], undefined, GRANTED)).toEqual([])
     expect(windowsAclRemovalArgs([`${ME_P}:(DENY)(W)`, `${ME_P}:(F)`], undefined, GRANTED)).toEqual(['/remove:d', ME_P])
   })
-  it('by SID, as a read gives them (aicc_planning#474): each named back with a star, the granted ones as above', () => {
+  it('by SID, as a read gives them: each named back with a star, the granted ones as above', () => {
     const granted = new Set([ME, SYSTEM])
     expect(windowsAclRemovalArgs([`${ME}:(DENY)(OI)(CI)(0x116)`, `${ME}:(F)`, `${SYSTEM}:(F)`, `${AUTH_USERS}:(OI)(CI)(F)`, `${ME}:(OI)(CI)(F)`], undefined, granted, true))
       .toEqual(['/remove:d', `*${ME}`, '/remove:g', `*${ME}`, '/remove:g', '*S-1-5-18', '/remove', '*S-1-5-11'])
   })
 })
 
-describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a read-back, by the user\'s SID (aicc_planning#474)', () => {
+describe('grantedUserEntryPrincipal: the user\'s own full-control entry in a read-back, by the user\'s SID', () => {
   const full = (p: string) => `${p}:(OI)(CI)(F)`
   /** The computer's built-in Administrator (relative id 500), whose entries a saved list names LA. */
   const ADMIN_500 = 'S-1-5-21-1111111111-2222222222-3333333333-500'

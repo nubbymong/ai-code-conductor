@@ -135,7 +135,7 @@ describe('a selection across the window\'s own narrowing, on xterm itself (the m
   })
 })
 
-describe('a narrowing of columns only whose paint xterm\'s rows are brought down for (aicc_planning#414, C5b)', () => {
+describe('a narrowing of columns only whose paint xterm\'s rows are brought down for (C5b)', () => {
   it('a selection in the scrollback is selected again: the same text (C5, f1999f08: cleared)', async () => {
     const term = await programTerminal('app', 12) as AppTerminal
     term.select(0, 2, 9)
@@ -187,7 +187,7 @@ describe('a narrowing of columns only whose paint xterm\'s rows are brought down
   })
 })
 
-describe('a view the user has scrolled up, across a narrowing whose paint xterm\'s rows are brought down for (aicc_planning#414, C5b)', () => {
+describe('a view the user has scrolled up, across a narrowing whose paint xterm\'s rows are brought down for (C5b)', () => {
   // 40 shell lines and the program's screen: before the narrowing xterm's top
   // row is 40; xterm's own narrowing moves it to 42 (the header lines above it);
   // the paint brings 5 rows down (its screen's rows below the cursor), 2 for the

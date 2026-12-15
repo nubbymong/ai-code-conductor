@@ -446,7 +446,7 @@ describe('the box and the chooser say no sentence', () => {
   })
 })
 
-describe('a notice takes no room in the command bar (planning #553)', () => {
+describe('a notice takes no room in the command bar', () => {
   it.each([
     ['a sentence from main', () => usePasteHintStore.getState().show('s-1', 'Nothing to paste')],
     ['a notice that waits', () => usePasteHintStore.getState().notify('s-1', { text: 'Not delivered to 1 session', hint: ['1 busy'], tone: 'needs', ms: null })],

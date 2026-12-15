@@ -7,12 +7,13 @@
  * tab's provider has a remote launch (asked through the registry by the
  * tab's provider id, 2.1.3-beta.18 section 2), and null otherwise; null
  * leaves the SSH branch exactly as it was (the usual SSH
- * path), and either way one log line says which and why. The switch is read
- * first: while it is off nothing else of the feature is asked here (its
- * records file is not read or made by remoteHelperPty). machineSystems below
- * is the exception, from 2.1.3-beta.31: it reads the records for every SSH
- * tab's remote OS, on or off, and the first such read on an install that has
- * none makes the file (see there). Until main plugs in the deps
+ * path), and either way one log line says which and why. 2.1.3-beta.38 (the
+ * remote cutover): the remote sessions switch, read first until then, is
+ * gone; null is answered only for a route on the NOT-YET list
+ * (shared/remote-machines.ts REMOTE_NOT_YET), and any other tab the helper
+ * cannot take starts nothing and says its state. machineSystems below reads
+ * the records for every SSH tab's remote OS, and the first such read on an
+ * install that has none makes the file (see there). Until main plugs in the deps
  * (setRemoteHelperDeps, from ipc/remote-machines-handlers.ts at start-up)
  * every tab takes the usual path.
  *
@@ -64,7 +65,7 @@
  */
 import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
-import { SSH_THROUGH_HELPER, usualPathNoteOf, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
@@ -72,18 +73,21 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeReasonOf, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
+import { codexModelNames } from '../../shared/model-registry'
+import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { HelperUpdateWait, forgetHelperUpdateTab, sweepEarlierSoon, takeRetryPress, takeUsualPathAfterFailedUpdate, updateFailedLately, waitForHelperUpdate } from './helper-update'
+import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -99,7 +103,7 @@ import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversat
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
-import { isCurrent, processEndOf } from '../sessions/session-directory'
+import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts, sayLaunch } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
 
 export type { RemoteSignalDeps } from './signals'
@@ -160,10 +164,18 @@ let deps: RemoteHelperDeps | null = null
  *  (the app's reasons, and its configs': different passwords, one that does
  *  not read or is too long), or null when it can; nothing when the runner
  *  has none (such a tab keeps the usual path). */
-function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null } {
+function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null; savedPassword?: string } {
   const signIn = d.runner.signIn
   if (!signIn) return {}
-  try { return { passwordSignIn: signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) } } catch (err) { return { passwordSignIn: (err as Error).message } }
+  // 2.1.3-beta.38 (the remote cutover): the app's own problem (asked with no
+  // target) apart from this config's saved password's (asked with it): the
+  // route starts the first on the old path, and nothing for the second.
+  try {
+    const app = signIn.problem()
+    if (app !== null) return { passwordSignIn: app }
+    const saved = signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username })
+    return { passwordSignIn: null, ...(saved !== null ? { savedPassword: saved } : {}) }
+  } catch (err) { return { passwordSignIn: (err as Error).message } }
 }
 
 /** The user is at machine `m` (they opened a tab there): its ssh may ask them
@@ -183,18 +195,31 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
 }
 
+/** 2.1.3-beta.38 fix round (the remote cutover, ADR-046): why this run of the
+ *  app has no remote machines at all (ipc/remote-machines-handlers.ts: a dev
+ *  or end-to-end data root that is not a full path gives their records no
+ *  file, so the deps are never plugged in), or null. The handlers register
+ *  at start-up in the task that makes the window (src/main/index.ts), before
+ *  the window can ask for any spawn, so a start in the app finds either the
+ *  deps or this, and no SSH tab of such a run takes the old path. */
+let machinesUnavailable: string | null = null
+
+export function setRemoteMachinesUnavailable(why: string | null): void {
+  machinesUnavailable = why
+}
+
 /**
  * 2.1.3-beta.31 (plan step L10.2, planning #543): each added machine's
  * `user@host:port` and whether it is a Windows machine (its record's
  * flavour, which Add's probe set), for the remote OS rule
  * (shared/remote-os.ts) that the spawn's door and End ask for every SSH tab
- * (ipc/pty-handlers.ts). Read whatever the switch says: a tab on the usual
- * SSH path needs its machine's system too. The read goes through
+ * (ipc/pty-handlers.ts). Read for every tab: a tab on the usual SSH path
+ * needs its machine's system too. The read goes through
  * RemoteMachines.list(), which writes a new records file (this install's id
  * and no machine) when there is none: on an install where nothing made it
  * yet (the Machines page's state is read only when something asks for it),
- * the first SSH spawn or End after the deps are plugged in makes it, the
- * switch on or off. Nothing else is written. None before the deps are
+ * the first SSH spawn or End after the deps are plugged in makes it.
+ * Nothing else is written. None before the deps are
  * plugged in, and none when the records do not read: each config then keeps
  * its own value, as before.
  */
@@ -227,13 +252,54 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
   })
 }
 
-/** The open tabs through the helper, by app session id. */
-const openTabs = new Map<string, RemoteHelperPty>()
-/** Each tab whose latest start went through the helper, by app session id,
- *  until it is closed or started again: a start that failed at once (its
- *  terminal over, out of openTabs) still has no SSH flow. A marked tab that
- *  started nothing is here too (its note is its terminal). */
-const startedThroughHelper = new Map<string, IPty>()
+/** S2.8: what this module keeps of each tab, one part of the tab's record
+ *  (session-directory.ts transportPartOf): made by the first write of one of
+ *  its facts, let go of when it holds none, each fact let go of at its own
+ *  points, as the store it replaces was. `open`: the tab's terminal through
+ *  the helper while it is open (before S2.8 the store openTabs). `started`:
+ *  the terminal of the tab's latest start that went through the helper, until
+ *  the tab is closed or started again, or that terminal is killed: a start
+ *  that failed at once (its terminal over, no longer open) still has no SSH
+ *  flow, and a tab that started nothing has its note here, or its wait for
+ *  its machine's helper update (before S2.8 startedThroughHelper). `held`:
+ *  how the helper holds the session its latest start through the helper
+ *  started (HelperHold, below), until the tab's next such start or the
+ *  renderer's kill door (before S2.8 heldAs). */
+interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null }
+function transportOf(sessionId: string): TransportPart | null {
+  return transportPartOf<TransportPart>(sessionId)
+}
+const holdsNothing = (part: TransportPart): boolean => part.open === null && part.started === null && part.held === null
+/** The tab's `fact` is `value` now; a write that leaves its part holding nothing lets go of the part. */
+function setTransport<K extends keyof TransportPart>(sessionId: string, fact: K, value: TransportPart[K]): void {
+  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null, held: null }))
+  if (!part) return
+  part[fact] = value
+  if (holdsNothing(part)) dropTransportPart(sessionId)
+}
+/** The tab's `fact` goes only while it is still `terminal`: an earlier start's late exit or kill touches nothing of a newer start's. */
+function letGoOf(sessionId: string, fact: 'open' | 'started', terminal: IPty): void {
+  if (transportOf(sessionId)?.[fact] === terminal) setTransport(sessionId, fact, null)
+}
+/** The renderer's kill door (T1, forgetRemoteHelperTab): the tab's route mark
+ *  and how the helper held it go; its open terminal is its own exit's or its
+ *  kill's to let go of. */
+function forgetStart(sessionId: string): void {
+  const part = transportOf(sessionId)
+  if (!part) return
+  part.started = null
+  part.held = null
+  if (holdsNothing(part)) dropTransportPart(sessionId)
+}
+/** The open tabs' terminals through the helper. */
+function openTerminals(): RemoteHelperPty[] {
+  const out: RemoteHelperPty[] = []
+  for (const [, part] of transportParts()) {
+    const open = (part as TransportPart).open
+    if (open) out.push(open)
+  }
+  return out
+}
 /** Plan 2.1.3-beta.32 (L9.3): each sign-in tab of a Claude account (the default
  *  provider's), by app session id, to the account it signs in, until the tab is
  *  closed; a Restart keeps it. A tab that has ended stays here (it is kept,
@@ -320,7 +386,7 @@ export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: s
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
 export function remoteTabsOn(did: string): number {
   let n = 0
-  for (const p of openTabs.values()) if (p.machineDid === did) n++
+  for (const p of openTerminals()) if (p.machineDid === did) n++
   return n
 }
 
@@ -328,7 +394,7 @@ export function remoteTabsOn(did: string): number {
  *  also once that start has failed, until the tab is closed or started again
  *  (the SSH flow overlay is not shown for it). */
 export function isRemoteHelperTab(sessionId: string): boolean {
-  return startedThroughHelper.has(sessionId)
+  return !!transportOf(sessionId)?.started
 }
 
 /** 2.1.3-beta.21 (ADR-032; plan block 5.1): what the paste route
@@ -350,7 +416,7 @@ export interface RemoteTabPaste {
 /** The paste of this app session's open tab through the helper, or null:
  *  no such tab open now. */
 export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
-  const pty = openTabs.get(sessionId)
+  const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
   return {
@@ -365,15 +431,14 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
  *  package's clipboard paste to read its placeholder there; undefined when
  *  no such tab is open, or its connection reads no screen now. */
 export function remoteTabScreen(sessionId: string): (() => Promise<HeldScreenRows>) | undefined {
-  return openTabs.get(sessionId)?.screenRead
+  return transportOf(sessionId)?.open?.screenRead
 }
 
 /** The tab was closed or restarted (the renderer's kill door): its start is
  *  forgotten. A close also forgets its path (2.1.3-beta.19); a Restart keeps
  *  it, so the tab starts again on the path it started on. */
 export function forgetRemoteHelperTab(sessionId: string, restart = false): void {
-  startedThroughHelper.delete(sessionId)
-  heldAs.delete(sessionId)
+  forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
   forgetHelperUpdateTab(sessionId)
@@ -425,7 +490,7 @@ const programRestarts = new Set<string>()
  * and one whose CLI has not shown yet. Nothing is ended here.
  */
 export function restartRemoteProgram(sessionId: string): RemoteActionResult {
-  const open = openTabs.get(sessionId)
+  const open = transportOf(sessionId)?.open
   if (!open) return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
   const name = open.program
   if (name === null) return { ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' }
@@ -438,7 +503,7 @@ export function restartRemoteProgram(sessionId: string): RemoteActionResult {
 /** 2.1.3-beta.34 (Restart session v2): whether the tab is open through the
  *  session helper on its machine now. */
 export function runsThroughRemoteHelper(sessionId: string): boolean {
-  return openTabs.has(sessionId)
+  return !!transportOf(sessionId)?.open
 }
 
 /**
@@ -456,7 +521,7 @@ export function runsThroughRemoteHelper(sessionId: string): boolean {
 export async function updateRemoteProgram(sessionId: string, providerId: string, did: string | undefined, version: string | null): Promise<ProgramUpdateResult> {
   const d = deps
   if (!d) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
-  const open = openTabs.get(sessionId)
+  const open = transportOf(sessionId)?.open
   const machineDid = open ? open.machineDid : did
   const provider = (open ? open.programProvider : null) ?? providerId
   let m: RemoteMachineRecord | undefined
@@ -514,46 +579,37 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
   const providerId = PROVIDER_IDS.find((p) => p === tab.provider) ?? DEFAULT_PROVIDER_ID
   const helperOnly = tryGetProvider(providerId)?.remoteLaunch?.helperOnly === true
   const marked = tab.marked || lastPath.get(sessionId) === 'kept'
-  let settings: Record<string, unknown> | null
-  try {
-    settings = d.settings()
-  } catch {
-    settings = null
-  }
   let route: Route
   let windows = ssh.remoteOs === 'windows'
   try {
-    if (settings?.remoteSessionsThroughHelper !== true) {
-      route = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: false, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false }, helperOnly })
-    } else {
-      const machine = d.machines.findByTarget(ssh)
-      const noTmux = machine?.flavour === 'windows'
-      windows = windows || noTmux
-      const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
-      route = routeSshTab({
-        platform: d.platform,
-        switchOn: true,
-        ssh,
-        shellOnly: false,
-        machine,
-        bundledSha256: d.bundledSha256,
-        standing: {
-          marked,
-          sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
-          restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
-          configUnderTmux: !noTmux && !marked && configUnderTmux(d, tab.configId, ssh, sessionId, cleansUp),
-        },
-        helperOnly,
-        ...passwordSignInOf(d, ssh),
-        ...(machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
-      })
-    }
+    // 2.1.3-beta.38 (the remote cutover): no switch to read first.
+    const machine = d.machines.findByTarget(ssh)
+    const noTmux = machine?.flavour === 'windows'
+    windows = windows || noTmux
+    const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+    route = routeSshTab({
+      platform: d.platform,
+      ssh,
+      shellOnly: false,
+      machine,
+      bundledSha256: d.bundledSha256,
+      standing: {
+        marked,
+        sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
+        restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
+        configUnderTmux: !noTmux && !marked && configUnderTmux(d, tab.configId, ssh, sessionId, cleansUp),
+      },
+      helperOnly,
+      ...passwordSignInOf(d, ssh),
+      ...(machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
+    })
   } catch {
     return 'notKept'
   }
   if (route.via === 'helper') return marked ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
   if (route.via === 'today' && !windows) return 'reattach'
-  return routeReasonOf(route.why, helperOnly) ?? 'notKept'
+  // 2.1.3-beta.38 (the remote cutover): the route's own key, never its words.
+  return route.reason
 }
 
 /** planning #489's review (MINOR): how the helper holds each tab's session
@@ -561,49 +617,47 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
  *  `anchored`, from an exec kept open for it (its session ends with that
  *  connection), and `noReattach`, an SSH Persistent tab its machine does not
  *  keep. Absent: neither. Set at each start, forgotten at a Restart or a
- *  close, so the renderer's header pill and persistence chip can say so. */
-const heldAs = new Map<string, HelperHold>()
-
-/** See heldAs. */
+ *  close, so the renderer's header pill and persistence chip can say so: the
+ *  `held` fact of the tab's transport part (TransportPart). */
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
 export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true } & HelperHold
 
-/** Keeps how the helper holds tab `sessionId`'s session now started (see heldAs). */
+/** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
   const as: HelperHold = { ...(hold.anchored === true ? { anchored: true as const } : {}), ...(hold.noReattach === true ? { noReattach: true as const } : {}) }
-  if (as.anchored || as.noReattach) heldAs.set(sessionId, as)
-  else heldAs.delete(sessionId)
+  setTransport(sessionId, 'held', as.anchored || as.noReattach ? as : null)
 }
 
 /** The flow state main answers for a tab through the helper (its catch-up),
  *  and the one each start pushes: with the machine that keeps it, for a
  *  kept tab, `nothing` for one whose start started nothing (a note,
- *  NOTHING_STARTED_FLOW), and how the helper holds a started one (heldAs). */
+ *  NOTHING_STARTED_FLOW), and how the helper holds a started one (its part's held). */
 export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | null {
-  const started = startedThroughHelper.get(sessionId)
+  const part = transportOf(sessionId)
+  const started = part?.started
   if (!started) return null
   const did = keptOn.get(sessionId)
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
   if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
-  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...heldAs.get(sessionId) }
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held }
 }
 
 /** 2.1.3-beta.32 (lane L15; planning #566): tab `sessionId` waits for the
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
-function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { usualPath: boolean; cols: number; rows: number }): IPty {
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number }): IPty {
   // An update that put this build's helper there reads the machine's
   // accounts again, as a Check that passed does (remote-machines-handlers.ts).
   const onInstalled = (did: string): void => {
     void readRemoteAccounts([did]).catch((err: Error) => d.log(`[remote-helper] ${did.slice(0, 8)}: the accounts after a helper update were not read (${err.message})`))
   }
   const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, opts)
-  startedThroughHelper.set(sessionId, wait)
+  setTransport(sessionId, 'started', wait)
   const kill = wait.kill.bind(wait)
   wait.kill = () => {
-    if (startedThroughHelper.get(sessionId) === wait) startedThroughHelper.delete(sessionId)
+    letGoOf(sessionId, 'started', wait)
     kill()
   }
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
@@ -828,13 +882,26 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
 /**
  * The SSH branch's one question: this tab through the session helper, or the
  * usual path (null)? One log line either way. Nothing here throws into the
- * spawn: records that do not read send the tab the usual way, or, for a tab
- * marked as kept by the helper, start nothing and say the step (2.1.3-beta.19).
+ * spawn: records that do not read start nothing, and the tab says its state
+ * (2.1.3-beta.38, the remote cutover: until then they sent an unmarked tab the
+ * usual way). From the cutover the usual path is answered only for a route on
+ * the NOT-YET list (usualPath), and, with no deps, only in a run whose remote
+ * machines' handlers never registered (a unit test of the usual path's own
+ * code; machinesUnavailable).
  */
 export function remoteHelperPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, cols: number, rows: number): IPty | null {
+  const pty = startThroughHelper(win, sessionId, options, cols, rows)
+  // S2.8: this door answered (session-directory.ts LaunchFacts): the helper took the tab, or a note stands for a start
+  // that started nothing, a NOT-YET shape whose folder or user the old path refuses (usualPathNotStarted) too. Only a
+  // null answer goes on to the old SSH path, which says its own route ('ssh', pty-manager.ts: the one place).
+  if (pty) sayLaunch(sessionId, { route: 'remote-helper' })
+  return pty
+}
+/** remoteHelperPty's answer, its route said there. */
+function startThroughHelper(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, cols: number, rows: number): IPty | null {
   // Each start asks the route again; what it keeps from the last one is the
   // tab's path (lastPath) and its mark, so a tab stays on the path it started on.
-  startedThroughHelper.delete(sessionId)
+  setTransport(sessionId, 'started', null)
   // planning #498: this start follows a Restart of the tab's CLI on its machine (taken once, whatever it starts).
   const replacing = programRestarts.delete(sessionId)
   // planning #533: a start of a tab that asked for a new conversation and has
@@ -860,14 +927,18 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   if (fresh) conversations.delete(sessionId)
   // Review round 2: a restored tab's saved conversation is the tab's from its
   // first start this run, before anything decides whether the tab can start:
-  // a start that starts nothing (the switch off, a machine not checked, and
-  // the rest) keeps it for the next save and the next Restart, as one that
+  // a start that starts nothing (a machine not checked, and the rest) keeps it for the next save and the next Restart, as one that
   // starts does, while no hook event of the tab has named another.
   if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.has(sessionId)) {
     const saved = savedConversation(resumeUnlessFresh(options, options.resume))
     const savedCwd = options.resume?.cwd
     if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
   }
+  // 2.1.3-beta.38 fix round (the remote cutover, ADR-046): a run with no
+  // remote machines starts no SSH tab on either path. Nothing starts, and the
+  // tab says its state (Launch not made), as a launch the helper could not
+  // make does, a helper-only one too.
+  if (ssh && !d && machinesUnavailable !== null) return machinesUnavailableNotStarted(win, sessionId, machinesUnavailable, cols, rows)
   // Its deps are plugged in early in the start, on every system from
   // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
   if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
@@ -909,22 +980,39 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // A tab's mark (2.1.3-beta.19): its saved record's, or its last start's this run.
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')
   const startsNothing = (r: Extract<Route, { via: 'nothing' }>): IPty => {
-    // A helper-only tab not kept by the helper (its provider has no usual path) says so in its own words.
-    const kept = marked || !helperOnly
-    d.log(kept
+    // A kept tab, a helper-only one (its provider has no usual path) and,
+    // from 2.1.3-beta.38 (the remote cutover), any other tab each say so in
+    // their own words.
+    d.log(marked
       ? `[remote-helper] ${sessionId}: nothing started, because its session is kept by the session helper and ${r.why}`
-      : `[remote-helper] ${sessionId}: nothing started, because its provider (${provider?.displayName ?? providerId}) runs on other machines through the session helper only and ${r.why}`)
-    const note = new NoticePty(kept
-      ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
-      : `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`, cols, rows)
-    startedThroughHelper.set(sessionId, note)
+      : helperOnly
+        ? `[remote-helper] ${sessionId}: nothing started, because its provider (${provider?.displayName ?? providerId}) runs on other machines through the session helper only and ${r.why}`
+        : `[remote-helper] ${sessionId}: nothing started, because ${r.why}`)
+    // 2.1.3-beta.38: a tab its machine's failed helper update holds (route
+    // reason oldHelper) tries the update again at its next start (Retry).
+    if (!marked && !helperOnly && r.reason === 'oldHelper') retryNextStart(sessionId)
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): the tab's terminal says its
+    // state and its action (routeStateLine: "Needs helper: Install"), and its
+    // toast says them with the action's button and the whole reason on its
+    // title (sayRouteNote). Its fix round: a helper-only tab too, for a
+    // reason the map's state is true of (mappedFor). A kept tab says its
+    // step: what mends it is its kept session's (End it, MARKED_STEP), never
+    // the map's action.
+    const mapped = !marked && (!helperOnly || mappedFor(r.reason, r.step))
+    const note = new NoticePty(mapped
+      ? routeStateLine(r.reason)
+      : marked
+        ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
+        : `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`, cols, rows)
+    if (mapped) sayRouteNote(win, sessionId, r.reason, r.why)
+    setTransport(sessionId, 'started', note)
     // Its note reaches the tab as a helper tab's output does (counted the
     // same way), through the one output pipeline (noteOutput).
     noteOutput(win, sessionId, note)
     if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
-  const usualPath = (why: string): IPty | null => {
+  const usualPath = (reason: RouteReason, why: string): IPty | null => {
     // Lane L7 part 2f: a tab the usual path cannot take starts nothing, so
     // nothing of a start on that path is recorded for it: not for its folder
     // (part 2f), nor for a login name its ssh refuses (part 2g, item G; its
@@ -939,30 +1027,28 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       lastPath.set(sessionId, 'today')
       todayTabs.set(sessionId, options.configId)
     }
-    // 2.1.3-beta.30 (planning #531): with the switch on, the tab says why
-    // above its terminal as well as in the log (sayUsualPath).
-    if (settings?.remoteSessionsThroughHelper === true) sayUsualPath(win, sessionId, why)
+    // 2.1.3-beta.30 (planning #531): the tab says why on the tab as well as
+    // in the log (sayRouteNote). 2.1.3-beta.38 (the remote cutover): every
+    // time, with no switch to gate it, as its state (Usual SSH path).
+    sayRouteNote(win, sessionId, reason, why)
     return usual(why)
   }
-  /** Where the helper cannot take the tab for `why`: a marked or a
-   *  helper-only tab starts nothing and says `step`; any other takes the
-   *  usual path. */
-  const cannotTake = (why: string, step: string): IPty | null => (marked || helperOnly ? startsNothing({ via: 'nothing', why, step }) : usualPath(why))
-  // The switch first: while it is off, the machine records and the manifest
-  // are not asked for (a dormant feature makes no file and fails no spawn).
-  if (settings?.remoteSessionsThroughHelper !== true) {
-    const r = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: options.shellOnly === true, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false }, helperOnly })
-    // Remembered all the same: a tab started on the usual path while the
-    // switch was off stays there when it is turned on.
-    return r.via === 'nothing' ? startsNothing(r) : usualPath(ROUTE_WHY.off)
-  }
-  // 2.1.3-beta.32 (lane L15): read once for this start. Its update failed
-  // for its last start (it takes the usual path now), or it is Retry.
-  const usualAfterFailedUpdate = takeUsualPathAfterFailedUpdate(sessionId)
+  /** Where the helper cannot take the tab for `why` (its launch could not be
+   *  made: reason `launch`): it starts nothing and says its state, or a kept
+   *  or helper-only tab `step`. From 2.1.3-beta.38 (the remote cutover) no
+   *  tab takes the usual path for it: only a route on the NOT-YET list does
+   *  (usualPath). These two are the only ways in to the old code's choice. */
+  const cannotTake = (why: string, step: string): IPty | null => startsNothing({ via: 'nothing', reason: 'launch', why, step })
+  // 2.1.3-beta.38 (the remote cutover): the remote sessions switch, read
+  // here first until then, is gone; a value an earlier build saved is never
+  // read (settings are read above for the launch's scheme and aliases only).
+  // 2.1.3-beta.32 (lane L15): read once for this start: it is Retry after
+  // its update failed.
   const retryPress = takeRetryPress(sessionId)
   let route: Route
   try {
     const machine = d.machines.findByTarget(ssh)
+    sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
     // planning #489: on a machine whose logind reads `on`, only a session of
     // this run's on the usual path is under tmux (configUnderTmux startedOnly).
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
@@ -981,33 +1067,32 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       : undefined
     route = routeSshTab({
       platform: d.platform,
-      switchOn: true,
       ssh,
       shellOnly: options.shellOnly === true,
-      // planning #488's review: a partner terminal never enters its config's container.
-      partner: isPartnerPtyId(sessionId),
       machine,
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
       helperOnly,
       // 2.1.3-beta.26 (planning #487): a saved password signs in through the app's askpass.
       ...passwordSignInOf(d, ssh),
-      // 2.1.3-beta.32 (lane L15; planning #566): its machine's helper update
-      // failed for its last start, and it has the usual path: it takes it.
-      // Lane L15 review (MINOR): so does a tab with the usual path started
-      // within UPDATE_FAILED_HOLD_MS of a failed update there, with no new
-      // attempt; a kept or helper-only tab still tries (and shows Retry).
-      ...(usualAfterFailedUpdate || (machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did)) ? { otherHelperFailed: true as const } : {}),
+      // 2.1.3-beta.32 (lane L15 review, MINOR): a tab started within
+      // UPDATE_FAILED_HOLD_MS of a failed update there makes no new attempt;
+      // a kept or helper-only tab still tries (and shows Retry). 2.1.3-beta.38
+      // (the remote cutover): it starts nothing and says Helper update
+      // failed, with Retry (its next start, which tries again).
+      ...(machine !== undefined && !marked && !helperOnly && !retryPress && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
     })
   } catch (err) {
-    return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
+    return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.launch)
   }
   if (route.via === 'nothing') return startsNothing(route)
-  if (route.via === 'today') return usualPath(route.why)
+  // 2.1.3-beta.38 (the remote cutover): only a reason on the NOT-YET list.
+  if (route.via === 'today') return usualPath(route.reason, route.why)
   // 2.1.3-beta.32 (lane L15; planning #566): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
-  // session again; a tab with the usual path takes it if the update fails.
+  // session again; a failed update says so, with Retry (2.1.3-beta.38: for
+  // every tab, as for a kept one before).
   if (route.otherHelper) {
     // Lane L15 review (MAJOR): the update's ssh may ask for a key passphrase
     // or a password as the tab's own start would (below): Retry is the
@@ -1015,7 +1100,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // the asking window, and a restored one asks nothing.
     if (retryPress) retryPressOn(d, route.machine)
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: !marked && !helperOnly, cols, rows })
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows })
   }
   const m = route.machine
   // 2.1.3-beta.26 (planning #487): a tab the user opens (or re-attaches) may
@@ -1039,10 +1124,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     : !persistent && clockShown.has(sessionId))
   // 2.1.3-beta.26 (planning #485): a plain terminal is its machine's login shell, with nothing of its provider.
   if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored)
-  if (!provider?.remoteLaunch) {
-    const why = `its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`
-    return marked ? startsNothing({ via: 'nothing', why, step: 'End it on the Machines page' }) : usualPath(why)
-  }
+  if (!provider?.remoteLaunch) return cannotTake(`its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`, marked ? MARKED_STEP.end : HELPER_ONLY_STEP.launch)
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
   let firstCommand: string | undefined
@@ -1115,7 +1197,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // not do on a Windows machine names its own step; Press Check only
     // where a Check mends it.
     const later = err instanceof WindowsStartRefused && err.later
-    return cannotTake((err as Error).message, later ? (marked ? MARKED_STEP.end : WINDOWS_LAUNCH_LATER_STEP) : HELPER_ONLY_STEP.notChecked)
+    return cannotTake((err as Error).message, later ? (marked ? MARKED_STEP.end : WINDOWS_LAUNCH_LATER_STEP) : HELPER_ONLY_STEP.launch)
   }
   // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the doors that type into
   // the tab (session-input: the Watchdog's retry, prompt buttons and
@@ -1151,7 +1233,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       d.log(`[remote-helper] ${sessionId}: a review on its machine is NOT registered: its folder on ${m.host} resolves to the home folder or above it. Set a real project folder to enable review.`)
     }
   }
-  openTabs.set(sessionId, pty)
+  setTransport(sessionId, 'open', pty)
   // 2.1.3-beta.37 (crash recovery, phase 2): a start of a config through the
   // helper, on an account it names, is that config's last account on this
   // machine (config-accounts.ts, keyed by its device id). A kept tab's
@@ -1166,16 +1248,16 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   if (namedAccount && options.configId) {
     try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId) }) } catch { /* the start goes on */ }
   }
-  startedThroughHelper.set(sessionId, pty)
+  setTransport(sessionId, 'started', pty)
   if (persistent) todayTabs.delete(sessionId)
   lastPath.set(sessionId, kind === 'until-ended' ? 'kept' : 'clock')
   if (kind === 'until-ended') keptOn.set(sessionId, m.did)
   else keptOn.delete(sessionId)
   // The tab's SSH flow overlay hides now, also over a card the usual path
-  // left on it (a Restart after the switch went on); its catch-up poll reads
+  // left on it (a Restart after an earlier start there); its catch-up poll reads
   // the same from isRemoteHelperTab. A kept tab's names its machine, so the
   // renderer marks its saved record at this start (a crash keeps the mark).
-  // planning #489's review (MINOR): and how the helper holds it (heldAs).
+  // planning #489's review (MINOR): and how the helper holds it (its part's held).
   noteHeldAs(sessionId, { anchored, noReattach: route.noReattach })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
@@ -1215,7 +1297,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // was counted at its kill, and a close's exit comes after the close forgot the tab.
     if (!over) noteShown()
     over = true
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     // 2.1.3-beta.32 (lane L15; planning #566): a session there ended, so an
     // earlier helper copy kept for it may go now (no user step).
     sweepEarlierSoon(d, m.did)
@@ -1224,8 +1306,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
     over = true
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
-    if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
+    letGoOf(sessionId, 'started', pty)
     noteShown()
     kill(signal)
   }
@@ -1327,14 +1409,14 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
     pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
-    return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
+    return cannotTake((err as Error).message, HELPER_ONLY_STEP.launch)
   }
   const container = !plain.partner && isContainerRuntime(ssh.runtime)
   const first = container ? (ssh.postCommand?.trim() ? 'its post-connect command and its container entry first' : 'its container entry first') : 'its post-connect command first'
   const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab (${first}${sudo ? ', sudo answered with its saved sudo password' : ''})` : 'a Terminal only tab'
   d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
-  openTabs.set(sessionId, pty)
-  startedThroughHelper.set(sessionId, pty)
+  setTransport(sessionId, 'open', pty)
+  setTransport(sessionId, 'started', pty)
   // It holds nothing under tmux, whatever a restore said of it.
   todayTabs.delete(sessionId)
   lastPath.set(sessionId, 'clock')
@@ -1350,13 +1432,13 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   const output: SessionOutputRoute = { current: () => currentTerminal(pty) }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   pty.onExit(() => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
-    if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
+    letGoOf(sessionId, 'started', pty)
     kill(signal)
   }
   return pty
@@ -1436,12 +1518,20 @@ function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
  * is on, the check is the one a config on Codex's default model already
  * gets: the whole composer, the footer's level and folder, nothing busy and
  * no question of Codex's on screen. Only the model's name is not yet narrowed.
+ *
+ * CXF38: once it is, the names are the tab's own and every name the
+ * registry's Codex models go by (codexModelNames: each row's id and display
+ * name, the installed Codex's list and the kept live lists included), so a
+ * model picked in Codex's own picker since the last report is typed into. A
+ * name on no list is still refused there until Codex reports it.
  */
-function tabModels(sessionId: string, options: RemoteSpawnOptions): readonly string[] | null {
+function tabModels(sessionId: string, options: RemoteSpawnOptions): CodexFooterModels | null {
   const reported = statusModels.get(sessionId)
   if (reported === undefined) return null
   const own = [options.codexOptions?.model, reported].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
-  return [...new Set(own)]
+  let listed: string[] = []
+  try { listed = codexModelNames(getRegistry()) } catch { /* no registry: the tab's own */ }
+  return codexFooterModels([...own, ...listed], { unlisted: false })
 }
 
 /** 2.1.3-beta.25 plan phase 3: the tab's run screen, from its provider's
@@ -1457,7 +1547,7 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
       cols,
       rows,
       write: (data) => pty.write(data),
-      current: () => startedThroughHelper.get(sessionId) === pty,
+      current: () => transportOf(sessionId)?.started === pty,
       // Required of every open; never used here: no pane is opened for a remote run.
       clamp: (data) => data,
       remote: {
@@ -1472,7 +1562,7 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
         // terminal is this one, its end always.
         ...(win ? {
           sandbox: (state: SessionSandboxState | null) => {
-            if (win.isDestroyed() || (state !== null && startedThroughHelper.get(sessionId) !== pty)) return
+            if (win.isDestroyed() || (state !== null && transportOf(sessionId)?.started !== pty)) return
             win.webContents.send(IPC.STATUSLINE_UPDATE, { sessionId, sandboxState: state })
           },
         } : {}),
@@ -1505,7 +1595,7 @@ function typeFirstCommand(d: RemoteHelperDeps, win: OutputWindow, sessionId: str
   const type = d.typeFirstCommand
   if (typeof type !== 'function') return
   let taken = false
-  const current = (): boolean => startedThroughHelper.get(sessionId) === pty
+  const current = (): boolean => transportOf(sessionId)?.started === pty
   const wanted = (): boolean => !promptsSeen.has(sessionId) && current()
   const log = d.log
   const tell = (why: RemotePlanModeWhy): void => {
@@ -1614,7 +1704,7 @@ function noteOutput(win: OutputWindow, sessionId: string, note: NoticePty): void
  *  does (helperOnlyNotStarted). */
 function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
   const note = new NoticePty(`This tab cannot start: ${why}. Next: ${step}.`, cols, rows)
-  startedThroughHelper.set(sessionId, note)
+  setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
@@ -1625,7 +1715,36 @@ function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, 
  *  usual path. */
 function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
   const note = new NoticePty(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${step}.`, cols, rows)
-  startedThroughHelper.set(sessionId, note)
+  setTransport(sessionId, 'started', note)
+  noteOutput(win, sessionId, note)
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  return note
+}
+
+/**
+ * 2.1.3-beta.38 fix round (the remote cutover, ADR-046): whether a tab with no
+ * usual path of its own (a helper-only one, a sign-in tab) that starts nothing
+ * for `reason` says that reason's state from the one map (REMOTE_ROUTE_STATES)
+ * in its terminal and its toast, with the action's button, as every other
+ * tab does: a machine or refused reason, with the step that is that reason's
+ * own (HELPER_ONLY_STEP, which the map's action names; a sign-in tab's route
+ * names none). Otherwise it says its step in a sentence: a NOT-YET reason,
+ * whose state (Usual SSH path) is false for a tab that has no such path, and
+ * a launch refused for a reason no Check mends (WINDOWS_LAUNCH_LATER_STEP).
+ */
+function mappedFor(reason: RouteReason, step?: string): boolean {
+  const c = REMOTE_ROUTE_REASONS[reason].class
+  return (c === 'machine' || c === 'refused') && (step === undefined || step === HELPER_ONLY_STEP[reason])
+}
+
+/** 2.1.3-beta.38 fix round (the remote cutover): an SSH tab of a run with no
+ *  remote machines (machinesUnavailable) starts nothing on either path, and
+ *  says its state as a launch the helper could not make (Launch not made),
+ *  with the whole reason on its toast's title. */
+function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number): IPty {
+  const note = new NoticePty(routeStateLine('launch'), cols, rows)
+  sayRouteNote(win, sessionId, 'launch', `${ROUTE_WHY.launch}: ${why}`)
+  setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
@@ -1634,20 +1753,21 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
 
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line an SSH tab's
- * view shows above its terminal when its start takes the usual SSH path while
- * the session helper switch is on, with the route's reason
- * (shared/remote-machines.ts usualPathNoteOf), on the tab's own
- * pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety bad
- * doesnt tell you what was happening", and the rule from it: a fallback the
- * app makes for a tab says why on the tab or on the machine's card, not only
- * in the log. Sent before the usual path starts (pty-manager.ts takes null
- * as that path, unchanged), so it reaches the view before any of its output;
- * never while the switch is off, the user's own choice of that path.
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the note an SSH tab gets
+ * when its start takes the usual SSH path, with the route's reason, on the
+ * tab's own pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety
+ * bad doesnt tell you what was happening", and the rule from it: a fallback
+ * the app makes for a tab says why on the tab or on the machine's card, not
+ * only in the log. Sent before the usual path starts (pty-manager.ts takes
+ * null as that path, unchanged), so it reaches the view before any of its
+ * output. 2.1.3-beta.38 (the remote cutover, ADR-046): every time, and for a
+ * tab that started nothing too, led by the reason's key
+ * (shared/remote-machines.ts routeNoteOf), which the window reads the
+ * tab's state and action by (REMOTE_ROUTE_STATES).
  */
-function sayUsualPath(win: OutputWindow, sessionId: string, why: string): void {
+function sayRouteNote(win: OutputWindow, sessionId: string, reason: RouteReason, why: string): void {
   if (win.isDestroyed()) return
-  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), usualPathNoteOf(why)) } catch { /* the window is going */ }
+  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), routeNoteOf(reason, why)) } catch { /* the window is going */ }
 }
 
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
@@ -1665,12 +1785,18 @@ const accountsCtx = (d: RemoteHelperDeps) => ({ runner: d.runner, installId: d.m
 export const WINDOWS_LAUNCH_LATER_STEP = 'set its config to a Linux or macOS machine, then Restart'
 
 /** A sign-in tab that cannot start: a note that says why, never the usual
- *  path (which would start a session, not a sign-in). */
-function signInNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number): IPty {
+ *  path (which would start a session, not a sign-in). 2.1.3-beta.38 fix
+ *  round (the remote cutover, ADR-046): where its route names a `reason` the
+ *  map's state is true of (mappedFor), the note is that state and its action
+ *  (routeStateLine), and its toast says them with the action's button and
+ *  the whole reason on its title, as any tab's that started nothing. */
+function signInNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number, reason?: RouteReason): IPty {
   const d = deps
   d?.log(`[remote-helper] ${sessionId}: the sign-in tab started nothing, because ${why}`)
-  const note = new NoticePty(`Sign in on this machine did not start: ${why}.`, cols, rows)
-  startedThroughHelper.set(sessionId, note)
+  const mapped = reason !== undefined && mappedFor(reason) ? reason : undefined
+  const note = new NoticePty(mapped ? routeStateLine(mapped) : `Sign in on this machine did not start: ${why}.`, cols, rows)
+  if (mapped) sayRouteNote(win, sessionId, mapped, why)
+  setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
@@ -1690,14 +1816,16 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
  */
 function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, ssh: SSHOptions, cols: number, rows: number): IPty {
   const d = deps
-  if (!d) return signInNotStarted(win, sessionId, HELPER_NOT_READY, cols, rows)
+  // 2.1.3-beta.38 fix round (the remote cutover): a run with no remote
+  // machines says the state a launch the helper could not make says.
+  if (!d) return machinesUnavailable !== null ? signInNotStarted(win, sessionId, `${ROUTE_WHY.launch}: ${machinesUnavailable}`, cols, rows, 'launch') : signInNotStarted(win, sessionId, HELPER_NOT_READY, cols, rows)
   // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
   const named = tryGetProvider(options.provider ?? DEFAULT_PROVIDER_ID)?.remoteLaunch?.accounts?.()
   const profileId = named ? tabAccountId(named, options) : undefined
   if (typeof profileId !== 'string') return signInNotStarted(win, sessionId, 'no account of this computer was named for it', cols, rows)
   let settings: Record<string, unknown> | null
   try { settings = d.settings() } catch { settings = null }
-  if (settings?.remoteSessionsThroughHelper !== true) return signInNotStarted(win, sessionId, `${ROUTE_WHY.off}; turn it on in Settings, General, first`, cols, rows)
+  // 2.1.3-beta.38 (the remote cutover): no switch to read before it.
   let route: Route
   try {
     // As a plain SSH tab: the sign-in ends with its tab, and no tmux question applies.
@@ -1706,11 +1834,13 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     // does not call by name: planning #488's review) holds it back; a legacy
     // docker command is still read as the container it names.
     const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
-    route = routeSshTab({ platform: d.platform, switchOn: true, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
+    const machine = d.machines.findByTarget(ssh)
+    sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
+    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine, bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
-    return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
+    return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows, 'launch')
   }
-  if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
+  if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows, route.reason)
   // 2.1.3-beta.32 (lane L15 review, MINOR): another helper file there. The
   // sign-in waits for this build's, as any tab the helper takes does, then
   // starts again by its own Restart; it never signs in through the earlier
@@ -1718,7 +1848,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   if (route.otherHelper) {
     if (takeRetryPress(sessionId)) retryPressOn(d, route.machine)
     else askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: false, cols, rows })
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows })
   }
   const m = route.machine
   askingOn(d, m)
@@ -1742,8 +1872,8 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)
   }
   d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
-  openTabs.set(sessionId, pty)
-  startedThroughHelper.set(sessionId, pty)
+  setTransport(sessionId, 'open', pty)
+  setTransport(sessionId, 'started', pty)
   // Only a default-provider (Claude) account has a sign-in window to close.
   if (via.provider) signInTabs.delete(sessionId)
   else signInTabs.set(sessionId, profileId)
@@ -1757,7 +1887,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   let readAfter = false
   pty.onExit((e) => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     if (readAfter) return
     readAfter = true
     // Plan 2.1.3-beta.32 (D49): the code the helper there recorded for the
@@ -1781,8 +1911,8 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   })
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
-    if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
+    letGoOf(sessionId, 'started', pty)
     kill(signal)
   }
   return pty
@@ -1877,7 +2007,7 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   const name = machineName(m)
   // Open tabs on another account are known not to use this one's folder.
   const otherTabs = new Set<string>()
-  for (const p of openTabs.values()) {
+  for (const p of openTerminals()) {
     if (p.machineDid !== m.did) continue
     if (p.profileId === req.profileId) return { ok: false, message: `A tab on that account runs on ${name}. Close it, then sign out.` }
     otherTabs.add(p.sid)
@@ -2092,7 +2222,7 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   // nothing to end, and a close's End closes the tab and records no
   // left-running entry for it (2.1.3-beta.19 final-head review).
   if (!m) return { ok: true, message: 'That machine is no longer on this computer\'s list, so nothing is kept there for this app to end.' }
-  for (const p of openTabs.values()) if (p.sid === sid) return { ok: false, message: 'A tab shows that session. Close it there and choose End.' }
+  for (const p of openTerminals()) if (p.sid === sid) return { ok: false, message: 'A tab shows that session. Close it there and choose End.' }
   const listed = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
   if (!listed.ok) return { ok: false, message: `Nothing was ended: ${listed.why}.` }
   const rec = listed.sessions.find((s) => s.session === sid)
@@ -2111,7 +2241,7 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
  * with none open, the one on machine `did` (the left-running entry's).
  */
 export async function endRemoteTab(sessionId: string, did?: string): Promise<RemoteActionResult> {
-  const open = openTabs.get(sessionId)
+  const open = transportOf(sessionId)?.open
   if (open) {
     const r = await open.end()
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
@@ -2144,7 +2274,7 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
  *  only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
-    openTabs: openTabs.has(sessionId), startedThroughHelper: startedThroughHelper.has(sessionId), heldAs: heldAs.has(sessionId),
+    openTabs: !!transportOf(sessionId)?.open, startedThroughHelper: !!transportOf(sessionId)?.started, heldAs: !!transportOf(sessionId)?.held,
     signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
     lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),

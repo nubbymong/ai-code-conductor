@@ -135,7 +135,7 @@ describe('flipping the switch', () => {
     const c = await mount()
     await click(c.querySelector('[data-testid="services-view-simple"]'))
     await click(c.querySelector('[data-service-id="hooks"] .svc-dots'))
-    await click(Array.from(c.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Show log') ?? null)
+    await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Show log') ?? null)
     expect(viewOf(c)).toBe('advanced')
     expect(lastSaved().servicesView).toBe('advanced')
   })

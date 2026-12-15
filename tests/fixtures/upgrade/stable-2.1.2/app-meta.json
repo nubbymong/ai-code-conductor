@@ -1,0 +1,24 @@
+{
+  "setupVersion": "2.1.2",
+  "lastSeenVersion": "2.1.2",
+  "lastRunVersion": "2.1.2",
+  "lastTrainingVersion": 5,
+  "hasCreatedFirstConfig": true,
+  "accountGateDecided": true,
+  "completedSteps": {
+    "whatsNewV2": "2.1.2",
+    "welcome": "2.1.2",
+    "assistants": "2.1.2",
+    "commandBar": "2.1.2",
+    "findClaude": "2.1.2",
+    "compatibility": "2.1.2",
+    "accounts": "2.1.2",
+    "github": "2.1.2",
+    "statusline": "2.1.2",
+    "builtinTools": "2.1.2",
+    "transparency": "2.1.2",
+    "finish": "2.1.2"
+  },
+  "onboardingCompletedVersion": "3",
+  "onboardingAppVersion": "2.1.2"
+}

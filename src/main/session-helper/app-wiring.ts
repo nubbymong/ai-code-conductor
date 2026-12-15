@@ -6,7 +6,7 @@
  * update on Windows, and the update dialog's count (sessionsKeptThroughUpdate).
  */
 import { app } from 'electron'
-import { readConfig, readConfigChecked } from '../config-manager'
+import { migrateConfigToProviderShape, readConfig, readConfigChecked } from '../config-manager'
 import { logInfo } from '../debug-logger'
 import { setMachinesSource } from '../ipc/machines-handlers'
 import { peekSessionState } from '../session-state'
@@ -18,14 +18,22 @@ import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
 import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
+import type { LocalHandover } from '../../shared/update-handover'
+import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
-/** The settings (Settings, General, Terminal): each off unless saved as true. */
+/** The settings (Settings, General, Terminal). The plain terminals' is off
+ *  unless saved as true; the agent sessions' is on (2.1.3-beta.38) unless an
+ *  off is saved past the one-time move (agentSessionsThroughHelperIn). */
 export const PLAIN_TERMINALS_SETTING = 'plainTerminalsThroughHelper'
 /** 2.1.3-beta.7: local agent sessions (each provider's CLI in a tab) too. */
 export const AGENT_SESSIONS_SETTING = 'agentSessionsThroughHelper'
+/** 2.1.3-beta.38: the one-time move of a saved off to the new default's on
+ *  has run (the renderer's settingsStore.ts migrateAgentHelperDefaultOn sets
+ *  it, with the same name). */
+export const AGENT_DEFAULT_ON_GUARD = 'agentHelperDefaultOnMigrated'
 
 const savedTrue = (settings: unknown, name: string): boolean =>
   !!settings && typeof settings === 'object' && (settings as Record<string, unknown>)[name] === true
@@ -34,25 +42,39 @@ export function plainTerminalsThroughHelperIn(settings: unknown): boolean {
   return savedTrue(settings, PLAIN_TERMINALS_SETTING)
 }
 
+/**
+ * 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): on by default.
+ * Off only for a saved false the one-time move has passed (its guard saved
+ * true): a false without it is the old baked default or a preview's opt-out,
+ * which the renderer moves to on at its next hydrate, so main reads it on
+ * from the first start after the update, before that save lands. Absent,
+ * anything but a boolean false, or no settings at all: on.
+ */
 export function agentSessionsThroughHelperIn(settings: unknown): boolean {
-  return savedTrue(settings, AGENT_SESSIONS_SETTING)
+  if (!settings || typeof settings !== 'object') return true
+  const s = settings as Record<string, unknown>
+  return !(s[AGENT_SESSIONS_SETTING] === false && s[AGENT_DEFAULT_ON_GUARD] === true)
 }
 
-/** Both settings as saved; an unreadable settings file reads as both off. */
+/** Both settings as saved; an unreadable settings file reads as their
+ *  defaults (the plain terminals' off, the agent sessions' on), as the
+ *  window, which hydrates the defaults, reads it. */
 function routing(): HelperRouting {
   try {
     const settings = readConfig<Record<string, unknown>>('settings')
     return { plain: plainTerminalsThroughHelperIn(settings), agents: agentSessionsThroughHelperIn(settings) }
   } catch {
-    return { plain: false, agents: false }
+    return { plain: false, agents: agentSessionsThroughHelperIn(null) }
   }
 }
 
 /**
- * True only when the settings file reads, or is not there, with both settings
- * off: the start-up clean-up of old copies asks this, not routing(), which
- * reads a file that is there and cannot be read (or does not parse) as both
- * off. Such a file removes nothing. The file is never moved aside here.
+ * True only when the settings file reads with both settings off: the
+ * start-up clean-up of old copies asks this, not routing(). A file that is
+ * there and cannot be read (or does not parse) removes nothing. From
+ * 2.1.3-beta.38 a file that is not there reads the agent sessions' default
+ * (on), so a new install starts the helper and no clean-up begins. The file
+ * is never moved aside here.
  */
 function settingsReadAsBothOff(): boolean {
   try {
@@ -178,7 +200,9 @@ function ensureManager(): SessionHelperManager {
     // kept running is taken over by its restored tab, when that tab is in the
     // saved file the start restores from (launch-bindings.ts takeOverKeptLaunch).
     takeOver: { claude: true, codex: true },
-    savedTabs: savedTabIds,
+    // 2.1.3-beta.38: null when the saved file is missing or does not read,
+    // so the records decide (savedStateFromHelperRecords answers the load).
+    savedTabs: savedTabIdsAtStart,
     ...(oldCopiesCleanUp ? { copyAfter: oldCopiesCleanUp } : {}),
     // 2.1.3-beta.37 (lane TRAY37): the helper's tray icon (Windows) watches
     // this process, and its menu opens the installed app; a dev run, which
@@ -230,6 +254,18 @@ export function applySessionHelperSettings(): void {
     // keep running until their tabs close.
     getSessionHelper()?.stopRouting()
   }
+}
+
+/**
+ * 2.1.3-beta.38 (RECP3 PR 3, freeze detection): a span the window's renderer
+ * did not answer began (its start, Date.now()) or ended (null), as the beta.34
+ * freeze tracking's watch says it (window-watch.ts setWindowSpanListener,
+ * which index.ts hands this beside the watchdog's noteWindowSpan): the running
+ * mark says so, for the tray (manager.ts noteWindowStall). Nothing when the
+ * helper was never switched on this run.
+ */
+export function noteSessionHelperWindow(sinceMs: number | null): void {
+  getSessionHelper()?.noteWindowStall(sinceMs !== null)
 }
 
 /** The tabs the app saved (ids, names and, planning #518, the account each
@@ -290,10 +326,12 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
 /**
  * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
  * restored local tabs' sessions through the app update this start follows
- * (the manager's handoverOutcomes): kept, stopped, or left out when nothing
- * kept it. None when the helper was never switched on this run.
+ * (the manager's handoverOutcomes): kept, stopped, notKept (this start ended
+ * it by its own rule), or left out when nothing kept it. None when the
+ * helper was never switched on this run. 2.1.3-beta.38: after a crash too; a tab named `atStart` (the window's question at its
+ * load) only after a crash, never right after an update.
  */
-export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>): Promise<Map<string, 'kept' | 'stopped'>> {
+export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>): Promise<Map<string, LocalHandover>> {
   const m = getSessionHelper()
   return m ? m.handoverOutcomes(tabs) : Promise.resolve(new Map())
 }
@@ -302,6 +340,59 @@ export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal
  *  on the update dialog. Nothing passed is Save. */
 export interface UpdateChoice {
   discarded?: boolean
+}
+
+/** 2.1.3-beta.38: the tab ids in the saved file this start restores from;
+ *  null when the file is missing (or cleared) or does not read, so the
+ *  session helper's records decide which tabs come back. */
+function savedTabIdsAtStart(): Set<string> | null {
+  try {
+    const state = peekSessionState()
+    if (!state) return null
+    return new Set(state.sessions.map((s) => s?.id).filter((id): id is string => typeof id === 'string'))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): what
+ * the session load answers when the saved file is missing or does not read
+ * after a run that did not quit: the tabs the session helper's records name
+ * (one record for each agent session it held for a tab), each entry read by
+ * the saved file's own reader (config-manager.ts migrateConfigToProviderShape,
+ * as session-state.ts reads each entry), with the conversation and folder the
+ * record holds as its resume target. Null when no record carries a tab, and
+ * on any start but one after such a run.
+ */
+export function savedStateFromHelperRecords(): SessionState | null {
+  const records = getSessionHelper()?.tabsFromRecords() ?? []
+  const sessions: SavedSession[] = []
+  for (const r of records) {
+    if (!r.tab || sessions.some((s) => s.id === r.label)) continue
+    let entry: SavedSession
+    try { entry = migrateConfigToProviderShape(r.tab) as SavedSession } catch { continue }
+    if (!entry || typeof entry !== 'object' || entry.id !== r.label) continue
+    sessions.push(r.conversation && r.folder ? { ...entry, resumeUuid: r.conversation, resumeCwd: r.folder } : entry)
+  }
+  if (sessions.length === 0) return null
+  logInfo(`[session-helper] the saved tabs file is missing or did not read, so the session load answers the ${sessions.length} tab(s) the session helper's records name`)
+  return { sessions, activeSessionId: sessions[0].id, savedAt: Math.max(0, ...records.map((r) => r.at)) }
+}
+
+/**
+ * 2.1.3-beta.38: the session:load step (index.ts) with the session helper's
+ * records as its answer when the saved file gives none (missing or does not
+ * read): savedStateFromHelperRecords. A saved file that reads is answered as
+ * it is: the records never override it. Then the sessions kept for tabs the
+ * answer does not bring back are ended (the manager's tabsLoaded).
+ */
+export function loadOrHelperRecords(load: () => Promise<SessionState | null>): () => Promise<SessionState | null> {
+  return async () => {
+    const state = (await load()) ?? savedStateFromHelperRecords()
+    try { getSessionHelper()?.tabsLoaded(new Set((state?.sessions ?? []).map((s) => s?.id).filter((id): id is string => typeof id === 'string'))) } catch { /* the load goes on */ }
+    return state
+  }
 }
 
 /** The tab ids in the saved file the next start restores from: none when the

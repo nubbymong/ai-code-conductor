@@ -117,7 +117,7 @@ async function tab(shift = false): Promise<boolean> {
 }
 const active = () => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.getAttribute('aria-label') ?? null
 
-describe('the onboarding shell has the window controls (aicc_planning #211)', () => {
+describe('the onboarding shell has the window controls', () => {
   for (const platform of ['win32', 'linux']) {
     it(`${platform}: minimize, maximize and close are in the top bar, each wired to the window`, async () => {
       ;(window as any).electronPlatform = platform
@@ -261,7 +261,7 @@ function AppBehind({ covered }: { covered: boolean }) {
     h('div', { className: 'titlebar-no-drag shrink-0', 'data-testid': 'bottom-bar-stand-in' }))
 }
 
-describe('the covered app declares no drag regions, so the page\'s bar and buttons stand alone (aicc_planning #211)', () => {
+describe('the covered app declares no drag regions, so the page\'s bar and buttons stand alone', () => {
   it('covered: the page\'s bar (drag) and its window buttons (no-drag) are the only regions, and the last declared', async () => {
     const rules = regionRules()
     await render(h(React.Fragment, null, h(Page), h(AppBehind, { covered: true })))

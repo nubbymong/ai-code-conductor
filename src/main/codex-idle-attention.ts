@@ -2,7 +2,7 @@
 // P3.10 (row 47): what the attention source keeps per Codex session between
 // its hook events -- the pending idle mark a turn's end arms, and (round 1,
 // V1) the approval request the dot is raised for. A leaf module (no imports),
-// so pty-manager can drop both with the session's resources (round 1, Q1)
+// so the release table's held row idleMarks can drop both (round 1, Q1)
 // without loading the attention source's IPC side.
 
 /** One pending idle mark per Codex session: the timer, and how to stop it. */

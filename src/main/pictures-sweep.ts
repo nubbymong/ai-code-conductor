@@ -204,26 +204,39 @@ async function plainFiles(folder: string, keep: (name: string) => boolean): Prom
   return out
 }
 
+/** The files a pass is removing right now, by path. On Windows two removals
+ *  of one file at once can both succeed (each opens the file and marks it for
+ *  deletion before either closes it), so a pass that reaches a file another
+ *  pass is already removing (a double press of Clear, or Clear during the
+ *  sweep) leaves it to that pass, which counts it and does its bookkeeping:
+ *  never twice. */
+const removing = new Set<string>()
+
 /** Remove each of `files` (never following a link: an unlink takes the entry
  *  itself), a batch at a time. Answers the ones removed, and how many are
- *  still there. A file already gone is neither (another pass took it). */
+ *  still there. A file already gone is neither (another pass took it), and so
+ *  is one another pass is taking now. */
 async function unlinkAll(files: PictureEntry[]): Promise<{ removed: PictureEntry[]; left: number }> {
   const removed: PictureEntry[] = []
   let left = 0
   for (let i = 0; i < files.length; i += BATCH) {
-    const got = await Promise.all(files.slice(i, i + BATCH).map(async (f): Promise<'removed' | 'gone' | 'left'> => {
+    const got = await Promise.all(files.slice(i, i + BATCH).map(async (f): Promise<'removed' | 'gone' | 'left' | 'taken'> => {
+      if (removing.has(f.file)) return 'taken'
+      removing.add(f.file)
       try {
         await fs.promises.unlink(f.file)
         return 'removed'
       } catch (err) {
         return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT' ? 'gone' : 'left'
+      } finally {
+        removing.delete(f.file)
       }
     }))
     got.forEach((r, j) => {
       const f = files[i + j]
       if (r === 'removed') removed.push(f)
       else if (r === 'left') left++
-      if (r !== 'left') {
+      if (r === 'removed' || r === 'gone') {
         const entry = fetchFiles.get(f.name)
         if (entry?.timer) clearTimeout(entry.timer)
         fetchFiles.delete(f.name)

@@ -101,7 +101,7 @@ describe("the Codex model list is the registry's catalogue (row 39)", () => {
   // and 0.172.0 list, so a new config still starts on GPT-6-Astra.
   it('offers Default and the Codex CLI catalogue; a new config starts on the first model every supported Codex lists, at Default effort, as a new Claude config does', () => {
     const onConfirm = newCodexConfig()
-    expect(options(modelSel()).map((o) => o.value)).toEqual(['', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
+    expect(options(modelSel()).map((o) => o.value)).toEqual(['', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
     expect(options(modelSel())[0].text).toBe('Default: follows Codex')
     expect(modelSel().value).toBe('gpt-6-astra')
     expect(effortSel().value).toBe('')

@@ -96,7 +96,7 @@ describe('the review run names no model (2.1.3-beta.8)', () => {
 // chosen adds `-m <id>` and sets the level; its config overrides are still
 // exactly the constant's three (the spelling Codex would otherwise ignore),
 // and every feature it turns off is the constant's.
-describe('a review with a chosen model and effort (nubbymong/aicc_planning#446)', () => {
+describe('a review with a chosen model and effort', () => {
   it("keeps exactly its three config overrides, the level chosen, and the constant's disabled features", () => {
     for (const effort of ['low', 'high', 'ultra']) {
       const args = codexReviewArgs({ model: 'gpt-6.1-sol', effort }) as string[]

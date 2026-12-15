@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { SHOWCASES } from '../../../src/renderer/onboarding/showcase-pages'
 
-describe('sidebar-marks showcase page: the blue SSH mark (aicc_planning#88)', () => {
+describe('sidebar-marks showcase page: the blue SSH mark', () => {
   const page = SHOWCASES.find((p) => p.id === 'sidebarMarks')!
   const blue = page.points.find((p) => p.lead === 'Blue SSH.')!
 

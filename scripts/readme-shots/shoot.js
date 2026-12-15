@@ -156,22 +156,6 @@ async function closeOpenDialog() {
   return 'dialog closed'
 }
 
-/** The Conductor MCP page: wait for the browser to read Connected, pressing its own Start browser once if it reads Stopped. */
-async function waitBrowserConnected(ms) {
-  const t0 = Date.now()
-  let pressed = false
-  let last = ''
-  while (Date.now() - t0 < ms) {
-    const pills = Array.from(document.querySelectorAll('[data-testid="sub-tool-status"]')).map((e) => (e.textContent || '').trim())
-    last = pills.join(' | ')
-    if (pills.some((p) => /^Connected/i.test(p))) return 'browser ' + last
-    const sb = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === 'Start browser' && b.offsetParent !== null)
-    if (sb && !pressed && pills.some((p) => /Stopped/i.test(p))) { sb.click(); pressed = true }
-    await new Promise((r) => setTimeout(r, 1000))
-  }
-  throw new Error('the browser did not read Connected in ' + ms + ' ms (' + last + ')' + (pressed ? ', Start browser pressed' : ''))
-}
-
 /** Everything a viewer could read that the DOM holds: the visible text, every title / placeholder / aria-label,
  *  field values, same-origin frames. What it cannot read is counted, never passed: terminals (xterm draws
  *  them), other <canvas> drawings, and frames of another origin (the Agent Canvas page). */
@@ -219,7 +203,7 @@ async function dump(page, label) {
 }
 
 /** One step. Its keys run in this order: click, hover, move, key, type,
- *  select, editConfig, scrollTo, closeDialog, waitVisionConnected, wait,
+ *  select, editConfig, scrollTo, closeDialog, waitFor, wait,
  *  eval, evalLog, dump, scan. Targets are any Playwright selector — prefer
  *  data-testid and role/text. */
 async function act(page, step, deny) {
@@ -236,7 +220,7 @@ async function act(page, step, deny) {
   if (step.editConfig) log(await page.evaluate(openConfigEdit, step.editConfig))
   if (step.scrollTo) log(await page.evaluate(scrollLabelIntoView, step.scrollTo))
   if (step.closeDialog) log(await page.evaluate(closeOpenDialog))
-  if (step.waitVisionConnected) log(await page.evaluate(waitBrowserConnected, step.waitVisionConnected))
+  if (step.waitFor) await page.locator(step.waitFor).first().waitFor({ state: 'visible', timeout: 15000 })
   if (step.wait) await page.waitForTimeout(step.wait)
   if (step.eval) await page.evaluate(step.eval)
   if (step.evalLog) log('evalLog: ' + String(JSON.stringify(await page.evaluate(step.evalLog))).slice(0, 2000))

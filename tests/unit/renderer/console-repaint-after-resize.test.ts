@@ -154,7 +154,7 @@ describe('TerminalView writes to and sizes its terminal as this file replays it'
   })
 })
 
-describe('M1\'s recorded resizes, written as the renderer writes them today (aicc_planning#394)', () => {
+describe('M1\'s recorded resizes, written as the renderer writes them today', () => {
   for (const rec of RECORDED_RESIZES) {
     it(`${rec.name} (${[rec.start, ...rec.events.filter((e) => e.resize).map((e) => e.resize)].join(' to ')}): M1's VM reading`, async () => {
       expect(scan(await replay(rec, false)).verdict).toBe(TODAY[rec.name])
@@ -162,7 +162,7 @@ describe('M1\'s recorded resizes, written as the renderer writes them today (aic
   }
 })
 
-describe('the same resizes through the aligner keep every line (aicc_planning#394)', () => {
+describe('the same resizes through the aligner keep every line', () => {
   for (const rec of RECORDED_RESIZES) {
     it(`${rec.name}: every line whole, the prompt and the cursor where the console put them`, async () => {
       const term = await replay(rec, true)
@@ -220,7 +220,7 @@ const RESTORED_TODAY: Record<string, string> = {
   'd1-09': 'ALL-OK',
 }
 
-describe('a held terminal restored after its window changed size, its replay at the holder\'s size (C8, aicc_planning#392)', () => {
+describe('a held terminal restored after its window changed size, its replay at the holder\'s size (C8)', () => {
   for (const r of RECORDED_RESTORES) {
     it(`${r.name} (holder ${r.holder}, tab ${r.tab}): today's path gives the VM's reading; the aligner keeps every line, the notice on row 0`, async () => {
       expect(restoreReplay(r), 'the replay is the recorded one').toHaveLength(r.length)

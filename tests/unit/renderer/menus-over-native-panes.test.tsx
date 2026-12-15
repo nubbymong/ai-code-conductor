@@ -20,19 +20,27 @@ import { act } from 'react'
 
 const { usePaneOcclusionStore, nativePaneCover } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
-const { default: ConfigContextMenu } = await import('../../../src/renderer/components/sidebar/ConfigContextMenu')
-const { default: GroupContextMenu } = await import('../../../src/renderer/components/sidebar/GroupContextMenu')
-const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
+const { configMenu, dockRowMenu, groupMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
 const { default: MultiSpawnPopover } = await import('../../../src/renderer/components/sidebar/MultiSpawnPopover')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { default: ArgsPopover } = await import('../../../src/renderer/components/command-bar/ArgsPopover')
 const { default: SectionNameInput } = await import('../../../src/renderer/components/command-bar/SectionNameInput')
-const { Menu, MenuItem } = await import('../../../src/renderer/components/command-bar/menus')
-const { RowMenu } = await import('../../../src/renderer/components/ui/RowMenu')
+const { barMenu } = await import('../../../src/renderer/components/command-bar/menus')
+const { DotsButton, ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 
 const store = usePaneOcclusionStore
 const menus = () => store.getState().menus
 const noop = () => {}
+/** A row's "..." and its menu, on the one menu part. */
+function Row() {
+  const [at, setAt] = React.useState<HTMLElement | null>(null)
+  return (
+    <>
+      <DotsButton label="Row actions" expanded={at !== null} onOpen={(el) => setAt((x) => (x ? null : el))} testId="row" />
+      {at && <ItemMenu label="Row actions" items={[{ id: 'x', label: 'Do it', run: noop }]} at={at} onClose={() => setAt(null)} testId="row-menu" />}
+    </>
+  )
+}
 
 let container: HTMLDivElement
 let root: Root
@@ -51,6 +59,8 @@ const mount = (el: React.ReactElement) => act(() => { root.render(el) })
 const unmount = () => act(() => { root.render(<></>) })
 
 const session: any = { id: 's1', label: 'App Dev', sessionType: 'local', provider: 'claude' }
+/** A dock row's menu as the dock mounts it, on the one menu part. */
+const DockMenu = () => <ItemMenu label="Tips" items={dockRowMenu({ name: 'tips', onHide: noop })} at={{ x: 0, y: 0, from: document.body }} onClose={noop} />
 
 /** Each menu as its owner mounts it: present while open, gone when closed. */
 const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
@@ -62,16 +72,18 @@ const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
       onOpenArtifacts={noop}
     />
   )],
-  ['the sidebar config menu', () => (
-    <ConfigContextMenu
-      {...({ x: 0, y: 0, groups: [], sections: [], onMoveToGroup: noop, onCreateGroup: noop, onMoveToSection: noop, onCreateSection: noop,
-        onEdit: noop, onDelete: noop, onPin: noop, onDuplicate: noop, onClose: noop } as any)}
+  ['the sidebar config menu, on the one menu part', () => (
+    <ItemMenu
+      label="Config"
+      items={configMenu({ running: false, groups: [], sections: [], ...Object.fromEntries(['onStart', 'onOpen', 'onStartAnother', 'onSelect', 'onPin', 'onEdit', 'onDuplicate', 'onDelete', 'onMoveToGroup', 'onNameGroup', 'onCreateGroup', 'onMoveToSection', 'onNameSection', 'onCreateSection', 'onStopNaming'].map((k) => [k, noop])) } as any)}
+      at={{ x: 0, y: 0, from: document.body }}
+      onClose={noop}
     />
   )],
-  ['the sidebar group menu', () => (
-    <GroupContextMenu x={0} y={0} sections={[]} onMoveToSection={noop} onCreateSection={noop} onClose={noop} />
+  ['the sidebar group menu, on the one menu part', () => (
+    <ItemMenu label="Group" items={groupMenu({ sections: [], naming: false, onMoveToSection: noop, onNameSection: noop, onCreateSection: noop, onStopNaming: noop })} at={{ x: 0, y: 0, from: document.body }} onClose={noop} />
   )],
-  ['the dock row menu', () => <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />],
+  ['the dock row menu, on the one menu part', () => <DockMenu />],
   ['the needs-Multi-Spawn popover', () => (
     <MultiSpawnPopover anchor={{ top: 10, right: 100, bottom: 30 }} headline="h" body="b" actionLabel="Enable" onAction={noop} onClose={noop} />
   )],
@@ -84,8 +96,9 @@ const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
   ['the command bar section name popover', () => (
     <SectionNameInput x={0} y={0} onConfirm={noop} onCancel={noop} />
   )],
-  ['the command bar context menu', () => (
-    <Menu x={0} y={0} onClose={noop} ariaLabel="Command"><MenuItem onClick={noop}>Edit</MenuItem></Menu>
+  // 2.1.3-beta.38: the command bar's menus are the one menu part.
+  ['the command bar\'s own menu, on the one menu part', () => (
+    <ItemMenu label="Command bar menu" at={{ x: 0, y: 0, from: document.body }} onClose={noop} items={barMenu({ hiddenTools: [], compact: false }, { onShowTool: noop, onManage: noop, onHideBar: noop })} />
   )],
 ]
 
@@ -102,8 +115,8 @@ describe('a menu holds the flag for exactly as long as it is open', () => {
     })
   }
 
-  it('the shared "..." row menu: closed holds nothing; opening holds one; Escape releases it', () => {
-    mount(<RowMenu label="Row actions" testId="row" items={[{ key: 'x', label: 'Do it', onSelect: noop }]} />)
+  it('a "..." menu on the one menu part: closed holds nothing; opening holds one; Escape releases it', () => {
+    mount(<Row />)
     expect(menus()).toBe(0)
     const trigger = container.querySelector('[data-testid="row"]') as HTMLButtonElement
     act(() => { trigger.click() })
@@ -122,12 +135,12 @@ describe('a menu holds the flag for exactly as long as it is open', () => {
   it('two menus at once nest: the pane stays aside until the last one closes', () => {
     mount(
       <>
-        <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />
+        <DockMenu />
         <TerminalContextMenu x={5} y={5} hasSelection={false} onCopy={noop} onPaste={noop} onRepaint={noop} onClose={noop} />
       </>,
     )
     expect(menus()).toBe(2)
-    mount(<DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />)
+    mount(<DockMenu />)
     expect(menus()).toBe(1)
     expect(nativePaneCover(store.getState())).toBe('menu')
     unmount()

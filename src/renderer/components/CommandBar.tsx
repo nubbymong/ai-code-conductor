@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCommandStore, CustomCommand, CommandSection } from '../stores/commandStore'
 import { bandMembers, type CommandBand } from '../lib/command-bands'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useConfigStore } from '../stores/configStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
-import { useCommandBarStore, type CoreToolId, type CommandBarOverflow, type HiddenCoreTools } from '../stores/commandBarStore'
+import { useCommandBarStore, type CoreToolId, type HiddenCoreTools } from '../stores/commandBarStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
 import { useLogsStore } from '../stores/useLogsStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -17,7 +18,8 @@ import LogsButton from './LogsButton'
 import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
+import { secretsGoWords, secretsRideWords, sectionSecretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -34,7 +36,8 @@ import { AnnounceBox } from './command-bar/AnnounceBox'
 import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
-import { UserButtonMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
+import { ItemMenu, type MenuAt } from './ui/ItemMenu'
+import { commandMenu, coreToolMenu, sectionMenu, barMenu, bandMenu, addMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -52,6 +55,8 @@ import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
+import { configListOf, showsInConfig } from '../../shared/command-shows-in'
 import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
@@ -206,13 +211,11 @@ interface Props {
   configCount?: number
 }
 
-type MenuState =
-  | { kind: 'command'; x: number; y: number; id: string; el?: HTMLElement | null }
-  | { kind: 'core'; x: number; y: number; tool: CoreToolId; el?: HTMLElement | null }
-  | { kind: 'section'; x: number; y: number; id: string; el?: HTMLElement | null }
-  | { kind: 'bar'; x: number; y: number; el?: HTMLElement | null }
-  | { kind: 'band'; x: number; y: number; band: CommandBand; el?: HTMLElement | null }
-  | { kind: 'add'; x: number; y: number; el?: HTMLElement | null }
+/** An open menu: what it is (MenuSeed), the point it opened at and what it
+ *  opened on (`el`: a right-click's element, or the trigger a key or a press
+ *  opened it from), and where the one menu part opens it (`at`: from a
+ *  right-click, at the pointer on its element; else under the trigger). */
+type MenuState = MenuSeed & { x: number; y: number; el?: HTMLElement | null; at: MenuAt }
 
 /** What opens a menu: everything but its position. (A plain Omit over the union would collapse it.) */
 type MenuSeed =
@@ -281,7 +284,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // Bar-wide UI state (shared by the Claude and Partner bars; persisted).
   const barState = useCommandBarStore((s) => s.state)
   const toggleSectionCollapse = useCommandBarStore((s) => s.toggleSection)
-  const setOverflow = useCommandBarStore((s) => s.setOverflow)
   const setCompact = useCommandBarStore((s) => s.setCompact)
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
@@ -297,7 +299,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const typeOnly = useSettingsStore((s) => s.settings.commandPromptButtons) === 'type'
   const collapsedSectionIds: string[] = Array.isArray(barState?.collapsedSectionIds) ? barState.collapsedSectionIds : []
   const barCollapsed = !!barState?.barCollapsed
-  const overflowMode: CommandBarOverflow = barState?.overflow === 'wrap2' ? 'wrap2' : 'fold'
   // 2.1.3-beta.37 (lane CBC): Compact, each button its symbol in a square
   // the size of Announce. Off is the bar as it was.
   const compact = barState?.compact === true
@@ -329,7 +330,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (onShowPartner) onShowPartner('session')
     else if (!isPartnerActive) onTogglePartner?.()
   }
-  const [partnerMenu, setPartnerMenu] = useState<{ x: number; y: number; el: HTMLElement | null } | null>(null)
+  /** The Partner tool while its menu is open (the menu opens from it). */
+  const [partnerMenuAt, setPartnerMenuAt] = useState<HTMLElement | null>(null)
 
   // #501: the Artifacts core tool opens this account's artifacts on claude.ai via
   // the existing accountWeb.openArtifacts IPC (the Sidebar's per-session action).
@@ -357,8 +359,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     useSettingsStore.getState().updateSettings({ artifactsOpenTarget: t })
   }, [])
 
+  // The buttons this tab shows, by the one show rule (shared/command-shows-in):
+  // All configs, This config only, or Selected configs that list this config.
   const visibleCommands = useMemo(
-    () => commands.filter((c) => c.scope === 'global' || (c.scope === 'config' && c.configId === configId)),
+    () => commands.filter((c) => showsInConfig(c, configId)),
     [commands, configId],
   )
   const plans = useMemo(() => planBar(commands, sections, caps, configId), [commands, sections, caps, configId])
@@ -369,9 +373,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // ONE rule, shared with the dialog's preview (shared/command-secret). A
     // secret argument is typed as a reference to the env var main set when the
     // shell started -- never as the value, which would land in shell history.
+    // Each named secret is typed by its own reference (2.1.3-beta.38).
     const isWin = (window as unknown as { electronPlatform?: string }).electronPlatform === 'win32'
-    const ref = cmd.hasSecretArg ? commandSecretRef(cmd.id, isWin) : undefined
-    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, ref)
+    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, commandSecretResolver(cmd, isWin))
   }
 
   const startActivation = useWebviewStore((s) => s.startActivation)
@@ -993,33 +997,32 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     runCommand(cmd, e.ctrlKey && rect ? rect : undefined, e.shiftKey)
   }
 
-  // A keychain write that fails (no keyring on this Linux, a torn credentials
-  // file) must not pass silently: the record already says "has a secret".
-  const saveSecret = (key: string, value: string) => {
-    void Promise.resolve(window.electronAPI.credentials.save(key, value))
-      .then((ok) => { if (ok === false) console.warn('[CommandBar] the secret for', key, 'was NOT stored (keychain unavailable); the button will type an empty value') })
-      .catch((err: unknown) => console.warn('[CommandBar] secret save failed:', err))
-  }
-
-  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  // A button's secrets after a save, by the one list of its keys
+  // (lib/command-secret-save): each new value written, each key of a secret
+  // the save dropped deleted, on Save and not before. A failed write says
+  // Secret not saved on this tab's toast.
+  const secretTell = { who: 'CommandBar', sessionId }
+  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     const id = generateId()
     addCommand({ ...data, id })
-    if (data.hasSecretArg && argSecret) saveSecret(commandSecretKey(id), argSecret)
+    writeButtonSecrets(undefined, { ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     trackUsage('commands.create-command')
     setShowDialog(null)
   }
 
-  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     if (!editingCommand) return
-    updateCommand(editingCommand.id, { ...data, needsReview: undefined })
-    const key = commandSecretKey(editingCommand.id)
-    if (data.hasSecretArg && argSecret) saveSecret(key, argSecret)
-    else if (!data.hasSecretArg) void window.electronAPI.credentials.delete(key)
+    const id = editingCommand.id
+    updateCommand(id, { ...data, needsReview: undefined })
+    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     setEditingCommand(null)
   }
 
+  /** Every key the button holds goes with it: its own, held or not, and each
+   *  named secret's (shared/command-secret commandSecretKeys). */
   const deleteCommand = (id: string) => {
-    void window.electronAPI.credentials.delete(commandSecretKey(id))
+    const cmd = commands.find((c) => c.id === id)
+    for (const key of commandSecretKeys(cmd ?? { id }, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(id)
   }
 
@@ -1027,11 +1030,12 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const openMenu = (e: React.MouseEvent, m: MenuSeed) => {
     e.preventDefault()
     e.stopPropagation()
-    setMenu({ ...m, x: e.clientX, y: e.clientY, el: e.currentTarget as HTMLElement } as MenuState)
+    const el = e.currentTarget as HTMLElement
+    setMenu({ ...m, x: e.clientX, y: e.clientY, el, at: { x: e.clientX, y: e.clientY, from: el } })
   }
   const openMenuAt = (el: HTMLElement, m: MenuSeed) => {
     const r = el.getBoundingClientRect()
-    setMenu({ ...m, x: r.left, y: r.bottom + 2, el } as MenuState)
+    setMenu({ ...m, x: r.left, y: r.bottom + 2, el, at: el })
   }
 
   // ---- drag -----------------------------------------------------------------
@@ -1159,11 +1163,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     hideCoreTool?.(tool, where, webviewKey)
     setConfirm(null)
   }
+  // Hiding the Partner tool, or Canvas or Browser while their pane is open,
+  // asks first (the confirm card); the menu's two places say so (R2).
+  const hideAsks = (tool: CoreToolId) =>
+    tool === 'partner' ||
+    (tool === 'canvas' && !!useExcalidrawStore.getState().bySessionId[sessionId]?.isOpen) ||
+    (tool === 'browser' && !!useWebviewStore.getState().bySessionId[webviewKey]?.isOpen)
   const requestHide = (tool: CoreToolId, where: 'session' | 'everywhere') => {
-    const paneOpen =
-      (tool === 'canvas' && !!useExcalidrawStore.getState().bySessionId[sessionId]?.isOpen) ||
-      (tool === 'browser' && !!useWebviewStore.getState().bySessionId[webviewKey]?.isOpen)
-    if (tool === 'partner' || paneOpen) { setConfirm({ kind: 'hide', tool }); setMenu(null); return }
+    if (hideAsks(tool)) { setConfirm({ kind: 'hide', tool }); setMenu(null); return }
     doHide(tool, where)
     setMenu(null)
   }
@@ -1177,9 +1184,12 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // needs no room reserved for it.
     hasPill: p.inapplicable.length > 0,
   })), [plans, collapsedSectionIds])
-  const { folded } = useBandFolding(rowRef, foldBands, overflowMode, !!dragId, compact)
+  const { folded } = useBandFolding(rowRef, foldBands, !!dragId, compact)
 
   const configName = useMemo(() => session?.label, [session])
+  // The saved configs, in their order, for the dialog's Selected configs.
+  const savedConfigs = useConfigStore((s) => s.configs)
+  const configRefs = useMemo(() => savedConfigs.map((c) => ({ id: c.id, label: c.label })), [savedConfigs])
 
   // ---- render helpers -----------------------------------------------------------
   const renderBand = (plan: BandPlan) => {
@@ -1205,7 +1215,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <div
           role="toolbar"
           aria-label={`${plan.label} commands`}
-          className={`flex items-center gap-1 shrink-0 rounded ${overflowMode === 'wrap2' ? 'flex-wrap' : ''}`}
+          className="flex items-center gap-1 shrink-0 rounded"
           data-band={band}
           data-testid={`command-band-${band}`}
           onContextMenu={(e) => openMenu(e, { kind: 'band', band })}
@@ -1346,33 +1356,33 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const partnerMachine = partnerRemote ? machineName : ''
   const onPartnerTool = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (partnerOn || !partnerMenuOffered) { onTogglePartner?.(); return }
-    const el = e.currentTarget
-    const r = el.getBoundingClientRect()
-    setPartnerMenu({ x: r.left, y: r.top - 6, el })
+    setPartnerMenuAt(e.currentTarget)
   }
 
   // ---- the bar --------------------------------------------------------------------
   if (barCollapsed) {
-    // Hidden by "Hide the command bar"; Settings → Custom Commands shows it again.
+    // Hidden by "Hide command bar"; Settings → Custom Commands shows it again.
     return <div className="shrink-0" data-testid="command-bar-hidden" />
   }
 
   const menuCmd = menu?.kind === 'command' ? commands.find((c) => c.id === menu.id) : undefined
   const menuSection = menu?.kind === 'section' ? sections.find((s) => s.id === menu.id) : undefined
   const confirmCmd = confirm && (confirm.kind === 'scope' || confirm.kind === 'delete' || confirm.kind === 'broadcast') ? commands.find((c) => c.id === confirm.commandId) : undefined
+  /** How many configs a Selected configs button lists (2.1.3-beta.38), for the
+   *  Delete card: the delete removes the button, and its secret, from each. */
+  const confirmListed = confirmCmd ? configListOf(confirmCmd)?.length : undefined
   const overflowPlan = overflowOpen ? plans.find((p) => p.band === overflowOpen.band) : undefined
 
   return (
     <div className="flex flex-col shrink-0" onContextMenu={(e) => openMenu(e, { kind: 'bar' })} data-testid="command-bar">
-      {/* planning #553: the tab's notices are its toast, out of the status
+      {/* The tab's notices are its toast, out of the status
           line's top-left corner (components/TabToast.tsx), never a bar here
           that pushed the status line up. */}
       <div
         ref={rowRef}
-        className={`flex items-center gap-1.5 px-2.5 py-[9px] border-t ${overflowMode === 'wrap2' ? 'flex-wrap gap-y-1.5' : 'overflow-hidden'}`}
+        className="flex items-center gap-1.5 px-2.5 py-[9px] border-t overflow-hidden"
         style={{ background: 'var(--surface-chrome)', borderColor: 'var(--border-subtle)' }}
         data-testid="command-row"
-        data-overflow={overflowMode}
         data-compact={compact ? '' : undefined}
       >
         {/* Add — far left, prominent (owner). Click adds a command; the caret
@@ -1400,6 +1410,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             title="Add command · Add section · Add note · Manage commands"
             aria-label="More ways to add"
             aria-haspopup="menu"
+            aria-expanded={menu?.kind === 'add'}
             data-testid="command-add-caret"
           >
             <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M2.5 4l2.5 2.5L7.5 4" /></svg>
@@ -1448,7 +1459,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               }`}
               title={partnerOn ? `Back to ${agentWord}` : 'Partner terminal'}
               aria-haspopup={partnerMenuOffered ? 'menu' : undefined}
-              aria-expanded={partnerMenuOffered ? !!partnerMenu : undefined}
+              aria-expanded={partnerMenuOffered ? !!partnerMenuAt : undefined}
               data-on={partnerOn ? '' : undefined}
               data-testid="partner-toggle"
               data-ux-id="cb-tool-partner"
@@ -1478,6 +1489,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onCancel={() => setShowDialog(null)}
           configId={configId}
           configName={configName}
+          configs={configRefs}
           capabilities={caps}
           machineConn={session ? cardConnOf(session) : undefined}
           presetScope={showDialog.scope}
@@ -1491,167 +1503,187 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           initial={editingCommand}
           configId={configId}
           configName={configName}
+          configs={configRefs}
           capabilities={caps}
           machineConn={session ? cardConnOf(session) : undefined}
         />
       )}
 
       {menu?.kind === 'command' && menuCmd && (
-        <UserButtonMenu
-          x={menu.x} y={menu.y} cmd={menuCmd} caps={caps}
-          sections={plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections ?? []}
-          // The band's OWN sections, as the chip's tooltip reads them (D4: the
-          // header is the tooltip) -- an orphan sectionId names nothing in either.
-          sectionName={plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections.find((s) => s.id === menuCmd.sectionId)?.name}
-          hasConfig={!!configId}
-          cannotRunReason={inapplicability(menuCmd, caps)?.reason ?? null}
-          returnFocusTo={menu.el}
+        <ItemMenu
+          label={menuCmd.label}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          onRun={() => { setMenu(null); if (!inapplicability(menuCmd, caps)) runCommand(menuCmd) }}
-          onRunWithArgs={() => { const el = menu.el; setMenu(null); runCommand(menuCmd, el?.getBoundingClientRect() ?? new DOMRect(menu.x, menu.y, 1, 1)) }}
-          // #450: a one-off to all sessions, through the broadcast chooser;
-          // the button's own option is not changed. No prompt path, no item.
-          onSendToAll={typeof window.electronAPI?.pty?.submitPrompt === 'function'
-            ? () => { setMenu(null); if (canBroadcastOnce(menuCmd)) askBroadcast(menuCmd, true) }
-            : undefined}
-          onEdit={() => { setMenu(null); setEditingCommand(menuCmd) }}
-          onDuplicate={() => {
-            setMenu(null)
-            const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, lastCustomArgs: _l, ...rest } = menuCmd
-            addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
-          }}
-          onIcon={(key) => updateCommand(menuCmd.id, { icon: key })}
-          onColor={(hex) => updateCommand(menuCmd.id, { color: hex })}
-          onTogglePin={() => { setMenu(null); store.togglePinned(menuCmd.id) }}
-          onShowIn={(band) => { setMenu(null); if (band !== bandOfCmd(menuCmd)) setConfirm({ kind: 'scope', commandId: menuCmd.id, band, beforeId: null }) }}
-          onMoveToSection={(sectionId) => { setMenu(null); store.setCommandSection(menuCmd.id, sectionId) }}
-          onMove={(dir) => {
-            setMenu(null)
-            const plan = plans.find((p) => p.band === bandOfCmd(menuCmd))
-            if (!plan) return
-            const ordered = bandMembers(commands, plan.band, configId).filter((c) => !c.pinned || menuCmd.pinned)
-            const idx = ordered.findIndex((c) => c.id === menuCmd.id)
-            // Already there: nothing to write (the keyboard path returns early too).
-            if ((dir === 'left' || dir === 'start') && idx <= 0) return
-            if ((dir === 'right' || dir === 'end') && idx === ordered.length - 1) return
-            let beforeId: string | null = null
-            if (dir === 'left') beforeId = ordered[idx - 1]?.id ?? ordered[0]?.id ?? null
-            else if (dir === 'right') beforeId = ordered[idx + 2]?.id ?? null
-            else if (dir === 'start') beforeId = ordered[0]?.id ?? null
-            else beforeId = null
-            if (beforeId === menuCmd.id) return
-            store.moveCommand(menuCmd.id, beforeId, plan.band, configId)
-          }}
-          onDelete={() => { setMenu(null); setConfirm({ kind: 'delete', commandId: menuCmd.id }) }}
+          testId="command-menu"
+          items={commandMenu({
+            cmd: menuCmd, caps,
+            // The band's OWN sections, as the chip's tooltip reads them (D4: the
+            // header is the tooltip) -- an orphan sectionId names nothing in either.
+            sections: plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections ?? [],
+            sectionName: plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections.find((s) => s.id === menuCmd.sectionId)?.name,
+            hasConfig: !!configId,
+            cannotRun: inapplicability(menuCmd, caps),
+            // #450: a one-off to all sessions, through the broadcast chooser;
+            // the button's own option is not changed. No prompt path, no item.
+            canSend: typeof window.electronAPI?.pty?.submitPrompt === 'function',
+          }, {
+            onRun: () => { if (!inapplicability(menuCmd, caps)) runCommand(menuCmd) },
+            onRunWithArgs: () => { runCommand(menuCmd, menu.el?.getBoundingClientRect() ?? new DOMRect(menu.x, menu.y, 1, 1)) },
+            onSendToAll: () => { if (canBroadcastOnce(menuCmd)) askBroadcast(menuCmd, true) },
+            onEdit: () => setEditingCommand(menuCmd),
+            onDuplicate: () => {
+              const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, secrets: _n, lastCustomArgs: _l, ...rest } = menuCmd
+              addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
+            },
+            onIcon: (key) => updateCommand(menuCmd.id, { icon: key }),
+            onColor: (hex) => updateCommand(menuCmd.id, { color: hex }),
+            onTogglePin: () => store.togglePinned(menuCmd.id),
+            onShowIn: (band) => { if (band !== bandOfCmd(menuCmd)) setConfirm({ kind: 'scope', commandId: menuCmd.id, band, beforeId: null }) },
+            onMoveToSection: (sectionId) => store.setCommandSection(menuCmd.id, sectionId),
+            onMove: (dir) => {
+              const plan = plans.find((p) => p.band === bandOfCmd(menuCmd))
+              if (!plan) return
+              const ordered = bandMembers(commands, plan.band, configId).filter((c) => !c.pinned || menuCmd.pinned)
+              const idx = ordered.findIndex((c) => c.id === menuCmd.id)
+              // Already there: nothing to write (the keyboard path returns early too).
+              if ((dir === 'left' || dir === 'start') && idx <= 0) return
+              if ((dir === 'right' || dir === 'end') && idx === ordered.length - 1) return
+              let beforeId: string | null = null
+              if (dir === 'left') beforeId = ordered[idx - 1]?.id ?? ordered[0]?.id ?? null
+              else if (dir === 'right') beforeId = ordered[idx + 2]?.id ?? null
+              else if (dir === 'start') beforeId = ordered[0]?.id ?? null
+              else beforeId = null
+              if (beforeId === menuCmd.id) return
+              store.moveCommand(menuCmd.id, beforeId, plan.band, configId)
+            },
+            onDelete: () => setConfirm({ kind: 'delete', commandId: menuCmd.id }),
+          })}
         />
       )}
-      {partnerMenu && partnerMenuOffered && (
-        <PartnerMenu
-          x={partnerMenu.x} y={partnerMenu.y}
-          machine={partnerMachine}
-          machineMark={<PlaceMark conn={session ? cardConnOf(session) : 'ssh'} />}
-          hereMark={<PlaceMark conn="local" />}
-          open={{ session: !!openPartners?.includes('session'), here: !!openPartners?.includes('here') }}
-          onPick={(place) => { setPartnerMenu(null); onShowPartner?.(place) }}
-          onClose={() => setPartnerMenu(null)}
-          returnFocusTo={partnerMenu.el}
+      {partnerMenuAt && partnerMenuOffered && (
+        <ItemMenu
+          label="Partner"
+          at={partnerMenuAt}
+          onClose={() => setPartnerMenuAt(null)}
+          testId="partner-menu"
+          attrs={{ 'ux-id': 'cb-partner-menu' }}
+          items={partnerMenu(
+            {
+              machine: partnerMachine,
+              machineMark: <PlaceMark conn={session ? cardConnOf(session) : 'ssh'} />,
+              hereMark: <PlaceMark conn="local" />,
+              open: { session: !!openPartners?.includes('session'), here: !!openPartners?.includes('here') },
+            },
+            (place) => onShowPartner?.(place),
+          )}
         />
       )}
       {menu?.kind === 'core' && (
-        <CoreToolMenu
-          x={menu.x} y={menu.y} tool={menu.tool}
-          title={TOOL_LABEL[menu.tool]}
-          sub={menu.tool === 'partner' ? 'Partner terminal'
-            : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
-            : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
-            : menu.tool === 'snap' ? 'a screenshot, sent to the agent'
-            : menu.tool === 'notes' ? 'encrypted notes · Global and this config'
-            : menu.tool === 'artifacts' ? 'this account\'s artifacts on claude.ai'
-            : 'the browser pane'}
-          ownActions={
-            menu.tool === 'partner' && onTogglePartner ? (
+        <ItemMenu
+          label={`${TOOL_LABEL[menu.tool]} menu`}
+          at={menu.at}
+          onClose={() => setMenu(null)}
+          testId="core-tool-menu"
+          items={coreToolMenu(
+            {
+              tool: menu.tool,
+              title: TOOL_LABEL[menu.tool],
               // A far tab's two places, as its Partner menu names them
               // (Command buttons v1); else the one way in or back.
-              partnerMenuOffered ? [
-                  { label: partnerMachine, onClick: () => { setMenu(null); onShowPartner?.('session') }, testId: 'menu-partner-machine' },
-                  { label: 'This computer', onClick: () => { setMenu(null); onShowPartner?.('here') }, testId: 'menu-partner-this-computer' },
-                ]
-              : [{ label: partnerOn ? `Back to ${agentWord}` : 'Partner terminal', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
-            )
-            : menu.tool === 'snap' ? [{ label: 'Screenshot settings…', onClick: () => { setMenu(null); openSettingsTab('commands') }, testId: 'menu-snap-settings' }]
-            : menu.tool === 'notes' ? [
-                { label: 'Add note…', onClick: () => { setMenu(null); notesRef.current?.addNote() }, testId: 'menu-notes-add' },
-                { label: 'Open notes', onClick: () => { setMenu(null); notesRef.current?.openList() }, testId: 'menu-notes-open' },
-              ]
-            : menu.tool === 'canvas' && canvasQueue > 0 ? [
-                { label: `Show what's waiting (${canvasQueue})`, onClick: () => { setMenu(null); window.dispatchEvent(new CustomEvent('ccc:canvasShowQueue', { detail: { sessionId } })) }, testId: 'menu-canvas-show-queue' },
-              ]
-            : menu.tool === 'artifacts' ? [
-                { label: 'Open artifacts', onClick: () => { setMenu(null); openArtifacts() }, testId: 'menu-artifacts-open' },
-                // The GLOBAL open-target chooser (owner call 2026-08-26): the
-                // check marks the current choice; picking writes the setting
-                // for every entry point (this button and the session menu).
-                { label: `${artifactsTarget === 'window' ? '✓ ' : ''}Open in a separate window`, onClick: () => { setMenu(null); setArtifactsTarget('window') }, testId: 'menu-artifacts-target-window' },
-                { label: `${artifactsTarget === 'pane' ? '✓ ' : ''}Open in the session's browser pane`, onClick: () => { setMenu(null); setArtifactsTarget('pane') }, testId: 'menu-artifacts-target-pane' },
-              ]
-            : undefined}
-          onHide={(where) => requestHide(menu.tool, where)}
-          onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+              partner: !onTogglePartner ? null : partnerMenuOffered ? { machine: partnerMachine } : { on: partnerOn, agent: agentWord },
+              canvasQueue,
+              artifactsTarget,
+              hideAsks: hideAsks(menu.tool),
+            },
+            {
+              onPartnerPlace: (place) => onShowPartner?.(place),
+              onTogglePartner: () => onTogglePartner?.(),
+              onSnapSettings: () => openSettingsTab('commands'),
+              onAddNote: () => notesRef.current?.addNote(),
+              onOpenNotes: () => notesRef.current?.openList(),
+              onShowQueue: () => window.dispatchEvent(new CustomEvent('ccc:canvasShowQueue', { detail: { sessionId } })),
+              onOpenArtifacts: () => openArtifacts(),
+              onArtifactsTarget: (target) => setArtifactsTarget(target),
+              onHide: (where) => requestHide(menu.tool, where),
+            },
+          )}
         />
       )}
       {menu?.kind === 'section' && menuSection && (
-        <SectionMenu
-          x={menu.x} y={menu.y} section={menuSection}
-          count={commands.filter((c) => c.sectionId === menuSection.id).length}
-          collapsed={collapsedSectionIds.includes(menuSection.id)}
-          hasConfig={!!configId}
-          onRename={() => { setSectionInput({ x: menu.x, y: menu.y, editSection: menuSection, band: menuSection.scope === 'global' ? 'global' : 'config' }); setMenu(null) }}
-          onColor={(hex) => updateSection(menuSection.id, { color: hex })}
-          onCollapse={() => { setMenu(null); toggleSectionCollapse?.(menuSection.id) }}
-          onMoveBand={(band) => { setMenu(null); setConfirm({ kind: 'section-band', sectionId: menuSection.id, band }) }}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: menuSection.scope === 'global' ? 'global' : 'config', sectionId: menuSection.id }) }}
-          onDelete={() => { setMenu(null); removeSection(menuSection.id) }}
+        <ItemMenu
+          label={`${menuSection.name} section menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="section-menu"
+          items={sectionMenu(
+            {
+              section: menuSection,
+              count: commands.filter((c) => c.sectionId === menuSection.id).length,
+              collapsed: collapsedSectionIds.includes(menuSection.id),
+              hasConfig: !!configId,
+            },
+            {
+              onRename: () => setSectionInput({ x: menu.x, y: menu.y, editSection: menuSection, band: menuSection.scope === 'global' ? 'global' : 'config' }),
+              onColor: (hex) => updateSection(menuSection.id, { color: hex }),
+              onCollapse: () => toggleSectionCollapse?.(menuSection.id),
+              onMoveBand: (band) => setConfirm({ kind: 'section-band', sectionId: menuSection.id, band }),
+              onAddCommand: () => setShowDialog({ scope: menuSection.scope === 'global' ? 'global' : 'config', sectionId: menuSection.id }),
+              onDelete: () => removeSection(menuSection.id),
+            },
+          )}
         />
       )}
       {menu?.kind === 'bar' && (
-        <BarMenu
-          x={menu.x} y={menu.y} overflow={overflowMode}
-          hiddenTools={Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] }))}
-          onAddCommand={caps.isAsk ? undefined : () => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
-          onAddSection={caps.isAsk ? undefined : () => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          onOverflow={(v) => { setMenu(null); setOverflow?.(v) }}
-          compact={compact}
-          onCompact={caps.isAsk ? undefined : (on) => { setMenu(null); setCompact?.(on) }}
-          onShowTool={(tool) => { setMenu(null); showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
-          onHideBar={() => { setMenu(null); setBarCollapsed?.(true) }}
+        <ItemMenu
+          label="Command bar menu"
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="bar-menu"
+          items={barMenu(
+            { hiddenTools: Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] })), compact },
+            {
+              onAddCommand: caps.isAsk ? undefined : () => setShowDialog({ scope: configId ? 'config' : 'global' }),
+              onAddSection: caps.isAsk ? undefined : () => setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }),
+              onCompact: caps.isAsk ? undefined : (on) => setCompact?.(on),
+              onShowTool: (tool) => showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey),
+              onManage: () => openSettingsTab('commands'),
+              onHideBar: () => setBarCollapsed?.(true),
+            },
+          )}
         />
       )}
       {menu?.kind === 'band' && (
-        <BandMenu
-          x={menu.x} y={menu.y} band={menu.band} configName={configName}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: menu.band }) }}
-          onAddSection={() => { setSectionInput({ x: menu.x, y: menu.y, band: menu.band }); setMenu(null) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
+        <ItemMenu
+          label={`${menu.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config} band menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="band-menu"
+          items={bandMenu(
+            { band: menu.band, configName },
+            {
+              onAddCommand: () => setShowDialog({ scope: menu.band }),
+              onAddSection: () => setSectionInput({ x: menu.x, y: menu.y, band: menu.band }),
+              onManage: () => openSettingsTab('commands'),
+            },
+          )}
         />
       )}
       {menu?.kind === 'add' && (
-        <AddMenu
-          x={menu.x} y={menu.y} reviewCount={reviewCount} notesEnabled={!hiddenHere.has('notes')}
-          onAddNote={() => { setMenu(null); notesRef.current?.addNote() }}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
-          onAddSection={() => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          onReview={() => { setMenu(null); const first = visibleCommands.find((c) => c.needsReview?.length); if (first) setEditingCommand(first) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
+        <ItemMenu
+          label="Add menu"
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="add-menu"
+          items={addMenu(
+            { reviewCount, notesEnabled: !hiddenHere.has('notes') },
+            {
+              onAddNote: () => notesRef.current?.addNote(),
+              onAddCommand: () => setShowDialog({ scope: configId ? 'config' : 'global' }),
+              onAddSection: () => setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }),
+              onReview: () => { const first = visibleCommands.find((c) => c.needsReview?.length); if (first) setEditingCommand(first) },
+              onManage: () => openSettingsTab('commands'),
+            },
+          )}
         />
       )}
 
@@ -1742,7 +1774,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           caps={caps}
           anchor={overflowOpen.anchor}
           onRun={(cmd, e) => runCommand(cmd, e.ctrlKey ? overflowOpen.anchor : undefined, e.shiftKey)}
-          onContextMenu={(cmd, e) => { setOverflowOpen(null); setMenu({ kind: 'command', id: cmd.id, x: e.clientX, y: e.clientY }) }}
+          onContextMenu={(cmd, e) => { setOverflowOpen(null); setMenu({ kind: 'command', id: cmd.id, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY, from: rowRef.current ?? document.body } }) }}
           onManage={() => openSettingsTab('commands')}
           onClose={() => setOverflowOpen(null)}
         />
@@ -1753,9 +1785,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           testId="confirm-scope"
           title={confirm.band === 'global' ? `Show "${confirmCmd.label}" in every config?` : `Keep "${confirmCmd.label}" only in this config?`}
           body={confirm.band === 'global'
-            ? <>It becomes <b>Global</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this computer, not only this config's.</> : null}</>
-            : <>It becomes <b>Session</b>-only: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
-          actions={[{ label: confirm.band === 'global' ? 'Make Global' : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
+            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{secretsRideWords(confirmCmd)}</>
+            : <>It shows in <b>{SHOWS_IN_WORDS.config}</b>: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
+          actions={[{ label: confirm.band === 'global' ? `Show in ${SHOWS_IN_WORDS.global}` : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
             store.moveCommand(confirm.commandId, confirm.beforeId, confirm.band, configId)
             // A drop onto a section of the other band files it there only now (D7).
             if (confirm.sectionId) store.setCommandSection(confirm.commandId, confirm.sectionId)
@@ -1787,7 +1819,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${confirmCmd.label}"?`}
-          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from this config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={confirmCmd.scope === 'global' ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it disappears from every config.{secretsGoWords(confirmCmd)}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{secretsGoWords(confirmCmd)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => { deleteCommand(confirm.commandId); setConfirm(null) } }]}
           onCancel={() => setConfirm(null)}
         />
@@ -1815,8 +1847,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return (
           <ConfirmCard
             testId="confirm-section-band"
-            title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? 'Global' : 'Session'}?`}
-            body={confirm.band === 'global' ? <>They will show in every config.</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
+            title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config}?`}
+            body={confirm.band === 'global' ? <>They will show in every config.{sectionSecretsRideWords(members)}</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
             actions={[{ label: 'Move', primary: true, testId: 'confirm-section-band-ok', onClick: () => {
               updateSection(sec.id, { scope: confirm.band === 'global' ? 'global' : 'config', configId: confirm.band === 'global' ? undefined : configId })
               for (const m of members) store.moveCommand(m.id, null, confirm.band, configId)

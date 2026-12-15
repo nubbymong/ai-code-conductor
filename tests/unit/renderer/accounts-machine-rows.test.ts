@@ -32,7 +32,7 @@ function read(d: string, state: HostAccountSignIn['state'] | null, more: Partial
   return { did: d, readAt: 1, ok: true, own: null, others: [], accounts: state ? [{ profileId: ID, state, facts: null, folder: state === 'signed-in-here' }] : [], ...more }
 }
 function data(reads: Record<string, HostMachineAccounts>, over: Partial<AccountMachinesData> = {}, provider = 'claude'): AccountMachinesData {
-  return { machines: [machine(M, 'Build box')], reads: { [provider]: reads }, switchOn: true, signingIn: [], ...over }
+  return { machines: [machine(M, 'Build box')], reads: { [provider]: reads }, signingIn: [], ...over }
 }
 const NOT_HERE = { signedIn: false, words: 'Not signed in' }
 const of = (d: AccountMachinesData | undefined, over: { sessions?: AccountRunningSession[]; here?: { signedIn: boolean; words: string } } = {}) =>

@@ -6,7 +6,7 @@
  *
  * Navigation model (rc.10, pages-as-tabs): the sidebar nav rail has NO
  * "Sessions" button — 'sessions' is the DEFAULT view. Every rail entry
- * (Cloud Agents, Insights, Tokenomics, Conductor MCP, Memory, Logs, Settings,
+ * (Cloud Agents, Insights, Tokenomics, Agent tools, Memory, Logs, Settings,
  * Feature Guide) opens its page as a TAB in the main strip; closing the last
  * page tab falls back to the sessions stage. Rail buttons carry the stable
  * `data-tour="nav-<view>"` anchor (aria-labels are legitimately dynamic —
@@ -85,7 +85,7 @@ const RAIL_PAGES: Array<{ view: string; title: string }> = [
   { view: 'insights', title: 'Insights' },
   { view: 'tokenomics', title: 'Tokenomics' },
   { view: 'machines', title: 'Machines' },
-  { view: 'vision', title: 'Conductor MCP' },
+  { view: 'vision', title: 'Agent tools' },
   { view: 'memory', title: 'Memory' },
   { view: 'logs', title: 'Logs' },
   { view: 'settings', title: 'Settings' },

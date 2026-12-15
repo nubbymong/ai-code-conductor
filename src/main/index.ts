@@ -20,8 +20,9 @@ import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type 
 import { registerResumeHandlers } from './ipc/resume-handlers'
 import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
-import { registerPasteHandlers } from './ipc/paste-handlers'
+import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
+import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
 import { initIndexingGaps, flushIndexingGaps } from './logging/indexing-gaps'
@@ -109,7 +110,7 @@ import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
-import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders } from './session-helper/app-wiring'
+import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
@@ -158,7 +159,7 @@ import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './c
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { exitOnSigterm } from './hard-exit'
-import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort } from './conductor-mcp-server'
+import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
@@ -196,7 +197,11 @@ const sessionDurability = createAppSessionDurability()
 // also seeds the config accounts record: each config that has no entry takes
 // the account its saved tab names, before the user can answer Don't open
 // (config-accounts.ts). The same state is answered; nothing more is read.
-sessionDurability.loadNewest = seedConfigAccountsOnLoad(sessionDurability.loadNewest)
+// 2.1.3-beta.38 (crash recovery phase 3): when the saved file is missing or
+// does not read after a run that did not quit, the session helper's records
+// answer the tabs instead (session-helper/app-wiring.ts loadOrHelperRecords);
+// a saved file that reads is answered as it is.
+sessionDurability.loadNewest = seedConfigAccountsOnLoad(loadOrHelperRecords(sessionDurability.loadNewest))
 
 // Multi-instance (dev alongside prod): a dev build must NOT share prod's data
 // dir (CONFIG/sessions/transcripts/profiles). Point it at a dedicated dev root
@@ -339,7 +344,12 @@ function registerMainWindowIpc(): void {
   registerClipboardHandlers()
   // ADR-032: the clipboard image paste's one channel (paste:imageKey).
   registerPasteHandlers(() => mainWindow)
+  // 2.1.3-beta.38 (the remote tool list, ADR-046): the Conductor tool server
+  // reads a session as remote by the same reading the paste uses.
+  setToolSessionWhere(sessionWhere)
   registerAppHomeHandlers(() => mainWindow)
+  // 2.1.3-beta.38: the Agent tools page's one reading (the sessions using each tool).
+  registerAgentToolsHandlers(() => mainWindow)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
@@ -1378,7 +1388,6 @@ if (!gotTheLock) {
         onQuit: (fn) => { app.once('quit', fn) },
         quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
       })
-      setWindowSpanListener((sinceMs) => noteWindowSpan(sinceMs))
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
       // folder, an app that is not packaged): the hang record's spec reaches
       // these through Playwright's app.evaluate. No IPC channel, nothing the
@@ -1390,6 +1399,12 @@ if (!gotTheLock) {
         g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
       }
     } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
+    // The window's spans (window-watch.ts): to the watchdog's heartbeat (a
+    // post to its worker, nothing when it did not start), and from
+    // 2.1.3-beta.38 (RECP3 PR 3) to the session helper's running mark, which
+    // the tray reads to say the app is not responding. One listener, set
+    // whether or not the watchdog started: no second watcher of the window.
+    setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
     // listed in Services and toasted (5 s or more) on betas only.
     try {
@@ -1466,7 +1481,7 @@ if (!gotTheLock) {
     // (removed on normal dispose; a crash leaves them), and a settings-<sid>.json a
     // local launch of this install left (aicc_planning#385). Independent of hooks.
     cleanupStaleMcpConfigs(sessionHelperKeptIds())
-    // aicc_planning#407: the pick folders a killed run's resume lists left in
+    // The pick folders a killed run's resume lists left in
     // the temp folder, a day old or more (never a running session's), swept by
     // each registered provider that keeps them (today Codex), each by itself.
     for (const { call } of providerMembers(['sweepLeftoverPickFolders'])) {

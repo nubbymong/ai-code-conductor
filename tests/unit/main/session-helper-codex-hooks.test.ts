@@ -375,6 +375,8 @@ describe('an app update: a held Codex session\'s hook events wait in its holder 
     expect(takeKeptSession(TAB, 'codex', SIZE, ACCOUNT)).not.toBeNull()
     await until(() => !!h.attached && h.attached !== keeper, 'the take-over to attach')
     expect(h.attached!.ackedCaps).not.toContain('hooks')
-    expect(existsSync(join(root, 'kept', `${sid}.json`))).toBe(false)
+    // 2.1.3-beta.38: its record stays after the take-over (a crash from here
+    // keeps the session again); a quit removes it.
+    expect(existsSync(join(root, 'kept', `${sid}.json`))).toBe(true)
   })
 })

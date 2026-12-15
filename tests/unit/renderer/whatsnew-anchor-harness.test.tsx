@@ -61,6 +61,7 @@ vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleOnboardingFini
 const { OnboardingHarness } = await import('../../../src/renderer/onboarding/OnboardingHarness')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
+const { useUpgradeMoveStore } = await import('../../../src/renderer/stores/upgradeMoveStore')
 const gate: any = await import('../../../src/renderer/onboarding/whats-new-gate')
 
 let container: HTMLDivElement
@@ -200,6 +201,18 @@ describe('O3: the last page promises only what is true', () => {
     const hint = notes().getAttribute('data-hint')!
     expect(hint).toBe('Your settings carried over.')
     expect(hint).not.toMatch(/Nothing to set up/)
+  })
+
+  it('2.1.3-beta.38: names the update\'s Machines page when it follows the notes, never the settings', async () => {
+    useUpgradeMoveStore.setState({ plan: { due: true, rows: [], left: [] } })
+    try {
+      await mountNotes('2.1.0')
+      const hint = notes().getAttribute('data-hint')!
+      expect(hint).toBe('Next: Machines.')
+      expect(hint).not.toMatch(/settings/)
+    } finally {
+      useUpgradeMoveStore.setState({ plan: null })
+    }
   })
 })
 

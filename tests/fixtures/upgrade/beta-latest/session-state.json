@@ -1,0 +1,178 @@
+{
+  "sessions": [
+    {
+      "id": "tab-local",
+      "configId": "cfg-local-claude",
+      "label": "Local",
+      "workingDirectory": "C:\\work\\app",
+      "color": "#89b4fa",
+      "sessionType": "local",
+      "provider": "claude",
+      "resumeUuid": "11111111-1111-4111-8111-111111111111",
+      "resumeCwd": "C:\\work\\app"
+    },
+    {
+      "id": "tab-l1-persistent",
+      "configId": "cfg-l1-persistent",
+      "label": "l1-persistent",
+      "workingDirectory": "~/work",
+      "color": "#89b4fa",
+      "sessionType": "ssh",
+      "provider": "claude",
+      "sshConfig": {
+        "host": "linux1.example",
+        "port": 22,
+        "username": "dev",
+        "remotePath": "~/work"
+      },
+      "resumeUuid": "22222222-2222-4222-8222-222222222222",
+      "resumeCwd": "~/work"
+    },
+    {
+      "id": "tab-l1-key",
+      "configId": "cfg-l1-key",
+      "label": "l1-key",
+      "workingDirectory": "~/work",
+      "color": "#89b4fa",
+      "sessionType": "ssh",
+      "provider": "claude",
+      "sshConfig": {
+        "host": "linux1.example",
+        "port": 22,
+        "username": "dev",
+        "remotePath": "~/work",
+        "detachable": false
+      },
+      "profileId": "prof-a"
+    },
+    {
+      "id": "tab-l1-docker",
+      "configId": "cfg-l1-docker",
+      "label": "l1-docker",
+      "workingDirectory": "~/work",
+      "color": "#89b4fa",
+      "sessionType": "ssh",
+      "provider": "claude",
+      "sshConfig": {
+        "host": "linux1.example",
+        "port": 22,
+        "username": "dev",
+        "remotePath": "~/work",
+        "detachable": false,
+        "postCommand": "docker exec -it ccc-test bash",
+        "dockerContainer": "ccc-test"
+      }
+    },
+    {
+      "id": "tab-l1-term",
+      "configId": "cfg-l1-term",
+      "label": "l1-term",
+      "workingDirectory": "~/work",
+      "color": "#89b4fa",
+      "sessionType": "ssh",
+      "provider": "claude",
+      "shellOnly": true,
+      "sshConfig": {
+        "host": "linux1.example",
+        "port": 22,
+        "username": "dev",
+        "remotePath": "~/work",
+        "detachable": false
+      }
+    },
+    {
+      "id": "tab-skip",
+      "configId": "cfg-skip-key",
+      "label": "skip-key",
+      "workingDirectory": "~/work",
+      "color": "#89b4fa",
+      "sessionType": "ssh",
+      "provider": "claude",
+      "sshConfig": {
+        "host": "linux2.example",
+        "port": 22,
+        "username": "dev",
+        "remotePath": "~/work",
+        "detachable": false
+      }
+    },
+    {
+      "id": "tab-l1-kept",
+      "configId": "cfg-l1-persistent-chosen",
+      "label": "l1-persistent-chosen",
+      "workingDirectory": "~/work",
+      "color": "#89b4fa",
+      "sessionType": "ssh",
+      "provider": "claude",
+      "sshConfig": {
+        "host": "linux1.example",
+        "port": 22,
+        "username": "dev",
+        "remotePath": "~/work",
+        "detachable": true
+      },
+      "remoteVia": "helper",
+      "remoteDid": "0123456789abcdef0123456789abcdef",
+      "resumeUuid": "33333333-3333-4333-8333-333333333333",
+      "resumeCwd": "~/work"
+    }
+  ],
+  "activeSessionId": "tab-local",
+  "savedAt": 1765500100000,
+  "resumeTargetsAt": 1765500100000,
+  "detachedRemotes": [
+    {
+      "sessionId": "tab-l1-left",
+      "configId": "cfg-l1-persistent",
+      "host": "linux1.example",
+      "username": "dev",
+      "remotePath": "~/work",
+      "port": 22,
+      "runtime": {
+        "type": "host"
+      },
+      "mux": "tmux",
+      "label": "l1-persistent",
+      "detachedAt": 1760600000000
+    },
+    {
+      "sessionId": "tab-gone-left",
+      "configId": "cfg-gone-persistent",
+      "host": "linux3.example",
+      "username": "dev",
+      "remotePath": "~/work",
+      "port": 22,
+      "runtime": {
+        "type": "host"
+      },
+      "mux": "tmux",
+      "label": "gone-persistent",
+      "detachedAt": 1760600100000
+    },
+    {
+      "sessionId": "tab-l1-kept",
+      "configId": "cfg-l1-persistent-chosen",
+      "host": "linux1.example",
+      "username": "dev",
+      "remotePath": "~/work",
+      "port": 22,
+      "runtime": {
+        "type": "host"
+      },
+      "mux": "helper",
+      "did": "0123456789abcdef0123456789abcdef",
+      "label": "l1-persistent-chosen",
+      "detachedAt": 1765500000000
+    }
+  ],
+  "conversationRunningTimes": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "ms": 60000,
+      "until": 1760600200000
+    }
+  ],
+  "savedForUpdate": {
+    "fromVersion": "2.1.3-beta.37"
+  }
+}

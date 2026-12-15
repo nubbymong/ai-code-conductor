@@ -141,8 +141,8 @@ describe('launchAskConductor', () => {
     // Same tab, not a second one.
     expect(second).toBe(first)
     expect(useSessionStore.getState().sessions).toHaveLength(1)
-    // THE BUG: this used to fire at a dead PTY. main buffers the bytes into a
-    // pendingWrites map that only a spawn drains -- and a spawn clears it first
+    // THE BUG: this used to fire at a dead PTY. main drops the bytes (a tab
+    // with no process holds no write)
     // -- so the question was destroyed while the input box was emptied as
     // though it had been sent.
     expect(ptyWrite).not.toHaveBeenCalled()

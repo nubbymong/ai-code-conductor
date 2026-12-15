@@ -11,10 +11,24 @@
  *   before the Commands, no This computer mark on any button (a tab on this
  *   computer has one partner), and no hover on any of them.
  * - partner-tool-rest.png: the Partner tool at rest (no partner in view).
- * - command-dialog-1600.png and command-dialog-1280.png: New button, opened
- *   on Command, the button drawn beside its name, Where it runs with This
- *   computer, More closed; then command-dialog-more.png, More open (the
- *   dialog scrolls inside the window at 1280 by 720).
+ * - command-dialog-prompt-1600.png (2.1.3-beta.38): the first New button,
+ *   opened on Prompt (no kind picked yet), with no Where it runs (a prompt
+ *   has one place, the agent). command-dialog-1600.png: Command pressed, the
+ *   button drawn beside its name, Where it runs with This computer, More
+ *   closed; the pick is kept in command-bar-ui.json (lastButtonKind), so
+ *   command-dialog-1280.png is the next New button, opened on Command; then
+ *   command-dialog-more.png, More open (the dialog scrolls inside the window
+ *   at 1280 by 720), the three halves of Shows in (All configs, This config
+ *   only, Selected configs) whole, on the line under its name, inside the
+ *   dialog; then command-dialog-configs.png, Selected configs chosen: the
+ *   tick list of the two saved configs under the row, each label whole,
+ *   nothing ticked on a tab with no config (Pick a config, Save off), then
+ *   one ticked (Save on); then command-dialog-secrets.png, the Secret row's
+ *   list: the text given a {secret:API} token and no {secret}, Secret on
+ *   (it starts on the secret named API after the token, with no unnamed
+ *   row), a value typed (Next shell start), each part of the row inside
+ *   the dialog and the line it types holding the secret's reference, never
+ *   the value.
  * - partner-header-this-computer.png: the header of that tab's partner: one
  *   place, This computer, its folder, and Back; the Partner tool green.
  * - command-row-compact-1600.png and command-row-compact-1280.png (2.1.3-beta.37,
@@ -24,13 +38,17 @@
  *   corner marks a tab on this computer can show (all sessions on Review,
  *   secret on Test) each measured inside its square and against its symbol;
  *   Compact view off again, every box as it was.
+ * - notes-list-1280.png (2.1.3-beta.38): the bar's notes list with one note
+ *   of a 14-character label, drawn whole under its group's words (All
+ *   configs), said once over the group's rows, with no tag on the row.
  *
  * The far tab's half (a button that runs on This computer ending in its mark,
  * its hover the place) is shot by the app machine check on its Linux leg
  * (remote-app-machine.spec.ts, E18), where a machine is there to run on.
  *
  * One Claude Code tab is restored from a seeded session list on a stand-in
- * for the CLI first on the app's PATH (as sidebar-refresh.spec.ts does). Four
+ * for the CLI first on the app's PATH (as sidebar-refresh.spec.ts does); two
+ * saved configs, neither the tab's, are there for Selected configs. Four
  * Global buttons are seeded, the upgrade review marked done so none carries
  * its mark. Review sends to every open session (the "all" pill, a corner mark
  * in Compact view) and Test carries a secret (the lock): the shots show them
@@ -93,7 +111,14 @@ function installStandIn(dir: string): string {
   return dir
 }
 
-/** The tab to restore, the four buttons, the upgrade review done. */
+/** Two saved configs, neither the tab's own: Selected configs needs two. */
+const CONFIGS = [
+  { id: 'cbe2ecfga', label: 'Alpha site', identityColorKey: 'indigo' },
+  { id: 'cbe2ecfgb', label: 'Gamma site', identityColorKey: 'pink' },
+]
+
+/** The tab to restore, the two saved configs, the four buttons, the upgrade
+ *  review done. */
 function seed(dataDir: string): void {
   const work = path.join(dataDir, 'work')
   fs.mkdirSync(work, { recursive: true })
@@ -103,6 +128,13 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB, savedAt: Date.now() }, null, 2))
   fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify(BUTTONS, null, 2))
   fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
+  const configs = CONFIGS.map((c) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', ...c }))
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+  // The Allow Multi Spawn page is shown once over the whole app when a start
+  // finds saved configs; marked as offered, as sidebar-group-drag.spec.ts does.
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 const page = (): Page => {
@@ -281,12 +313,29 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     })
   })
 
-  test('the dialog: New button on Command, the button beside its name, Where it runs with This computer, More closed then open', async () => {
+  test('the dialog: the first New button on Prompt with no Where it runs; Command pressed and kept, the next on Command; More closed then open, Shows in whole; Selected configs and its tick list; the list of secrets', async () => {
+    const barFile = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'command-bar-ui.json')
+    const readBar = (): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(barFile, 'utf8')) } catch { return {} } }
     for (const [w, h] of [[1600, 1000], [1280, 720]] as const) {
       await size(w, h)
+      if (w === 1280) {
+        // The pick at 1600 was kept, so the next New button opens on it.
+        record('dialog-last-kind', readBar().lastButtonKind)
+        expect(readBar().lastButtonKind).toBe('shell')
+      }
       await page().locator('[data-testid="command-add-button"]').click()
       await expect(dialog()).toBeVisible({ timeout: 10_000 })
       await expect(page().locator('[data-testid="command-dialog-title"]')).toContainText('New button')
+      if (w === 1600) {
+        // Never picked: Prompt, aimed at the agent, so no Where it runs.
+        expect('lastButtonKind' in readBar()).toBe(false)
+        await expect(page().locator('[data-testid="command-kind-prompt"]')).toHaveAttribute('aria-checked', 'true')
+        await expect(page().locator('[data-testid="command-field-runs"]')).toHaveCount(0)
+        await rest()
+        await dialog().screenshot({ path: path.join(OUT, 'command-dialog-prompt-1600.png') })
+        await page().locator('[data-testid="command-kind-shell"]').click()
+        await expect.poll(() => readBar().lastButtonKind, { timeout: 10_000 }).toBe('shell')
+      }
       await expect(page().locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
       await expect(page().locator('[data-testid="command-preview"] [data-testid="command-chip"]')).toHaveCount(1)
       await page().locator('[data-testid="command-label"]').fill('Lint')
@@ -310,8 +359,82 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
         const after = await settled()
         record('dialog-more-box', after)
         expect(after.height).toBeLessThanOrEqual(view.height - 32)
+        // The three halves of Shows in read whole: the switch grows to its
+        // words, on the line under the row's name, inside the dialog.
+        const halves = await page().locator('[data-testid="command-scope-global"], [data-testid="command-scope-config"], [data-testid="command-scope-selected"]')
+          .evaluateAll((els) => els.map((e) => ({ text: e.textContent, scroll: e.scrollWidth, client: e.clientWidth })))
+        record('dialog-shows-in-halves', halves)
+        expect(halves.map((x) => x.text)).toEqual(['All configs', 'This config only', 'Selected configs'])
+        for (const half of halves) expect(half.scroll, half.text ?? '').toBeLessThanOrEqual(half.client)
+        const fit = await page().locator('[data-testid="command-scope"]').evaluate((sw) => {
+          const name = sw.closest('[data-testid="command-field-scope"]')!.querySelector('.cb-mrow-n')!.getBoundingClientRect()
+          const box = sw.getBoundingClientRect()
+          const dlg = sw.closest('[data-ux-id="cb-dialog"]')!.getBoundingClientRect()
+          return { under: box.top >= name.bottom - 0.5, left: box.left - dlg.left, right: dlg.right - box.right }
+        })
+        record('dialog-shows-in-fit', fit)
+        expect(fit.under).toBe(true)
+        expect(fit.left).toBeGreaterThanOrEqual(0)
+        expect(fit.right).toBeGreaterThanOrEqual(0)
         await rest()
         await dialog().screenshot({ path: path.join(OUT, 'command-dialog-more.png') })
+        // Selected configs: the tick list of the saved configs opens under
+        // the row; on a tab with no config nothing is ticked, so Save is off.
+        await page().locator('[data-testid="command-scope-selected"]').click()
+        await expect(page().locator('[data-testid="command-scope"]')).toHaveAttribute('data-v', 'selected')
+        const list = page().locator('[data-testid="command-configs"]')
+        await expect(list).toBeVisible()
+        const rows = await list.locator('[data-testid="command-config"]').evaluateAll((els) => els.map((e) => {
+          const n = e.querySelector('.cb-cfg-n') as HTMLElement
+          return { id: e.getAttribute('data-config-id'), text: n.textContent, scroll: n.scrollWidth, client: n.clientWidth, ticked: (e.querySelector('input') as HTMLInputElement).checked }
+        }))
+        record('dialog-configs-rows', rows)
+        expect(rows.map((x) => [x.id, x.text, x.ticked])).toEqual(CONFIGS.map((c) => [c.id, c.label, false]))
+        for (const r of rows) expect(r.scroll, r.text ?? '').toBeLessThanOrEqual(r.client)
+        await expect(page().locator('[data-testid="command-configs-none"]')).toHaveText('Pick a config')
+        await expect(page().locator('[data-testid="command-submit"]')).toBeDisabled()
+        await list.locator(`[data-config-id="${CONFIGS[1].id}"] input`).check()
+        await expect(page().locator('[data-testid="command-configs-none"]')).toHaveCount(0)
+        await expect(page().locator('[data-testid="command-submit"]')).toBeEnabled()
+        const withList = await settled()
+        record('dialog-configs-box', withList)
+        expect(withList.width).toBe(440)
+        await rest()
+        await dialog().screenshot({ path: path.join(OUT, 'command-dialog-configs.png') })
+        // The list of secrets (2.1.3-beta.38): a named token in the text and
+        // no {secret}; Secret on starts on the secret named after it, with
+        // no unnamed row, and a value is typed.
+        await page().locator('[data-testid="command-text"]').fill('npm run lint -- --token {secret:API}')
+        await page().locator('[data-testid="command-secret-toggle"]').check()
+        await expect(page().locator('[data-testid="command-secret-value"]')).toHaveCount(0)
+        const secretRow = page().locator('[data-testid="command-secret-row"]')
+        await expect(secretRow).toHaveCount(1)
+        await expect(secretRow.locator('[data-testid="command-secret-name"]')).toHaveValue('API')
+        await secretRow.locator('[data-testid="command-secret-named-value"]').fill('made-up-e2e-value')
+        await expect(secretRow.locator('[data-testid="command-secret-named-next"]')).toHaveText('Next shell start')
+        await expect(secretRow.locator('[data-testid="command-secret-named-token-missing"]')).toHaveCount(0)
+        const line = await page().locator('[data-testid="command-preview-line-text"]').innerText()
+        record('dialog-secrets-line', line)
+        expect(line).toContain('CCC_CMD_SECRET_')
+        expect(line).not.toContain('made-up-e2e-value')
+        const inside = await secretRow.evaluate((r) => {
+          const dlg = r.closest('[data-ux-id="cb-dialog"]')!.getBoundingClientRect()
+          return Array.from(r.querySelectorAll('input, button')).map((el) => {
+            const b = el.getBoundingClientRect()
+            return { id: el.getAttribute('data-testid'), left: b.left - dlg.left, right: dlg.right - b.right, width: b.width }
+          })
+        })
+        record('dialog-secrets-row', inside)
+        for (const part of inside) {
+          expect(part.left, part.id ?? '').toBeGreaterThanOrEqual(0)
+          expect(part.right, part.id ?? '').toBeGreaterThanOrEqual(0)
+          expect(part.width, part.id ?? '').toBeGreaterThan(0)
+        }
+        await expect(page().locator('[data-testid="command-secret-add"]')).toBeEnabled()
+        await expect(page().locator('[data-testid="command-submit"]')).toBeEnabled()
+        await secretRow.scrollIntoViewIfNeeded()
+        await rest()
+        await dialog().screenshot({ path: path.join(OUT, 'command-dialog-secrets.png') })
       }
       // Escape closes it, nothing made.
       await page().keyboard.press('Escape')
@@ -337,5 +460,48 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     await tool().screenshot({ path: path.join(OUT, 'partner-tool-in-view-this-computer.png') })
     await head.locator('[data-testid="partner-back"]').click()
     await expect(page().locator(`[data-terminal-session="${TAB}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  // 2.1.3-beta.38 (the button dialog merge check, MINOR): the notes list says
+  // where its notes show ONCE per group, over its rows, not as a tag on each
+  // row, which left a label about 4 characters in the 330 px popover. A
+  // 14-character label reads whole under its group's words, measured as
+  // Shows in's halves are. The note is written into the notes index (the
+  // list reads only the index, no content) and taken out again after.
+  test('the notes list: a 14-character note label drawn whole under its All configs group, no tag on the row', async () => {
+    const NOTE_LABEL = 'Release checks'
+    expect(NOTE_LABEL).toHaveLength(14)
+    const index = path.join(ctx!.dataDir, 'resources', 'secret_notes', 'index.json')
+    fs.mkdirSync(path.dirname(index), { recursive: true })
+    fs.writeFileSync(index, JSON.stringify([{ id: 'cbe2enote', label: NOTE_LABEL, color: '#89B4FA', createdAt: Date.now() }], null, 2))
+    try {
+      await size(1280, 720)
+      await page().locator('[data-testid="notes-tool"]').click()
+      const pop = page().locator('[data-testid="notes-popover"]')
+      await expect(pop).toBeVisible({ timeout: 10_000 })
+      await expect(pop.locator('[data-testid="notes-row"][data-note-id="cbe2enote"]')).toHaveCount(1, { timeout: 10_000 })
+      const drawn = await pop.locator('[data-testid="notes-group"]').evaluateAll((els) => els.map((g) => {
+        const words = g.querySelector('[data-testid="notes-group-label"]') as HTMLElement | null
+        const name = g.querySelector('[data-testid="notes-row-label"]') as HTMLElement | null
+        return {
+          scope: g.getAttribute('data-scope'),
+          group: words?.textContent ?? null, groupScroll: words?.scrollWidth ?? -1, groupClient: words?.clientWidth ?? -1,
+          label: name?.textContent ?? null, scroll: name?.scrollWidth ?? -1, client: name?.clientWidth ?? -1,
+        }
+      }))
+      record('notes-list-groups', drawn)
+      expect(drawn).toHaveLength(1)
+      expect(drawn[0]).toMatchObject({ scope: 'global', group: 'All configs', label: NOTE_LABEL })
+      expect(drawn[0].client, 'the note label is laid out').toBeGreaterThan(0)
+      expect(drawn[0].scroll, 'the note label reads whole').toBeLessThanOrEqual(drawn[0].client)
+      expect(drawn[0].groupScroll, 'the group words read whole').toBeLessThanOrEqual(drawn[0].groupClient)
+      await expect(pop.locator('[data-testid="notes-row-scope"]')).toHaveCount(0)
+      await rest()
+      await pop.screenshot({ path: path.join(OUT, 'notes-list-1280.png') })
+      await page().keyboard.press('Escape')
+      await expect(pop).toHaveCount(0)
+    } finally {
+      fs.rmSync(index, { force: true })
+    }
   })
 })

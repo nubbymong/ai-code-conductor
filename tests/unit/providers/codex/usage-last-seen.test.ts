@@ -214,6 +214,23 @@ describe('readLastSeenAllowance: which rollout', () => {
     expect((await read(g))!.credits).toEqual({ hasCredits: true, unlimited: false, balance: 290 })
   })
 
+  // CXF38 part 2, the recheck (2.1.3-beta.38): a later report that says "no
+  // credits now" with no window and no plan is no reading, yet it ends the
+  // figure an earlier one gave, here as on the live tail (telemetry.test.ts),
+  // so the Accounts page never keeps a figure the strip has cleared.
+  for (const [what, none] of [['null', null], ['has_credits false, no balance', { has_credits: false, unlimited: false, balance: null }]] as const) {
+    it(`credits and no window, then a later report of none (${what}) with no window and no plan: no credits`, async () => {
+      const f = fakeFs()
+      const only = (credits: unknown) => ({ limit_id: CODEX_DEFAULT_LIMIT_ID, primary: null, secondary: null, plan_type: null, credits })
+      f.file(`${day('2026', '09', '27')}\\rollout-2026-09-27T09-00-00-a.jsonl`, rollout(
+        meta('2026-09-27T09:00:00Z'),
+        tokenCount('2026-09-27T09:00:01Z', only({ has_credits: true, unlimited: false, balance: '1250.0000000000' })),
+        tokenCount('2026-09-27T09:00:02Z', only(none)),
+      ))
+      expect(await read(f)).toBeNull()
+    })
+  }
+
   it('a rollout with no credits gives a reading with no credits key, and hostile credits are not kept', async () => {
     const f = fakeFs()
     f.file(`${day('2026', '09', '27')}\\rollout-2026-09-27T09-00-00-a.jsonl`, rollout(meta('2026-09-27T09:00:00Z'), tokenCount('2026-09-27T09:00:01Z', limits(5))))
@@ -475,6 +492,26 @@ describe('createCodexUsageOperations', () => {
     live.record(SESSIONS, { limits: [{ limitId: 'codex', limitName: null, readingAt: 6, primary: { windowMinutes: 300, usedPercent: 45, resetsAt: null }, secondary: null }], planType: 'plus', readingAt: 6, credits: { hasCredits: true, unlimited: true, balance: null } })
     const open = await ops.live(realm)
     expect(open.ok && open.reading?.credits).toEqual({ hasCredits: true, unlimited: true, balance: null })
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38): an account whose report is only its
+  // credits figure has a reading for the page (no windows, the credits);
+  // one with neither windows nor credits still has nothing to draw.
+  it('a reading of only the credits figure reaches the page with no buckets; one with nothing to draw is none', async () => {
+    const f = fakeFs()
+    f.file(`${day('2026', '09', '27')}\\rollout-2026-09-27T09-00-00-a.jsonl`, rollout(tokenCount('2026-09-27T09:00:01Z', { limit_id: CODEX_DEFAULT_LIMIT_ID, primary: null, secondary: null, plan_type: 'plus', credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } })))
+    const { live } = livePair()
+    const ops = createCodexUsageOperations({ sessionsDir: async () => SESSIONS, fs: f.port, live, now: () => NOW })
+    const seen = await ops.lastSeen(realm)
+    expect(seen.ok && seen.reading?.buckets).toEqual([])
+    expect(seen.ok && seen.reading?.credits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    live.record(SESSIONS, { limits: [], planType: 'plus', readingAt: 5, credits: { hasCredits: false, unlimited: true, balance: null } })
+    expect(await ops.live(realm)).toEqual({ ok: true, reading: { buckets: [], readingAt: 5, planLabel: 'Plus', credits: { hasCredits: false, unlimited: true, balance: null } } })
+    live.record(SESSIONS, { limits: [], planType: 'plus', readingAt: 6 })
+    expect(await ops.live(realm)).toEqual({ ok: true, reading: null })
+    // Credits of none to show, and no window: nothing to draw.
+    live.record(SESSIONS, { limits: [], planType: 'plus', readingAt: 7, credits: { hasCredits: false, unlimited: false, balance: null } })
+    expect(await ops.live(realm)).toEqual({ ok: true, reading: null })
   })
 
   it('a realm whose home fails the launch\'s canonical-home check is refused before any read', async () => {

@@ -40,7 +40,8 @@ interface OwnRunPart {
  *  map keeps a key's order from its last set when it is deleted first); a
  *  tab's run lets go of its fields at its kill, before the tab's next run
  *  holds any, so each order holds one run of a tab at most. A package's own
- *  record of its runs, named for S2.10. */
+ *  record of its runs, keyed by the run part and not the tab, so the session
+ *  contract (S2.10) does not count it. */
 const transcriptOrder = new Set<OwnRunPart>()
 const folderOrder = new Set<OwnRunPart>()
 

@@ -83,6 +83,11 @@ export interface OnboardingStep {
 // settings-view when() below.
 export const STEPS: OnboardingStep[] = [
   { id: 'whatsNewV2',    sinceVersion: '2.0.0', requiresSetup: false },
+  // The upgrade migration (2.1.3-beta.38): straight after the notes, once per
+  // computer, every machine an old SSH config reaches is offered for the session
+  // helper. The harness shows it only while main says it is due (its mark absent
+  // and a machine to ask or a session left under tmux): upgradeMoveStore.
+  { id: 'machinesMove',  sinceVersion: '2.1.3-beta.38', requiresSetup: false },
   { id: 'welcome',       sinceVersion: '2.0.0', requiresSetup: false },
   // "Which assistants will you use?" (WP2, 2.1.1): fresh installs only (owner
   // call 2026-09-24): an upgrader keeps the providers they have and changes

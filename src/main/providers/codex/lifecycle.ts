@@ -387,14 +387,16 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
       codexLease.release()
     }
   },
-  /** Its claim (the conversation it is on), its lease's account, its hook
-   *  folder, and (aicc_planning#419) a launch through the resume list's pick. */
+  /** Its claim (the conversation it is on), the tab's account while its run
+   *  holds its lease (S2.7.4: the lease's account, as the lease's bind wrote
+   *  it on the tab's record), its hook folder, and a launch through the
+   *  resume list's pick. */
   describe: (sessionId, core) => {
     const part = reached(sessionId, core)
     const hookFile = part?.hookFile?.hookFile
     let pick: ResumePick | null = null
     try { pick = part?.telemetry?.pick?.() ?? null } catch { pick = null }
-    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease?.accountId ?? null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
+    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease ? core.accountOf(sessionId)?.id ?? null : null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
   },
   partLease: (part) => (part as OwnRunPart).lease,
   takePartLease: (part) => {
@@ -411,9 +413,8 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
     part.hooked = true
   },
   forgetHooks: (sessionId, core) => forgetHooks(sessionId, core),
-  // The one provider whose hooks take their token from the core's hook file: a token minted through that door is its
-  // launch's; any other launch's token replaces it (types.ts gatewayTokenMinted).
-  gatewayTokenMinted: (sessionId, throughHookFile) => { if (throughHookFile) gatewayTokens.add(sessionId); else gatewayTokens.delete(sessionId) },
+  // A token its own launch minted is its mark; another provider's launch's token replaces it (types.ts gatewayTokenMinted).
+  gatewayTokenMinted: (sessionId, minter) => { if (minter === OWN_ID) gatewayTokens.add(sessionId); else gatewayTokens.delete(sessionId) },
   gatewayTokenDropped: (sessionId) => { gatewayTokens.delete(sessionId) },
   holdsGatewayToken: (sessionId) => gatewayTokens.has(sessionId),
   hookTranscript: (sessionId, transcriptPath, core) => hookTranscript(sessionId, transcriptPath, core),
@@ -541,7 +542,8 @@ const keptOf = (sessionId: string, core: LifecycleCore): KeptConversation | unde
  * fact (it ends with the session), and it marks a session served while its
  * tab is not shown, which has no run; the session directory's key table
  * records which run holds the token, not which provider minted it. S2.10
- * decides its place.
+ * placed it: it stays here, on the session contract's list
+ * (tests/wp1/session-contract.json), under no held row.
  */
 const gatewayTokens = new Set<string>()
 

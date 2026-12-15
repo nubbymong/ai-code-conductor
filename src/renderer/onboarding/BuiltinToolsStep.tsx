@@ -5,7 +5,6 @@ const GEAR = String.fromCodePoint(0x2699)
 const CHECK = String.fromCodePoint(0x2713)
 const GLOBE = String.fromCodePoint(0x1f310)
 const MAG = String.fromCodePoint(0x1f50d)
-const CAMERA = String.fromCodePoint(0x1f4f7)
 const FRAME = String.fromCodePoint(0x1f5bc)
 
 type ToolKey = keyof ConductorToolsSettings
@@ -37,12 +36,6 @@ const TOOLS: { k: ToolKey; icon: string; title: string; desc: string; tag?: stri
     title: 'Claude review',
     tag: 'for Codex sessions',
     desc: 'Codex sessions can ask Claude to review: an independent look at your working changes before you commit.',
-  },
-  {
-    k: 'hostTransfer',
-    icon: CAMERA,
-    title: 'Bring in screenshots, even over SSH',
-    desc: 'Pull screenshots and images from your machine straight into the conversation, even on a remote box over SSH.',
   },
   {
     k: 'canvas',

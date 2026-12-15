@@ -88,7 +88,7 @@ function folder(tmp: string, name: string, ageMs: number, files: string[] = [], 
   return dir
 }
 
-describe('the start-up sweep of left-behind pick folders (aicc_planning#407)', () => {
+describe('the start-up sweep of left-behind pick folders', () => {
   it('removes a pick folder a day old that is empty, or holds only the pick file and its staging files', () => {
     const tmp = root()
     const empty = folder(tmp, `${CODEX_PICK_DIR_PREFIX}aaaaaa`, 25 * HOUR)

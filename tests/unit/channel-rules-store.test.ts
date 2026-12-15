@@ -35,7 +35,7 @@ describe('channel-rules-store', () => {
 // review of a pull request to the session that wrote it. Nothing in the app
 // ever made such a review, so it could never fire, and it was removed. A user
 // who had it kept its saved copy in the rules file, under `overrides`.
-describe('the removed Codex Routing rule (nubbymong/aicc_planning#460)', () => {
+describe('the removed Codex Routing rule', () => {
   beforeEach(() => { store.clear(); writes.count = 0 })
 
   const userRule = (id: string, name: string, event: string): ChannelRule => ({

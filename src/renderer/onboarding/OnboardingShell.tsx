@@ -49,7 +49,7 @@ export function OnboardingShell({
         <div className="ring r3" />
       </div>
       {/* The pages cover the title bar, so this bar stands in for it
-          (aicc_planning #211): it drags the window, and on Windows and Linux
+          here: it drags the window, and on Windows and Linux
           it carries the window's own minimize, maximize and close at its
           right end (no-drag, so they take clicks), as tab stops inside the
           trap above. With no breadcrumb, ml-auto puts them at the right end;
@@ -59,7 +59,7 @@ export function OnboardingShell({
           this bar or the buttons, whatever order the regions are folded in.
           It carries the title bar's Beta (or RC) chip too, the same component
           under the same rule, or a beta build would show no mark until the
-          walkthrough ends (aicc_planning#472). */}
+          walkthrough ends. */}
       <div className="top titlebar-drag">
         <BrandMark className="blogo" />
         <span className="bname">AI Code Conductor</span>

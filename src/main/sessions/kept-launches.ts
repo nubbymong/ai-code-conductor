@@ -174,6 +174,10 @@ export interface KeptSessionFacts extends KeptLaunchFacts {
 export interface KeptTakeOver {
   pty: IPty
   kept: KeptSessionFacts
+  /** 2.1.3-beta.38: kept by a start after a run that did not quit, not right
+   *  after an update (the manager's KeptForTab `afterCrash`); the launch
+   *  bindings' take-over log line says which, as the manager's own does. */
+  afterCrash?: true
 }
 
 type TakeOver = (sessionId: string, provider: ProviderId, size: { cols: number; rows: number }, account?: string | null) => KeptTakeOver | null

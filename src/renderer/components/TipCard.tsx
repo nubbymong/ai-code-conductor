@@ -7,8 +7,7 @@ import { ProviderMark } from './sidebar/Badges'
 import { LightbulbMark } from './ui/LightbulbMark'
 import { launchAskConductor } from '../lib/askConductor'
 import { ASK_CLAUDE_OFF, useAskConductorBlocked } from '../lib/askConductorGate'
-import { isContextMenuGesture } from '../lib/pointer'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
 import {
   DialogBody,
   DialogFooter,
@@ -72,14 +71,13 @@ interface Props {
 }
 
 /** Three dots, drawn. The project bans emoji and `\u{...}` escapes in JSX. */
-function OverflowMark() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden>
-      <circle cx="3" cy="7" r="1.3" />
-      <circle cx="7" cy="7" r="1.3" />
-      <circle cx="11" cy="7" r="1.3" />
-    </svg>
-  )
+/** The card's "..." menu (40): Silence until restart, then Never show
+ *  again (red: this tip, for good). */
+export function tipCardMenu(act: { silence: () => void; never: () => void }): MenuEntry[] {
+  return [
+    { id: 'silence', label: 'Silence until restart', run: act.silence, hover: "Don't show tips again until the next app restart", testId: 'tip-card-silence' },
+    { id: 'never', label: 'Never show again', run: act.never, red: true, hover: 'Never show this specific tip again', testId: 'tip-card-never' },
+  ]
 }
 
 /** Render a tip body with **bold** markdown segments and line breaks */
@@ -143,10 +141,11 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
   // Ask Conductor runs on Claude Code: while that is off, Ask is not offered.
   const askOff = useAskConductorBlocked()
 
-  const [overflowOpen, setOverflowOpen] = React.useState(false)
-  // The overflow menu steps the native panes aside; the card itself does not
-  // (it is a card the app stays live behind, not a menu: see the header note).
-  useMenuOccludesNativePanes(overflowOpen)
+  // The "..." menu, on the one menu part, which steps the native panes aside;
+  // the card itself does not (it is a card the app stays live behind, not a
+  // menu: see the header note).
+  const [overflowAt, setOverflowAt] = React.useState<HTMLElement | null>(null)
+  const overflowOpen = overflowAt !== null
   const [anchor, setAnchor] = React.useState(anchorToPill)
 
   // Escape closes -- window CAPTURE with explicit arbitration, deliberately
@@ -176,7 +175,7 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
       // Standard menu semantics: with the ⋯ menu open, Escape closes the
       // menu, and only the next one closes the card.
       if (overflowOpen) {
-        setOverflowOpen(false)
+        setOverflowAt(null)
         return
       }
       onClose()
@@ -271,7 +270,7 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
 
   // In place, not close-and-reopen: the whole point of a non-blocking card.
   const handleNext = () => {
-    setOverflowOpen(false)
+    setOverflowAt(null)
     pickNextTip()
   }
 
@@ -292,7 +291,6 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
     onClose()
   }
 
-  const overflowItem = 'w-full text-left px-2.5 py-1.5 rounded-md text-[12px] whitespace-nowrap transition-colors focus-ring'
   const headerGlyphButton = 'shrink-0 w-7 h-7 rounded-md inline-flex items-center justify-center focus-ring transition-colors hover:bg-[var(--surface-overlay)]'
 
   return (
@@ -357,60 +355,14 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
           </h2>
         </div>
         <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setOverflowOpen((v) => !v)}
-            className={headerGlyphButton}
-            style={{ color: 'var(--text-muted)' }}
-            aria-haspopup="menu"
-            aria-expanded={overflowOpen}
-            aria-label="Tip options"
-            title="Tip options"
-            data-testid="tip-card-overflow"
-          >
-            <OverflowMark />
-          </button>
-          {overflowOpen && (
-            <>
-              {/* Mousedown, not click, and a right-click dismisses inertly --
-                  the same rule as the command bar's popovers (#386). */}
-              <div
-                className="fixed inset-0 z-[45]"
-                onMouseDown={(e) => { if (!isContextMenuGesture(e)) setOverflowOpen(false) }}
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setOverflowOpen(false) }}
-                data-testid="tip-card-overflow-backdrop"
-              />
-              <div
-                role="menu"
-                className="absolute top-full right-0 mt-1.5 z-[46] min-w-[188px] rounded-[9px] py-1 px-1 shadow-2xl"
-                style={{ background: 'var(--surface-overlay)', border: '1px solid var(--border-strong)' }}
-                data-testid="tip-card-overflow-menu"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleSilence}
-                  className={`${overflowItem} hover:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)]`}
-                  style={{ color: 'var(--text-secondary)' }}
-                  title="Don't show tips again until the next app restart"
-                  data-testid="tip-card-silence"
-                >
-                  Silence until restart
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleDismiss}
-                  className={`${overflowItem} hover:bg-[color-mix(in_srgb,var(--status-danger)_12%,transparent)]`}
-                  style={{ color: 'var(--status-danger)' }}
-                  title="Never show this specific tip again"
-                  data-testid="tip-card-never"
-                >
-                  Don't show this tip again
-                </button>
-              </div>
-            </>
-          )}
+          <DotsButton
+            label="Tip options"
+            expanded={overflowOpen}
+            onOpen={(el) => setOverflowAt((x) => (x ? null : el))}
+            className={`${headerGlyphButton} text-[var(--text-muted)]`}
+            testId="tip-card-overflow"
+          />
+          {overflowAt && <ItemMenu label="Tip options" items={tipCardMenu({ silence: handleSilence, never: handleDismiss })} at={overflowAt} onClose={() => setOverflowAt(null)} testId="tip-card-overflow-menu" />}
         </div>
         <button
           type="button"

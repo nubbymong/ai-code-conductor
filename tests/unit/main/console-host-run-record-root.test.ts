@@ -120,7 +120,7 @@ afterAll(() => {
   }
 })
 
-describe('the record of the run, app-run.json, follows the data root rule of vision-started.json (aicc_planning#334)', () => {
+describe('the record of the run, app-run.json, follows the data root rule of vision-started.json', () => {
   it('an installed app reads and writes its record in the user data folder, as before', async () => {
     await started()
     expect(sys.runs).toEqual([{ file: sys.helper, args: ['console-hosts', '--pid', '7007', '--created', '134078000000000500'] }])

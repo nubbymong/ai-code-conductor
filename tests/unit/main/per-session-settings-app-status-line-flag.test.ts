@@ -48,7 +48,7 @@ const { writeLocalSessionSettings, removeLocalSessionSettings, getLocalSessionSe
 
 const APP_LINE = { type: 'command', command: 'node "/res/scripts/claude-multi-statusline.js" sid' }
 
-describe('whether a launch got the app\'s status line (aicc_planning#378)', () => {
+describe('whether a launch got the app\'s status line', () => {
   let home = ''
   let realHomedir: typeof os.homedir
   const res = () => path.join(home, 'res')

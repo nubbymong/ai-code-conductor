@@ -39,7 +39,7 @@ const readyWith = (...footer: string[]) => [
   S.plain(''),
 ]
 
-describe("Claude Code's update-installed notice (planning #498)", () => {
+describe("Claude Code's update-installed notice", () => {
   it('reads the notice in the footer, beside the shortcuts hint or on a row of its own', () => {
     expect(claudeUpdateInstalled(readyWith(`  ? for shortcuts${' '.repeat(40)}${NOTICE}`))).toBe(true)
     expect(claudeUpdateInstalled(readyWith('  Opus 4.8 | demo@main | 5h 12%', `${' '.repeat(50)}${NOTICE}`))).toBe(true)

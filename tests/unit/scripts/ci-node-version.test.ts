@@ -100,7 +100,7 @@ const electronMajor = (): number => {
   return Number((m as RegExpExecArray)[1])
 }
 
-describe('CI runs on the Node the app ships (aicc_planning#418)', () => {
+describe('CI runs on the Node the app ships', () => {
   it('knows the Node of the Electron major in package.json', () => {
     const major = electronMajor()
     expect(

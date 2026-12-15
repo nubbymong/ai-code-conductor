@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
-import { bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
+import { afterConfigDelete, bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
 import type { GuiExePolicy } from '../../shared/gui-exe'
 import type { CommandPlace } from '../lib/command-place'
+import type { NamedSecret } from '../../shared/command-secret'
+import { configsShownIn, showsInConfig } from '../../shared/command-shows-in'
 
 /**
  * Why an existing command was tagged for the user's attention on the first
@@ -31,6 +33,12 @@ export interface CustomCommand {
   prompt: string           // Base command (script path) — no longer includes arguments
   scope: 'global' | 'config'
   configId?: string
+  /** Selected configs (2.1.3-beta.38): the saved configs a button for two or
+   *  more shows in, in the saved configs' order, read only when `scope` is
+   *  'config'. `configId` is then the first, so a build without the list
+   *  shows it in that one config only. A button for one config has no list,
+   *  as before. Where a button shows is one rule: shared/command-shows-in. */
+  configIds?: string[]
   color?: string
   /** Which pane this button runs in. The cluster it sits in IS this value -- there
    *  is deliberately no 'any': a button that ran in whichever pane happened to
@@ -54,6 +62,14 @@ export interface CustomCommand {
    *  reference to the env var main sets when a SHELL starts. The value is never
    *  in this record and never in the command line. See shared/command-secret. */
   hasSecretArg?: boolean
+  /** Named secrets (2.1.3-beta.38): each its id (the app's own; its value is
+   *  in the OS keychain under commandSecretKey(id), its variable is
+   *  CCC_CMD_SECRET_<id>) and its name, written `{secret:NAME}` where its
+   *  value goes. At most 8, each name unique in the button. A name is not a
+   *  secret; a value is never here. `hasSecretArg` keeps its meaning: the
+   *  one unnamed secret, `{secret}`, under the button's own id. Read through
+   *  shared/command-secret namedSecretsOf, which trusts none of it. */
+  secrets?: NamedSecret[]
   lastCustomArgs?: string[] // Last custom arguments used (remembered)
   // "Watch for a page": when enabled, the command write triggers a 30 s
   // URL poll against `webView.url`. First successful response tints the
@@ -140,7 +156,9 @@ interface CommandState {
    * the end of the band. Rewrites ONLY that band's ordinals. When the command
    * comes from the OTHER band this is a scope change -- the caller has already
    * confirmed it -- and the command is re-scoped to the band (a move into the
-   * config band takes `configId` and clears `broadcast`). Persists
+   * config band takes `configId` and clears `broadcast`; either way any
+   * Selected configs list goes). A move inside a band the command already
+   * shows in only reorders: a list button keeps its list. Persists
    * immediately: a drag is a deliberate one-shot act, not collapse spam.
    */
   moveCommand: (movedId: string, beforeId: string | null, band: CommandBand, configId?: string) => void
@@ -150,6 +168,11 @@ interface CommandState {
   /** Clear the upgrade-review tag (the user fixed or dismissed it). */
   clearReview: (id: string) => void
   getCommandsForSession: (configId?: string) => CustomCommand[]
+  /** A saved config was deleted (2.1.3-beta.38): its own buttons go, a
+   *  Selected configs list loses it (lib/command-bands afterConfigDelete).
+   *  Hands back the buttons that went, so the caller deletes their secrets;
+   *  writes once, and nothing when no button names the config. */
+  forgetConfig: (configId: string) => CustomCommand[]
   addSection: (section: CommandSection) => void
   updateSection: (id: string, updates: Partial<CommandSection>) => void
   removeSection: (id: string) => void
@@ -170,10 +193,13 @@ export const useCommandStore = create<CommandState>((set, get) => ({
 
   addCommand: (command) =>
     set((state) => {
-      // A new button goes to the END of its band.
+      // A new button goes to the END of its band; a Selected configs button,
+      // which has one order number, to the end of every band it shows in.
       const band = bandOf(command)
-      const members = bandMembers(state.commands, band, command.configId)
-      const last = members.length ? Math.max(...members.map((c, i) => c.order ?? i)) : -1
+      const bands = band === 'global'
+        ? [bandMembers(state.commands, band)]
+        : configsShownIn(command).map((cfg) => bandMembers(state.commands, band, cfg))
+      const last = Math.max(-1, ...bands.flatMap((members) => members.map((c, i) => c.order ?? i)))
       const commands = [...state.commands, { ...command, order: command.order ?? last + 1 }]
       saveConfigNow('commands', commands)
       console.log('[commandStore] Added command:', command.label, 'scope:', command.scope, 'configId:', command.configId, 'total:', commands.length)
@@ -204,12 +230,18 @@ export const useCommandStore = create<CommandState>((set, get) => ({
     set((state) => {
       const moved = state.commands.find((c) => c.id === movedId)
       if (!moved) return state
-      // A Session button never goes to every open session (#399), so a move
-      // into the config band ends that too, rather than leave it to come back
-      // unasked on a move back to Global.
-      const rescoped: CustomCommand = band === 'global'
-        ? { ...moved, scope: 'global', configId: undefined }
-        : { ...moved, scope: 'config', configId, broadcast: undefined }
+      // A move inside a band the button already shows in only reorders (a
+      // Selected configs button dragged in one of its configs keeps its list).
+      // From the other band it is re-scoped: to All configs, its config and
+      // any list go; into a config's band, it is This config only there. A
+      // button there never goes to every open session (#399), so that move
+      // ends it too, rather than leave it to come back unasked on a move back.
+      const stays = band === 'global' ? moved.scope === 'global' : moved.scope === 'config' && showsInConfig(moved, configId)
+      const rescoped: CustomCommand = stays
+        ? moved
+        : band === 'global'
+          ? { ...moved, scope: 'global', configId: undefined, configIds: undefined }
+          : { ...moved, scope: 'config', configId, configIds: undefined, broadcast: undefined }
       const others = bandMembers(state.commands, band, configId).filter((c) => c.id !== movedId)
       const at = beforeId ? others.findIndex((c) => c.id === beforeId) : -1
       const ordered = at === -1 ? [...others, rescoped] : [...others.slice(0, at), rescoped, ...others.slice(at)]
@@ -245,11 +277,15 @@ export const useCommandStore = create<CommandState>((set, get) => ({
       return { commands }
     }),
 
-  getCommandsForSession: (configId?: string) => {
-    const all = get().commands
-    return all.filter(
-      (c) => c.scope === 'global' || (c.scope === 'config' && c.configId === configId)
-    )
+  getCommandsForSession: (configId?: string) => get().commands.filter((c) => showsInConfig(c, configId)),
+
+  forgetConfig: (configId) => {
+    const { commands, removed } = afterConfigDelete(get().commands, configId)
+    if (commands !== get().commands) {
+      set({ commands })
+      saveConfigNow('commands', commands)
+    }
+    return removed
   },
 
   addSection: (section) =>

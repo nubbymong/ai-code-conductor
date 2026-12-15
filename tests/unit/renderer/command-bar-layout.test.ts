@@ -119,35 +119,69 @@ describe('applicability -- computed, never stored', () => {
     // Command buttons v1: this computer's partner of the same tab takes it.
     expect(inapplicability(cmd({ id: 'l', target: 'partner', hasSecretArg: true, place: 'here' }), ssh)).toBeNull()
   })
+  it('named secrets only (2.1.3-beta.38): greyed where a secret cannot arrive, as the unnamed one is', () => {
+    const named = { kind: 'shell' as const, secrets: [{ id: 'bb22', name: 'API' }] }
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', ...named }), ssh)?.reason).toBe('this computer only')
+    expect(inapplicability(cmd({ id: 'n', target: 'claude', ...named }), sessionCapabilities({ provider: 'claude', sessionType: 'ssh', shellOnly: true, configId: 'cfg' } as never))?.reason).toBe('this computer only')
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', ...named }), local)).toBeNull()
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', place: 'here', ...named }), ssh)).toBeNull()
+    // An entry that is no secret (an id that fails the id rule) does not grey it.
+    expect(inapplicability(cmd({ id: 'n', target: 'partner', kind: 'shell', secrets: [{ id: 'not safe', name: 'API' }] }), ssh)).toBeNull()
+  })
   it('a page button always applies', () => {
     expect(inapplicability(cmd({ id: 'pg', kind: 'page', pageUrl: 'http://x' }), term)).toBeNull()
   })
 })
 
 describe('chip title = menu header, one string', () => {
-  it('says kind, where it runs, scope, section and args, a word each', () => {
+  it('says kind, where it runs, where it shows (the dialog\'s words, 2.1.3-beta.38), section and args, a word each', () => {
     const t = chipTitle(cmd({ id: 'Deploy', label: 'Deploy', target: 'partner', defaultArgs: ['-Env prod'] }), ssh, 'Deploy')
-    expect(t).toBe('Deploy — Command · box · Global · Deploy · -Env prod')
-    expect(chipTitle(cmd({ id: 'Here', label: 'Here', target: 'partner', place: 'here' }), ssh)).toBe('Here — Command · This computer · Global')
-    expect(chipTitle(cmd({ id: 'Loc', label: 'Loc', target: 'partner', scope: 'config', configId: 'cfg' }), local)).toBe('Loc — Command · This computer · Session')
+    expect(t).toBe('Deploy — Command · box · All configs · Deploy · -Env prod')
+    expect(chipTitle(cmd({ id: 'Here', label: 'Here', target: 'partner', place: 'here' }), ssh)).toBe('Here — Command · This computer · All configs')
+    expect(chipTitle(cmd({ id: 'Loc', label: 'Loc', target: 'partner', scope: 'config', configId: 'cfg' }), local)).toBe('Loc — Command · This computer · This config only')
+    // A button that shows in two or more configs picked from the saved ones.
+    expect(chipTitle(cmd({ id: 'Sel', label: 'Sel', target: 'partner', scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfg-2'] }), local)).toBe('Sel — Command · This computer · Selected configs')
   })
   it('a prompt goes to the Agent, the same words for every harness; a page names its url (2.1.3-beta.31)', () => {
     const fix = cmd({ id: 'Fix', label: 'Fix' })
-    expect(chipTitle(fix, local)).toBe('Fix — Prompt · Agent · Global')
+    expect(chipTitle(fix, local)).toBe('Fix — Prompt · Agent · All configs')
     expect(chipTitle(fix, codex)).toBe(chipTitle(fix, local))
     expect(chipTitle(fix, ssh)).toBe(chipTitle(fix, local))
     for (const caps of [local, codex, ssh]) expect(chipTitle(fix, caps)).not.toMatch(/claude|codex/i)
-    expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · Global')
+    expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · All configs')
   })
   it('a broadcast button says Send to all; the same record without the option does not', () => {
     const base = { id: 'Review', label: 'Review all', kind: 'prompt', target: 'claude' } as const
     const on = chipTitle(cmd({ ...base, broadcast: true }), local)
-    expect(on).toBe('Review all — Prompt · Agent · Global · Send to all')
+    expect(on).toBe('Review all — Prompt · Agent · All configs · Send to all')
     expect(chipTitle(cmd({ ...base }), local)).not.toContain('Send to all')
     // The option on a record that is not a simple prompt does nothing, so the title says nothing.
     expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('Send to all')
   })
   it('pinnedFirst keeps relative order within each half', () => {
     expect(pinnedFirst([cmd({ id: 'a' }), cmd({ id: 'b', pinned: true }), cmd({ id: 'c' }), cmd({ id: 'd', pinned: true })]).map((c) => c.id)).toEqual(['b', 'd', 'a', 'c'])
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): a list button in the bands', () => {
+  // A button for cfgA and cfg, filed in a section of cfgA's band.
+  const listed = cmd({ id: 'l1', scope: 'config', configId: 'cfgA', configIds: ['cfgA', 'cfg'], kind: 'shell', target: 'partner', sectionId: 'secA', order: 0 })
+  const sections: CommandSection[] = [
+    { id: 'secA', name: 'Ops', scope: 'config', configId: 'cfgA' },
+    { id: 'secC', name: 'Build', scope: 'config', configId: 'cfg' },
+  ]
+
+  it('sits in the config band of each config it lists, and of no other', () => {
+    const all = [listed, cmd({ id: 'c1', scope: 'config', configId: 'cfg', kind: 'shell', target: 'partner', order: 1 })]
+    expect(planBar(all, sections, local, 'cfg')[1].chips.map((c) => c.id)).toEqual(['l1', 'c1'])
+    expect(planBar(all, sections, local, 'cfgA')[1].chips.map((c) => c.id)).toEqual(['l1'])
+    expect(planBar(all, sections, local, 'elsewhere')[1].chips).toEqual([])
+    expect(planBar(all, sections, local, 'cfg')[0].chips).toEqual([])
+  })
+
+  it('is in its section in the config that holds it, and unsectioned in a config that does not', () => {
+    const groups = (c: string) => planBar([listed], sections, local, c)[1].clusters.flatMap((k) => k.groups.map((g) => [g.section?.id ?? null, g.chips.map((x) => x.id)]))
+    expect(groups('cfgA')).toEqual([['secA', ['l1']]])
+    expect(groups('cfg')).toEqual([[null, ['l1']]])
   })
 })

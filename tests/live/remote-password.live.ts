@@ -327,7 +327,7 @@ afterEach(() => {
   skew += ASKING_WINDOW_MS + 1
 })
 
-describe('password sign-in through the session helper (planning #487)', () => {
+describe('password sign-in through the session helper', () => {
   it('the control: that port refuses a key-only ssh, so what follows signs in by password', () => {
     const r = spawnSync('ssh', execArgv(target, { version: null }, 'echo AICC-KEY-ONLY'), { env: sshEnv(process.env), timeout: 30_000, input: Buffer.alloc(0) })
     note('control', { status: r.status, stderr: String(r.stderr).slice(0, 400) })

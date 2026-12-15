@@ -11,7 +11,6 @@ import type { RemoteActionResult, RemoteConnectAnswer, RemoteConnectRequest, Rem
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
-import { useSettingsStore } from '../../stores/settingsStore'
 import { useLaunchSessionAction } from '../../hooks/useLaunchConfig'
 import { persistSessionState } from '../../session-persistence'
 import { onPasswordSaved } from '../../utils/passwordSaved'
@@ -56,7 +55,6 @@ export interface RemoteMachines {
   signOut: (did: string, profileId: string, confirmMachineOwn: boolean) => Promise<RemoteResult & { needsConfirm?: boolean }>
   connect: (req: RemoteConnectRequest) => Promise<RemoteConnectAnswer | null>
   install: (token: string) => Promise<RemoteResult>
-  turnOn: () => Promise<void>
 }
 
 export function useRemoteMachines(active: boolean): RemoteMachines {
@@ -151,14 +149,13 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
     : Promise.resolve(NO_ANSWER)), [remote, act, removeEntry])
 
   const reattachKept = useCallback((did: string, row: KeptRow): RemoteResult => {
-    if (!state?.switchOn) return { ok: false, code: 'helper-off' }
     const id = row.session.appSessionId
     if (!id || !row.config) return { ok: false, code: 'not-held' }
     if (!launch(row.config, { sessionId: id, reconnect: true, keptOn: did })) return { ok: false, code: 'refused' }
     removeEntry(id)
     void persistSessionState()
     return { ok: true }
-  }, [state?.switchOn, launch, removeEntry])
+  }, [launch, removeEntry])
 
   const signOut = useCallback(async (did: string, profileId: string, confirmMachineOwn: boolean): Promise<RemoteResult & { needsConfirm?: boolean }> => {
     if (!remote) return NO_ANSWER
@@ -186,10 +183,5 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
 
   const install = useCallback((token: string) => (remote ? act(() => remote.add(token)) : Promise.resolve(NO_ANSWER)), [remote, act])
 
-  const turnOn = useCallback(async () => {
-    try { await useSettingsStore.getState().updateSettings({ remoteSessionsThroughHelper: true }) } catch { /* the page reads the switch again below */ }
-    await refresh()
-  }, [refresh])
-
-  return { door: !!remote, state, readFailed, sessions, checking, busy, now, refresh, check, remove, rename, endKept, reattachKept, signOut, connect, install, turnOn }
+  return { door: !!remote, state, readFailed, sessions, checking, busy, now, refresh, check, remove, rename, endKept, reattachKept, signOut, connect, install }
 }

@@ -82,7 +82,7 @@ describe('ci.yml: the beta.32 capture run (plan 2.1.3-beta.32, lane L11 step L11
     const ln = names(LINUX)
     const at = ln.indexOf(String(linuxStep().name))
     expect(ln[at - 1]).toBe('Fail the extra arguments check when no test ran, or one did not pass')
-    expect(ln[at + 1]).toBe('Provision a password sshd beside it (planning #487)')
+    expect(ln[at + 1]).toBe('Provision a password sshd beside it')
     const sn = names(SECOND)
     const st = sn.indexOf(String(secondStep().name))
     expect(sn[st - 1]).toBe('Flag-drift suite against this install')

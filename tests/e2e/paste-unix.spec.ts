@@ -112,6 +112,19 @@
  *     named both programs. Readings run 46141007842 before it had the same
  *     presses reach both CLIs and was red on the harness only (the after-key
  *     check, and the Linux teardown; see closeAll).
+ * HELD (2.1.3-beta.38, SMF38): with PASTE_E2E_HELD=1 the readings run with
+ * agent sessions through the session helper on, past its one-time move (the
+ * shared seed saves it off), so Claude Code's tab starts in a holder of this
+ * run's store; the job runs it once per system (Linux: the xclip state).
+ * Before any row the tab's holder is found in the store (a record whose label
+ * is the tab's id, as crash-keepers.spec.ts holdersOf finds one) with the app
+ * attached to it and its Claude Code running, the holder itself running, and
+ * the helper where the unpackaged app reads it is a SETUP check. Then Claude
+ * Code's rows run as they are, every press asserted; Codex is not opened.
+ * Each red row keeps its readings: the screen, the hint, and main's [paste]
+ * and [clipboard-paste] lines (the second says why the app saw no
+ * placeholder on the holder's screen), so a red says whether the picture
+ * never reached Claude Code or the app could not see [Image #N].
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { spawnSync } from 'child_process'
@@ -134,6 +147,10 @@ const CODEX_PREFIX = process.env.PASTE_E2E_CODEX ? path.resolve(process.env.PAST
 const CLAUDE_DIR = process.env.PASTE_E2E_CLAUDE ? path.resolve(process.env.PASTE_E2E_CLAUDE) : ''
 /** Linux: which of the two programs the job left installed for this run. */
 const TOOLS = process.env.PASTE_E2E_LINUX_TOOLS ?? ''
+/** The readings with Claude Code's tab in a holder of the session helper (HELD in the header). */
+const HELD = process.env.PASTE_E2E_HELD === '1'
+/** The readings' name for this run: its saved files and lines. */
+const READINGS = ['readings', HELD ? 'held' : '', TOOLS].filter(Boolean).join('-')
 const IS_MAC = process.platform === 'darwin'
 const IS_LINUX = process.platform === 'linux'
 const CLAUDE_VERSION_UNDER_TEST = '2.1.332'
@@ -215,6 +232,16 @@ function seedClaudeConfig(dir: string, projectDir: string): void {
   }, null, 2))
 }
 
+/** HELD: agent sessions through the session helper on, past its one-time
+ *  move, over the settings the shared seed saved with the route off
+ *  (helpers/electron-app.ts seedCleanConfig; crash-keepers.spec.ts seeds its
+ *  route on the same way). */
+function seedHeld(dataDir: string): void {
+  const file = path.join(dataDir, 'resources', 'CONFIG', 'settings.json')
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(file, JSON.stringify({ ...saved, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, null, 2))
+}
+
 /** The Codex account's config: the model stand-in on loopback, no retries, the project trusted. */
 function codexConfigToml(port: number, projectDir: string): string {
   return [
@@ -264,6 +291,7 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
       const login = runCodexCli(dataDir, realm, ['login', '--with-api-key'], `${CODEX_FAKE_KEY}\n`)
       if (login.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${login.status}): ${login.stderr}`)
       seedClaudeConfig(path.join(dataDir, 'claude-config'), claudeProject)
+      if (HELD) seedHeld(dataDir)
     },
     env: (dataDir) => appEnv({
       PATH: [path.join(CODEX_PREFIX, 'bin'), CLAUDE_DIR, nodeDir, ...SYSTEM_PATH].join(':'),
@@ -284,8 +312,53 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
   // What the app's login shell finds by name (it starts both CLIs through it), for a cause.
   const appPath = [path.join(CODEX_PREFIX, 'bin'), CLAUDE_DIR, nodeDir, ...SYSTEM_PATH].join(':')
   const found = spawnSync(IS_MAC ? '/bin/zsh' : '/bin/bash', ['-l', '-c', 'command -v claude; command -v codex; command -v xclip; command -v wl-paste'], { env: minimalEnv({ PATH: appPath, HOME: isolatedHomeDir(ctx.dataDir) }), encoding: 'utf8', timeout: 30_000 })
-  save(`${name}-launched`, { platform: process.platform, tools: TOOLS || null, which: toolsHere(), loginShellFinds: (found.stdout ?? '').trim().split('\n') })
+  save(`${name}-launched`, { platform: process.platform, tools: TOOLS || null, held: HELD, which: toolsHere(), loginShellFinds: (found.stdout ?? '').trim().split('\n') })
+  if (HELD) {
+    // The unpackaged app reads its session helper beside out/main (app.getAppPath(); install.ts bundledHelperPath); the job puts it there.
+    const appDir = await ctx.app.evaluate(({ app }) => app.getAppPath())
+    expect(fs.existsSync(path.join(appDir, 'helper', 'target', 'release', 'aicc-helper')), `SETUP, not the app: the job did not put the session helper where the app reads it (${appDir})`).toBe(true)
+  }
   return { claudeProject, codexProject }
+}
+
+/** HELD: a holder's record as read (helper/src/store.rs Record). */
+type Holder = { session: string; holderPid: number; attached: boolean; child: string }
+
+/** HELD: the holder of tab `sid`'s session in this run's helper store
+ *  (`<data>/helper/store`: a holder's record, labelled with its tab's id, as
+ *  manager.ts starts `hold --label <the tab's id>`; crash-keepers.spec.ts
+ *  holdersOf), waited for up to `ms` until its record says the app is
+ *  attached to it and its program runs (`attached` true and `child`
+ *  "running": serve.rs update_record and mark_running). A record alone is no
+ *  held tab: when the holder refuses the launch, the tab starts the usual way
+ *  (helper-pty.ts), and that holder keeps its record, its child "waiting",
+ *  for up to 120 s. The last record seen for the tab, or null when none came. */
+async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holder | null> {
+  const store = path.join(dataDir, 'helper', 'store')
+  const end = Date.now() + ms
+  let seen: Holder | null = null
+  for (;;) {
+    let names: string[] = []
+    try { names = fs.readdirSync(store).filter((n) => n.endsWith('.json')) } catch { /* not made yet */ }
+    for (const n of names) {
+      let r: Record<string, unknown> | null = null
+      try { r = JSON.parse(fs.readFileSync(path.join(store, n), 'utf8')) as Record<string, unknown> } catch { r = null }
+      if (r && r.label === sid && typeof r.pid === 'number' && typeof r.session === 'string') seen = { session: r.session, holderPid: r.pid, attached: r.attached === true, child: String(r.child) }
+    }
+    if (seen?.attached && seen.child === 'running') return seen
+    if (Date.now() > end) return seen
+    await sleep(250)
+  }
+}
+
+/** Whether process `pid` runs. */
+const running = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+
+/** The app's own session helper lines (its log), the data folder written <data>: what a missing holder is read from. */
+const helperLines = (dataDir: string): string[] => {
+  let text = ''
+  try { text = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { return [] }
+  return text.split('\n').filter((l) => l.includes('[session-helper]')).slice(-40).map((l) => l.split(dataDir).join('<data>'))
 }
 
 /** This checkout's Electron (the app's own processes run it). */
@@ -656,7 +729,7 @@ async function appPress(cli: 'claude' | 'codex', how: 'image-focused' | 'image-o
   if (r.placeholderMs === null) {
     r.screen = (await screenOf(ctx!.page)).split('\n').filter((l) => l.trim()).slice(-10)
     r.hint = await ctx!.page.locator('[role="status"]').allTextContents().catch(() => [])
-    r.mainLines = mainLines.filter((l) => /\[paste\]/.test(l)).slice(-6)
+    r.mainLines = mainLines.filter((l) => /\[(?:clipboard-)?paste\]/.test(l)).slice(-8)
     return r
   }
   if (how === 'image-focused' || how === 'text-chord') {
@@ -668,7 +741,7 @@ async function appPress(cli: 'claude' | 'codex', how: 'image-focused' | 'image-o
   }
   r.turnCarriedPicture = await turnCarried(from, cli, ref.rgbaSha256, TURN_MS + 10_000)
   r.turnImages = lastImages(from, cli)
-  r.mainLines = mainLines.filter((l) => /\[paste\]/.test(l)).slice(-3)
+  r.mainLines = mainLines.filter((l) => /\[(?:clipboard-)?paste\]/.test(l)).slice(-4)
   await settle(cli)
   return r
 }
@@ -682,6 +755,7 @@ const skipUnless = (want: 'probe' | 'readings') => {
 test.describe('paste probes: PM1 and PM2 on macOS, PL1 on Linux', () => {
   test.describe.configure({ mode: 'serial' })
   skipUnless('probe')
+  test.skip(HELD, 'the held run reads the readings part only (ci.yml)')
   const rows: Array<Record<string, unknown>> = []
   test.beforeAll(async () => {
     test.setTimeout(60_000 + 2 * START_MS + 60_000)
@@ -727,14 +801,25 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
   const rows: Array<Record<string, unknown>> = []
   test.beforeAll(async () => {
     test.setTimeout(60_000 + 2 * START_MS + 60_000)
-    const { claudeProject, codexProject } = await launch(`readings${TOOLS ? `-${TOOLS}` : ''}`)
-    await openCodexTab(codexProject)
+    const { claudeProject, codexProject } = await launch(READINGS)
+    if (!HELD) await openCodexTab(codexProject)
     await openClaudeTab(claudeProject)
+    if (HELD) {
+      // Before any row: the tab's session is in a holder of this run's store,
+      // the app attached to it and its Claude Code running there.
+      const dataDir = ctx!.dataDir
+      const held = await holderOf(dataDir, tabs.claude.sid, 60_000)
+      const holding = !!held && held.attached && held.child === 'running'
+      save(`${READINGS}-holder`, { tab: tabs.claude.sid, held, running: held ? running(held.holderPid) : false, ...(holding ? {} : { helperLines: helperLines(dataDir) }) })
+      expect(held, `the Claude Code tab ${tabs.claude.sid} is in a holder of this run's store (<data>/helper/store)`).not.toBeNull()
+      expect({ attached: held!.attached, child: held!.child }, `the app is attached to holder ${held!.holderPid} and its Claude Code runs there`).toEqual({ attached: true, child: 'running' })
+      expect(running(held!.holderPid), `its holder ${held!.holderPid} runs`).toBe(true)
+    }
   })
   test.afterAll(async () => {
     test.setTimeout(60_000)
-    save(`readings${TOOLS ? `-${TOOLS}` : ''}`, { platform: process.platform, tools: TOOLS || null, which: toolsHere(), rows, paste: mainLines.filter((l) => /\[paste\]/.test(l)).slice(-60) })
-    await closeAll(`readings${TOOLS ? `-${TOOLS}` : ''}`)
+    save(READINGS, { platform: process.platform, tools: TOOLS || null, held: HELD, which: toolsHere(), rows, paste: mainLines.filter((l) => /\[(?:clipboard-)?paste\]/.test(l)).slice(-60) })
+    await closeAll(READINGS)
   })
 
   /** Whether Claude Code's program is there for this run (always on macOS). */
@@ -745,6 +830,7 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
     test(`${cli}: the image paste key in and out of the terminal, the text chord with only a picture${IS_MAC ? ', a copied file' : ''}`, async () => {
       test.skip(IS_LINUX && TOOLS === 'wl-paste', 'Linux with wl-paste alone: Codex is read with neither and with xclip; Claude Code\'s hint is the test below')
       test.skip(cli === 'claude' && !claudeCanRead(), 'Linux without xclip: Claude Code\'s hint is the test below')
+      test.skip(HELD && cli === 'codex', 'the held run reads Claude Code\'s rows alone')
       test.setTimeout(hows().length * (APP_PRESS_MS + TURN_MS * 3 + 10_000) + 60_000)
       let seed = cli === 'codex' ? 60 : 80
       const mine: Array<Record<string, unknown>> = []
@@ -752,7 +838,7 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
         const r = await appPress(cli, how, ++seed)
         mine.push(r)
         rows.push(r)
-        console.log(`[paste-e2e] reading ${JSON.stringify(r)}`)
+        console.log(`[paste-e2e] reading${HELD ? ' held' : ''} ${JSON.stringify(r)}`)
       }
       for (const r of mine) {
         // The test's own setup first (header, SETUP), so a copy that never

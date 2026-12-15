@@ -14,7 +14,9 @@
  * - services-app-usage.png (1600 by 1000): Advanced, the App head's chevron
  *   pressed: the app's own read, REAL (getAppMetrics in this built app,
  *   read twice 400 ms apart): the AICC app's total, then main, window and
- *   GPU, with the time it was read; each card's line led by Helper.
+ *   GPU, with the time it was read; each card's line led by Helper. Before
+ *   it (2.1.3-beta.38), the event log lists the MCP server's start at
+ *   launch under its row, with its port (reading mcp-start-line).
  * - services-machine-usage.png (1600 by 1000): This computer's chevron
  *   pressed: its Helper, then Sessions, their total and one line each, each
  *   with its sidebar colour (two tabs are restored from a seeded session
@@ -298,6 +300,13 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await panel().locator('[data-testid="services-view-advanced"]').click()
     await expect(panel()).toHaveAttribute('data-view', 'advanced')
     await expect(panel().locator('[data-testid="svc-helper-this-computer-stats-who"]')).toHaveText('Helper', { timeout: 15_000 })
+    // 2.1.3-beta.38: the MCP server row's own log, from this built app's
+    // keeper: its start at launch is listed under its item, with its port.
+    const mcpStart = panel().locator('[data-testid="services-log"] .svc-ev[data-item="svc:mcp"]').filter({ hasText: /started on port \d+/ })
+    await expect(mcpStart).toHaveCount(1, { timeout: 15_000 })
+    // The line reads "started on port N": its code and its message, the word once.
+    await expect(mcpStart.locator('.svc-ev-m')).toHaveText(/^started on port \d+$/)
+    record('mcp-start-line', await mcpStart.locator('.svc-ev-m').textContent())
     const head = panel().locator('[data-testid="svc-app-expand"]')
     await expect(head).toHaveAttribute('aria-expanded', 'false')
     await head.click()

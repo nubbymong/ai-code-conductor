@@ -43,7 +43,7 @@ import * as path from 'path'
 import { listProfiles, getProfileConfigDir, readProfileAccountEmail, profileClaudeConfigDir, readProfilesStrict } from '../account-profiles'
 import { isAccountActive } from '../../shared/account-types'
 import type { AccountProfile } from '../../shared/account-types'
-import { getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../claude-account-identity'
+import { getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, noteStatusLineAccount, remoteSessionsOnProfile } from '../claude-account-identity'
 import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { usageHistory, weeklyReadingOf } from './usage-history'
@@ -559,6 +559,7 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
     // An account this computer does not hold (a switch on that machine) is
     // forgotten: the session no longer counts as open on the earlier one.
     noteRemoteSessionProfile(sessionId, profileId ?? '')
+    noteStatusLineAccount(sessionId, profileId)
     if (!profileId) { noteRemoteNotFiled(sessionId, 'no account profile on this computer has the email its status line names'); return }
   }
   fileLiveReading(sessionId, profileId, clean, now)

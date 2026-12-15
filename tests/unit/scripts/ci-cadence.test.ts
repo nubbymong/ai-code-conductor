@@ -457,6 +457,8 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     for (const os of ['macOS', 'Linux']) for (const name of SUITE) expect(on(test, name, os), `${name} on ${os}`).toBe(true)
     expect(on(test, 'Rebuild native modules', 'macOS')).toBe(true)
     expect(on(test, 'Rebuild native modules', 'Linux')).toBe(true)
+    // node-pty's close-on-exec line goes in first, inside that step (no step of its own; the guard is node-pty-close-on-exec.test.ts).
+    expect(String(test.steps.find((s) => s.name === 'Rebuild native modules')?.run).split('\n')[0]).toBe('node scripts/node-pty-close-on-exec.mjs')
     // Windows: each of those steps in exactly one of its two jobs, and no native rebuild.
     const PART = ['Install dependencies', 'Install Electron binary', 'Fetch the WP1 ledger\'s bound commit', 'Unit tests']
     const BUILD = ['Install dependencies', 'Install Electron binary', 'Typecheck', 'Unit tests (native / SQLite under Electron-as-Node)', 'Build']

@@ -41,7 +41,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
-  codexPastedContentShown, type ScreenLine,
+  codexPastedContentShown, codexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { submitToCodexComposer, TAKE_BACK_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { typeIntoCodexComposer, StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, type CodexComposerDeps } from '../../../src/renderer/lib/codexComposer'
@@ -112,7 +112,7 @@ describe("Codex's warning count, read (C7, #371)", () => {
     for (const name of IDLE) {
       const { lines, title } = recorded(name)
       expect(readCodexScreen(lines, null, { title }), name).toEqual({ screen: 'ready', text: '' })
-      expect(readCodexScreen(lines, ['p19-probe'], { title }), name).toEqual({ screen: 'ready', text: '' })
+      expect(readCodexScreen(lines, codexFooterModels(['p19-probe'], { unlisted: false }), { title }), name).toEqual({ screen: 'ready', text: '' })
       expect(codexComposerState(lines), name).toBe('ready')
       expect(codexComposerDraft(lines), name).toBe('')
       expect(codexComposerRows(lines), name).toBe(1)
@@ -133,7 +133,7 @@ describe("Codex's warning count, read (C7, #371)", () => {
       expect(codexComposerDraft(lines), name).toBe(DRAFT.replace(/\s+/g, ''))
       expect(codexComposerRows(lines), name).toBe(1)
       expect(codexTextTyped(lines, DRAFT, null, title), name).toBe(true)
-      expect(codexTextTyped(lines, DRAFT, ['p19-probe'], title), name).toBe(true)
+      expect(codexTextTyped(lines, DRAFT, codexFooterModels(['p19-probe'], { unlisted: false }), title), name).toBe(true)
       expect(codexCommandTyped(lines, DRAFT, null, title), name).toBe(true)
       expect(codexTextTyped(lines, `${DRAFT}x`, null, title), name).toBe(false)
       // A spinner title (a turn running): never confirmed.

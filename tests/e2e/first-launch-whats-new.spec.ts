@@ -104,6 +104,10 @@ test.beforeAll(async () => {
       // between the notes and resume; answered here, so the notes hand over to
       // resume as this spec pins.
       codexAnswered: true,
+      // Agent sessions through the session helper off, past the one-time move
+      // to the 2.1.3-beta.38 default, as seedCleanConfig saves it.
+      agentSessionsThroughHelper: false,
+      agentHelperDefaultOnMigrated: true,
     }),
   )
   // Retire the legacy GitHub onboarding modal. It sits BETWEEN the harness and

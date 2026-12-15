@@ -103,7 +103,6 @@ vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: (
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 // Mock window.electronAPI
 ;(globalThis as any).window = (globalThis as any).window ?? {}
@@ -188,7 +187,7 @@ describe('CommandBar session controls and chip look', () => {
     expect(modelTrigger).toBeUndefined()
   })
 
-  it('draws no Codex dropdown for a codex session: they moved to the status strip (2.1.3-beta.31, aicc_planning#538 change 8)', () => {
+  it('draws no Codex dropdown for a codex session: they moved to the status strip (2.1.3-beta.31, change 8)', () => {
     mockSessions = [{ ...mkCodex(), ptyExited: true }]
     mockActiveSessionId = 's-1'
     renderBar(root)
@@ -208,11 +207,12 @@ describe('CommandBar session controls and chip look', () => {
     renderBar(root)
     expect(byTestId(container, 'command-row')).not.toBeNull()
     expect(chipNamed(container, 'Deploy')).toBeDefined()
-    // The only disclosures on the row are the Notes tool's own popover and
-    // (2.1.3-beta.31) Announce's compose box; nothing named for the command
-    // bar / "Commands" collapses the row any more.
+    // The only disclosures on the row are the Notes tool's own popover,
+    // (2.1.3-beta.31) Announce's compose box and the Add caret, a menu
+    // trigger (2.1.3-beta.38: it says whether its menu is open); nothing
+    // named for the command bar / "Commands" collapses the row any more.
     const disclosures = Array.from(container.querySelectorAll<HTMLElement>('[aria-expanded]'))
-    expect(disclosures.filter((el) => !['notes-tool', 'command-announce'].includes(el.getAttribute('data-testid') ?? ''))).toHaveLength(0)
+    expect(disclosures.filter((el) => !['notes-tool', 'command-announce', 'command-add-caret'].includes(el.getAttribute('data-testid') ?? ''))).toHaveLength(0)
     expect(disclosures.some((el) => /command/i.test(el.getAttribute('aria-label') ?? el.getAttribute('title') ?? ''))).toBe(false)
     expect(byTestId(container, 'command-bar-hidden')).toBeNull()
 

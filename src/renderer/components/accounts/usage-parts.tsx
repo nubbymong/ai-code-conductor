@@ -232,6 +232,32 @@ export function codexCreditsText(c: AllowanceCredits): string | null {
   return null
 }
 
+/** A credit count where a label already says "Credits" (the Accounts
+ *  page's line, the status strip's "credits:"): "1,250 credits" reads
+ *  "1,250" ("Unlimited" and the like are unchanged). */
+export function creditsCount(text: string): string {
+  return text.replace(/\s+credits$/, '')
+}
+
+/** CXF38 part 2 (2.1.3-beta.38): an account's credits as the session's
+ *  status update carries them (StatuslineData.allowanceCredits), checked
+ *  before anything keeps or draws them: a plain object whose two flags are
+ *  booleans and whose balance is null or a finite number from 0. A copy of
+ *  the three fields; null for anything else. Never throws. */
+export function allowanceCreditsOf(v: unknown): AllowanceCredits | null {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null
+  const proto = Object.getPrototypeOf(v)
+  if (proto !== Object.prototype && proto !== null) return null
+  const o = v as Record<string, unknown>
+  const own = (k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined)
+  const hasCredits = own('hasCredits')
+  const unlimited = own('unlimited')
+  const balance = own('balance')
+  if (typeof hasCredits !== 'boolean' || typeof unlimited !== 'boolean') return null
+  if (balance !== null && !(typeof balance === 'number' && Number.isFinite(balance) && balance >= 0)) return null
+  return { hasCredits, unlimited, balance }
+}
+
 export function creditsText(c: NonNullable<AccountUsage['credits']>): string {
   if (!c.enabled) {
     const why = c.disabledReason === 'out_of_credits' ? 'Out of credits' : 'Off'

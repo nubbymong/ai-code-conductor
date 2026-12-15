@@ -799,7 +799,7 @@ describe('L5.6: the route and the card, by the job reading and the ssh shell', (
     check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'pwsh', systemRoot: 'C:\\Windows', ...over,
   })
   const PLAIN = { host: 'render.lan', port: 22, username: 'dev' }
-  const route = (m: RemoteMachineRecord, detachable: boolean) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, detachable }, shellOnly: false, machine: m, bundledSha256: () => SHA_, ...(detachable ? { standing: { marked: false } } : {}) })
+  const route = (m: RemoteMachineRecord, detachable: boolean) => routeSshTab({ platform: 'win32', ssh: { ...PLAIN, detachable }, shellOnly: false, machine: m, bundledSha256: () => SHA_, ...(detachable ? { standing: { marked: false } } : {}) })
 
   it('left: kept until ended, and the card says so quietly; stayed, or no reading: not kept (no re-attach), each holder from an exec kept open, and the card warns', () => {
     const left = record({ jobReading: 'left' })

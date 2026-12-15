@@ -44,7 +44,7 @@ composeRendererProviders()
 
 const DID = 'd'.repeat(32)
 const ROCKY = { did: DID, label: 'Rocky', name: 'Rocky (dev@rocky.lan:22)', target: 'dev@rocky.lan:22', checked: true, lastCheck: { at: Date.now(), ok: true }, helperVersion: '0.1.0', kind: 'rocky' as const, os: 'Rocky Linux 9.5', arch: 'x86-64', reachable: true, inUse: 0 }
-const STATE: RemoteMachinesState = { available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [ROCKY], candidates: [] }
+const STATE: RemoteMachinesState = { available: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [ROCKY], candidates: [] }
 const SSH = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/proj' }
 const WORK = 'acct-00000000000000a1'
 const SPARE = 'acct-00000000000000a2'
@@ -188,7 +188,7 @@ describe('a machine\'s bar lists the Codex accounts signed in there after Claude
     expect(row('Spare')).toBeNull()
     expect([...document.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Sign in')
     const signOut = await signOutOf('Work')
-    expect(signOut.disabled).toBe(false)
+    expect(signOut.getAttribute('aria-disabled')).toBeNull()
     await press(signOut)
     expect(remote.accountSignOut).toHaveBeenCalledWith({ did: DID, profileId: WORK })
   })
@@ -199,8 +199,8 @@ describe('a machine\'s bar lists the Codex accounts signed in there after Claude
     await mount(<MachinesPage active />)
     await openAccounts()
     expect(row('Work')?.querySelector('[data-testid="machines-bar-accounts-in-use"]')).toBeTruthy()
-    expect((await signOutOf('Work')).disabled).toBe(true)
-    expect(byId('machines-bar-accounts-row-menu-sign-out-why')?.textContent).toBe('in use')
+    expect((await signOutOf('Work')).getAttribute('aria-disabled')).toBe('true')
+    expect(byId('machines-bar-accounts-row-menu-sign-out-why')?.textContent).toBe('In use')
     await press(row('Work')?.querySelector('[data-testid="machines-bar-accounts-row-menu"]'))
     // A tab on another Codex account there does not stop it.
     await act(async () => { useSessionStore.setState({ sessions: [codexTab({ providerAccountId: SPARE }) as never], activeSessionId: null }) })

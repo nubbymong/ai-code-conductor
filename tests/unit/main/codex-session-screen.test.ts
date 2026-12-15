@@ -189,7 +189,7 @@ describe('the pane is drawn before it is read (ADR-009 round 1)', () => {
   })
 })
 
-describe('the clipboard paste\'s log line (aicc_planning#465)', () => {
+describe('the clipboard paste\'s log line', () => {
   // Codex attaches what its clipboard read finds, a picture or a copied
   // image file, and this rule cannot tell which: its line says what came of
   // "the clipboard's image" and never that a picture was pasted (the paste

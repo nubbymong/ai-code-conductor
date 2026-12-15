@@ -107,7 +107,7 @@ function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE):
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -189,7 +189,7 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-describe('Restart Claude Code on its machine (planning #498)', () => {
+describe('Restart Claude Code on its machine', () => {
   it('an SSH Persistent tab: its Restart ends the session there (term.end, no let-go) and launches the CLI again on its conversation (--resume <id>), never attaching to it', async () => {
     const id = 'restart-kept'
     forgetRemoteHelperTab(id)
@@ -375,7 +375,7 @@ describe('Restart Claude Code on its machine (planning #498)', () => {
   })
 })
 
-describe('Restart Codex on its machine (planning #498)', () => {
+describe('Restart Codex on its machine', () => {
   it('an SSH Persistent Codex tab: "Restarting Codex on its machine.", its Restart ends the session there (term.end, no let-go) and launches Codex again on its conversation (resume <id>), never attaching to it', async () => {
     const id = 'restart-codex'
     forgetRemoteHelperTab(id)

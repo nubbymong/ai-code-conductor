@@ -26,7 +26,7 @@ This starts the app in development mode with hot module reloading. Changes to re
 The install's `postinstall` (`scripts/postinstall-native.mjs`) gets node-pty and better-sqlite3 ready for Electron:
 
 - **Windows:** it uses the prebuilt binaries both packages ship, as CI and the release build do, so no C++ toolchain is needed. A module with no prebuild for your architecture is built from source. Building from source (`npm run rebuild`) needs Visual Studio 2022 with the Desktop development with C++ workload and the Spectre-mitigated libraries for its MSVC version; without them node-pty's build stops at MSB8040. After `npm run rebuild`, run `node node_modules/node-pty/scripts/post-install.js`: it puts node-pty's bundled ConPTY beside the from-source build, which loads ahead of the prebuilds (the install's own postinstall runs it for you).
-- **macOS and Linux:** it rebuilds both against Electron, as CI and the release build do there, so you need Xcode's command line tools, or a C++ compiler, make and Python.
+- **macOS and Linux:** it rebuilds both against Electron, as CI and the release build do there, so you need Xcode's command line tools, or a C++ compiler, make and Python. Before that rebuild it runs `scripts/node-pty-close-on-exec.mjs`, which puts one line into node-pty's Linux source so a terminal closes with the app (ADR-051). CI and the release build run it in each step that rebuilds node-pty, since their installs skip the postinstall, and `package:mac` and `package:linux` run it before electron-builder. When it changes the source it also clears node-pty's "already built" note (`build/Release/.forge-meta`, and Debug's), because @electron/rebuild skips a module that note says is built, and the change would not be compiled on a tree built before.
 
 `npm run package` (and `package:win`, `package:store`) packages those binaries as they are installed (`--config.npmRebuild=false`, as `release.yml` does), then `npm run verify:package` checks them in `dist/`.
 
@@ -257,7 +257,7 @@ level on beta, and pre-release on stable — not per PR.**
   2026-11-22). This is the automation route (so it
   no longer borrows `desktop-tested`), and it is strong enough to open the gate on
   its own — a separate human pass is then optional. See the Master Test Process
-  (aicc_planning discussion #20) for what each automated pack covers.
+  (in the private planning workspace) for what each automated pack covers.
 - **`skip-desktop-test`** — this PR into `main` needs no runtime test: docs-,
   deps-, CI- or changelog-only changes with no runtime surface. Apply it instead
   of the two above for those.

@@ -48,6 +48,9 @@ let screen: Array<{ text: string; typed: string }> | null = null
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
   // Keyed by the tab's id: the control reads its own terminal's screen, never another's (a partner terminal's).
   readSessionScreen: (id: string) => (id === 'rs1' ? screen : null),
+  // 2.1.3-beta.38 (lane PICKM38): the harness packages' model controls bring
+  // the composer door's module in, which names the title reader too.
+  readSessionTitle: () => null,
 }))
 
 const { RestartControl } = await import('../../../src/renderer/components/RestartControl')
@@ -59,6 +62,7 @@ const { useRestartFlowStore } = await import('../../../src/renderer/stores/resta
 const { useHostAccountsStore, resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 // The names and the update rule are each provider's own word (its renderer
 // descriptor), as the app composes them at load.
@@ -129,7 +133,7 @@ async function restartFromWarning(): Promise<void> {
   await settle()
 }
 
-describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta.34)', () => {
+describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
   it('a press opens the warning (title, idle, the machine) and restarts nothing', () => {
     renderWith(makeSession())
     expect(control().textContent).toBe('Restart')
@@ -208,7 +212,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   it('after the update on its machine the control reads Restart again: the machine is read again before the restart', async () => {
     useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     // Main checks the machine once the step passed; the page reads that record again.
-    const state = vi.fn(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
+    const state = vi.fn(async () => ({ available: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
     // The page's own reads, as the app has them (a read that awaits nothing
     // would leave the store's one read in flight for good).
     resetHostAccountsStore()
@@ -232,7 +236,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     const first = new Promise((r) => { answerFirst = r })
     const state = vi.fn()
       .mockImplementationOnce(() => first)
-      .mockImplementation(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
+      .mockImplementation(async () => ({ available: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
     resetHostAccountsStore()
     useHostAccountsStore.setState({ machines: [MACHINE as any], loaded: false })
     Object.assign((window as any).electronAPI.machines.remote, { state, accounts: vi.fn(async () => ({ machines: [] })) })
@@ -240,7 +244,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(state).toHaveBeenCalledTimes(1)
     await restartFromWarning()
     expect(restartProgram).not.toHaveBeenCalled()
-    await act(async () => { answerFirst({ available: true, switchOn: true, machines: [MACHINE] }) })
+    await act(async () => { answerFirst({ available: true, machines: [MACHINE] }) })
     await settle()
     expect(state).toHaveBeenCalledTimes(2)
     expect(restartProgram).toHaveBeenCalledTimes(1)
@@ -460,14 +464,73 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
     expect(document.activeElement).toBe(control())
   })
 
-  it('opened by the header\'s Pick a conversation, its head says pick a conversation; a plain press does not', () => {
-    renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
-    act(() => { useRestartFlowStore.getState().openWarning('rs1', { pick: true }) })
-    expect(chip('pick')).toBe('pick a conversation')
-    press('restart-warning-cancel')
+  // The lane's recheck (2.1.3-beta.38): no caller opens the warning with a
+  // pick, so the head's own "pick a conversation" could not be reached; it is
+  // gone, and the pressed choice is the one place a pick is said.
+  it('the head says only the title: a tab with no Pick a conversation choice says no pick, whatever the warning holds', () => {
+    renderWith(makeSession({ provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
     act(() => { control().click() })
     expect(warning()).not.toBeNull()
+    act(() => { useRestartFlowStore.setState((st) => ({ warning: { ...st.warning, rs1: { pick: true } } })) })
+    expect(document.body.querySelector('[data-testid="restart-warning-pick"]')).toBeNull()
     expect(chip('pick')).toBeNull()
+    expect(document.body.querySelector('.restart-dlg-head')!.textContent).toBe('Restart session')
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38): the header's caret is gone (the owner:
+  // "pick a conversation this is a divergence from what claude has"), and
+  // "I would keep it": Pick a conversation is one choice inside a Codex
+  // tab's warning. On, it is pressed and its Restart opens Codex's list;
+  // pressed again, it is off. A tab its machine keeps has nothing to pick.
+  // (The pressed choice is the one place a pick is said: one state, one place.)
+  const pickChoice = () => document.body.querySelector('[data-testid="restart-warning-pick"]') as HTMLButtonElement | null
+  it('a Codex tab\'s warning offers Pick a conversation: on, it is pressed (once, not also in the head) and its Restart opens the list', async () => {
+    renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
+    act(() => { control().click() })
+    expect(pickChoice()!.textContent).toBe('Pick a conversation')
+    expect(pickChoice()!.getAttribute('aria-pressed')).toBe('false')
+    expect(chip('pick')).toBeNull()
+    press('restart-warning-pick')
+    // On: the pressed choice alone says so, the head does not say it twice.
+    expect(pickChoice()!.getAttribute('aria-pressed')).toBe('true')
+    expect(chip('pick')).toBeNull()
+    press('restart-warning-pick')
+    expect(pickChoice()!.getAttribute('aria-pressed')).toBe('false')
+    expect(chip('pick')).toBeNull()
+    press('restart-warning-pick')
+    shouldUseResumePicker('rs1')
+    await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
+    await settle()
+    expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true })
+    expect(shouldUseResumePicker('rs1')).toBe(true)
+  })
+
+  it('without the choice, a Codex tab\'s Restart opens no list', async () => {
+    renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
+    shouldUseResumePicker('rs1')
+    await restartFromWarning()
+    expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true })
+    expect(shouldUseResumePicker('rs1')).toBe(false)
+  })
+
+  it('no choice on a Codex tab its machine keeps, a Claude tab or a shell-only tab', () => {
+    const cases: Array<[string, Partial<Session>, boolean]> = [
+      ['kept on its machine', { provider: 'codex', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true } as Session['sshConfig'] }, true],
+      ['kept, by default', { provider: 'codex' }, true],
+      ['a Claude tab here', { provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
+      ['a shell-only tab', { provider: 'codex', shellOnly: true, sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
+    ]
+    for (const [what, over, viaHelper] of cases) {
+      renderWith(makeSession(over), viaHelper)
+      act(() => { control().click() })
+      expect(warning(), what).not.toBeNull()
+      expect(pickChoice(), what).toBeNull()
+      press('restart-warning-cancel')
+    }
+    // A Codex tab over SSH its machine does not keep has it (main opens Codex's list there).
+    renderWith(makeSession({ provider: 'codex', remoteVia: undefined, remoteDid: undefined, sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false } as Session['sshConfig'] }), false)
+    act(() => { control().click() })
+    expect(pickChoice()).not.toBeNull()
   })
 })
 

@@ -874,7 +874,7 @@ describe('a review request cancelled from another connection (WP2 5b)', () => {
 // registry when the review runs; anything else is refused with the list,
 // before anything is read, leased or run. Every result names the model and
 // the effort and where each came from: caller, default or environment.
-describe('nubbymong/aicc_planning#446: the caller chooses the review model and effort, and the result names what ran', () => {
+describe('the caller chooses the review model and effort, and the result names what ran', () => {
   const BUNDLED = mergeRegistry(registryJson as unknown as ModelRegistry, null)
   const INSTALLED = withInstalledCodexModels(BUNDLED, {
     version: '0.170.0',
@@ -1203,7 +1203,7 @@ describe('nubbymong/aicc_planning#446: the caller chooses the review model and e
 // Nothing made a review of a pull request, so the rule could never fire, and
 // it was removed (nubbymong/aicc_planning#460). The built-in rules that are
 // left still run for real here, and none of them sends a review anywhere.
-describe('a codex_review pastes nothing into the session that asked (nubbymong/aicc_planning#453)', () => {
+describe('a codex_review pastes nothing into the session that asked', () => {
   let gitCwd: string
   let h: Harness
 

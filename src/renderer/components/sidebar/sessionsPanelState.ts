@@ -85,9 +85,6 @@ export function pinMenuLabel(pinned: boolean | undefined): string {
   return pinned ? 'Unpin from Quick Start' : 'Pin to Quick Start'
 }
 
-/** The hint under the pin item when the config's session is live. */
-export const PIN_WHILE_RUNNING_HINT = 'Running now — Quick Start can spawn another'
-
 /** The running-count pill's accessible/tooltip text. */
 export function runningCountLabel(count: number): string {
   return count === 1 ? '1 session running — click to open it' : `${count} sessions running — click to open the latest`
@@ -198,6 +195,3 @@ export const WATCHDOG_CHECK_ITEMS: ReadonlyArray<{ key: 'rateLimit' | 'overload'
 /** P3.10: a check this session's CLI has no patterns for (Codex has no
  *  flagged-safeguard message): shown, off, and not switchable. */
 export const WATCHDOG_UNAVAILABLE_HINT = "Not available: this session's assistant has no such message to retry."
-
-/** Says what the session-level toggles are: live, and only for this run. */
-export const WATCHDOG_RUNTIME_HINT = 'Applies to this session now. Relaunching restores the Settings defaults.'

@@ -37,7 +37,7 @@ export interface SessionDialogLaunchAck {
 /** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
  *  another machine needs, said under the connection cards, on every system
  *  from 2.1.3-beta.30 (planning #491, screen S9). */
-const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
+const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): add the machine on the Machines page.'
 
 export type SessionType = 'local' | 'ssh'
 
@@ -872,7 +872,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       {f.problem && (
         <p id={`${f.helpKey}-problem`} data-testid="extra-args-problem" className="text-[11px] mt-1 leading-snug text-[var(--status-warning)]">{f.problem}</p>
       )}
-      {/* aicc_planning #544 part 2 (S32): an accepted option that lets
+      {/* Extra CLI arguments (S32): an accepted option that lets
           something other than the user put text into the session, or lets
           Claude Code act without asking, says so in the Bypass hint's tone. */}
       {!f.problem && f.warnings?.map((w) => (

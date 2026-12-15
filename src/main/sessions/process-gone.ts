@@ -43,7 +43,7 @@
 import type { IPty } from 'node-pty'
 import { logWarn } from '../debug-logger'
 import { processGone } from '../process-alive'
-import { walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
+import { heldRows, SESSION_END_BLOCKS, walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
 import { awaitRunEnd, keysHeldBy, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
@@ -140,14 +140,15 @@ function confirmGone(end: ProcessEnd, asked: number): void {
   if (asked >= GONE_RECHECKS) {
     // What its exit will let go of. The keys this run holds, never a newer run's (a Restart's old process, with the new
     // run current, holds only what the new run did not take again). Its exit is the session's end only when no newer run
-    // and no pending start took the tab on; then the session's scope waits on it too. With a start pending and no run yet,
-    // its exit parks on that start: a stale exit if the start lands, the session's end if it does not.
+    // and no pending start took the tab on; then what the tab holds under the session's end rows waits on it too. With a
+    // start pending and no run yet, its exit parks on that start: a stale exit if the start lands, the session's end if
+    // it does not.
     const run = end.run
     const id = run.session.id
     const keys = keysHeldBy(run)
     const sessionEnds = run.session.run === null && run.session.starting === null
-    const scope = sessionEnds ? run.session.sessionScope?.held() ?? [] : []
-    const held = `keys ${keys.length > 0 ? keys.join(', ') : 'none'}${sessionEnds ? `; in its scope ${scope.length > 0 ? scope.join(', ') : 'nothing'}` : ''}`
+    const endRows = sessionEnds && run.session.keysOpen ? heldRows(id, SESSION_END_BLOCKS) : []
+    const held = `keys ${keys.length > 0 ? keys.join(', ') : 'none'}${sessionEnds ? `; in its scope ${endRows.length > 0 ? endRows.join(', ') : 'nothing'}` : ''}`
     const pending = run.session.run === null && run.session.starting !== null
     const what = sessionEnds
       ? 'the session\'s end waits for it'

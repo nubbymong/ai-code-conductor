@@ -229,7 +229,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe("a restored terminal's replay at its holder's size (aicc_planning#392)", () => {
+describe("a restored terminal's replay at its holder's size", () => {
   it("the next chunk of the notice's length: written with the terminal at 103x27, then, once parsed, fitted to the tab's 93x27 and that size given to main, though it is the size last sent", async () => {
     await mounted()
     notice({ cols: 103, rows: 27, length: REPLAY.length })

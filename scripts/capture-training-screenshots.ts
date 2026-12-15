@@ -776,37 +776,6 @@ async function clickTab(window: any, text: string): Promise<void> {
   await window.waitForTimeout(500)
 }
 
-/** The Conductor MCP page's browser: started at boot (headless), so wait
- *  for its status to read Connected; if it reads Stopped, press the page's
- *  own "Start browser" once. Returns the status the shot shows. */
-async function waitForBrowserConnected(window: any, timeoutMs = 45000): Promise<string> {
-  const start = Date.now()
-  let pressed = false
-  let last = ''
-  while (Date.now() - start < timeoutMs) {
-    const state = await window.evaluate(() => {
-      const pills = Array.from(document.querySelectorAll('[data-testid="sub-tool-status"]')).map((e) => (e.textContent || '').trim())
-      const startBtn = (Array.from(document.querySelectorAll('button')) as HTMLElement[])
-        .find((b) => (b.textContent || '').trim() === 'Start browser' && b.offsetParent !== null)
-      return { pills, canStart: !!startBtn }
-    })
-    last = state.pills.join(' | ')
-    if (state.pills.some((p: string) => /^Connected/i.test(p))) return last
-    if (state.canStart && !pressed && state.pills.some((p: string) => /Stopped/i.test(p))) {
-      await window.evaluate(() => {
-        const b = (Array.from(document.querySelectorAll('button')) as HTMLElement[])
-          .find((x) => (x.textContent || '').trim() === 'Start browser' && x.offsetParent !== null)
-        if (b) b.click()
-      })
-      pressed = true
-      console.log('[capture] Conductor MCP: pressed "Start browser"')
-    }
-    await window.waitForTimeout(1000)
-  }
-  console.log(`[capture] WARNING: the browser did not read Connected within ${timeoutMs} ms (last: ${last})`)
-  return last
-}
-
 async function dismissModals(window: any): Promise<void> {
   // First pass: Escape covers the dialogs that wire one in.
   for (let i = 0; i < 4; i++) { await window.keyboard.press('Escape'); await window.waitForTimeout(400) }
@@ -1093,15 +1062,13 @@ async function main() {
     // 2.1.3-beta.37, to be replaced in 2.2: it has no Feature Guide card, so
     // no demo agents are seeded and no shot of it is taken.)
 
-    // Step 3: Conductor MCP (nav label is "Conductor MCP"; the asset/step id
-    // stays 'vision' for back-compat with saved view state)
-    // P4.11: both providers on, the browser started, the Codex review and
-    // Claude review cards as built.
-    await clickNav(window, 'Conductor MCP')
-    const browserState = await waitForBrowserConnected(window)
-    console.log(`[capture] Conductor MCP status: ${browserState}`)
+    // Step 3: Agent tools (2.1.3-beta.38; nav label "Agent tools", the
+    // asset/step id stays 'vision' for back-compat with saved view state):
+    // its three rows, with the chips of the sessions using each tool.
+    await clickNav(window, 'Agent tools')
+    await window.waitForSelector('[data-testid="agent-tool-vision"]', { timeout: 15000 }).catch(() => console.log('[capture] WARNING: the Agent tools page did not show its rows'))
     await window.waitForTimeout(800)
-    await capture(window, 'step-vision.jpg', 'Conductor MCP page')
+    await capture(window, 'step-vision.jpg', 'Agent tools page')
 
     // Step 4: Tokenomics (small settle so the transcript scan the seed feeds
     // has landed in tokenomics.db before the shot)

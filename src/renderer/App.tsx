@@ -33,7 +33,7 @@ import InsightsPage from './components/InsightsPage'
 import CloudAgentsPage from './components/CloudAgentsPage'
 import TokenomicsPage from './components/TokenomicsPage'
 import MachinesPage from './components/MachinesPage'
-import ConductorMcpPage from './components/ConductorMcpPage'
+import AgentToolsPage from './components/AgentToolsPage'
 import MemoryPage from './components/MemoryPage'
 import SetupDialog from './components/SetupDialog'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
@@ -41,6 +41,7 @@ import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
 import HostSignInNotice from './components/HostSignInNotice'
 import RemoteSignInDialog from './components/RemoteSignInDialog'
+import { useUpgradeMoveStore } from './stores/upgradeMoveStore'
 import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
@@ -120,7 +121,8 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
+import { reportCrashRestore } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
@@ -371,6 +373,19 @@ export default function App() {
   // restored with nothing asked (RestoreAfterUpdate), each tab on its own
   // account.
   const [restoreAtOnce, setRestoreAtOnce] = useState(false)
+  // 2.1.3-beta.38 (crash recovery phase 3): after a run that did not quit,
+  // the saved tabs whose session main kept live (restorePlanAtStart). Set
+  // with pendingRestore at the startup load: at the prompt's turn they are
+  // restored with nothing asked (RestoreAfterUpdate, resumeLive), each on its
+  // own account, and the prompt then offers the rest alone.
+  const [liveAtOnce, setLiveAtOnce] = useState<ReadonlySet<string> | null>(null)
+  // The live tabs restored before the prompt's answer, for its tally.
+  const liveBackRef = useRef<SessionState['sessions']>([])
+  // Fix round 1: the saved order of the offer a live restore split, so the
+  // rest's restore keeps it; and the tabs the load found stopped (a session
+  // ended before this start), which the restore notice names after Resume.
+  const savedOrderRef = useRef<ReadonlyArray<string> | null>(null)
+  const crashStoppedRef = useRef<ReadonlySet<string> | null>(null)
   // P3.5 (a C item): while the prompt is unanswered, every write of the
   // session file keeps the set it offers (session-persistence), so a tab
   // launched meanwhile never overwrites it on disk.
@@ -602,6 +617,10 @@ export default function App() {
         hydrateStores(await prepare(result.data))
       }
 
+      // 2.1.3-beta.38 (the upgrade migration): the update flow's machines page,
+      // read with the config load, before the launch decision fixes the pages.
+      if (!readFailure) await useUpgradeMoveStore.getState().load()
+
       setConfigLoaded(true)
     } catch (err) {
       console.error('[App] Failed to load config:', err)
@@ -783,7 +802,7 @@ export default function App() {
       // ResumeSessionsPrompt lets the user decline ("Don't open") instead of
       // being forced to resume every boot.
       try {
-        // rc.15 review R7 (aicc_planning#53): the left-running registry is
+        // rc.15 review R7: the left-running registry is
         // hydrated for BOTH startup shapes, before the restore prompt is decided
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
@@ -796,14 +815,18 @@ export default function App() {
           // restored at the prompt's turn with nothing asked. The offer never
           // carries the mark, and it is written back at once, so a quit or a
           // crash before that turn leaves a set the next start asks about.
-          const { offer, atOnce } = restoreOfferAtStart(savedState, __APP_VERSION__)
+          // Main hears now which tabs come back (restorePlanAtStart), so a
+          // session the update kept for one waits for it with no time limit
+          // while the release notes are up. 2.1.3-beta.38: after a crash, the
+          // tabs whose session main kept live (`live`) come back at the
+          // prompt's turn with nothing asked, and the prompt offers the rest.
+          // A normal start says so only at Resume, as before.
+          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)
           setRestoreAtOnce(atOnce)
+          setLiveAtOnce(live)
+          crashStoppedRef.current = stopped
           setPendingRestore(offer)
           void dropUpdateMarkOnDisk(savedState, offer)
-          // Main hears now which tabs come back, so a session the update kept
-          // for one waits for it with no time limit while the release notes
-          // are up. A normal start says so only at Resume, as before.
-          if (atOnce) tellMainTabsComingBack(offer)
         }
         // Nothing to ask about: nothing is restored, and what this start
         // brought back is the left-running registry just hydrated.
@@ -1082,7 +1105,7 @@ export default function App() {
     if (v === 'tokenomics') return <TokenomicsPage />
     // The page stays mounted while another tab shows; `active` tells it to read again on its return.
     if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} onClose={() => setView('sessions')} />
-    if (v === 'vision') return <ConductorMcpPage />
+    if (v === 'vision') return <AgentToolsPage active={view === 'vision'} onClose={() => setView('sessions')} />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
@@ -1293,7 +1316,7 @@ export default function App() {
                           the later one hid the earlier one's actions. */}
                       <PaneCornerStack>
                         <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
-                        {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
+                        {/* 2.1.3-beta.34 (lane UH, frames b and c): the
                             restore notice after an update, over the shown tab's
                             terminal at its top right. Inside this pane, not the row,
                             so it never covers the GitHub rail, and this pane is not
@@ -1453,8 +1476,9 @@ export default function App() {
     // Restart once the provider is on carries on.
     // What this start brings back, from the saved set itself (every
     // session in it reopens, Not started or not), before the restore
-    // lands and before anything else can launch.
-    setRestoreTally({ sessions: saved.sessions, detached: saved.detachedRemotes ?? [] })
+    // lands and before anything else can launch; with the live tabs
+    // restored before it (2.1.3-beta.38, resumeLive).
+    setRestoreTally({ sessions: [...liveBackRef.current, ...saved.sessions], detached: saved.detachedRemotes ?? [] })
     // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
     // the prompt, so a close before it lands keeps the saved file.
     restoreUnsettledRef.current = true
@@ -1464,7 +1488,31 @@ export default function App() {
     setUnansweredRestore(null)
     // 2.1.3-beta.34 (lane UH): its promise says whether it landed, which
     // RestoreAfterUpdate waits for before the restore notice asks main.
-    return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
+    // 2.1.3-beta.38 (fix round 1): in the saved order after a live restore;
+    // and once it lands after a crash whose load found a session ended, the
+    // restore notice says so (reportCrashRestore).
+    const landed = restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
+    if (crashStoppedRef.current) void landed.then((ok) => { if (ok) return reportCrashRestore() })
+    return landed
+  }
+
+  // 2.1.3-beta.38 (crash recovery phase 3): at the prompt's turn after a run
+  // that did not quit, the live tabs are restored with nothing asked, each
+  // on its own account (the restore after an update's, `afterUpdate`), and
+  // the prompt then offers the rest alone. The rest stays offered on disk
+  // meanwhile (the offer is the whole set until this restore's own save).
+  // None left: the restore is the whole answer (resumeSaved). Fix round 1:
+  // the offer's saved order is kept (savedOrderRef), so the rest's restore
+  // puts each tab back where it was.
+  const resumeLive = (offer: SessionState, live: ReadonlySet<string>) => {
+    const parts = splitRestoreOffer(offer, live)
+    setLiveAtOnce(null)
+    savedOrderRef.current = offer.sessions.map((s) => s.id)
+    if (!parts.rest) return resumeSaved(parts.live, true)
+    liveBackRef.current = parts.live.sessions
+    restoreUnsettledRef.current = true
+    setPendingRestore(parts.rest)
+    return restoreSavedSessions(parts.live, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate: true, order: savedOrderRef.current })
   }
 
   // First-launch gates each have an independent trigger (wipe detection IPC,
@@ -1614,12 +1662,14 @@ export default function App() {
         {/* Now a proper gate (bootGates: 'resume', lowest priority) rather than
             a surface that merely stepped around onboarding. It used to be
             gated on `bootGate !== 'onboarding'` alone, so a launch that showed
-            release notes painted this prompt over them. aicc_planning#515:
+            release notes painted this prompt over them. And
             after an app update the user chose Save sessions for, the same
             turn restores with nothing asked (RestoreAfterUpdate), each tab on
             its own account. */}
         {bootGate === 'resume' && pendingRestore && (restoreAtOnce ? (
           <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} />
+        ) : liveAtOnce ? (
+          <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} />
         ) : (
           <ResumeSessionsPrompt
             sessions={pendingRestore.sessions}
@@ -1638,10 +1688,16 @@ export default function App() {
               // still running on their hosts -- hydrate the registry from the
               // declined state and persist it on its own.
               if (hydrateDetachedFromSavedState(saved) > 0) void pingAllDetachedHosts()
-              // Nothing reopens: what this start brought back is the
+              // Nothing more reopens: what this start brought back is the
+              // live tabs restored before it (2.1.3-beta.38) and the
               // left-running remotes just kept.
-              setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
-              void persistDetachedOnlyOrClear()
+              setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
+              // 2.1.3-beta.38 (fix round 1): a session main kept for a declined
+              // tab (its answer at the load did not come) ends now, as a closed
+              // tab's does, rather than waiting for a tab that never comes.
+              closeDeclinedTabs(saved)
+              // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
+              void persistAfterDontOpen()
             }}
             onRefresh={async () => {
               // The list is a boot-time snapshot; re-read the saved set so a
@@ -1832,7 +1888,7 @@ export default function App() {
             not signed in on its machine asks how it signs in there. Same
             placement and suppression as the account gate beside it. */}
         <HostSignInNotice suppressed={launchDialogsSuppressed(bootGate)} />
-        {/* 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks for. */}
+        {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. */}
         <RemoteSignInDialog />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />

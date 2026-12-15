@@ -4,11 +4,10 @@ import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../s
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { refreshAllDetachedLiveness } from '../stores/livenessStore'
 import { useCommandStore } from '../stores/commandStore'
-import { commandSecretKey } from '../../shared/command-secret'
+import { commandSecretKeys } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
 import SessionDialog, { type SessionDialogLaunchAck } from './SessionDialog'
@@ -19,22 +18,18 @@ import { trackUsage } from '../stores/tipsStore'
 import { generateId } from '../utils/id'
 import { matchesShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
 import { canSwitchAccountForSession, sshMappedProfileId } from '../utils/sessionLaunch'
-import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
+import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, launchBlockedTag, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { resolveMultiSpawnCount, type PopoverAnchor } from '../utils/multiSpawn'
-import { useClickOutside } from '../hooks/useClickOutside'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useRegionTypography } from '../hooks/useTypography'
 import SidebarNav from './sidebar/SidebarNav'
 import ConfigRow from './sidebar/ConfigRow'
 import SessionRow from './sidebar/SessionRow'
-import ConfigContextMenu from './sidebar/ConfigContextMenu'
 import SessionContextMenu from './sidebar/SessionContextMenu'
 import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
 import { openArtifactsPerSetting, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
-import GroupContextMenu from './sidebar/GroupContextMenu'
 import SectionHeader from './sidebar/SectionHeader'
 import GroupHeader from './sidebar/GroupHeader'
 import type { GroupDrag } from './sidebar/GroupHead'
@@ -70,14 +65,16 @@ import { closeSessionBatch } from '../utils/closeSessionBatch'
 import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
-import HeadMenu from './sidebar/HeadMenu'
-import { DENSITY_SWAP_MS, SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { ItemMenu, type MenuAt } from './ui/ItemMenu'
+import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { EDIT_CONFIG_EVENT } from '../lib/routeStateToast'
 
 interface Props {
   currentView: ViewType
@@ -165,12 +162,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
   const tokenomicsIndexComplete = useTokenomicsStore((s) => s.indexJustCompleted)
-  const visionRunning = useConductorMcpStore((s) => s.browserRunning)
-  // P7.7: sidebar dot now reflects MCP server health (the per-task reviewer
-  // missed that visionConnected gated the dot on browser CDP attach instead
-  // of server liveness, leaving the dot red until Chrome handshake completed
-  // even though the MCP HTTP listener was up).
-  const serverRunning = useConductorMcpStore((s) => s.serverRunning)
   const [showNewDialog, setShowNewDialog] = useState(false)
   const [editingConfig, setEditingConfig] = useState<TerminalConfig | null>(null)
   // #54 config-edit guard: a config the user asked to edit that has a live or
@@ -178,7 +169,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // first — changes apply on the next launch and a destination change can break
   // resume. Null once the user proceeds (→ editingConfig) or cancels.
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; x: number; y: number; quick?: boolean } | null>(null)
+  // A config row's menu (2): where it opened, from a Quick Start row or not,
+  // and the name field open in it (a new group's, a new section's).
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | null } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
@@ -193,7 +186,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [ungroupedConfigsCollapsed, setUngroupedConfigsCollapsed] = useState(false)
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null)
   const [sessionRenameValue, setSessionRenameValue] = useState('')
-  const [sessionContextMenu, setSessionContextMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const [sessionContextMenu, setSessionContextMenu] = useState<{ sessionId: string; x: number; y: number; from?: Element } | null>(null)
 
   // #216: per-account auth status (Claude Code CLI + claude.ai web) via the SHARED
   // store, so the session-header pills and this menu read one source and a sign-in
@@ -233,11 +226,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null)
   const [sectionRenameValue, setSectionRenameValue] = useState('')
   const [sessionSectionCollapsed, setSessionSectionCollapsed] = useState<Record<string, boolean>>({})
-  const [groupContextMenu, setGroupContextMenu] = useState<{ groupId: string; x: number; y: number } | null>(null)
+  // A saved group's heading menu (3), and the new section's name field open in it.
+  const [groupContextMenu, setGroupContextMenu] = useState<{ groupId: string; at: MenuAt; naming?: boolean } | null>(null)
   const [showNewSectionInput, setShowNewSectionInput] = useState(false)
   // One central + New button (#483); the menu offers Config / Section.
-  const [showNewMenu, setShowNewMenu] = useState(false)
-  useMenuOccludesNativePanes(showNewMenu)
+  // The New menu (9), open from its button.
+  const [newMenuAt, setNewMenuAt] = useState<HTMLElement | null>(null)
+  const showNewMenu = newMenuAt !== null
   const [newSectionName, setNewSectionName] = useState('')
   // New, Section asks for the cursor in the section name; the effect below
   // gives it, once, when Saved and the input are drawn (see there).
@@ -384,28 +379,27 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const savedListRef = useRef<HTMLDivElement | null>(null)
   // 2.1.3-beta.33 lane SB (mockup v8): the compact view, one persisted
   // setting; the panel fades, changes scale, fades back.
-  const [sidebarCompact] = useSidebarCompact()
+  const [sidebarCompact, flipCompact] = useSidebarCompact()
   const { density, swapping } = useDensitySwap(sidebarCompact)
-  // The right-click menu of the sidebar's empty space and its icon rail:
-  // Compact view alone (a row, a card and a group keep their own menu, and
-  // Compact view is its last item).
-  const [sideMenu, setSideMenu] = useState<{ x: number; y: number } | null>(null)
+  // The right-click menu of the sidebar's empty space and its icon rail
+  // (6): Compact view alone (a row, a card and a group keep their own menu).
+  const [sideMenu, setSideMenu] = useState<MenuAt | null>(null)
   const onSideContextMenu = (e: React.MouseEvent) => {
     if (e.defaultPrevented) return
     const t = e.target as HTMLElement
     if (t.closest?.('input, textarea, [contenteditable="true"]')) return
     e.preventDefault()
-    setSideMenu({ x: e.clientX, y: e.clientY })
+    setSideMenu({ x: e.clientX, y: e.clientY, from: e.currentTarget })
   }
   const sideMenuEl = sideMenu
-    ? <SidebarCompactMenu x={sideMenu.x} y={sideMenu.y} onClose={() => setSideMenu(null)} />
+    ? <ItemMenu label="Sidebar" items={sidebarMenu(sidebarCompact, flipCompact)} at={sideMenu} onClose={() => setSideMenu(null)} testId="sidebar-menu" />
     : null
   // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
   // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.
-  const [runningGroupMenu, setRunningGroupMenu] = useState<{ x: number; y: number; groupId: string; name: string; sessionIds: string[] } | null>(null)
+  const [runningGroupMenu, setRunningGroupMenu] = useState<{ at: MenuAt; groupId: string; name: string; sessionIds: string[] } | null>(null)
   const openRunningGroupMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions: Session[]) => {
     e.preventDefault()
-    setRunningGroupMenu({ x: e.clientX, y: e.clientY, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
+    setRunningGroupMenu({ at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
   }
   const runningListRef = useRef<HTMLDivElement | null>(null)
   // The entry the search went to: lit for a moment, as v8's [data-found].
@@ -456,8 +450,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const renameInputRef = useRef<HTMLInputElement>(null)
   const sessionRenameRef = useRef<HTMLInputElement>(null)
   const sectionRenameRef = useRef<HTMLInputElement>(null)
-  const newMenuRef = useRef<HTMLDivElement>(null)
-  useClickOutside(newMenuRef, () => setShowNewMenu(false))
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
@@ -467,7 +459,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // 170 ms later: a menu opened in between is the user's, and was closed
   // under the click (the first CI run of the fade out, paste-e2e on macOS).
   useEffect(() => {
-    setShowNewMenu(false)
+    setNewMenuAt(null)
     setSearchQuery('')
   }, [shownTab, collapsed])
   // Read current collapse state inside the stable ([]) keydown effect below.
@@ -597,6 +589,21 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (needsGuard) setEditGuardConfig(config)
     else setEditingConfig(config)
   }
+  // 2.1.3-beta.38 (the remote cutover): a tab's Edit config (its Runtime
+  // or its saved password, lib/routeStateToast.ts) opens its editor through
+  // this same door, the guard first. Held in a ref, so the listener reads
+  // the latest door.
+  const editDoor = useRef(requestEditConfig)
+  editDoor.current = requestEditConfig
+  useEffect(() => {
+    const onEdit = (e: Event) => {
+      const id = ((e as CustomEvent).detail as { configId?: unknown } | undefined)?.configId
+      const config = typeof id === 'string' ? useConfigStore.getState().configs.find((c) => c.id === id) : undefined
+      if (config) editDoor.current(config)
+    }
+    window.addEventListener(EDIT_CONFIG_EVENT, onEdit)
+    return () => window.removeEventListener(EDIT_CONFIG_EVENT, onEdit)
+  }, [])
 
   const handleDeleteConfig = async (configId: string) => {
     removeConfig(configId)
@@ -609,10 +616,20 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     // The config's own command buttons go with it, and so do their secrets
     // (ADR-018: "config delete sweeps its buttons' secrets") -- otherwise they
     // linger as rows "a deleted config" with ciphertext nothing can ever use.
-    const store = useCommandStore.getState()
-    for (const cmd of store.commands.filter((c) => c.scope === 'config' && c.configId === configId)) {
-      if (cmd.hasSecretArg) await window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
-      store.removeCommand(cmd.id)
+    // A Selected configs button only loses it from its list (2.1.3-beta.38):
+    // it stays in its other configs, and so does its secret. The buttons are
+    // already gone from the store when their secrets are deleted, so one
+    // delete that fails must not skip the rest: nothing is left that could
+    // delete a skipped secret later.
+    // Each key a button holds goes, its named secrets' too (2.1.3-beta.38).
+    for (const cmd of useCommandStore.getState().forgetConfig(configId)) {
+      for (const key of commandSecretKeys(cmd)) {
+        try {
+          await window.electronAPI.credentials.delete(key)
+        } catch (err) {
+          console.warn('[Sidebar] a deleted config\'s button secret was not removed:', key, err)
+        }
+      }
     }
   }
 
@@ -741,8 +758,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleConfigContextMenu = (e: React.MouseEvent, configId: string, quick?: boolean) => {
     e.preventDefault()
-    setContextMenuConfig({ configId, x: e.clientX, y: e.clientY, quick })
+    setContextMenuConfig({ configId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, quick })
   }
+  const openConfigMenu = (button: HTMLElement, configId: string, quick?: boolean) => setContextMenuConfig({ configId, at: button, quick })
+  const nameInConfigMenu = (naming: 'group' | 'section' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
     moveConfigToGroup(configId, groupId)
@@ -806,7 +825,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleGroupContextMenu = (e: React.MouseEvent, groupId: string) => {
     e.preventDefault()
-    setGroupContextMenu({ groupId, x: e.clientX, y: e.clientY })
+    setGroupContextMenu({ groupId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
   }
 
   const handleMoveGroupToSection = (groupId: string, sectionId: string | undefined) => {
@@ -1133,8 +1152,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onViewChange={onViewChange}
           insightsStatus={insightsStatus}
           insightsMessage={insightsMessage}
-          visionRunning={visionRunning}
-          serverRunning={serverRunning}
           tokenomicsIndexComplete={tokenomicsIndexComplete}
           collapsed
         />
@@ -1245,6 +1262,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         config={config}
         onLaunch={() => launchFromConfig(config)}
         onContextMenu={(e) => handleConfigContextMenu(e, config.id)}
+        onMore={(el) => openConfigMenu(el, config.id)}
+        menuOpen={contextMenuConfig?.configId === config.id && !contextMenuConfig.quick}
         runningCount={runningCount}
         onOpenSession={runningCount > 0 ? () => openLatestSession(config.id) : undefined}
         draggable={scoped}
@@ -1435,7 +1454,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         // profile's `claude auth status` (both refreshes skip an undefined id).
         // A Codex row prefetches its own account's chatgpt.com status instead
         // (a local read in main), for the menu's web-session item.
-        onContextMenu={(e) => { e.preventDefault(); const prefetchId = claudeWebActionProfileId(session, primaryProfileId, accountProfiles); refreshWebOnly(prefetchId); void refreshWebSessions(prefetchId); const codexWebId = codexWebActionAccountId(session, accountsSnapshot); if (codexWebId) void useCodexWebStore.getState().refresh(codexWebId); setSessionContextMenu({ sessionId: session.id, x: e.clientX, y: e.clientY }) }}
+        onContextMenu={(e) => { e.preventDefault(); const prefetchId = claudeWebActionProfileId(session, primaryProfileId, accountProfiles); refreshWebOnly(prefetchId); void refreshWebSessions(prefetchId); const codexWebId = codexWebActionAccountId(session, accountsSnapshot); if (codexWebId) void useCodexWebStore.getState().refresh(codexWebId); setSessionContextMenu({ sessionId: session.id, x: e.clientX, y: e.clientY, from: e.currentTarget }) }}
         isSelected={selectedSessionIds.has(session.id)}
         isFocused={ringedSessionId === session.id}
         ordinal={sessionOrdinals.get(session.id)}
@@ -1496,8 +1515,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onViewChange={onViewChange}
         insightsStatus={insightsStatus}
         insightsMessage={insightsMessage}
-        visionRunning={visionRunning}
-        serverRunning={serverRunning}
         tokenomicsIndexComplete={tokenomicsIndexComplete}
       />
 
@@ -1569,10 +1586,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         {/* One central + New button (#483): what to create is the second
             click's question, so the two answers live in a menu. The menu
             anchors to the button, not to the row. */}
-        <div ref={newMenuRef} className="t-new-wrap">
+        <div className="t-new-wrap">
           <button
             data-testid="new-button"
-            onClick={() => setShowNewMenu((v) => !v)}
+            onClick={(e) => { const el = e.currentTarget; setNewMenuAt((a) => (a ? null : el)) }}
             aria-expanded={showNewMenu}
             aria-haspopup="menu"
             className="t-btn t-btn--new focus-ring"
@@ -1584,33 +1601,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             </svg>
             <span className="t-new-w">New</span>
           </button>
-          {showNewMenu && (
-            <div
-              role="menu"
-              data-testid="new-menu"
-              className="absolute top-full left-0 z-50 rounded-lg shadow-xl py-1 min-w-[150px] mt-1"
-              style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-            >
-              <button
-                role="menuitem"
-                data-testid="new-menu-config"
-                onClick={() => { setShowNewMenu(false); setShowNewDialog(true) }}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center justify-between gap-3"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                Config
-                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Ctrl+T</span>
-              </button>
-              <button
-                role="menuitem"
-                data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) }}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                Section
-              </button>
-            </div>
+          {newMenuAt && (
+            <ItemMenu
+              label="New"
+              items={newMenu({
+                onConfig: () => setShowNewDialog(true),
+                onSection: () => { selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) },
+              })}
+              at={newMenuAt}
+              onClose={() => setNewMenuAt(null)}
+              testId="new-menu"
+            />
           )}
         </div>
         <button
@@ -1782,75 +1783,60 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       </div>
       )}{/* end Saved tab */}
 
-      {/* Config context menu */}
-      {contextMenuConfig && (
-        <ConfigContextMenu
-          x={contextMenuConfig.x}
-          y={contextMenuConfig.y}
-          groups={groups}
-          sections={sections}
-          currentGroupId={configs.find((c) => c.id === contextMenuConfig.configId)?.groupId}
-          currentSectionId={configs.find((c) => c.id === contextMenuConfig.configId)?.sectionId}
-          isPinned={configs.find((c) => c.id === contextMenuConfig.configId)?.pinned}
-          running={(runningCounts.get(contextMenuConfig.configId) ?? 0) > 0}
-          quick={contextMenuConfig.quick}
-          startBlockedReason={(() => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            return cfg ? launchBlockedReason(cfg, launchGate) : undefined
-          })()}
-          onMoveToGroup={(gid) => handleMoveToGroup(contextMenuConfig.configId, gid)}
-          onCreateGroup={(name) => handleCreateGroupAndMove(contextMenuConfig.configId, name)}
-          onMoveToSection={(sid) => handleMoveConfigToSection(contextMenuConfig.configId, sid)}
-          onCreateSection={(name) => handleCreateSectionAndMoveConfig(contextMenuConfig.configId, name)}
-          onEdit={() => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            if (cfg) requestEditConfig(cfg)
-            setContextMenuConfig(null)
-          }}
-          onDelete={() => {
-            handleDeleteConfig(contextMenuConfig.configId)
-            setContextMenuConfig(null)
-          }}
-          onPin={() => {
-            togglePinned(contextMenuConfig.configId)
-            trackUsage('sessions.pin-config')
-            setContextMenuConfig(null)
-          }}
-          onDuplicate={() => {
-            duplicateConfig(contextMenuConfig.configId)
-            trackUsage('sessions.duplicate-config')
-            setContextMenuConfig(null)
-          }}
-          onClose={() => setContextMenuConfig(null)}
-          onStart={() => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            setContextMenuConfig(null)
-            if (cfg) startConfig(cfg)
-          }}
-          onOpen={() => { openLatestSession(contextMenuConfig.configId); setContextMenuConfig(null) }}
-          onStartAnother={(anchor) => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            setContextMenuConfig(null)
-            if (!cfg) return
-            // A one-at-a-time entry that runs cannot start another: the Multi
-            // Spawn prompt says so and offers to allow it (finding 10: no
-            // dead start control on a running row). Allowed, it starts ONE
-            // more, whatever count its row's click starts (v8 another()).
-            if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
-              const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
-              showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
-            } else void launchFromConfig(cfg)
-          }}
-          onSelect={() => {
-            const id = contextMenuConfig.configId
-            setContextMenuConfig(null)
-            const cfg = configs.find((c) => c.id === id)
-            if (!cfg) return
-            setSelectMode(true)
-            if (!isMultiSpawnLaunchBlocked(cfg, runningCounts.get(id) ?? 0)) setSelectedConfigIds((prev) => new Set(prev).add(id))
-          }}
-        />
-      )}
+      {/* A config row's menu (2) */}
+      {contextMenuConfig && (() => {
+        const id = contextMenuConfig.configId
+        const cfg = configs.find((c) => c.id === id)
+        const startHover = cfg ? launchBlockedReason(cfg, launchGate) : undefined
+        return (
+          <ItemMenu
+            label="Config"
+            items={configMenu({
+              running: (runningCounts.get(id) ?? 0) > 0,
+              quick: contextMenuConfig.quick,
+              pinned: cfg?.pinned,
+              startWhy: cfg && startHover ? launchBlockedTag(cfg, launchGate) : undefined,
+              startHover,
+              groups,
+              groupId: cfg?.groupId,
+              sections,
+              sectionId: cfg?.sectionId,
+              naming: contextMenuConfig.naming,
+              onStart: () => { if (cfg) startConfig(cfg) },
+              onOpen: () => openLatestSession(id),
+              onStartAnother: (anchor) => {
+                if (!cfg) return
+                // A one-at-a-time entry that runs cannot start another: the Multi
+                // Spawn prompt says so and offers to allow it (finding 10: no
+                // dead start control on a running row). Allowed, it starts ONE
+                // more, whatever count its row's click starts (v8 another()).
+                if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
+                  const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
+                  showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
+                } else void launchFromConfig(cfg)
+              },
+              onSelect: () => {
+                if (!cfg) return
+                setSelectMode(true)
+                if (!isMultiSpawnLaunchBlocked(cfg, runningCounts.get(id) ?? 0)) setSelectedConfigIds((prev) => new Set(prev).add(id))
+              },
+              onPin: () => { togglePinned(id); trackUsage('sessions.pin-config') },
+              onEdit: () => { if (cfg) requestEditConfig(cfg) },
+              onDuplicate: () => { duplicateConfig(id); trackUsage('sessions.duplicate-config') },
+              onDelete: () => { void handleDeleteConfig(id) },
+              onMoveToGroup: (gid) => handleMoveToGroup(id, gid),
+              onNameGroup: () => nameInConfigMenu('group'),
+              onCreateGroup: (name) => handleCreateGroupAndMove(id, name),
+              onMoveToSection: (sid) => handleMoveConfigToSection(id, sid),
+              onNameSection: () => nameInConfigMenu('section'),
+              onCreateSection: (name) => handleCreateSectionAndMoveConfig(id, name),
+              onStopNaming: () => nameInConfigMenu(null),
+            })}
+            at={contextMenuConfig.at}
+            onClose={() => setContextMenuConfig(null)}
+          />
+        )
+      })()}
 
       {/* Allow Multi Spawn — the needs-Multi-Spawn popover (phase 4). Rendered
           HERE, a sibling of the context menus, so its `fixed` box escapes both
@@ -1881,13 +1867,18 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* Group context menu */}
       {groupContextMenu && (
-        <GroupContextMenu
-          x={groupContextMenu.x}
-          y={groupContextMenu.y}
-          sections={sections}
-          currentSectionId={groups.find((g) => g.id === groupContextMenu.groupId)?.sectionId}
-          onMoveToSection={(sid) => handleMoveGroupToSection(groupContextMenu.groupId, sid)}
-          onCreateSection={(name) => handleCreateSectionAndMoveGroup(groupContextMenu.groupId, name)}
+        <ItemMenu
+          label="Group"
+          items={groupMenu({
+            sections,
+            sectionId: groups.find((g) => g.id === groupContextMenu.groupId)?.sectionId,
+            naming: !!groupContextMenu.naming,
+            onMoveToSection: (sid) => handleMoveGroupToSection(groupContextMenu.groupId, sid),
+            onNameSection: () => setGroupContextMenu((m) => (m ? { ...m, naming: true } : m)),
+            onCreateSection: (name) => handleCreateSectionAndMoveGroup(groupContextMenu.groupId, name),
+            onStopNaming: () => setGroupContextMenu((m) => (m ? { ...m, naming: false } : m)),
+          })}
+          at={groupContextMenu.at}
           onClose={() => setGroupContextMenu(null)}
         />
       )}
@@ -1902,6 +1893,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         running={runningCounts}
         onLaunch={launchFromConfig}
         onContextMenu={(e, id) => handleConfigContextMenu(e, id, true)}
+        onMore={(el, id) => openConfigMenu(el, id, true)}
+        menuFor={contextMenuConfig?.quick ? contextMenuConfig.configId : null}
         onOpenSession={(config) => openLatestSession(config.id)}
         onLaunchMany={(config, n) => { void launchCopies(config, n) }}
         onSpawnCountChange={setSpawnCount}
@@ -1916,7 +1909,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onStartAll={(list) => { void (async () => { for (const c of list) await launchFromConfig(c) })() }}
         onClearPicks={() => setSelectedConfigIds(new Set())}
       />
-      {/* planning #567 (Services v3 a3): no "Active Sessions" label above
+      {/* Services v3 a3: no "Active Sessions" label above
           the list; it starts directly. Its count is the Running tab's. While
           several sessions are selected, the selection bar takes its place. */}
       {selectedSessionIds.size > 1 && (
@@ -2177,15 +2170,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       {/* Session context menu */}
       {sideMenuEl}
       {runningGroupMenu && (
-        <HeadMenu
-          x={runningGroupMenu.x}
-          y={runningGroupMenu.y}
+        <ItemMenu
           label="Group"
-          items={[
-            { label: 'Rename', testId: 'head-menu-rename', onPress: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name) },
-            { label: 'Close', testId: 'head-menu-close', onPress: () => closeSessionBatch(runningGroupMenu.sessionIds) },
-          ]}
+          items={runningHeadMenu({
+            onRename: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name),
+            onCloseAll: () => closeSessionBatch(runningGroupMenu.sessionIds),
+          })}
+          at={runningGroupMenu.at}
           onClose={() => setRunningGroupMenu(null)}
+          testId="head-menu"
         />
       )}
       {sessionContextMenu && (() => {
@@ -2210,6 +2203,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           <SessionContextMenu
             x={sessionContextMenu.x}
             y={sessionContextMenu.y}
+            from={sessionContextMenu.from}
             session={s}
             hasGroup={!!cfg?.groupId}
             onRename={() => handleStartSessionRename(s.id, s.customName?.trim() || s.label)}

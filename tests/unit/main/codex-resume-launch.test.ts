@@ -322,7 +322,7 @@ describe("the test's own log folder", () => {
 // `freshConversation` (the main side of PR #651) at this CLI's local pick:
 // it resumes none, neither the kept conversation nor a persisted one, and
 // only `true` does that.
-describe('a spawn that starts a new conversation resumes none (planning #533)', () => {
+describe('a spawn that starts a new conversation resumes none', () => {
   it('the kept conversation is not resumed after a Restart\'s kill', () => {
     start()
     claim(ID, '/p/demo')

@@ -27,7 +27,7 @@ vi.mock('electron', () => ({
 await import('../../src/preload/index')
 const api = el.exposed.electronAPI as any
 
-describe('update.restoreOutcomes bridge (2.1.3-beta.34, planning #532)', () => {
+describe('update.restoreOutcomes bridge (2.1.3-beta.34)', () => {
   it('sends the list as it is (main reads it through its parser); anything but a list goes as none', async () => {
     const tabs = [{ id: 'a1', where: 'local', terminal: false }]
     el.ipcRenderer.invoke.mockClear()
@@ -71,7 +71,7 @@ describe('update.installAndRestart bridge (section B3)', () => {
   })
 })
 
-describe('update.sessionsKept bridge (aicc_planning#514)', () => {
+describe('update.sessionsKept bridge', () => {
   it('sends only the two id lists on the typed channel, and nothing else it was given', async () => {
     el.ipcRenderer.invoke.mockClear()
     await api.update.sessionsKept({ agents: ['a1'], terminals: ['t1'], cwd: 'C:/somewhere', label: 'x' })

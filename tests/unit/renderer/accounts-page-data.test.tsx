@@ -405,7 +405,7 @@ describe('the Accounts page: every line at once, meters animating until each rea
   })
 })
 
-describe('the first opening draws each line from its last known reading (aicc_planning#445)', () => {
+describe('the first opening draws each line from its last known reading', () => {
   const old = (profileId: string, percent: number, ageMs: number): AccountUsage => ({ ...usage(profileId, percent), stale: true, fetchedAt: Date.now() - ageMs })
 
   it('a line with a last known figure shows it at once, with its age, until the fresh one lands; a line without one animates', async () => {
@@ -469,7 +469,7 @@ describe('the first opening draws each line from its last known reading (aicc_pl
   })
 })
 
-describe('settle, then place (aicc_planning#445, #510)', () => {
+describe('settle, then place', () => {
   it('nothing moves while the readings arrive; once they settle the lines are placed in their groups', async () => {
     list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
     await mount()
@@ -576,7 +576,7 @@ describe('an account used only over SSH: every count agrees', () => {
 
 // Review F8: one stream that never ends must not hold back every line's
 // place for ever.
-describe('a stream that never ends (aicc_planning#445, review F8)', () => {
+describe('a stream that never ends', () => {
   it('places by what arrived once nothing more has come for the cap, and not before', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     list.mockResolvedValue([profile('a'), profile('b')])
@@ -998,6 +998,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     for (const key of ['claude:a', 'codex:w']) {
       await act(async () => { rowOf(key).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 })) })
       labels.push(document.body.querySelector('[data-testid="accounts-line-menu"]')?.getAttribute('aria-label') ?? null)
+      // A right-click outside an open menu only closes it (the one menu part): closed first.
+      await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     }
     expect(labels).toEqual(['Actions for a', 'Actions for Name w'])
   })
@@ -1250,7 +1252,7 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     configStore = await import('../../../src/renderer/stores/configStore')
     hostStore.resetHostAccountsStore()
     remote.state.mockReset(); remote.accounts.mockReset(); remote.accountsAdopt.mockReset()
-    remote.state.mockResolvedValue({ available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [machineOf(EARLIER, 'Old box', 'old-box'), machineOf(STUDIO, 'Studio box', 'studio-box')], candidates: [] })
+    remote.state.mockResolvedValue({ available: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [machineOf(EARLIER, 'Old box', 'old-box'), machineOf(STUDIO, 'Studio box', 'studio-box')], candidates: [] })
     remote.accounts.mockResolvedValue({
       machines: [
         { did: EARLIER, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'a', state: 'not-signed-in', facts: null, folder: true }], elsewhere: ['a'], mayBeEarlierInstall: true },

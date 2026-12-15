@@ -62,6 +62,7 @@ import {
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
+import { SHOWS_IN_WORDS } from './shows-in-words'
 
 /** The option's name in the button's edit dialog. */
 export const BROADCAST_OPTION_LABEL = 'Send to every open session'
@@ -164,7 +165,7 @@ export function liveBroadcastPick(sessions: readonly BroadcastSession[], picked:
 export type BroadcastFields = Pick<CustomCommand, 'scope' | 'kind' | 'target' | 'defaultArgs' | 'lastCustomArgs' | 'hasSecretArg'>
 
 const NOT_A_PROMPT = 'Only a prompt can go to every open session.'
-const NOT_GLOBAL = 'Only a Global button can go to every open session.'
+const NOT_GLOBAL = `Only a button that shows in ${SHOWS_IN_WORDS.global} can go to every open session.`
 const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open session.'
 
 /** The reasons broadcastBlocker gives, by name, so a caller that says one
@@ -172,6 +173,18 @@ const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open sess
  *  the reason, not on its sentence's wording. */
 export const BROADCAST_BLOCKED = Object.freeze({ notAPrompt: NOT_A_PROMPT, notGlobal: NOT_GLOBAL, hasArguments: HAS_ARGUMENTS } as const)
 export type BroadcastBlocked = (typeof BROADCAST_BLOCKED)[keyof typeof BROADCAST_BLOCKED]
+
+/** Send to all's refusal in words, by the reason broadcastBlocker names (its
+ *  sentence is the hover): the button dialog's hint and the right-click menu's
+ *  refused item say it in these words, once. Keyed on the reason, never on its
+ *  wording. */
+export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
+  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
+  [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
+  // A state, not a requirement: it sits under Send to all sessions… beside
+  // a live Run with arguments…, where No arguments would read as untrue.
+  [BROADCAST_BLOCKED.hasArguments]: 'Has arguments',
+})
 
 /** A prompt for the agent. An old record with no stored kind is one unless
  *  it aims at the partner shell or carries a secret, as layout.ts's

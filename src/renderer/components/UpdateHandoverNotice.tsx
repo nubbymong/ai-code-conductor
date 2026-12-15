@@ -77,7 +77,7 @@ export default function UpdateHandoverNotice() {
   const report = useHandoverNoticeStore((s) => s.report)
   const sessions = useSessionStore((s) => s.sessions)
   if (!report) return null
-  const n = handoverNotice(report.outcomes, sessions, report.started)
+  const n = handoverNotice(report.outcomes, sessions, report.started, report.afterCrash === true)
   if (!n) return null
   const tone = TONE[n.tone]
   const dismiss = () => useHandoverNoticeStore.getState().dismiss()

@@ -15,7 +15,8 @@ import { formatFindingText, formatSentinelReportText, surfaceLabel } from './sen
 import { sentinelAccountRows, sentinelOffer, sentinelOfferTip, useSentinelLedger, type SentinelAccountRow } from './sentinelAccounts'
 import { SENTINEL_CSS } from './sentinelCss'
 import { SERVICES_CSS } from '../services/servicesCss'
-import { DotsButton, ItemMenu, type MenuItemSpec } from '../services/ServicesParts'
+import { DotsButton, ItemMenu, type MenuEntry } from '../ui/ItemMenu'
+import { sentinelHeadMenu } from './sentinelMenu'
 import { useOverlayFrame } from '../services/useOverlayFrame'
 import { HarnessPill } from '../sidebar/Badges'
 import { ResetHours, RowDot, RowName, SharePill, useRowColour } from '../switch-account/SwitchRows'
@@ -36,7 +37,7 @@ const SENTINEL_W = 380
 
 /** What a press may land on without closing it: the part and the marks
  *  that open it, and a menu of it beside it. */
-const SENTINEL_KEEP = ['[data-sentinel-part]', '[data-sen-mark]', '[data-services-menu]'] as const
+const SENTINEL_KEEP = ['[data-sentinel-part]', '[data-sen-mark]', '[data-item-menu]'] as const
 
 /** The accounts each assistant's Settings select lists (null: every one of
  *  its accounts): Codex's, the ones a check may run on unattended. */
@@ -84,7 +85,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
   const ref = useRef<HTMLDivElement>(null)
   const rerunRef = useRef<HTMLButtonElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [menu, setMenu] = useState<{ items: MenuItemSpec[]; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ items: MenuEntry[]; at: HTMLElement } | null>(null)
   const [openRow, setOpenRow] = useState<SentinelProvider | null>(null)
   const [openEv, setOpenEv] = useState<string | null>(null)
   const [pressed, setPressed] = useState(false)
@@ -216,18 +217,15 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
     setOpenRow((k) => (k === h ? null : h))
   }
 
+  // A press on the dots of the open menu closes it (the one menu part).
   const openMenu = (button: HTMLElement) => {
     if (menu) { setMenu(null); return }
-    // The menu stands in the panel's own box (its offset parent), beside it.
-    const box = (ref.current?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
-    const b = button.getBoundingClientRect()
     setMenu({
-      items: [
-        { label: 'Copy report', run: () => { void copy(formatSentinelReportText(snap, inUse, { first: openRow })) } },
-        { label: 'Open logs', run: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) } },
-      ],
-      x: b.right - (box?.left ?? 0),
-      y: b.bottom - (box?.top ?? 0) + 4,
+      items: sentinelHeadMenu({
+        copyReport: () => { void copy(formatSentinelReportText(snap, inUse, { first: openRow })) },
+        openLogs: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) },
+      }),
+      at: button,
     })
   }
 
@@ -246,7 +244,6 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
         data-running={busy ? '' : undefined}
         inert={!entered}
         style={{ left: `calc(100% - ${SENTINEL_W}px)` }}
-        onMouseDown={(e) => { if (menu && !(e.target as HTMLElement).closest?.('.svc-dots')) setMenu(null) }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           // Prevented too, so no other listener acts on it.
@@ -266,7 +263,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
             <button type="button" ref={rerunRef} className="svc-act" aria-busy={busy ? 'true' : undefined} data-testid="sentinel-rerun" onClick={() => { if (!busy) void rerun(null) }}>Re-run</button>
             <DotsButton label="Sentinel actions" expanded={!!menu} onOpen={openMenu} testId="sentinel-panel-menu" />
           </div>
-          <div className="svc-scroll" ref={scrollRef} data-more={more ? '' : undefined} onScroll={() => { measure(); if (menu) setMenu(null) }}>
+          <div className="svc-scroll" ref={scrollRef} data-more={more ? '' : undefined} onScroll={measure}>
             <section className="svc-sec" aria-label="Assistants">
               <div className="svc-tray">
                 {inUse.map((h) => (
@@ -290,7 +287,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
           </div>
         </div>
       </div>
-      {menu && <ItemMenu label="Sentinel actions" items={menu.items} x={menu.x} y={menu.y} alignRight onClose={() => setMenu(null)} />}
+      {menu && <ItemMenu label="Sentinel actions" items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>
   )
 }

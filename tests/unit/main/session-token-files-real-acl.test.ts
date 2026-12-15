@@ -99,7 +99,7 @@ afterAll(() => {
   if (root) fs.rmSync(root, { recursive: true, force: true })
 })
 
-describe.runIf(IS_WINDOWS)('a session\'s token file, as real icacls leaves it (planning #579)', () => {
+describe.runIf(IS_WINDOWS)('a session\'s token file, as real icacls leaves it', () => {
   it('the batch made ahead: every blank proven, each read back protected, the user and SYSTEM alone', async () => {
     expect(userSid, 'the user\'s SID').toMatch(/^S-1-5-/)
     expect(localSessionFilesDir()).toBe(path.join(h.home, '.claude'))

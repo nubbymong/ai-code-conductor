@@ -98,7 +98,7 @@ A step's keys run in this order:
 | `editConfig` | a config's label: opens its Edit dialog from its row on the Saved tab |
 | `scrollTo` | a label's text: scrolls it to the middle of its scroller |
 | `closeDialog` | closes the open dialog with its own Discard, Cancel or Close |
-| `waitVisionConnected` | ms: waits for the Conductor MCP page's browser to read Connected |
+| `waitFor` | a selector: waits up to 15 s for it to show (the Agent tools page's Vision row, for `step-vision`) |
 | `wait`, `eval` | ms; an expression run in the page |
 | `evalLog`, `dump` | tools for writing a list: log an expression's result; log the page's buttons, selects and headings |
 | `scan` | a label: the anonymisation scan below |

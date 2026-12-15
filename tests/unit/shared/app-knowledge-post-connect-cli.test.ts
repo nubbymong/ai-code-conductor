@@ -15,13 +15,13 @@
  */
 import { describe, it, expect } from 'vitest'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
-import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 
 const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 const issue = (start: string): string | undefined => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
 
-describe('a post-connect command that fails for a harmless reason (planning #486, review MINOR)', () => {
+describe('a post-connect command that fails for a harmless reason', () => {
   it('a known issue says the assistant does not start, that Restart fails the same way, what the usual path does, and the workaround', () => {
     const text = issue('Remote sessions through the session helper (preview): in a Claude Code or Codex session through the helper, an After connecting, run command whose last step fails')
     expect(text, 'the known issue').toBeTruthy()
@@ -31,22 +31,22 @@ describe('a post-connect command that fails for a harmless reason (planning #486
     expect(text).toContain('Workaround: end the command with ; true in the config')
   })
 
-  it('the Machines section, the Settings switch text, the route line and the tip each give the same workaround', () => {
+  it('the Machines section, the route line and the tip each give the same workaround', () => {
     expect(body('machines')).toContain('A command that can fail for a harmless reason should end with ; true, so the assistant starts all the same (see Known issues).')
-    expect(REMOTE_SWITCH_TEXT).toContain('Claude Code is not started and the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true).')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true).')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.terminal-only-ssh')
     expect(tip?.variants.primary.body).toContain('(end a command that can fail for a harmless reason with **; true**)')
   })
 })
 
-describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path (planning #486, review NIT)', () => {
+describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path', () => {
   // planning #488's review: a saved sudo password no longer stops a Codex
-  // session; one whose command calls no sudo by name goes through the helper
-  // all the same (route.ts: a helper-only tab is exempt from sudoNotByName).
-  it('a login shell outside the sh family: a Codex session starts nothing and says what to change; with a sudo not called by name it goes through the helper all the same', () => {
+  // session. 2.1.3-beta.38 (the remote cutover): nor any tab: a sudo not
+  // called by name goes through the helper all the same for every tab.
+  it('a login shell outside the sh family: a Codex session starts nothing and says what to change; a sudo not called by name asks in the terminal, for every tab', () => {
     const line = REMOTE_ROUTE_POINTS.find((p) => p.includes('Any tab\'s post-connect command keeps the usual SSH path'))
-    expect(line).toContain('A Codex session, which has no usual path, starts nothing on a shell outside the sh family and says what to change; with a sudo not called by name it goes through the helper all the same, and that sudo asks in the terminal.')
+    expect(line).toContain('a Codex session, which has no usual path, starts nothing there and says what to change.')
+    expect(line).toContain('a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal.')
     expect(line).not.toContain('then starts nothing')
   })
 })

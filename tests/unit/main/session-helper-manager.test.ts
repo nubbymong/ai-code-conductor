@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, AGENT_AWAY_SECS, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -39,9 +39,11 @@ import { versionFolderName } from '../../../src/main/session-helper/install'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
 import { _resetBundledConptyForTest, bundledConptyChoice } from '../../../src/main/bundled-conpty'
 import { sessionHelperRow } from '../../../src/main/services/service-registry'
+import { SERVICE_LOG_CAP } from '../../../src/shared/service-health'
 import { FakeHelper, FakeHolder } from './session-helper-fake-holder'
 import { buildHelperHooksBlock, buildHooksBlock, switchHooksToHelper, type HelperHookTarget } from '../../../src/main/hooks/session-hooks-writer'
 import type { InboxHolderPort, NoReplyWhy } from '../../../src/main/canvas/decision-inbox'
+import { adoptRun, beginLaunch, dropRun } from '../../../src/main/sessions/session-directory'
 
 /** What whenHeldKnown answers now, or undefined while it waits. */
 function heldNow(p: unknown): boolean | undefined {
@@ -567,7 +569,7 @@ describe('a crash: held terminals come back', () => {
     expect(held.attached!.ackedCaps).not.toContain('paste')
   })
 
-  it('aicc_planning#473: a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
+  it('a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
     const m = await startedWith(makeManager(), ON_BOTH)
     setSessionHelper(m)
@@ -593,7 +595,7 @@ describe('a crash: held terminals come back', () => {
     expect(Object.keys(helper.holders.get(osid)!.launch ?? {})).not.toContain('appPid')
   })
 
-  it('aicc_planning#473 (the review): after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
+  it('after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
     const first = await started(makeManager())
     setSessionHelper(first)
@@ -1419,6 +1421,90 @@ describe('which terminals, and the hold step', () => {
   })
 })
 
+// 2.1.3-beta.38 (Agent tools and Services events): the Session helper row
+// answered an empty log. The manager now says each change of the state the
+// row is read from, once: starting, ready, failed or not installed with the
+// reason, off. The terminals it holds stay a figure, never a line.
+describe('the Services row\'s log: one line each time its state changes', () => {
+  const said = (m: SessionHelperManager) => m.serviceState().log!.map((e) => [e.serviceId, e.level, e.code, e.message])
+  const line = (message: string, level = 'info') => ['helper', level, 'helper-state', message]
+
+  it('starting, then ready; a read that changes nothing adds none; switched off: off; on again: ready', async () => {
+    const m = makeManager()
+    // A helper that stays off says nothing.
+    expect(said(m)).toEqual([])
+    expect(said(m)).toEqual([])
+    await started(m)
+    for (let i = 0; i < 3; i++) m.serviceState()
+    expect(said(m)).toEqual([line('starting'), line('ready')])
+    m.stopRouting()
+    m.serviceState()
+    expect(said(m)).toEqual([line('starting'), line('ready'), line('off')])
+    await m.start({ atStartup: false })
+    await until(() => m.serviceState().state === 'ready', 'ready again')
+    expect(said(m)).toEqual([line('starting'), line('ready'), line('off'), line('ready')])
+    // Each line is stamped with the manager's clock.
+    expect(m.serviceState().log!.every((e) => typeof e.ts === 'number' && e.ts > 0)).toBe(true)
+  })
+
+  it('keeps the newest lines under the supervised rows\' cap', async () => {
+    const m = await started(makeManager())
+    // The first start says starting and ready; each switch off and on again
+    // says off and ready: 2 + 110 x 2 lines, over the cap.
+    for (let i = 0; i < 110; i++) {
+      m.stopRouting()
+      m.serviceState()
+      await m.start({ atStartup: false })
+      await until(() => m.serviceState().state === 'ready', 'ready again')
+    }
+    const log = m.serviceState().log!
+    expect(log).toHaveLength(SERVICE_LOG_CAP)
+    // Only the newest are kept: the run ends on the latest ready.
+    expect(log.at(-1)).toMatchObject({ code: 'helper-state', message: 'ready' })
+  })
+
+  it('a failed self-test: one failed line with its reason, and ready once a test passes', async () => {
+    helper.selfTestOk = false
+    const m = makeManager()
+    await m.start({ atStartup: true })
+    await until(() => m.serviceState().state === 'failed', 'the failed self-test')
+    m.serviceState()
+    const failed = m.serviceState().log!.filter((e) => e.message.startsWith('failed'))
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({ serviceId: 'helper', level: 'error', code: 'helper-state', message: `failed: ${m.serviceState().lastError!.message}` })
+    expect(failed[0].message).toContain('local-transport')
+    helper.selfTestOk = true
+    expect(await m.runSelfTest()).toMatchObject({ ok: true })
+    expect(said(m).at(-1)).toEqual(line('ready'))
+  })
+
+  it('no helper in the installation: one not installed line with its reason', async () => {
+    rmSync(bundled)
+    const m = makeManager()
+    await m.start({ atStartup: true })
+    await until(() => m.serviceState().state === 'not-installed', 'not installed')
+    const last = m.serviceState().log!.at(-1)!
+    expect([last.level, last.code]).toEqual(['error', 'helper-state'])
+    expect(last.message).toBe(`not installed: ${m.serviceState().lastError!.message}`)
+    expect(said(m).filter((l) => String(l[3]).startsWith('not installed'))).toHaveLength(1)
+  })
+
+  it('the terminals it holds stay a figure: one held, switched off while held, then let go of, says only off at the end', async () => {
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef5a' }, SHELL, [], opts())
+    const sid = heldSessionId('abcdef0123456789abcdef5a')
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    expect(m.serviceState().held).toBe(1)
+    m.stopRouting()
+    expect(m.serviceState()).toMatchObject({ state: 'ready', held: 1 })
+    expect(said(m)).toEqual([line('starting'), line('ready')])
+    expect(await m.endSession(sid)).toEqual({ ok: true })
+    await until(() => m.serviceState().state === 'off', 'off once nothing is held')
+    expect(said(m)).toEqual([line('starting'), line('ready'), line('off')])
+  })
+})
+
 describe('switched off, or not set up, while it holds terminals', () => {
   it('switched off while it holds a terminal: the page lists it, End still works, and the Services row reads off only after', async () => {
     const m = await started(makeManager())
@@ -1905,7 +1991,7 @@ describe('agent sessions on the Machines page', () => {
 // agent session, the account its tab runs on (accountId, for the row). Both
 // are main's own: worked out from its holder records and the app's last save,
 // each only in its id's own shape. The page only reads them.
-describe('planning #518: the tab that shows a held session, and the account it runs on', () => {
+describe('the tab that shows a held session, and the account it runs on', () => {
   const PLAIN = 'abcdef0123456789abcdef90'
   const PARENT = 'abcdef0123456789abcdef91'
   const CLAUDE = 'abcdef0123456789abcdef92'
@@ -2259,7 +2345,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     crash(m)
   })
 
-  it('aicc_planning#514: the count the update dialog shows (tabsKeptThroughUpdate) names the tabs whose own terminal the update would keep, by the same rule, each asked about taken as saved; it lets go of nothing', async () => {
+  it('the count the update dialog shows (tabsKeptThroughUpdate) names the tabs whose own terminal the update would keep, by the same rule, each asked about taken as saved; it lets go of nothing', async () => {
     const m = await startedWith(makeManager(), ON_BOTH)
     const ptys = await fourHeld(m)
     const s = sids()
@@ -2282,7 +2368,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     killAll(ptys)
   })
 
-  it('aicc_planning#514: a quit keeps none, so the count is none once quitting', async () => {
+  it('a quit keeps none, so the count is none once quitting', async () => {
     const m = await startedWith(makeManager(), ON_BOTH)
     await fourHeld(m)
     ;(m as unknown as { quitting: boolean }).quitting = true
@@ -2705,7 +2791,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     expect(logs).toContain('[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again; the sessions were discarded, so 2 kept terminal(s) are ended')
   })
 
-  it('aicc_planning#514: a terminal kept after a crash whose tab is not shown yet is counted as kept by the update dialog, as the update leaves it running and the next start\'s tab takes it over; one whose tab is not asked about, and a partner terminal beside its tab, are not counted', async () => {
+  it('a terminal kept after a crash whose tab is not shown yet is counted as kept by the update dialog, as the update leaves it running and the next start\'s tab takes it over; one whose tab is not asked about, and a partner terminal beside its tab, are not counted', async () => {
     const second = await keptAfterCrash([PLAIN, UNSAVED, PARTNER])
     const s = sids()
     helper.holders.get(s.plain)!.output('kept output\r\n')
@@ -4474,7 +4560,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
  * Here the holder process is killed while its terminal is attached, so the
  * connection drops and the attach again finds nothing at its endpoint.
  */
-describe('a tab\'s terminal whose holder is gone when it attaches again tells its tab, before its exit; a run of the app\'s own never does (aicc_planning#473)', () => {
+describe('a tab\'s terminal whose holder is gone when it attaches again tells its tab, before its exit; a run of the app\'s own never does', () => {
   /** What happened, in order: each notice with the id it named, and each exit with its code. */
   let seen: string[] = []
   beforeEach(() => {
@@ -4550,5 +4636,113 @@ describe('a tab\'s terminal whose holder is gone when it attaches again tells it
     await until(() => !!helper.holders.get(sid)?.attached, 'the run to attach')
     await lose(p, helper.holders.get(sid)!)
     expect(seen).toEqual([`exit ${LOST_EXIT_CODE}`])
+  })
+})
+
+// S2.8: a launch's route (session-directory.ts LaunchFacts) is said by the real manager where it takes a tab's terminal
+// as its own (its track), and 'local' by the spawn doors for a start it leaves to the usual way.
+describe("a launch's route is said where the session helper takes its terminal (S2.8)", () => {
+  const routeOf = (id: string, start: () => IPty): string | undefined => {
+    beginLaunch(id, { machine: 'local', configuredFolder: CWD, labelFolder: CWD, resumeUuid: undefined, configId: undefined, configLabel: undefined })
+    const run = adoptRun(id, { ptyProcess: start(), window: { isDestroyed: () => false, webContents: { send() {} } } as never, agent: null, appStartedCli: false })
+    dropRun(id, 'ended')
+    return run.launch?.route
+  }
+
+  it('a terminal the helper holds says local-helper; one it leaves to the usual way, or one with the helper not routing, says local', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    expect(routeOf('abcdef0123456789abcdefe2', () => spawnAgentPty(claudeTab('abcdef0123456789abcdefe2'), SHELL, [], agentOpts()))).toBe('local-helper')
+    expect(routeOf('abcdef0123456789abcdefe3', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefe3' }, SHELL, [], opts()))).toBe('local-helper')
+    // An elevated terminal is left to the usual way by the manager itself (its password at its own console).
+    expect(routeOf('abcdef0123456789abcdefe4', () => spawnPlainPty({ plain: true, elevated: true, sessionId: 'abcdef0123456789abcdefe4' }, SHELL, [], opts()))).toBe('local')
+    m.stopRouting()
+    expect(routeOf('abcdef0123456789abcdef5e', () => spawnAgentPty(claudeTab('abcdef0123456789abcdef5e'), SHELL, [], agentOpts()))).toBe('local')
+    setSessionHelper(null)
+    expect(routeOf('abcdef0123456789abcdef9e', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef9e' }, SHELL, [], opts()))).toBe('local')
+  })
+})
+
+// 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): the
+// holder of a local agent session's tab waits AGENT_AWAY_SECS (half an hour)
+// for the app on Windows, so a start after a crash finds it and takes it back.
+// A plain terminal's holder, a run's of the app's own and one off Windows keep
+// the helper's default clock. Mutant: keep 120 s (or send no --away): the
+// first case is red.
+describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
+  const holdArgs = (label: string): string[] | undefined => helper.calls.find((c) => c.args[0] === 'hold' && c.args[c.args.indexOf('--label') + 1] === label)?.args
+  const awayOf = (args: string[] | undefined): string | null => {
+    const at = args?.indexOf('--away') ?? -1
+    return at < 0 ? null : args![at + 1]
+  }
+
+  it('a Claude Code tab on Windows: its hold names --away 1800, the one named constant, before --detach', async () => {
+    expect(AGENT_AWAY_SECS).toBe(1800)
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefb1'
+    expect(spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())).toBeInstanceOf(HelperPty)
+    await until(() => !!holdArgs(tab), 'the hold')
+    const args = holdArgs(tab)!
+    expect(awayOf(args)).toBe(String(AGENT_AWAY_SECS))
+    expect(args.slice(-3)).toEqual(['--away', '1800', '--detach'])
+  })
+
+  it('a plain terminal\'s hold names no --away: the helper\'s default clock', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefb2'
+    expect(spawnPlainPty({ plain: true, sessionId: tab }, SHELL, [], opts())).toBeInstanceOf(HelperPty)
+    await until(() => !!holdArgs(tab), 'the hold')
+    expect(holdArgs(tab)).not.toContain('--away')
+  })
+
+  it('a run of the app\'s own names no --away', async () => {
+    const m = await startedWith(makeManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const p = spawnRunPty({ runId: 'insights-work', kind: 'claude' }, 'C:\\Users\\someone\\.local\\bin\\claude.exe', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\Windows' } })
+    expect(p).toBeInstanceOf(HelperPty)
+    await until(() => !!holdArgs('insights-work'), 'the hold')
+    expect(holdArgs('insights-work')).not.toContain('--away')
+  })
+
+  // Fix round 1 (review MINOR, the missing guards). Mutant: drop the Windows
+  // condition from the agent hold's clock: this case is red.
+  for (const platform of ['darwin', 'linux'] as const) {
+    it(`a Claude Code tab's hold on ${platform} names no --away: no take-over is built there, so the helper's default clock`, async () => {
+      const m = await startedWith(makeManager({ platform, checkEndpointFolder: () => null }), ON_AGENTS)
+      setSessionHelper(m)
+      const tab = platform === 'darwin' ? 'abcdef0123456789abcdefb3' : 'abcdef0123456789abcdefb4'
+      spawnAgentPty(claudeTab(tab), '/usr/local/bin/claude', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: '/home/u/project', env: { PATH: '/bin' } })
+      await until(() => !!holdArgs(tab), 'the hold')
+      expect(holdArgs(tab)).not.toContain('--away')
+    })
+  }
+
+  // The brief's guard: a remote session's holder, its clock and its kept
+  // list are not this lane's. The remote holds keep the remote clock
+  // (REMOTE_AWAY_SECS, two minutes) in both script tables, and no remote
+  // module reaches the local manager (where the agent hold's clock and the
+  // launch records live) or the local kept folder. Mutant: a remote hold
+  // passing AGENT_AWAY_SECS, or a remote module importing the manager: red.
+  it('remote holders keep their own clock and kept list: no remote module reaches the local agent clock or records', async () => {
+    const { REMOTE_AWAY_SECS } = await import('../../../src/main/remote-helper/scripts')
+    expect(REMOTE_AWAY_SECS).toBe(120)
+    const dirOf = join(__dirname, '../../../src/main/remote-helper')
+    const files = readdirSync(dirOf).filter((n) => n.endsWith('.ts'))
+    expect(files).toEqual(expect.arrayContaining(['scripts.ts', 'scripts-windows.ts', 'kept.ts']))
+    const text = (n: string) => readFileSync(join(dirOf, n), 'utf8')
+    for (const n of files) {
+      expect(text(n), `${n} reaches the local manager`).not.toMatch(/session-helper\/manager['"]/)
+      expect(text(n), `${n} names the local agent clock`).not.toContain('AGENT_AWAY_SECS')
+      expect(text(n), `${n} names the local launch records`).not.toMatch(/writeLaunchRecord|launchRecords|keptAtStart/)
+    }
+    // Every remote hold line names the remote clock, never the half hour.
+    const holds = [...text('scripts.ts').matchAll(/[^\n]*\bhold --store[^\n]*/g), ...text('scripts-windows.ts').matchAll(/[^\n]*'hold',[^\n]*/g)].map((m) => m[0])
+    expect(holds.length).toBeGreaterThanOrEqual(4)
+    for (const h of holds) {
+      expect(h).not.toContain('1800')
+      if (/--away|'away'/.test(h)) expect(h).toContain('REMOTE_AWAY_SECS')
+    }
   })
 })

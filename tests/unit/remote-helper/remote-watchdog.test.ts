@@ -77,7 +77,7 @@ function plugIn(watchdog: RemoteHelperDeps['watchdog']): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -222,7 +222,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
     const kept: RemoteMachineRecord = { ...MACHINE, helper: { ...MACHINE.helper, path: 'linux-x64/aicc-helper' }, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
     setRemoteHelperDeps({
       platform: 'win32',
-      settings: () => ({ remoteSessionsThroughHelper: true }),
+      settings: () => ({}),
       machines: { findByTarget: () => kept, get: () => kept, list: () => [kept], installId: () => INSTALL } as unknown as RemoteMachines,
       runner: ssh,
       bundledSha256: () => SHA,

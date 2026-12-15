@@ -2,7 +2,9 @@
 //
 // 2.1.3-beta.37, lane MENU: the shared "..." row menu (ui/RowMenu.tsx) and the
 // Accounts page's right-click line menu (accounts/LineMenu.tsx) and what
-// scrolls around them. Both closed on ANY scroll anywhere in the window (a
+// scrolls around them; since 2.1.3-beta.38 both are the one menu part
+// (ui/ItemMenu.tsx), opened from a "..." (DotsButton) or at a point on a
+// row. Both closed on ANY scroll anywhere in the window (a
 // capture listener on window with no look at what scrolled) and on any
 // resize: a press on "..." while something else in the window scrolled -- the
 // tab strip's smooth reveal, the sidebar bringing a row into view, a layout
@@ -10,19 +12,16 @@
 // identity editor (settings/accounts/IdentityEditor.tsx) already kept:
 //  - a user's scroll outside the menu (the wheel, a touch drag) closes it;
 //  - any other scroll, and a resize, place it again from what it opened from
-//    (RowMenu: its trigger; LineMenu: its line, by as far as the line moved),
+//    (a "...": its trigger; a row: its line, by as far as the line moved),
 //    and close it only when that is gone or out of view;
 //  - Escape, Tab, an outside mousedown and unmount close it as before;
 //  - the looking runs once an animation frame however many scrolls came in it
 //    (a terminal streaming output scrolls its viewport about once a frame).
-// The Machines page's menu (machines/MachineMenu.tsx) has the same rule; its
-// tests are in remote-machines-section.test.tsx. jsdom lays nothing out, so
-// what a menu opens from is given a box here.
-import React, { act, useState } from 'react'
+// jsdom lays nothing out, so what a menu opens from is given a box here.
+import React, { act, useMemo, useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
-import { RowMenu } from '../../../src/renderer/components/ui/RowMenu'
-import { LineMenu } from '../../../src/renderer/components/accounts/LineMenu'
+import { DotsButton, ItemMenu } from '../../../src/renderer/components/ui/ItemMenu'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -49,18 +48,27 @@ const fire = async (el: EventTarget, e: Event) => { await act(async () => { el.d
 /** Something else in the window that scrolls, holding neither the menu nor what it opened from. */
 const elsewhere = () => document.body.appendChild(document.createElement('div'))
 
-describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
+describe('a "..." menu (the one menu part, ui/ItemMenu from a DotsButton) and scrolling', () => {
   const items = [
-    { key: 'one', label: 'One', onSelect: vi.fn() },
-    { key: 'two', label: 'Two', onSelect: vi.fn() },
-    { key: 'three', label: 'Three', onSelect: vi.fn() },
+    { id: 'one', label: 'One', run: vi.fn(), testId: 'row-one' },
+    { id: 'two', label: 'Two', run: vi.fn(), testId: 'row-two' },
+    { id: 'three', label: 'Three', run: vi.fn(), testId: 'row-three' },
   ]
-  /** A RowMenu in a scrolling list (overflow auto, 300 px tall from 50), its trigger at `top`, the menu open. */
+  function Row() {
+    const [at, setAt] = useState<HTMLElement | null>(null)
+    return (
+      <>
+        <DotsButton label="Row actions" expanded={at !== null} onOpen={(el) => setAt((x) => (x ? null : el))} testId="row" />
+        {at && <ItemMenu label="Row actions" items={items} at={at} onClose={() => setAt(null)} testId="row-menu" />}
+      </>
+    )
+  }
+  /** A row's "..." in a scrolling list (overflow auto, 300 px tall from 50), its trigger at `top`, the menu open. */
   const openMenu = async (top = 100) => {
     await act(async () => {
       root.render(
         <div data-testid="list" style={{ overflow: 'auto', height: 300 }}>
-          <RowMenu label="Row actions" testId="row" itemTestId={(k) => `row-${k}`} items={items} />
+          <Row />
         </div>,
       )
     })
@@ -99,7 +107,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
   it('a scroll of its list moves it with its trigger, and keeps the focus on the item it was on (red before lane MENU: it closed)', async () => {
     const { list, move } = await openMenu(100)
     expect(menu()!.style.top).toBe('128px')
-    expect(menu()!.style.right).toBe(`${window.innerWidth - 728}px`)
+    expect(menu()!.style.left).toBe('700px')
     await fire(menu()!, new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     expect(document.activeElement).toBe($('row-two'))
     move(180)
@@ -213,10 +221,10 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
   })
 })
 
-describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scrolling', () => {
+describe('a right-click menu on a row (the one menu part, ui/ItemMenu at a point; the Accounts page\'s line menu) and scrolling', () => {
   const items = [
-    { key: 'details', label: 'Open details', onSelect: vi.fn() },
-    { key: 'rename', label: 'Rename', onSelect: vi.fn() },
+    { id: 'details', label: 'Open details', run: vi.fn(), testId: 'accounts-line-menu-details' },
+    { id: 'rename', label: 'Rename…', run: vi.fn(), testId: 'accounts-line-menu-rename' },
   ]
   // jsdom lays nothing out: boxes are given through the prototype, put back after each test (also when one fails).
   let original: (() => DOMRect) | null = null
@@ -224,30 +232,20 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
     if (original) HTMLElement.prototype.getBoundingClientRect = original
     original = null
   })
-  /**
-   * A line (at `top`, in a scrolling list) and its menu, opened at the pointer (200, 150). `hold`: the page keeps the
-   * line element it first handed the menu, as a stale reference, rather than looking it up again each time.
-   */
-  const openMenu = async (top = 140, hold = false) => {
+  /** A line (at `top`, in a scrolling list) and its menu, opened at the pointer (200, 150) on it. */
+  const openMenu = async (top = 140) => {
     let at = box(top, 0, 600, 32)
-    let held: HTMLElement | null = null
     let dropLine: () => void = () => {}
     function Host() {
       const [open, setOpen] = useState(true)
       const [line, setLine] = useState(true)
+      const [from, setFrom] = useState<HTMLElement | null>(null)
+      const point = useMemo(() => (from ? { x: 200, y: 150, from } : null), [from])
       dropLine = () => setLine(false)
       return (
         <div data-testid="list" style={{ overflow: 'auto', height: 400 }}>
-          {line && <div data-testid="line" tabIndex={-1}>Research</div>}
-          {open && (
-            <LineMenu
-              at={{ x: 200, y: 150 }}
-              items={items}
-              label="Actions for Research"
-              onClose={() => setOpen(false)}
-              anchor={() => (hold ? (held ??= $('line')) : $('line'))}
-            />
-          )}
+          {line && <div data-testid="line" tabIndex={-1} ref={(el) => { if (el && !from) setFrom(el) }}>Research</div>}
+          {open && point && <ItemMenu at={point} items={items} label="Actions for Research" onClose={() => setOpen(false)} testId="accounts-line-menu" />}
         </div>
       )
     }
@@ -261,6 +259,7 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
       return proto.call(this)
     }
     await act(async () => { root.render(<Host />) })
+    await act(async () => { await Promise.resolve() })
     expect(menu(), 'the menu opened').not.toBeNull()
     return {
       list: $('list')!,
@@ -273,12 +272,12 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
 
   it('stays open, where it was, when something that does not hold its line scrolls with no user behind it (red before lane MENU: it closed)', async () => {
     await openMenu()
-    expect(menu()!.style.top).toBe('152px')
+    expect(menu()!.style.top).toBe('150px')
     await fire(elsewhere(), new Event('scroll'))
     await fire(document, new Event('scroll'))
     expect(menu(), 'the menu is still open').not.toBeNull()
-    expect(menu()!.style.top).toBe('152px')
-    expect(menu()!.style.left).toBe('202px')
+    expect(menu()!.style.top).toBe('150px')
+    expect(menu()!.style.left).toBe('200px')
   })
 
   it('a scroll that moves its line moves it by as far, a resize keeps it open, and the focus stays where the user put it (red before lane MENU: it closed)', async () => {
@@ -289,11 +288,11 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
     m.move(110)
     await fire(m.list, new Event('scroll'))
     expect(menu(), 'the menu is still open').not.toBeNull()
-    expect(menu()!.style.top).toBe('122px')
+    expect(menu()!.style.top).toBe('120px')
     expect(document.activeElement, 'moved with its line, the focus stays where the user put it').toBe($('accounts-line-menu-rename'))
     await fire(window, new Event('resize'))
     expect(menu(), 'a resize keeps it open').not.toBeNull()
-    expect(menu()!.style.top).toBe('122px')
+    expect(menu()!.style.top).toBe('120px')
     expect(document.activeElement).toBe($('accounts-line-menu-rename'))
   })
 
@@ -311,17 +310,8 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
     expect(menu()).toBeNull()
   })
 
-  it('a scroll after its line has been taken out of the page, the menu still mounted, closes it (the page gives it no line)', async () => {
-    const m = await openMenu()
-    await m.drop()
-    expect($('line')).toBeNull()
-    expect(menu(), 'taking the line away does not close the menu itself').not.toBeNull()
-    await fire(elsewhere(), new Event('scroll'))
-    expect(menu()).toBeNull()
-  })
-
   it('a scroll after the line it holds has left the document closes it, though that line still answers with a box', async () => {
-    const m = await openMenu(140, true)
+    const m = await openMenu(140)
     await m.drop()
     expect($('line'), 'the page no longer has the line').toBeNull()
     expect(menu(), 'taking the line away does not close the menu itself').not.toBeNull()

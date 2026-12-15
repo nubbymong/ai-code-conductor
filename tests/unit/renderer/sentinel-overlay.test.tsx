@@ -470,8 +470,8 @@ describe('the head', () => {
     await show(snap)
     press(toggle(B))
     press(q('[data-testid="sentinel-panel-menu"]'))
-    const item = (label: string) => [...document.querySelectorAll('[data-services-menu] [role="menuitem"]')].find((e) => e.textContent === label) as HTMLElement
-    expect([...document.querySelectorAll('[data-services-menu] [role="menuitem"]')].map((e) => e.textContent)).toEqual(['Copy report', 'Open logs'])
+    const item = (label: string) => [...document.querySelectorAll('[data-item-menu] [role="menuitem"]')].find((e) => e.textContent === label) as HTMLElement
+    expect([...document.querySelectorAll('[data-item-menu] [role="menuitem"]')].map((e) => e.textContent)).toEqual(['Copy report', 'Open logs'])
     await act(async () => { item('Copy report').click() })
     await tick()
     const text = writeText.mock.calls[0][0] as string

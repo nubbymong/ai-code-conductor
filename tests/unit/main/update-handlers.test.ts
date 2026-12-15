@@ -249,7 +249,7 @@ beforeEach(() => {
   registerUpdateHandlers()
 })
 
-describe('update:restoreOutcomes: the restore notice asks main what came of each restored tab (2.1.3-beta.34, planning #532)', () => {
+describe('update:restoreOutcomes: the restore notice asks main what came of each restored tab (2.1.3-beta.34)', () => {
   const ask = (...args: unknown[]) => Promise.resolve(handlers.get('update:restoreOutcomes')!({ sender: {} }, ...args))
 
   it('is registered on the typed channel', async () => {
@@ -338,7 +338,7 @@ describe('update:restoreOutcomes: the restore notice asks main what came of each
   })
 })
 
-describe('update:sessionsKept: the update dialog asks main how many open tabs an update keeps (aicc_planning#514)', () => {
+describe('update:sessionsKept: the update dialog asks main how many open tabs an update keeps', () => {
   const ask = (...args: unknown[]) => Promise.resolve(handlers.get('update:sessionsKept')!({ sender: {} }, ...args))
   async function on(platform: NodeJS.Platform, run: () => Promise<void>): Promise<void> {
     const original = process.platform
@@ -773,7 +773,7 @@ describe('update:installAndRestart — reentrancy', () => {
 // as "v2.1.3", because update:getVersion answered the base version. It answers
 // the offered version with its prerelease part; the release the install path
 // downloads (tagName, installerName) is unchanged.
-describe('update:getVersion names the offered version with its prerelease part (aicc_planning#369)', () => {
+describe('update:getVersion names the offered version with its prerelease part', () => {
   const offer = (tag: string, base: string) => ({
     version: base, displayVersion: tag.replace(/^v/, ''), tagName: tag,
     installerName: `AI-Code-Conductor-${tag.replace(/^v/, '')}.exe`, installerUrl: `https://h/${tag}.exe`, channel: tag.includes('-') ? 'beta' : 'stable',
@@ -805,7 +805,7 @@ describe('update:getVersion names the offered version with its prerelease part (
 // aicc_planning#379: the install path's re-check logged the base version
 // ("v2.1.3") for a beta. It names the display version, and the base version when
 // the release has none; the download still reads tagName and installerName.
-describe('update:installAndRestart logs the release it re-checked in full (aicc_planning#379)', () => {
+describe('update:installAndRestart logs the release it re-checked in full', () => {
   const recheckLine = async (release: unknown): Promise<string[]> => {
     const before = gh.release
     gh.release = release

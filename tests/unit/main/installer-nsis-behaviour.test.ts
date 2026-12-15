@@ -605,7 +605,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
     expect(existsSync(join(links, 'Claude Conductor.lnk'))).toBe(true)
   }, 60_000)
 
-  it('never steps into a folder whose name only looks like a chain folder\'s under lstrcmpi: an uninstaller inside it proves nothing, so the folder above it stays (aicc_planning #476)', () => {
+  it('never steps into a folder whose name only looks like a chain folder\'s under lstrcmpi: an uninstaller inside it proves nothing, so the folder above it stays', () => {
     const { root, programs, links } = scenario('look-alike-chain')
     dir(join(programs, 'AI Code Conductor'))
     // "Claude Conductor" holds a checkout of the user's, and a folder named
@@ -766,7 +766,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
     }, 60_000)
   }
 
-  it('removes Setup\'s own installer copy right after the install, by name, and never through a link (aicc_planning #468)', () => {
+  it('removes Setup\'s own installer copy right after the install, by name, and never through a link', () => {
     // electron-builder copies the installer to claude-conductor-updater in the
     // local app data folder at every install, for an updater this app does
     // not use. customInstall runs after that copy is made.
@@ -820,7 +820,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
     expect(existsSync(join(f.programs, 'Claude Conductor Beta'))).toBe(false)
   }, 60_000)
 
-  it('reads the recorded uninstaller whole when its path holds a character lstrcmpi counts as nothing, and carries it across the commit point as proof (aicc_planning #476)', () => {
+  it('reads the recorded uninstaller whole when its path holds a character lstrcmpi counts as nothing, and carries it across the commit point as proof', () => {
     // CccGetInQuotes reads the path in an UninstallString's quotes one
     // character at a time, for the string's length. A scan that ended on a
     // compare with "" stopped at the zero-width non-joiner, read no path,
@@ -917,7 +917,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
     expect(log.recordInstallLocation).toBe(f.leaf)
   }, 60_000)
 
-  it('a first install writes the install folder into the uninstall record as InstallLocation (aicc_planning #403)', () => {
+  it('a first install writes the install folder into the uninstall record as InstallLocation', () => {
     // electron-builder writes InstallLocation only under its own key, so the
     // installed programs list (winget, Get-Package, a script) found no folder.
     const s = scenario('e2e-record-location')
@@ -1743,6 +1743,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     file(join(own.store, 'sess-0001.json'), '{}')
     file(join(own.store, 'sess-0002.json.4242.tmp'), '{}')
     file(join(own.store, '.lock'), '')
+    // 2.1.3-beta.38: the tray's told mark (helper/src/tray.rs TOLD).
+    file(join(own.store, '.told'), '')
     file(own.bindings, '{"v":1,"bindings":{}}')
     file(own.crashMark, '{}')
     const keep = {
@@ -2031,7 +2033,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
     for (const p of unknown) expect(existsSync(p), p).toBe(true)
     // What the app made goes, around them.
-    for (const p of [join(t.own.version, PROBE_HELPER_EXE), join(t.own.version, 'conpty', 'OpenConsole.exe'), join(t.own.version, '.new-89abcdef0123'), join(t.own.store, 'sess-0001.json'), join(t.own.store, 'sess-0002.json.4242.tmp'), join(t.own.store, '.lock')]) {
+    for (const p of [join(t.own.version, PROBE_HELPER_EXE), join(t.own.version, 'conpty', 'OpenConsole.exe'), join(t.own.version, '.new-89abcdef0123'), join(t.own.store, 'sess-0001.json'), join(t.own.store, 'sess-0002.json.4242.tmp'), join(t.own.store, '.lock'), join(t.own.store, '.told')]) {
       expect(existsSync(p), p).toBe(false)
     }
     expect(existsSync(t.own.tagged)).toBe(false)
@@ -3868,7 +3870,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the helper clean-up
     return out
   }
 
-  it('another start, or none, ends nothing; the start it was listed with ends it (aicc_planning #400)', async () => {
+  it('another start, or none, ends nothing; the start it was listed with ends it', async () => {
     // A listed process that ends between the scan and its turn frees its pid,
     // and Windows gives a freed pid to a new process within seconds (measured
     // on the CI runner, tests/helpers/started-processes.ts). That process has
@@ -4962,7 +4964,7 @@ SectionEnd
 `
 }
 
-describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the uninstaller names the files it could not remove (aicc_planning #328)', () => {
+describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the uninstaller names the files it could not remove', () => {
   let rwork = ''
   const standIn = () => join(rwork, 'stand-in.exe')
   const probe = () => join(rwork, 'probe-remove.exe')

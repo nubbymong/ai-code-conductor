@@ -277,7 +277,7 @@ describe('the Feature Guide says what beta.31 changed', () => {
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(a).toContain('The Accounts page (Accounts on the left rail, after Machines) shows every Claude Code and ')
     expect(a).toContain(' account as a card, two to a row, or one to a row when the list is narrow')
-    expect(a).toContain('Right-click a card, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Not a throwaway.')
+    expect(a).toContain('Right-click a card, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Unmark throwaway.')
     expect(a).toContain('A throwaway account is one that drops to the free plan on a day you set')
     expect(a).toContain('Press a view that is showing again to change it')
     for (const gone of ['Click a line to open it', 'Sort the lines', 'Not in use (', 'The line above them names the free account', 'Each line\'s menu', 'with Edit, which opens its editor']) {
@@ -298,22 +298,25 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(k).not.toContain('a tab the session helper holds that started while the HTTP Hooks Gateway switch was off')
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).not.toContain('in this release that does not change it')
-    expect(k).toContain('turn on Remote sessions through the session helper (Settings, General, under Terminal; a preview) and add the machine on the Machines page.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on.
+    expect(k).toContain('run it through the session helper: add the machine on the Machines page (from 2.1.3-beta.38 every SSH tab whose machine is added goes through it, but the shapes listed under Remote sessions on the usual SSH path).')
+    expect(k).not.toContain('turn on Remote sessions through the session helper')
     expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
     const adr = read('architecture/decisions/2026-12-07-adr-033-canvas-decisions-have-one-owner-and-the-helper-pumps-hook-events.md')
     expect(adr).toContain('That advice works for a tab the session helper holds')
     expect(adr).not.toContain('which changes nothing yet')
   })
 
-  it('image paste in a held tab is changed, not fixed, in an entry of its own that every system reads', () => {
-    // Fix round 1: the sentence sat only in the Windows entry, though a tab
-    // the session helper holds on this computer runs on macOS and Linux too.
+  it('image paste in a held tab: its known issue is retired, and the Windows entry never carried it', () => {
+    // Fix round 1 gave the held-tab paste an entry of its own that every
+    // system reads, not a sentence in the Windows entry. 2.1.3-beta.38
+    // (SMF38) retired that entry: CI pasted a picture with the real Claude
+    // Code into a tab the session helper holds on Windows, macOS and Linux
+    // (Linux: X11, in the xclip state), and it showed as [Image #N] with the
+    // picture in the turn, as in a direct tab.
     const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat)
-    const held = issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds on this computer'))
-    expect(held).toHaveLength(1)
-    expect(held[0]).toContain('on Windows, macOS or Linux')
-    expect(held[0]).toContain('This was changed in this release, not fixed')
-    expect(held[0]).toMatch(/Workaround: /)
+    expect(issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds'))).toEqual([])
+    expect(issues.filter((p) => p.includes('can still fail to show as [Image #1]'))).toEqual([])
     const windows = issues.find((p) => p.startsWith('Image paste: on Windows, Claude Code reads the clipboard'))!
     expect(windows).not.toContain('In a Claude Code tab the session helper holds, this was changed')
   })
@@ -321,9 +324,12 @@ describe('the Feature Guide says what beta.31 changed', () => {
   it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     const s = section('sessions')
     expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
-    expect(s).toContain('session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill, not on the command bar.')
-    expect(s).toMatch(/and a \S+ session's Permissions and Model pills are on its status strip/)
-    expect(s).not.toContain('and a session\'s Permissions and Model pills')
+    // 2.1.3-beta.38 (lane PICKM38): that session's Model pill gave way to the
+    // Model and Effort every session has on its strip.
+    expect(s).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there, not on the command bar.')
+    expect(s).toMatch(/and a \S+ session's Permissions pill is on its status strip/)
+    expect(s).not.toContain('and a session\'s Permissions pill')
+    expect(s).not.toContain('Permissions and Model pills')
     expect(s).not.toContain('is typed and left in')
     expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
     expect(section('machines')).toContain('is a drive path, one that starts with a drive letter and a colon (backslashes and forward slashes both work), or a folder under your home folder there')
@@ -423,9 +429,10 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).toContain('### Announce, and the order of the sidebar')
     expect(g).toContain('### Canvas decisions')
     // Round 2: the pills are one kind of session's, as the changelog line pins.
-    expect(g).toContain('session\'s **Permissions** and **Model** pills are on its status strip, beside Claude Code\'s **Model** pill.')
-    expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* and \*\*Model\*\* pills are on its status strip/)
-    expect(g).not.toContain('and a session\'s **Permissions** and **Model** pills')
+    // 2.1.3-beta.38 (lane PICKM38): Model and Effort on every session's strip.
+    expect(g).toContain('session\'s **Permissions** pill is on its status strip, beside the **Model** and **Effort** every session has there.')
+    expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* pill is on its status strip/)
+    expect(g).not.toContain('and a session\'s **Permissions** pill')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(g).toContain('**The Accounts page** (Accounts on the left rail) shows every account as a')
     // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session

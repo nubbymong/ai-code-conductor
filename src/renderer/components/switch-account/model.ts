@@ -32,7 +32,7 @@ import { ragFor, type RagState } from '../usage-dots'
 import { cardRole, cardUsage } from '../accounts/cards'
 import { signedInHere, type LedgerItem } from '../accounts/ledger'
 import { stateOn } from '../accounts/machineRows'
-import { FIGURE_WAITING, INACTIVE_WORD, NOT_READ, noReadingSinceResetTitle, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
+import { CREDITS_WORD, FIGURE_WAITING, INACTIVE_WORD, NOT_READ, noReadingSinceResetTitle, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
 
 /** A share's band: the app's one rule (ragFor); `none` with no share. */
 export type SwitchBand = RagState | 'none'
@@ -101,7 +101,7 @@ export function switchFigure(item: LedgerItem, now: number): Pick<SwitchRow, 'us
     return { used: null, approx: false, band: 'none', usedTitle: noReadingSinceResetTitle(f.at === null ? '' : relAgo(f.at, now)), hours: null, hoursTitle: usage.reset?.title ?? '' }
   }
   if (f.kind !== 'figure') {
-    const word = f.kind === 'inactive' ? INACTIVE_WORD : f.kind === 'pending' ? FIGURE_WAITING : f.text
+    const word = f.kind === 'inactive' ? INACTIVE_WORD : f.kind === 'pending' ? FIGURE_WAITING : f.kind === 'credits' ? `${f.count} ${CREDITS_WORD}` : f.text
     return { used: null, approx: false, band: 'none', usedTitle: word, hours: null, hoursTitle: '' }
   }
   const reset = usage.reset

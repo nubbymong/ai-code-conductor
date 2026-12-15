@@ -102,7 +102,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
     const buttons = railButtons()
     // Five first-group pages (Accounts among them, #499), four more and the Feature Guide: ten.
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Conductor MCP', 'Memory', 'Logs', 'Settings', 'Feature Guide',
+      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Agent tools', 'Memory', 'Logs', 'Settings', 'Feature Guide',
     ])
     for (const b of buttons) {
       expect(b.className, b.getAttribute('aria-label') ?? '').toMatch(/(^|\s)flex-1(\s|$)/)
@@ -253,10 +253,12 @@ describe('the surface sweep for the Machines page', () => {
     // 2.1.3-beta.29 (plan section 7.6, L6.2): Macs are added there too.
     // 2.1.3-beta.30 (plan section 7, L9), planning #491 and #492: Other machines on every system, and Windows machines in it.
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
-    expect(section.body).toContain('It shows This computer and the other machines: the Linux machines, Macs and Windows machines you added for Remote sessions through the session helper (a preview, below), in the app on Windows, macOS and Linux alike.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
+    expect(section.body).toContain('It shows This computer and the other machines: the Linux machines, Macs and Windows machines you added for remote sessions, which run through the session helper (below), in the app on Windows, macOS and Linux alike.')
     expect(section.body).not.toContain('on Windows with Remote sessions through the session helper on')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
-    expect(section.body).toContain('The Machines page also lists the Linux machines, Macs and Windows machines you added, whether the setting is on or off (while it is off, the list says Remote sessions off, with Turn on); a machine you add is used once the setting is on. A machine\'s bar has Check, and Remove in its menu.')
+    expect(section.body).toContain('The Machines page lists the Linux machines, Macs and Windows machines you added, and a machine you add is used at once. A machine\'s bar has Check, and Remove in its menu.')
+    expect(section.body).not.toContain('Remote sessions off, with Turn on')
     expect(section.body).not.toContain('one machine, This computer')
     expect(section.body).toContain('off by default')
     // Where the settings are is said once, for both; then each setting by name.
@@ -356,7 +358,7 @@ describe('the surface sweep for the Machines page', () => {
     const pages = APP_KNOWLEDGE_SECTIONS.find((s) => s.id !== 'machines' && s.title === 'The pages on the left rail')!
     expect(pages).toBeTruthy()
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
-    expect(pages.body).toContain('This computer\'s lists the terminals its session helper (off by default) holds, each with Re-attach and End')
+    expect(pages.body).toContain('This computer\'s lists the terminals its session helper holds, each with Re-attach and End')
     expect(pages.body).toContain('The Machines page')
   })
 })

@@ -217,9 +217,11 @@ function during(go: () => void): string[] {
   return h.journal.slice(from)
 }
 
-const SESSION_ROWS = RELEASE_ROWS.filter((r) => r.block === 'session-end').map((r) => r.row as string)
-const CLEANUP = RELEASE_ROWS.filter((r) => r.block === 'cleanup').map((r) => r.row as string)
-const TAIL_ROWS = RELEASE_ROWS.filter((r) => r.block === 'session-end-tail').map((r) => r.row as string)
+/** The rows handed a call: a held row (S2.9) has none (its walk lets go of what a tab holds under it, hold.test.ts). */
+const CALLED = RELEASE_ROWS.filter((r) => !('held' in r && r.held))
+const SESSION_ROWS = CALLED.filter((r) => r.block === 'session-end').map((r) => r.row as string)
+const CLEANUP = CALLED.filter((r) => r.block === 'cleanup').map((r) => r.row as string)
+const TAIL_ROWS = CALLED.filter((r) => r.block === 'session-end-tail').map((r) => r.row as string)
 /** What each row does here, as the mocks record it (a row with no recorded call: none). */
 const EFFECTS = (id: string, services: 'endSession' | 'resetSession', code: number): Record<string, string[]> => ({
   sessionMeta: ['clearSessionMeta'], liveMark: ['markPtySessionGone'], loggingRun: ['runEnd'], transcriptBinder: ['binderEndRun'],

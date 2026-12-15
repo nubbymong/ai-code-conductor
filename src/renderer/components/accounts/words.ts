@@ -339,5 +339,8 @@ export const CANCEL = 'Cancel'
 
 /** The unit after a card's big number ("53%"): v2 drops " used". */
 export const USED_PERCENT = '%'
+/** The unit after a card's big number when its figure is the account's
+ *  credits count ("1,250 credits"; CXF38 part 2, 2.1.3-beta.38). */
+export const CREDITS_WORD = 'credits'
 /** The 5h window's mark after the week's figure, while it blocks. */
 export const FIVE_HOUR_MARK = '5h'

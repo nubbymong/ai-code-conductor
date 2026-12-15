@@ -45,6 +45,59 @@ npm run test:e2e     # Playwright
   file.
 - **Terminal perf:** xterm scrollback ≤ 10000; only chunk PTY writes > 256B; never
   queue all writes.
+- **Per-tab state says what it holds, where it takes it.** A main-process module
+  that keeps something for a tab (a map keyed by the session id) calls
+  `hold(tabId, row, release)` from `src/main/sessions/release-table.ts` at the
+  line that first stores it, under a row of the release table marked `held`,
+  with one release function per row that takes the tab's id. The table lets go
+  of it at that row's own place: a cleanup row at every cleanup walk, a
+  session-end row at the session's end, a tab-close row at the tab's close. A
+  hold never refuses, never lets go at once, and never keeps the tab's record.
+  Do not add a call by id to `pty-manager.ts` for such state; a new kind of
+  holding gets a new held row in the table. A row stays fixed (a call by id)
+  only when its release is more than a let-go or must run at every walk, and
+  then its `fixed` says why. The teardown ledger checks every held row (stored
+  means held; after the row's walk, not held). A test locks this contract
+  (`tests/unit/architecture/session-contract-lock.test.ts`, ADR-050): a new
+  map or set keyed by a tab's id anywhere in main fails it unless it is held,
+  and so does a new call in the pty:kill handler after the close, in
+  `endRun` or in `finishSession`, a new fixed row, or a new door named after
+  the second provider on the core's or the launch bindings' interfaces (name
+  it for what it does, for any provider). What cannot move yet is
+  on its one list, `tests/wp1/session-contract.json`, whose numbers only go
+  down: raising one is a change a reviewer sees.
+- **One menu.** Every right-click and `...` menu is drawn by one part,
+  `src/renderer/components/ui/ItemMenu.tsx`, and a `...` trigger is its
+  `DotsButton`. A menu is one pure function of its items beside its surface
+  (entries: item, rule, label, block), mounted by the surface only while open;
+  the part places it, owns its keys, closes it and keeps a press outside it
+  from reaching anything. Words follow `ui/menuWords.ts`: sentence case, the
+  ellipsis only on an item that asks before it acts, one name per action, no
+  sentences, red for end, delete and remove; a refused item says why in one to
+  four words. Do not build a menu by hand (`role="menu"`, `menuitem`), and
+  give `aria-haspopup="menu"` only to `DotsButton` or to a trigger pinned
+  where its part is mounted. A label two menus share is written once, in
+  `menuWords.ts`: the scan
+  (`tests/unit/architecture/one-menu.test.ts`) fails it, pins every
+  `onContextMenu` and every mount of the part, and holds that every menu of
+  the inventory (1 to 42) is on the part: nothing is owed. The pins of what
+  each menu says are in `tests/unit/renderer/menu-pins.test.tsx`.
+  An item can carry one layer to the side (`sub`: Switch account's accounts):
+  a press or Right opens it beside the menu, inside the window
+  (`placeMenuSide`), Left or Escape closes it; the part has that one level
+  and no more, so a menu that wants a second level is a design question, not
+  a third part. A switch is `check` (a menuitemcheckbox), a choice `tick` (a
+  menuitemradio); `keepOpen` is for an item a user presses several times in a
+  row (the watchdog checks), and `runFrom` hands an item its own element when
+  what it opens points at it (Start another). The sidebar's menus are pure
+  functions in `sidebar/sidebarMenus.tsx`, a session row's in
+  `sidebar/SessionContextMenu.tsx`, a tab's in `TabBar.tsx`, the command
+  bar's in `command-bar/menus.tsx` (a button's, a tool's, Partner's, a
+  section's, the bar's own, a band's, Add's) and Snap's in
+  `ScreenshotButton.tsx`. Where a button or a section shows is said in
+  `lib/shows-in-words.ts`'s words (All configs, This config only), never
+  re-derived; a layer that picks one of several places ticks the current one
+  and leaves it with nothing to run.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.

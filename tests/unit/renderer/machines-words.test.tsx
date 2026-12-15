@@ -148,7 +148,7 @@ describe('the walker: every text the page draws, in each state', () => {
   })
 
   it('the list\'s own states: remote sessions off, not available, none added, not read', async () => {
-    for (const state of [remoteState([], { switchOn: false }), remoteState([], { available: false, bundledCode: 'changed-host-helper' }), remoteState([])]) {
+    for (const state of [remoteState([], { available: false, bundledCode: 'changed-host-helper' }), remoteState([])]) {
       install({ remote: state })
       await mount(page())
       expect(broken()).toEqual([])

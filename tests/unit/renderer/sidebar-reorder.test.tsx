@@ -59,7 +59,7 @@ function fire(el: Element, type: string, clientY = TOP): MouseEvent {
   return ev
 }
 
-describe('Sidebar drag to reorder: the Running tab (planning #542)', () => {
+describe('Sidebar drag to reorder: the Running tab', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
@@ -166,7 +166,7 @@ describe('Sidebar drag to reorder: the Running tab (planning #542)', () => {
   })
 })
 
-describe('Sidebar drag to reorder: the Saved tab (planning #542)', () => {
+describe('Sidebar drag to reorder: the Saved tab', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
@@ -293,7 +293,7 @@ function loseFocusOnMove(): () => void {
   return () => { proto.insertBefore = insertBefore; proto.appendChild = appendChild }
 }
 
-describe('Sidebar Alt+Up and Alt+Down: the Running tab (planning #542)', () => {
+describe('Sidebar Alt+Up and Alt+Down: the Running tab', () => {
   let container: HTMLDivElement; let root: Root; let restoreFocusRule: () => void
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
@@ -495,7 +495,7 @@ describe('Sidebar Alt+Up and Alt+Down: the Running tab (planning #542)', () => {
   })
 })
 
-describe('Sidebar Alt+Up and Alt+Down: the Saved tab (planning #542)', () => {
+describe('Sidebar Alt+Up and Alt+Down: the Saved tab', () => {
   let container: HTMLDivElement; let root: Root; let restoreFocusRule: () => void
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
@@ -569,7 +569,7 @@ function leave(el: Element, to: Element | null): void {
   act(() => { el.dispatchEvent(ev) })
 }
 
-describe('Sidebar drop line (planning #542, L9.5)', () => {
+describe('Sidebar drop line (L9.5)', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)

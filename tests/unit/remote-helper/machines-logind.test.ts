@@ -3,7 +3,8 @@
  * probe reads logind's KillUserProcesses and KillExcludeUsers and the user's
  * Linger, as helper/probes/p3-p6-linux.cjs reads them, and the record keeps
  * them, read strictly; a value that does not read is kept as not read, so an
- * SSH Persistent tab there keeps the usual path, and the card says why. A
+ * SSH Persistent tab there is not kept (through the session helper, from
+ * 2.1.3-beta.38; on the usual path until then), and the card says why. A
  * record no Check of this build wrote (beta.18's) has none, and reads the same.
  */
 import { describe, it, expect } from 'vitest'
@@ -76,8 +77,9 @@ describe('the record keeps what it read', () => {
   it('nothing read (no loginctl): kept as not read, and the card says logind gave no answer, with no Check asked for', async () => {
     const { m, record } = await added({ 'logind-kill': '', 'logind-exclude': '', linger: '' })
     expect(record.logind).toEqual({ kill: '', exclude: '', linger: '' })
-    // planning #489's review (MAJOR): such a machine keeps SSH Persistent on the usual path, as before.
-    expect(m.views(() => SHA)[0].persistentNote).toBe('SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).')
+    // planning #489's review (MAJOR): such a machine kept SSH Persistent on the usual path, but for a Codex session (not kept); from 2.1.3-beta.38 (the remote cutover) every one goes through the helper not kept, so the card names no provider.
+    expect(m.views(() => SHA)[0].persistentNote).toBe('SSH Persistent tabs are not kept here (no re-attach): they go through the session helper, and a session ends with its tab, a quit or a lost connection. Its last check got no answer from logind (no loginctl there, or no logind).')
+    expect(m.views(() => SHA)[0].persistentNote).not.toMatch(/codex|claude code/i)
   })
 
   it('a value that is not one logind gives is kept as not read', async () => {

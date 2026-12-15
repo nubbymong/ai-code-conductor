@@ -1,8 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { useClickOutside } from '../../hooks/useClickOutside'
-import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
-import { MenuTick } from '../ui/MenuTick'
 
 /**
  * The sidebar's compact view (2.1.3-beta.33 lane SB; the approved "Sidebar
@@ -59,54 +56,4 @@ export function useDensitySwap(compact: boolean): { density: 'compact' | 'normal
   }, [want, loaded])
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   return { density, swapping }
-}
-
-/** A menu's "Compact view" item, ticked while it is on: the last item of a
- *  sidebar menu, under a line when the menu has items of its own. */
-export function CompactViewItem({ onDone, separated }: { onDone: () => void; separated?: boolean }) {
-  const [compact, flip] = useSidebarCompact()
-  return (
-    <>
-      {separated && <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} role="separator" />}
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        aria-checked={compact}
-        onClick={() => { flip(); onDone() }}
-        data-testid="menu-compact-view"
-        className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center justify-between gap-3"
-        style={{ color: 'var(--text-primary)' }}
-      >
-        <span>Compact view</span>
-        <MenuTick on={compact} />
-      </button>
-    </>
-  )
-}
-
-const MENU_W = 160
-const MENU_H = 40
-
-/** The right-click menu of the sidebar's empty space, its icon rail and its
- *  foot cards: Compact view alone (v8 .menu[data-menu-side]). */
-export function SidebarCompactMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  // A click outside or Escape closes it (the hook asks whether its surface is on screen).
-  useClickOutside(ref, onClose, onClose)
-  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
-  useMenuOccludesNativePanes()
-  const left = Math.max(4, Math.min(x, window.innerWidth - MENU_W - 4))
-  const top = Math.max(4, Math.min(y, window.innerHeight - MENU_H - 4))
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label="Sidebar"
-      data-testid="sidebar-menu"
-      className="fixed z-50 rounded-lg shadow-xl py-1"
-      style={{ left, top, minWidth: MENU_W, background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-    >
-      <CompactViewItem onDone={onClose} />
-    </div>
-  )
 }

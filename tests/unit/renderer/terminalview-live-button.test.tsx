@@ -252,7 +252,7 @@ const scrollTo = (viewportY: number, baseY: number) => act(() => {
 })
 const live = () => container.querySelector('button[title="Scroll to bottom"]')
 
-describe('the Live button after a scroll TerminalView hears no wheel for (aicc_planning#421)', () => {
+describe('the Live button after a scroll TerminalView hears no wheel for', () => {
   it('a view moved above the bottom (a wheel xterm stopped, the scroll bar, the keyboard): shown once it has settled', async () => {
     ;(window as any).electronPlatform = 'win32'
     await mountShell()
@@ -297,7 +297,7 @@ describe('the Live button after a scroll TerminalView hears no wheel for (aicc_p
   })
 })
 
-describe("a triple-click's line across a change of the columns (aicc_planning#422)", () => {
+describe("a triple-click's line across a change of the columns", () => {
   it('TerminalView wires keepLineSelection to the terminal it opened', async () => {
     ;(window as any).electronPlatform = 'win32'
     await mountShell()

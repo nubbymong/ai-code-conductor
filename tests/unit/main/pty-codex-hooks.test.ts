@@ -181,6 +181,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killPty, killAllPty, gracefulExitPty, noteCodexHookTranscript, noteCodexHookEvent, routeHookTranscriptPath, getKeptCodexConversationSource, rememberUncertainCodexConversationsFrom, isCodexPtySession } = pm
 const { codexIdleMarks } = await import('../../../src/main/codex-idle-attention')
+const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 
 const SID = 'cx0000000000000000000001'
 const SID2 = 'cx0000000000000000000002'
@@ -299,11 +300,16 @@ describe('a Codex launch and its hooks (rows 43, 46, 47, 63)', () => {
   it('round 1 (Q1): a turn\'s pending idle mark goes with the run it was for (a kill, a Restart)', () => {
     start(SID)
     const clear = vi.fn()
-    codexIdleMarks.set(SID, { handle: 1 as unknown as ReturnType<typeof setTimeout>, clear })
+    // The mark is armed through the attention source's door, which says the tab holds it (S2.9: the idleMarks row).
+    const turnEnds = (handle: number): void => routeAttentionEvent({ event: 'Stop', sessionId: SID, ts: Date.now(), payload: {} } as never, {
+      isCodexSession: () => true, push: () => {}, setTimer: () => handle as unknown as ReturnType<typeof setTimeout>, clearTimer: clear,
+    })
+    turnEnds(1)
+    expect(codexIdleMarks.has(SID)).toBe(true)
     start(SID)
     expect(clear).toHaveBeenCalledTimes(1)
     expect(codexIdleMarks.has(SID)).toBe(false)
-    codexIdleMarks.set(SID, { handle: 2 as unknown as ReturnType<typeof setTimeout>, clear })
+    turnEnds(2)
     killPty(SID)
     expect(clear).toHaveBeenCalledTimes(2)
     expect(codexIdleMarks.has(SID)).toBe(false)
@@ -340,7 +346,7 @@ describe('a hook\'s transcript path: the exact claim (P3.5, P3.6 limits)', () =>
   })
 
   // Mutation to prove this can fail: drop the Codex guard before unbindLaunchFiles in killAllPty or after gracefulExitPty's forced kill.
-  it('aicc_planning#385: a quit\'s kill (killAllPty, and gracefulExitPty\'s forced kill) keeps that record too, until the process exits (round 1 B1, round 2 R8)', async () => {
+  it('a quit\'s kill (killAllPty, and gracefulExitPty\'s forced kill) keeps that record too, until the process exits (round 1 B1, round 2 R8)', async () => {
     start(SID)
     killAllPty()
     // The gateway refuses its late hooks (the token went at the kill)...

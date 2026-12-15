@@ -223,7 +223,7 @@ describe('a Claude Code or Codex session on this computer', () => {
     }
   })
 
-  it('the log line says what the clipboard held: a picture, or a copied image file that Codex reads as it is (aicc_planning#465)', async () => {
+  it('the log line says what the clipboard held: a picture, or a copied image file that Codex reads as it is', async () => {
     vi.mocked(logInfo).mockClear()
     await press('image', false)
     provider = 'codex'

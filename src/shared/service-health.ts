@@ -70,6 +70,12 @@ export interface ServiceHealth {
   heldSessions?: number
 }
 
+/** The Services event log keeps the newest this many lines: a supervised
+ *  row's own, the merged tail the panel reads, and the MCP server's and the
+ *  session helper's. One number, so the tail is never cut shorter than a row's
+ *  log or kept longer. */
+export const SERVICE_LOG_CAP = 200
+
 export interface ServiceLogEntry {
   ts: number
   serviceId: string

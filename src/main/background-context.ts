@@ -64,6 +64,12 @@
 // Fail-open: with none of the signals present (older CC, hooks disabled, or a
 // background agent genuinely indistinguishable from the main thread) nothing is
 // gated and behaviour is identical to before this module existed.
+//
+// What a tab holds here is let go of at the release table's backgroundContext
+// row (S2.9): each store says so where it first takes the tab (hold), and the
+// row's walk calls forgetSession at every cleanup walk of a tab that holds it.
+
+import { hold } from './sessions/release-table'
 
 const depthBySession = new Map<string, number>()
 // Open spawn-tool brackets (Task/Agent/Workflow PreToolUse without its
@@ -104,6 +110,7 @@ function firedByAgent(origin: EventOrigin | undefined): boolean {
 function readOrigin(sessionId: string, origin: EventOrigin | undefined): boolean {
   if (!firedByAgent(origin)) return false
   namesAgentsBySession.add(sessionId)
+  hold(sessionId, 'backgroundContext', forgetSession)
   return true
 }
 
@@ -118,7 +125,10 @@ export function noteSessionStart(sessionId: string, transcriptPath?: string): vo
   depthBySession.delete(sessionId)
   toolDepthBySession.delete(sessionId)
   namesAgentsBySession.delete(sessionId)
-  if (transcriptPath) mainTranscriptBySession.set(sessionId, transcriptPath)
+  if (transcriptPath) {
+    mainTranscriptBySession.set(sessionId, transcriptPath)
+    hold(sessionId, 'backgroundContext', forgetSession)
+  }
 }
 
 /** A subagent / workflow agent started (SubagentStart). Takes the session
@@ -127,6 +137,7 @@ export function noteSessionStart(sessionId: string, transcriptPath?: string): vo
 export function noteSubagentStart(sessionId: string): void {
   if (!sessionId) return
   depthBySession.set(sessionId, (depthBySession.get(sessionId) ?? 0) + 1)
+  hold(sessionId, 'backgroundContext', forgetSession)
 }
 
 export function noteSubagentStop(sessionId: string): void {
@@ -144,6 +155,7 @@ export function noteBackgroundToolStart(sessionId: string, origin?: EventOrigin)
   if (!sessionId) return
   if (readOrigin(sessionId, origin)) return
   toolDepthBySession.set(sessionId, (toolDepthBySession.get(sessionId) ?? 0) + 1)
+  hold(sessionId, 'backgroundContext', forgetSession)
 }
 
 /** A background-spawning tool call closed (its PostToolUse). Back on the main
@@ -167,7 +179,7 @@ export function noteTurnEnd(sessionId: string): void {
   toolDepthBySession.delete(sessionId)
 }
 
-/** Session teardown: drop all state for the session. */
+/** Session teardown: drop all state for the session (the backgroundContext row's release). */
 export function forgetSession(sessionId: string): void {
   depthBySession.delete(sessionId)
   toolDepthBySession.delete(sessionId)

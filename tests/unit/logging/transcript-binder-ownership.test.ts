@@ -297,7 +297,7 @@ describe('#480 heuristic scan excludes conversations owned by others', () => {
 // CLI exits or crashes (the tab stays open) and registerRun resets it at a
 // Restart. The last exact bind is kept across both, and dropped only when a
 // save no longer holds the session (retainLastExact: it was closed).
-describe('aicc_planning#104 the last exact bind outlives the run', () => {
+describe('the last exact bind outlives the run', () => {
   const UUID_Z = '33333333-3333-4333-8333-333333333333'
 
   it('is null before any bind, then follows each committed exact bind (a /clear rebind included)', () => {
@@ -382,7 +382,7 @@ describe('aicc_planning#104 the last exact bind outlives the run', () => {
 // then opens that conversation with /resume, the exited tab's kept bind no
 // longer says which conversation it is on: the new owner's bind drops it, so
 // the save stops naming the conversation on both tabs.
-describe('aicc_planning#235 a bind takes the conversation from every other tab', () => {
+describe('a bind takes the conversation from every other tab', () => {
   it("after tab b binds X, tab a's kept last exact bind of X is gone; a's own later bind puts one back", () => {
     const { binder, timers } = makeHarness()
     binder.registerRun('a', '/repo', 0)

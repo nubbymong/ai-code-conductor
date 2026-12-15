@@ -171,7 +171,10 @@ describe('index.ts wires the record in', () => {
   })
 
   it('hands the saved tabs to the seed at session:load, and gives Don\'t open no door', () => {
-    expect(index).toMatch(/\nconst sessionDurability = createAppSessionDurability\(\)\n(?:\/\/[^\n]*\n)*sessionDurability\.loadNewest = seedConfigAccountsOnLoad\(sessionDurability\.loadNewest\)\n/)
+    // 2.1.3-beta.38: through the session helper's records when the saved file
+    // is missing or does not read (loadOrHelperRecords), so a crash start's
+    // tabs are seeded too.
+    expect(index).toMatch(/\nconst sessionDurability = createAppSessionDurability\(\)\n(?:\/\/[^\n]*\n)*sessionDurability\.loadNewest = seedConfigAccountsOnLoad\(loadOrHelperRecords\(sessionDurability\.loadNewest\)\)\n/)
     expect(handler('session:load')).toContain('return sessionDurability.loadNewest()')
     expect(index.slice(index.indexOf("ipcMain.handle('session:clear'"), index.indexOf("ipcMain.handle('session:hasSaved'"))).not.toMatch(/ConfigAccount|configAccount/)
   })

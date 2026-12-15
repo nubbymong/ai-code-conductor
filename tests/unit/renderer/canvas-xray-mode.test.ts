@@ -177,7 +177,7 @@ describe('a PLAN surface', () => {
 // pointer stream, but a click is how a plan section is chosen for a note, so
 // its frame keeps reporting clicks. beta.2 sent the hover answer alone and the
 // bridge silenced clicks with it, so plan clicks did nothing.
-describe('what the content frame is asked to report (aicc_planning#107)', () => {
+describe('what the content frame is asked to report', () => {
   it('a PLAN, in the stealth mode the pane always gives it, keeps clicks and drops the pointer stream', () => {
     expect(xrayFrameReporting('stealth', { isPlan: true })).toEqual({ hover: false, clicks: true })
   })

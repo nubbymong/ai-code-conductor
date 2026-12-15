@@ -7,10 +7,12 @@
  *   helper on its machine, its CLI Codex as the machine's Check found it,
  *   with the arguments and variables of the Codex package's remote launch.
  * - It never takes the usual SSH path (decided Q1): for every reason the
- *   helper cannot take it (the switch off, the machine not added or not
- *   checked, a password, a container, records that do not read, the helper
- *   not plugged in), node-pty is never reached, no ssh starts, and the tab
- *   says the step that mends it.
+ *   helper cannot take it (the machine not added or not checked, a password,
+ *   a container, records that do not read, the helper not plugged in),
+ *   node-pty is never reached, no ssh starts, and the tab says the state that
+ *   one map gives the reason, with its action, as a Claude Code tab does
+ *   (2.1.3-beta.38 fix round: a machine or refused reason), or the step that
+ *   mends it (a NOT-YET reason, and a launch no Check mends).
  * - Its conversation: the id its own hook events named is kept for the tab;
  *   a Restart launches `codex resume <id>`; a close forgets it. Fix round 1:
  *   a tab the next run restores carries on with the one it was saved on, and
@@ -46,7 +48,8 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
 import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, remoteHelperFlowState, remoteHelperPty, type RemoteSignalDeps } from '../../../src/main/remote-helper'
-import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, routeNoteOf, routeStateLine } from '../../../src/shared/remote-machines'
+import { ptyUsualPathNoteChannel } from '../../../src/shared/ipc-channels'
 import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
@@ -93,11 +96,12 @@ const signals: RemoteSignalDeps = {
   serve: () => false,
   ended: () => {},
 }
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: { findByTarget?: () => RemoteMachineRecord | undefined } = {}): void {
+// Its first argument is the remote sessions switch's old place: nothing reads it since 2.1.3-beta.38 (no switch).
+function plugIn(_switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: { findByTarget?: () => RemoteMachineRecord | undefined } = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: over.findByTarget ?? (() => machine ?? undefined), installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -107,14 +111,16 @@ function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE
   })
 }
 
-/** What the tab was sent, and whether node-pty was reached. */
-async function startCodex(id: string, tab: SSHOptions, extra: Record<string, unknown> = {}): Promise<{ shown: string; reachedNodePty: boolean }> {
+/** What the tab was sent, its route notes (its toast's: pty:usualPathNote),
+ *  and whether node-pty was reached. */
+async function startCodex(id: string, tab: SSHOptions, extra: Record<string, unknown> = {}): Promise<{ shown: string; reachedNodePty: boolean; notes: string[] }> {
   const sent: string[] = []
-  const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) sent.push(String(d)) } }, isDestroyed: () => false } as never
+  const notes: string[] = []
+  const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) sent.push(String(d)); if (ch === ptyUsualPathNoteChannel(id)) notes.push(String(d)) } }, isDestroyed: () => false } as never
   captured = null
   spawnPty(tabWin, id, { ssh: tab, cols: 100, rows: 30, ...CODEX, ...extra })
   await until(() => sent.length > 0)
-  return { shown: sent.join(''), reachedNodePty: captured !== null }
+  return { shown: sent.join(''), reachedNodePty: captured !== null, notes }
 }
 
 async function until(ok: () => boolean, ms = 4000): Promise<void> {
@@ -136,7 +142,6 @@ afterEach(() => setRemoteHelperDeps(null))
 
 describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the tab says the step (decided Q1)', () => {
   const cases: Array<[string, SSHOptions, boolean, RemoteMachineRecord | null, keyof typeof ROUTE_WHY]> = [
-    ['the switch off', SSH_TAB, false, MACHINE, 'off'],
     ['a machine not added', SSH_TAB, true, null, 'notAdded'],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
@@ -149,16 +154,28 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     // planning #489: SSH Persistent on a machine whose logind ends your processes
     // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
-  for (const [name, tab, switchOn, machine, reason] of cases) {
-    it(`${name}: node-pty is never reached, no ssh starts, and the note names the reason and the step`, async () => {
+  for (const [name, tab, on, machine, reason] of cases) {
+    it(`${name}: node-pty is never reached, no ssh starts, and the tab says the reason's state (a machine or refused reason) or the reason and the step (a NOT-YET one)`, async () => {
       forgetRemoteHelperTab('cx-route')
-      plugIn(switchOn, machine)
-      const { shown, reachedNodePty } = await startCodex('cx-route', tab)
+      plugIn(on, machine)
+      const { shown, reachedNodePty, notes } = await startCodex('cx-route', tab)
       expect(reachedNodePty).toBe(false)
       expect(ssh.calls).toHaveLength(0)
       // 2.1.3-beta.26 (planning #487): a password's reason names why its sign-in cannot run (here: none plugged in).
       const why = `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''}`
-      expect(shown).toContain(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${HELPER_ONLY_STEP[reason]}.`)
+      // 2.1.3-beta.38 fix round (the remote cutover): a machine or refused
+      // reason says the one map's state and action, in the terminal and the
+      // toast (its note, led by the reason's key), as a Claude Code tab does;
+      // a NOT-YET one, whose state (Usual SSH path) is false for a tab with
+      // no usual path, says the reason and the step, with no toast.
+      if (REMOTE_ROUTE_REASONS[reason].class === 'notYet') {
+        expect(shown).toContain(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${HELPER_ONLY_STEP[reason]}.`)
+        expect(notes).toEqual([])
+      } else {
+        expect(shown).toContain(routeStateLine(reason))
+        expect(shown).not.toContain('cannot start now')
+        expect(notes).toEqual([routeNoteOf(reason, why)])
+      }
       expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
       expect(logs).toContain(`[remote-helper] cx-route: nothing started, because its provider (Codex) runs on other machines through the session helper only and ${why}`)
       expect(isRemoteHelperTab('cx-route')).toBe(true)
@@ -168,18 +185,25 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
   it('the session helper\'s records do not read: nothing starts, never the usual path', async () => {
     forgetRemoteHelperTab('cx-records')
     plugIn(true, MACHINE, { findByTarget: () => { throw new Error('EBUSY: resource busy or locked, open') } })
-    const { shown, reachedNodePty } = await startCodex('cx-records', SSH_TAB)
+    const { shown, reachedNodePty, notes } = await startCodex('cx-records', SSH_TAB)
     expect(reachedNodePty).toBe(false)
-    expect(shown).toContain(`cannot start now: the session helper's records could not be read (EBUSY: resource busy or locked, open). Next: ${HELPER_ONLY_STEP.notChecked}.`)
+    // 2.1.3-beta.38 fix round: its state (Launch not made, Check), with the whole reason on its toast's title.
+    expect(shown).toContain(routeStateLine('launch'))
+    expect(notes).toEqual([routeNoteOf('launch', 'the session helper\'s records could not be read (EBUSY: resource busy or locked, open)')])
+    expect(HELPER_ONLY_STEP.launch).toBe(HELPER_ONLY_STEP.notChecked)
   })
 
   it('its machine\'s Check found no Codex: the launch is refused, nothing starts, and the tab says so', async () => {
     forgetRemoteHelperTab('cx-nocodex')
     plugIn(true, { ...MACHINE, codex: undefined })
-    const { shown, reachedNodePty } = await startCodex('cx-nocodex', SSH_TAB)
+    const { shown, reachedNodePty, notes } = await startCodex('cx-nocodex', SSH_TAB)
     expect(reachedNodePty).toBe(false)
     expect(ssh.calls).toHaveLength(0)
-    expect(shown).toMatch(/cannot start now: Codex was not found on its machine at its last Check .*install Codex there\. Next: press Check on the Machines page, then Restart\./)
+    // 2.1.3-beta.38 fix round: its state (Launch not made, Check: the step
+    // that mends it), the whole reason on its toast's title.
+    expect(shown).toContain(routeStateLine('launch'))
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatch(/^launch: This tab cannot start through the session helper now: .*Codex was not found on its machine at its last Check .*install Codex there\.$/)
   })
 
   it('the helper not plugged in (no deps): nothing starts, never the usual path', async () => {
@@ -228,11 +252,12 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     }
   })
 
+  // 2.1.3-beta.38 (the remote cutover): met with the switch off until then.
   it('a marked (kept) Codex tab says the marked tab\'s step', async () => {
     forgetRemoteHelperTab('cx-marked')
-    plugIn(false)
+    plugIn(true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } })
     const { shown } = await startCodex('cx-marked', { ...SSH_TAB, detachable: true }, { remoteVia: 'helper' })
-    expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.off}. Next: ${MARKED_STEP.switchOff}.`)
+    expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.notChecked}. Next: ${MARKED_STEP.check}.`)
   })
 
   // 2.1.3-beta.26 (planning #485, review fix round): a start that starts
@@ -281,11 +306,13 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     for (const id of ['cx-nothing-s1-partner', 'cx-nothing-nodeps', 'cx-nothing-signin', 'cx-through-s1-partner']) forgetRemoteHelperTab(id)
   })
 
-  it('a Claude Code tab in the same case still takes the usual path (its route is unchanged)', () => {
+  // 2.1.3-beta.38 (the remote cutover): the switch off until then; now a
+  // shape on the NOT-YET list, a container.
+  it('a Claude Code tab in a container still takes the usual path (its route is unchanged)', () => {
     forgetRemoteHelperTab('cl-route')
-    plugIn(false)
+    plugIn(true)
     captured = null
-    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: SSH_TAB, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
     expect(captured).not.toBeNull()
   })
 })
@@ -559,18 +586,21 @@ describe('a Codex SSH tab through the session helper', () => {
   // once, with the first start; a start that starts nothing still keeps it,
   // so the next save writes it again and the Restart that follows a fix
   // carries on with it.
-  it('a restored tab whose first start starts nothing (the switch off) keeps its saved conversation for the next save, and its Restart once the switch is on launches `codex resume <id>`', async () => {
+  // 2.1.3-beta.38 (the remote cutover): its first start met the switch off
+  // until then; now a machine whose Check failed.
+  it('a restored tab whose first start starts nothing (a failed Check) keeps its saved conversation for the next save, and its Restart once checked launches `codex resume <id>`', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-restored-off-'))
     const id = 'cx-restored-off'
     const sid = remoteSessionId(id)
     forgetRemoteHelperTab(id)
-    plugIn(false)
+    plugIn(true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } })
     noteRestoredRemoteTabs([{ id }])
     const first = await startCodex(id, SSH_TAB, { resume: { uuid: ID, cwd: '/home/ops' } })
     expect(first.reachedNodePty).toBe(false)
-    expect(first.shown).toContain(`cannot start now: ${HELPER_ONLY_WHY.off ?? ROUTE_WHY.off}`)
+    expect(first.shown).toContain(routeStateLine('notChecked'))
+    expect(first.notes).toEqual([routeNoteOf('notChecked', HELPER_ONLY_WHY.notChecked ?? ROUTE_WHY.notChecked)])
     expect(remoteTabResumeTarget(id)).toEqual({ uuid: ID, cwd: '/home/ops' })
-    // Restart with the switch turned on: the spawn carries no `resume` now.
+    // Restart once the machine is checked: the spawn carries no `resume` now.
     killPty(id)
     forgetRemoteHelperTab(id, true)
     plugIn(true)

@@ -242,7 +242,7 @@ afterEach(async () => {
   note(`after-step-${++stepsEnded}`, sshRun('sudo -K; echo "TIME-STAMPS-REMOVED:$?"'))
 })
 
-describe('sudo and containers through the session helper (planning #488)', () => {
+describe('sudo and containers through the session helper', () => {
   it('the control: sudo asks a password for docker and for nothing else, and the container is up', () => {
     const r = sshRun(`sudo -k; sudo -n docker ps >/dev/null 2>&1; echo "DOCKER:$?"; sudo -n true; echo "OTHER:$?"; docker exec ${box} cat /aicc-e2e-mark; echo; echo "WHICH-SUDO:$(sudo -V 2>&1 | head -n 1)"`)
     note('control', r)

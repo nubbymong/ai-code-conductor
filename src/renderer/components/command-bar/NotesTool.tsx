@@ -5,6 +5,7 @@ import { CHIP_CLASS, CHIP_STYLE } from './chips'
 import { trackUsage } from '../../stores/tipsStore'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { SHOWS_IN_WORDS } from '../../lib/shows-in-words'
 
 export interface NotesToolHandle {
   /** Open the note dialog for a NEW note (the Add ▾ menu, the Core menu). */
@@ -36,12 +37,16 @@ export function addedAgo(createdAt: number, now = Date.now()): string {
 
 /**
  * The encrypted notes as ONE Core tool (ADR-018 D10): a lock with a quiet
- * count of the notes visible to this session (Global + this config). Click
- * opens the list -- label, colour, scope, when it was added; Edit and Delete
- * per row; Add note; notes from other configs folded under one line. A note
- * opens the NoteDialog, which is the only place content is decrypted. Same
- * store, same IPC (`notes.list` is names-only), same encryption as the header
- * chips it replaces.
+ * count of the notes visible to this session (All configs + this config). Click
+ * opens the list -- label, colour, when it was added; Edit and Delete per
+ * row, the rows grouped by where they show (All configs, then This config
+ * only, each said once over its group); Add note; notes from other configs
+ * folded under one line. A note opens the NoteDialog, which is the only
+ * place content is decrypted. Same store, same IPC (`notes.list` is
+ * names-only), same encryption as the header chips it replaces. The list's
+ * scope words (its group labels, its empty line and its row delete card) are
+ * the note dialog's own, from shows-in-words (2.1.3-beta.38): All configs and
+ * This config only.
  */
 const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ configId, configName }, ref) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
@@ -67,6 +72,14 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
 
   const here = notes.filter((n) => !n.configId || n.configId === configId)
   const others = notes.filter((n) => !!n.configId && n.configId !== configId)
+  // 2.1.3-beta.38: where a note shows is said ONCE per group, over its rows
+  // (All configs, then This config only, each in list order), as the fold
+  // groups the other configs' notes: a tag on every row left the label a few
+  // characters in the 330 px popover.
+  const groups = [
+    { scope: 'global' as const, words: SHOWS_IN_WORDS.global, notes: here.filter((n) => !n.configId) },
+    { scope: 'config' as const, words: SHOWS_IN_WORDS.config, notes: here.filter((n) => !!n.configId) },
+  ].filter((g) => g.notes.length > 0)
 
   const openAt = (el: HTMLElement | null) => {
     const r = el?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, 0)
@@ -120,8 +133,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
       data-other={other ? 'true' : undefined}
     >
       <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: n.color }} aria-hidden />
-      <span className="truncate">{n.label}</span>
-      <span className="text-[9.5px] font-semibold uppercase tracking-[.08em] shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="notes-row-scope">{n.configId ? 'Session' : 'Global'}</span>
+      <span className="truncate" data-testid="notes-row-label">{n.label}</span>
       <span className="ml-auto text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>{addedAgo(n.createdAt)}</span>
       <button type="button" className="text-[10.5px] hover:underline shrink-0" style={{ color: 'var(--text-secondary)' }} onClick={() => { setOpen(null); setEditing(n) }} data-testid="notes-edit">Edit</button>
       <button type="button" className="text-[10.5px] hover:underline shrink-0" style={{ color: 'var(--status-danger)' }} onClick={() => { setOpen(null); setDeleting(n) }} data-testid="notes-delete">Delete</button>
@@ -171,8 +183,13 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
               <span className="ml-auto font-medium normal-case tracking-normal">encrypted at rest</span>
             </div>
             <div className="max-h-[300px] overflow-y-auto">
-              {here.length === 0 && <div className="px-1.5 py-2" style={{ color: 'var(--text-muted)' }} data-testid="notes-empty">No notes here yet{configId ? ' — Global notes and this config\'s show here.' : '.'}</div>}
-              {here.map((n) => row(n, false))}
+              {here.length === 0 && <div className="px-1.5 py-2" style={{ color: 'var(--text-muted)' }} data-testid="notes-empty">No notes here yet{configId ? ` — notes for ${SHOWS_IN_WORDS.global} and for this config show here.` : '.'}</div>}
+              {groups.map((g) => (
+                <div key={g.scope} data-testid="notes-group" data-scope={g.scope}>
+                  <div className="px-1.5 pt-1 pb-0.5 text-[10.5px] font-medium" style={{ color: 'var(--text-muted)' }} data-testid="notes-group-label">{g.words}</div>
+                  {g.notes.map((n) => row(n, false))}
+                </div>
+              ))}
               {others.length > 0 && (
                 <button type="button" className="w-full text-left px-1.5 py-1 text-[10.5px] hover:underline" style={{ color: 'var(--text-muted)' }} onClick={() => setShowOthers((v) => !v)} aria-expanded={showOthers} data-testid="notes-others-toggle">
                   {showOthers ? '▾' : '▸'} {others.length} more in other config{others.length === 1 ? '' : 's'}
@@ -209,7 +226,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
           title={`Delete the note "${deleting.label}"?`}
           body={<>
             <p>The encrypted content is destroyed. This cannot be undone.</p>
-            <p className="mt-1">{deleting.configId ? <><b>This note is Session</b> — it disappears from this config only.</> : <><b>This note is Global</b> — it disappears from every config.</>}</p>
+            <p className="mt-1">{deleting.configId ? <><b>This note shows in {SHOWS_IN_WORDS.config}</b> — it disappears from this config only.</> : <><b>This note shows in {SHOWS_IN_WORDS.global}</b> — it disappears from every config.</>}</p>
           </>}
           actions={[{ label: 'Delete note', danger: true, testId: 'confirm-note-delete-ok', onClick: () => { void remove(deleting.id) } }]}
           onCancel={() => setDeleting(null)}

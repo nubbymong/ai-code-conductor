@@ -44,7 +44,7 @@ const { openTranscriptsDb } = await import('../../../src/main/logging/transcript
 
 beforeEach(() => { h.events = [] })
 
-describe('the session_conversation upsert is a synced commit (aicc_planning#466)', () => {
+describe('the session_conversation upsert is a synced commit', () => {
   it('synchronous is FULL for the whole transaction and back to NORMAL after it', () => {
     const db = openTranscriptsDb(':memory:')
     h.events = []

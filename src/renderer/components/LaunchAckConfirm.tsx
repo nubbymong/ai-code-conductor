@@ -30,7 +30,7 @@
 //  - Open Accounts: answers this question No (once armed), then opens the
 //    Accounts page, as the New session dialog's Open Accounts link does.
 // Any other launch waiting in the queue is still asked, one at a time.
-import React, { useCallback, useLayoutEffect, useRef } from 'react'
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useLaunchAckStore } from '../stores/launchAckStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -39,9 +39,10 @@ import { identityColourOf } from '../utils/accountChip'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
-import { RowMenu, type MenuItem } from './ui/RowMenu'
+import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WORDS } from './ui/menuWords'
 import { DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
-import { MoreGlyph, NdButton, NdFooter, NdLine, NdTitle, WhereChip } from './ui/NoticeDialogParts'
+import { NdButton, NdFooter, NdLine, NdTitle, WhereChip } from './ui/NoticeDialogParts'
 
 /** How long a new question ignores activations. */
 export const LAUNCH_ACK_ARM_MS = 300
@@ -52,8 +53,7 @@ export const LAUNCH_ACK_WORDS = {
   retry: 'Retry',
   cancel: 'Cancel',
   more: 'More',
-  useAnother: 'Use another account',
-  openAccounts: 'Open Accounts',
+  useAnother: 'Use another account…',
   notVerified: 'not verified',
   retiring: 'retiring',
   notChecked: 'not checked',
@@ -63,6 +63,16 @@ export const LAUNCH_ACK_WORDS = {
 export function launchAckState(p: { external: boolean; unknown: boolean }): string {
   if (p.unknown) return LAUNCH_ACK_WORDS.notChecked
   return p.external ? LAUNCH_ACK_WORDS.retiring : LAUNCH_ACK_WORDS.notVerified
+}
+
+/** The More menu (39): Use another account… (it asks which first: the
+ *  Switch Account dialog) for a session's launch, never a Cloud Agent's
+ *  Retry; then Open Accounts. */
+export function launchAckMenu(s: { useAnother: boolean }, act: { useAnother: () => void; openAccounts: () => void }): MenuEntry[] {
+  return [
+    ...(s.useAnother ? [{ id: 'use-other', label: LAUNCH_ACK_WORDS.useAnother, run: act.useAnother, testId: 'launch-ack-use-other' }] : []),
+    { id: 'open-accounts', label: MENU_WORDS.openAccounts, run: act.openAccounts, testId: 'launch-ack-open-accounts' },
+  ]
 }
 
 /** `suppressed`: a boot gate owns the screen. The queue is untouched; the
@@ -99,11 +109,12 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
   // While the More menu is open, Escape is the menu's (it closes the menu
   // and leaves the question up), not the dialog's. Read from this dialog's
   // own More button (its aria-expanded), held by a ref.
-  const moreRef = useRef<HTMLSpanElement>(null)
-  const questionHasEscape = useCallback(
-    () => moreRef.current?.querySelector('[aria-haspopup="menu"]')?.getAttribute('aria-expanded') !== 'true',
-    [],
-  )
+  const [moreAt, setMoreAt] = useState<HTMLElement | null>(null)
+  const moreOpen = useRef(false)
+  moreOpen.current = moreAt !== null
+  const questionHasEscape = useCallback(() => !moreOpen.current, [])
+  // A new question closes the menu the last one opened.
+  useLayoutEffect(() => setMoreAt(null), [requestId])
   useDialogEscape(() => { if (requestId !== undefined) reply(requestId, false) }, shown, questionHasEscape)
   if (!pending || suppressed) return null
 
@@ -123,10 +134,10 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
   /** A menu item's answer: this question No (only once armed, like Cancel),
    *  then where it leads. Nothing else is answered. */
   const noThen = (then: () => void) => () => { if (reply(id, false)) then() }
-  const menu: MenuItem[] = [
-    ...(!agent && session ? [{ key: 'use-other', label: LAUNCH_ACK_WORDS.useAnother, onSelect: noThen(() => useSwitchDialogStore.getState().open(session.id)) }] : []),
-    { key: 'open-accounts', label: LAUNCH_ACK_WORDS.openAccounts, onSelect: noThen(() => window.dispatchEvent(new CustomEvent('app:openAccounts'))) },
-  ]
+  const menu = launchAckMenu({ useAnother: !agent && !!session }, {
+    useAnother: noThen(() => { if (session) useSwitchDialogStore.getState().open(session.id) }),
+    openAccounts: noThen(() => window.dispatchEvent(new CustomEvent('app:openAccounts'))),
+  })
   return (
     <DialogOverlay z="z-[60]" dim={0.5} testId="launch-ack-overlay">
       <DialogPanel key={id} width="w-[380px]" className="nd-dlg" labelledBy="launch-ack-title" describedBy="launch-ack-question" testId="launch-ack-confirm">
@@ -139,17 +150,16 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
         </NdLine>
         <NdFooter
           left={
-            <span ref={moreRef} className="contents">
-              <RowMenu
-                items={menu}
+            <>
+              <DotsButton
                 label={LAUNCH_ACK_WORDS.more}
-                title={LAUNCH_ACK_WORDS.more}
+                expanded={moreAt !== null}
+                onOpen={(el) => setMoreAt((x) => (x ? null : el))}
                 testId="launch-ack-more"
-                itemTestId={(key) => `launch-ack-${key}`}
-                triggerClass="kr-btn kr-btn--icon inline-flex items-center justify-center transition-colors focus-ring h-7"
-                trigger={<MoreGlyph />}
+                className="kr-btn kr-btn--icon inline-flex items-center justify-center transition-colors focus-ring h-7"
               />
-            </span>
+              {moreAt && <ItemMenu label={LAUNCH_ACK_WORDS.more} items={menu} at={moreAt} onClose={() => setMoreAt(null)} testId="launch-ack-more-menu" />}
+            </>
           }
         >
           <NdButton onClick={() => reply(id, false)} testId="launch-ack-cancel" title={agent ? 'Do not retry this agent' : 'Do not start this session'} autoFocus>

@@ -219,7 +219,7 @@ describe('a Claude Code Restart carries on with its conversation', () => {
 // conversation" is a Restart whose spawn carries `freshConversation: true`.
 // It resumes nothing, whatever the Restart's kill kept or a restored tab
 // persisted; only `true` does that, and the kept target is still spent.
-describe('a Restart that starts a new conversation resumes none (planning #533)', () => {
+describe('a Restart that starts a new conversation resumes none', () => {
   it('[host] a held session: the target the Restart\'s kill read is not resumed, and is spent', () => {
     const id = newId()
     const first = claude(id)

@@ -359,7 +359,7 @@ describe('a connection that drops while the terminal runs is attached again', ()
  * does not, and neither does one its tab is ending (a close or a Restart
  * pressed while it attached again).
  */
-describe('a stalled app process: the holder dropped the connection after 60 s with no frame (aicc_planning#473)', () => {
+describe('a stalled app process: the holder dropped the connection after 60 s with no frame', () => {
   afterEach(() => setHeldTerminalLostNotice(undefined))
 
   it('the holder is still there: attached again from the last byte seen, nothing lost or shown twice, and no exit', async () => {
@@ -1180,7 +1180,7 @@ describe('starting and ending', () => {
     expect(Object.keys(base.h.launch ?? {})).not.toContain('pathFirst')
   })
 
-  it('aicc_planning#473: the launch names the app\'s process (`appPid`) only when the driver gives one for that connection', async () => {
+  it('the launch names the app\'s process (`appPid`) only when the driver gives one for that connection', async () => {
     const asked: HolderConnection[] = []
     const named = rig({ appPid: (conn) => { asked.push(conn); return 4242 } })
     await attached(named)
@@ -1192,7 +1192,7 @@ describe('starting and ending', () => {
     expect(Object.keys(none.h.launch ?? {})).not.toContain('appPid')
   })
 
-  it('aicc_planning#473 (the review): every attach names the app\'s process too when the driver gives one for that connection, the attach again after a drop and a take-over included, so a terminal this process did not launch is kept by it', async () => {
+  it('every attach names the app\'s process too when the driver gives one for that connection, the attach again after a drop and a take-over included, so a terminal this process did not launch is kept by it', async () => {
     const attachesOf = (r: Rig) => r.h.requests.filter((m) => m.t === 'term.attach')
     const asked: HolderConnection[] = []
     const r = rig({ appPid: (conn) => { asked.push(conn); return 4242 } })

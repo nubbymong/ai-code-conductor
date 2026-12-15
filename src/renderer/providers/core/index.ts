@@ -1,7 +1,7 @@
 // WP1 renderer provider core: public entry point. Provider-neutral only.
 export type {
   RendererProviderDescriptor, SetupStepDescriptor, SetupStepKind, AuthMethodDescriptor, RendererAuthMethod,
-  ProviderCopy, ProviderActionContext, ProviderActionKind, ProviderActionRequest,
+  ProviderCopy, ProviderActionContext, ProviderActionKind, ProviderActionRequest, RendererModelControl,
 } from './descriptor'
 export { defaultProviderActions } from './descriptor'
 export {

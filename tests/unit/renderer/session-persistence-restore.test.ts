@@ -113,7 +113,7 @@ describe('restoreSavedSessions -- the restore lands', () => {
     expect(s.isRestoring).toBe(false)
   })
 
-  it('aicc_planning#423: tells main once which tabs came back, all of them, as the store holds them (a session an update kept for a tab not on screen then waits for it); B1d: a local agent tab with its configured folder, as its view gives it to its launch', async () => {
+  it('tells main once which tabs came back, all of them, as the store holds them (a session an update kept for a tab not on screen then waits for it); B1d: a local agent tab with its configured folder, as its view gives it to its launch', async () => {
     tabsToldRestored.length = 0
     await restoreSavedSessions(state([
       saved({ id: 'a' }),
@@ -153,7 +153,7 @@ describe('restoreSavedSessions -- the restore lands', () => {
     expect(useAccountGateStore.getState().wasRestored('b')).toBe(true)
   })
 
-  it("aicc_planning#515: the restore after an update with Save sessions skips the account choice even in 'ask'; the same restore without it still asks", async () => {
+  it("the restore after an update with Save sessions skips the account choice even in 'ask'; the same restore without it still asks", async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, resumeAccountMode: 'ask' } })
     await restoreSavedSessions(state([saved({ id: 'a', profileId: 'p2' }), saved({ id: 'b', provider: 'codex' }), saved({ id: 'c', shellOnly: true })]), ref(), { ...deps(), afterUpdate: true })
     for (const id of ['a', 'b', 'c']) {
@@ -167,7 +167,7 @@ describe('restoreSavedSessions -- the restore lands', () => {
     expect(useAccountGateStore.getState().consumePredetermined('e')).toBe(false)
   })
 
-  it('aicc_planning#515: the restore writes the set back without the update mark', async () => {
+  it('the restore writes the set back without the update mark', async () => {
     const offer = restoreOfferAtStart(markSavedForUpdate(state([saved({ id: 'a' })]), '2.1.3-beta.27'), '2.1.3-beta.28').offer
     await restoreSavedSessions(offer, ref(), { ...deps(), afterUpdate: true })
     expect(save).toHaveBeenCalledTimes(1)
@@ -385,7 +385,7 @@ describe('restoreSavedSessions -- the indexing opt-out (P3.12, row 31)', () => {
 // on the renderer sends only the record's own target. A renderer copy of the
 // target would go stale after /clear or /resume inside the tab and beat
 // main's newer one; these pin that there is none.
-describe('restoreSavedSessions -- the conversation target main carries (aicc_planning#104)', () => {
+describe('restoreSavedSessions -- the conversation target main carries', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const withTarget = (id: string, t: { uuid: string; cwd: string }, o: Partial<SavedSession> = {}): SavedSession =>
@@ -564,7 +564,7 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
  * tab it did not bring back is closed in main, so its kept session ends as
  * before.
  */
-describe('restoreSavedSessions -- main hears at the startup load which tabs an after-update restore brings back (aicc_planning#515)', () => {
+describe('restoreSavedSessions -- main hears at the startup load which tabs an after-update restore brings back', () => {
   const DID = '0123456789abcdef0123456789abcdef'
   const every = () => state([
     saved({ id: 'a' }),

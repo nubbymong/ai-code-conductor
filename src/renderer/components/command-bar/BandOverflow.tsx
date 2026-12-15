@@ -8,6 +8,7 @@ import { TargetMark, BroadcastPill } from './chips'
 import { isBroadcastButton } from '../../lib/commandBroadcast'
 import { clusterOf, type BandPlan } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
+import { commandHoldsSecret } from '../../../shared/command-secret'
 
 interface Props {
   plan: BandPlan
@@ -147,7 +148,7 @@ export default function BandOverflow({ plan, folded, caps, anchor, onRun, onCont
                         button is not mistaken for a single one. */}
                     {!reason && isBroadcastButton(cmd) && <BroadcastPill />}
                     <span className="ml-auto text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>
-                      {reason ? "can't run here" : [cmd.hasSecretArg ? 'secret' : null, cmd.defaultArgs?.length ? 'args' : null, cmd.pinned ? 'pinned' : null].filter(Boolean).join(' · ')}
+                      {reason ? "can't run here" : [commandHoldsSecret(cmd) ? 'secret' : null, cmd.defaultArgs?.length ? 'args' : null, cmd.pinned ? 'pinned' : null].filter(Boolean).join(' · ')}
                     </span>
                   </button>
                 )

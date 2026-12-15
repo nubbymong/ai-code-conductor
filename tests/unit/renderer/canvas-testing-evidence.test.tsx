@@ -271,7 +271,8 @@ async function render(): Promise<void> {
 }
 
 function byTestId(id: string): HTMLElement | null {
-  return container.querySelector(`[data-testid="${id}"]`)
+  // The History menu is drawn on the page (the one menu part), not in the pane.
+  return document.querySelector(`[data-testid="${id}"]`)
 }
 
 function channelHandlers(): ChannelHandlers {

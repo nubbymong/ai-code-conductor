@@ -7,10 +7,10 @@
 import React from 'react'
 import type { AccountsSnapshot, ProviderId, ReviewReadinessView } from '../../../shared/providers'
 import { providerOffMessage, providerNotSetUpMessage } from '../../../shared/providers'
-import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS } from '../../stores/settingsStore'
+import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS, writeConductorToolSwitch } from '../../stores/settingsStore'
 import { useProviderAccountsStore, providerView, reviewerLine, reviewerNotice, accountDisplayName, savedOff, providerUnanswered, providerNotSetUp, externalHomeFolder, externalHomeWhere, reviewerBlockKind } from '../../stores/providerAccountsStore'
 import ToggleSwitch from '../github/config/ToggleSwitch'
-import { ProviderMark } from '../sidebar/Badges'
+import { HarnessPill, ProviderMark } from '../sidebar/Badges'
 import { DialogCallout } from '../ui/Dialog'
 
 export type ReviewToolKey = 'codexReview' | 'claudeReview'
@@ -25,7 +25,7 @@ export interface ReviewToolView {
   /** The message has the word "Accounts" in it as a link to the Accounts
    *  page: the text before it and after it. `message` is always the whole
    *  line (before + "Accounts" + after), for a surface with no link to draw
-   *  (the Conductor MCP card) and for a screen reader. Absent when the
+   *  (the Agent tools page's hover title) and for a screen reader. Absent when the
    *  message has no link. */
   messageLink?: { before: string; after: string }
   /** "Reviews use: <text> (<suffix>)". Absent when nothing is known yet,
@@ -163,6 +163,47 @@ const ROWS: { key: ReviewToolKey; title: string; desc: string }[] = [
   { key: 'claudeReview', title: 'Claude review', desc: 'Codex sessions can ask Claude to review.' },
 ]
 
+/**
+ * The Agent tools page's Code review row ends in these (2.1.3-beta.38, the
+ * approved mockup "Agent tools" v3): one switch a direction, Codex review
+ * then Claude review, each led by its harness mark. The same saved key and
+ * the same rule (reviewToolView) and the same writer (writeConductorToolSwitch)
+ * as the Settings switch: a switch that cannot be on is disabled, and its
+ * reason is its hover title only (the switch's description for a screen
+ * reader, no text on the page).
+ */
+export function ReviewSwitches() {
+  const settings = useSettingsStore((s) => s.settings)
+  const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  const loaded = useProviderAccountsStore((s) => s.loaded)
+  const masterOn = settings.conductorToolsEnabled !== false
+  const tools = { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}) }
+  const platform = typeof window !== 'undefined' ? window.electronPlatform : ''
+  return (
+    <>
+      {ROWS.map((row) => {
+        const view = reviewToolView(snapshot, row.key, { masterOn, platform, loaded, settings })
+        const on = tools[row.key] !== false
+        // The reason is the switch's own title as well: its description for a
+        // screen reader, beside its name.
+        const reason = view.disabled && view.message ? view.message : undefined
+        return (
+          <span key={row.key} className="inline-flex items-center gap-1.5" title={reason ?? row.title} data-testid={`review-switch-${row.key}`}>
+            <HarnessPill harness={REVIEWER_OF[row.key]} decorative mark />
+            <ToggleSwitch
+              state={on && !view.disabled ? 'on' : 'off'}
+              disabled={view.disabled}
+              onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
+              label={row.title}
+              title={reason}
+            />
+          </span>
+        )
+      })}
+    </>
+  )
+}
+
 export function CodeReviewTools({ onOpenAccounts }: { onOpenAccounts: () => void }) {
   const settings = useSettingsStore((s) => s.settings)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
@@ -170,12 +211,6 @@ export function CodeReviewTools({ onOpenAccounts }: { onOpenAccounts: () => void
   const masterOn = settings.conductorToolsEnabled !== false
   const tools = { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}) }
   const platform = typeof window !== 'undefined' ? window.electronPlatform : ''
-
-  const write = (key: ReviewToolKey, on: boolean) => {
-    void useSettingsStore.getState().updateSettings({
-      conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}), [key]: on },
-    })
-  }
 
   return (
     <div className="space-y-3" data-testid="code-review-tools">
@@ -271,7 +306,7 @@ export function CodeReviewTools({ onOpenAccounts }: { onOpenAccounts: () => void
               <ToggleSwitch
                 state={on && !view.disabled ? 'on' : 'off'}
                 disabled={view.disabled}
-                onToggle={() => { if (!view.disabled) write(row.key, !on) }}
+                onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
                 label={row.title}
                 describedBy={describedBy}
               />

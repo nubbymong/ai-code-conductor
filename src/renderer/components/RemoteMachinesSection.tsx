@@ -9,14 +9,15 @@
 // (Claude Code and Codex, each its version or its reason), the rows of its
 // Connection section, and why it needs a Check. The page's reads and actions
 // are machines/useRemoteMachines.ts; its parts are under machines/.
-import React from 'react'
+import React, { useState } from 'react'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
 import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
 import { PROVIDER_NAMES } from '../provider-names'
 import { LineButton } from './rows/RowParts'
 import { RemoteCard } from './machines/Cards'
-import { MachineMenu } from './machines/MachineMenu'
+import { DotsButton, ItemMenu } from './ui/ItemMenu'
+import { otherMachinesMenu } from './machines/machineMenus'
 import { openGuideCard } from '../utils/openGuide'
 import type { ConnectionRow, HarnessRow, Reason } from './machines/Bars'
 import { MACHINE_CONTEXTS, type MachineContext, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
@@ -38,9 +39,9 @@ export function harnessesOf(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexV
 }
 
 /** A machine's Connection rows: SSH Persistent (kept, off, the usual path),
- *  a WSL distribution's sessions, and sessions its helper could not list. */
-export function connectionRowsOf(m: Pick<RemoteMachineView, 'persistentCode' | 'persistentTone' | 'persistentNote' | 'wslNote'>, switchOn: boolean, listed: RemoteMachineSessions | undefined): ConnectionRow[] {
-  if (!switchOn) return []
+ *  a WSL distribution's sessions, and sessions its helper could not list.
+ *  (2.1.3-beta.38, the remote cutover: shown always, with no switch.) */
+export function connectionRowsOf(m: Pick<RemoteMachineView, 'persistentCode' | 'persistentTone' | 'persistentNote' | 'wslNote'>, listed: RemoteMachineSessions | undefined): ConnectionRow[] {
   const rows: ConnectionRow[] = []
   if (m.persistentCode) rows.push({ code: m.persistentCode, ...(m.persistentNote ? { title: m.persistentNote } : {}), warn: m.persistentTone === 'warn' })
   if (m.wslNote) rows.push({ code: 'wsl', title: m.wslNote })
@@ -79,6 +80,7 @@ export const MACHINES_GUIDE_CARD = 'machines'
  *  it works opens that card (2.1.3-beta.34, lane ND; the approved mockup
  *  v3's kebab-other-machines). */
 function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: boolean; onAdd: () => void; addRef?: React.Ref<HTMLButtonElement> }) {
+  const [moreAt, setMoreAt] = useState<HTMLElement | null>(null)
   return (
     <div className="flex items-center gap-2 min-h-7 flex-wrap">
       <h2 className="m-0 text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-machines-title">{W.otherMachines}</h2>
@@ -98,16 +100,21 @@ function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: bool
       >
         {MACHINE_ACTIONS.addMachine}
       </button>
-      <MachineMenu
-        items={[{ key: 'how', label: W.howItWorks, onSelect: () => openGuideCard(MACHINES_GUIDE_CARD) }]}
-        label={W.otherMachinesActions}
-        testId="remote-machines-more"
-      />
+      <DotsButton className="svc-dots focus-ring" label={W.otherMachinesActions} expanded={!!moreAt} onOpen={(b) => setMoreAt((at) => (at ? null : b))} testId="remote-machines-more" />
+      {moreAt && (
+        <ItemMenu
+          label={W.otherMachinesActions}
+          items={otherMachinesMenu({ howItWorks: () => openGuideCard(MACHINES_GUIDE_CARD) }, 'remote-machines-more')}
+          at={moreAt}
+          onClose={() => setMoreAt(null)}
+          testId="remote-machines-more-menu"
+        />
+      )}
     </div>
   )
 }
 
-export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, addRef, onTurnOn, onRefresh }: {
+export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, addRef, onRefresh }: {
   state: RemoteMachinesState | null
   readFailed: boolean
   machines: readonly OtherMachine[]
@@ -130,7 +137,6 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   /** Add a machine's button: the focus comes back to it as the panel closes
    *  (lane V2, review finding 9). */
   addRef?: React.Ref<HTMLButtonElement>
-  onTurnOn: () => void
   onRefresh: () => void
 }) {
   if (!state) {
@@ -156,7 +162,7 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   const listed = state.available && state.machines.length > 0
   return (
     <section className="mt-6" aria-label={W.otherMachines} data-testid="remote-machines" data-cols={oneColumn ? '1' : '2'}>
-      <Head adding={adding} onAdd={onAdd} addRef={addRef} canAdd={!notAvailable && state.switchOn} />
+      <Head adding={adding} onAdd={onAdd} addRef={addRef} canAdd={!notAvailable} />
       {notAvailable && (
         <div className="flex items-center gap-2 min-h-7" data-testid="remote-not-available">
           <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{(state.bundledCode && MACHINE_REASON_WORDS[state.bundledCode].state) || MACHINE_WORDS.notAvailable}</span>
@@ -165,15 +171,9 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
           {state.bundledCode && MACHINE_REASON_WORDS[state.bundledCode].action === MACHINE_ACTIONS.refresh && <LineButton onClick={onRefresh} testId="remote-refresh">{MACHINE_ACTIONS.refresh}</LineButton>}
         </div>
       )}
-      {state.available && !state.switchOn && (
-        <div className="flex items-center gap-2 min-h-7" data-testid="remote-off">
-          <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{MACHINE_WORDS.remoteOff}</span>
-          <LineButton onClick={onTurnOn} testId="remote-turn-on">{MACHINE_ACTIONS.turnOn}</LineButton>
-        </div>
-      )}
       {/* The mockup's `.others .empty` (lane V2, review finding 18): the
           line centred under the title, as "No match" is. */}
-      {!notAvailable && state.switchOn && state.machines.length === 0 && (
+      {!notAvailable && state.machines.length === 0 && (
         <p role="status" className="m-0 pt-5 pb-2.5 text-center text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="remote-none">{MACHINE_WORDS.noMachines}</p>
       )}
       {listed && (

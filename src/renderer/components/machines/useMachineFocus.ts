@@ -4,11 +4,35 @@
 // for the page. `did` is the machine's device id, null for This computer.
 // `seq` makes each request new, so opening the same machine twice opens it
 // twice (the page has been closed or moved on in between).
-import { useCallback, useRef, useState } from 'react'
+//
+// 2.1.3-beta.38 (the remote cutover, ADR-046): a tab whose machine is not
+// added says Needs helper, with Install (lib/routeStateToast.ts), which asks
+// for the page's Add panel filled with that tab's config: `addConfig`. The
+// panel connects to nothing until the user presses Connect, and installs
+// nothing until they press Install in its consent.
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export interface MachineFocus {
   did: string | null
   seq: number
+  /** Open the Add panel, filled with this saved config's machine (its id). */
+  addConfig?: string
+}
+
+/** The window event that asks for the Machines page (a tab's Install, or a
+ *  Check with no machine found): its detail, OpenMachinesDetail. */
+export const OPEN_MACHINES_EVENT = 'app:openMachines'
+
+export interface OpenMachinesDetail {
+  /** The Add panel, filled with this saved config (its id). */
+  addConfig?: string
+}
+
+/** The detail of an OPEN_MACHINES_EVENT, read: a config id of the saved
+ *  config id shape, or none. */
+export function openMachinesDetailOf(e: Event): OpenMachinesDetail {
+  const d = (e as CustomEvent).detail as Record<string, unknown> | undefined
+  return d && typeof d.addConfig === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(d.addConfig) ? { addConfig: d.addConfig } : {}
 }
 
 export interface MachineFocusControl {
@@ -32,5 +56,15 @@ export function useMachineFocus(showMachines: () => void): MachineFocusControl {
     show.current()
   }, [])
   const clear = useCallback(() => setFocus(undefined), [])
+  // A tab's Install: the Add panel for its config (OPEN_MACHINES_EVENT).
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const { addConfig } = openMachinesDetailOf(e)
+      setFocus((f) => (addConfig ? { did: null, seq: (f?.seq ?? 0) + 1, addConfig } : { did: null, seq: (f?.seq ?? 0) + 1 }))
+      show.current()
+    }
+    window.addEventListener(OPEN_MACHINES_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_MACHINES_EVENT, onOpen)
+  }, [])
   return { focus, open, clear }
 }

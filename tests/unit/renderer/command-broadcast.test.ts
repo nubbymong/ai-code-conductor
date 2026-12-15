@@ -86,7 +86,7 @@ describe('which buttons can go to every session (#399 Q4: simple prompts only)',
     ['a page', { ...SIMPLE, kind: 'page' as const }, 'Only a prompt can go to every open session.'],
     ['an old record aimed at the partner shell', { scope: 'global' as const, target: 'partner' as const }, 'Only a prompt can go to every open session.'],
     ['an old record with a secret (a shell line)', { scope: 'global' as const, hasSecretArg: true }, 'Only a prompt can go to every open session.'],
-    ['a Session button', { ...SIMPLE, scope: 'config' as const }, 'Only a Global button can go to every open session.'],
+    ['a This config only button', { ...SIMPLE, scope: 'config' as const }, 'Only a button that shows in All configs can go to every open session.'],
     ['a prompt with arguments', { ...SIMPLE, defaultArgs: ['--verbose'] }, 'Only a prompt with no arguments can go to every open session.'],
     ['a prompt with remembered Ctrl+click arguments', { ...SIMPLE, lastCustomArgs: ['--fast'] }, 'Only a prompt with no arguments can go to every open session.'],
     ['a prompt marked as carrying a secret', { ...SIMPLE, hasSecretArg: true }, 'Only a prompt with no arguments can go to every open session.'],
@@ -275,7 +275,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
   })
 })
 
-describe('aicc_planning#538, plan section 7 A11: what an announcement sends', () => {
+describe('plan section 7 A11: what an announcement sends', () => {
   const ESC = String.fromCharCode(27)
   it('line breaks as line feeds; every other control character dropped, the escape character with them; the tab kept', () => {
     const draft = `one\r\ntwo\rthree ${ESC}[201~${String.fromCharCode(7)} four${String.fromCharCode(127)}${String.fromCharCode(0x9b)}\tfive${String.fromCharCode(0)}`

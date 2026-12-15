@@ -239,7 +239,9 @@ describe('the review round on lane L6', () => {
 
   it('gives the image paste workaround to a Linux machine only, and a Mac none', () => {
     const paste = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
-    expect(paste).toContain('Workaround: on a Linux machine, a tab on the usual SSH path')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the workaround is Check, and the usual SSH path only for the shapes that still take it, on a Linux machine.
+    expect(paste).toContain('Workaround: press Check on the Machines page after an update')
+    expect(paste).toContain('On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too')
     // 2.1.3-beta.33 (the surface sweep): a Mac has its own entry now, with a workaround that does not go through the app (a picture by its path).
     expect(paste).toContain('For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
     expect(paste).not.toContain('Workaround: a tab on the usual SSH path')
@@ -265,7 +267,8 @@ describe('the review round on lane L6', () => {
   // screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
   // is now added (beta.30, lane L5, planning #492), so the beta.29 refusal for a Windows host no longer exists.
   it('keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (preview)')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): the switch and its label are gone from Settings.
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')

@@ -31,7 +31,6 @@ import * as helperRoute from '../../../src/main/paste/helper-route'
 import { carryNote } from '../../../src/renderer/utils/launchNote'
 import { LEFT_OUT_LEAD } from '../../../src/shared/extra-args-marks'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
-import { usualPathNoteOf } from '../../../src/shared/remote-machines'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8')
@@ -219,20 +218,13 @@ describe('every sentence the paste hint store is handed is a state and at most t
     expectState(plain(w))
   })
 
-  it('a start\'s notes: the usual SSH path, for each reason the route gives (src/main/remote-helper/route.ts ROUTE_WHY)', () => {
-    const src = read('src', 'main', 'remote-helper', 'route.ts')
-    const block = /export const ROUTE_WHY = \{([\s\S]*?)\n\}/.exec(src)![1]
-    const whys = Object.fromEntries(Array.from(block.matchAll(/^\s*(\w+): '((?:[^'\\]|\\.)*)'/gm), (m) => [m[1], unquote(m[2])]))
-    expect(Object.keys(whys).length).toBeGreaterThanOrEqual(10)
-    const hintOf: Record<string, string> = { off: 'helper switch off', sessionUnderTmux: 'End to move', restoredUnmarked: 'End to move', configUnderTmux: 'End to move', cleanUpUnknown: 'press Check' }
-    for (const [name, why] of Object.entries(whys)) {
-      const note = usualPathNoteOf(why)
-      const w = wordsOfNote(note)
-      expect(plain(w), name).toEqual({ text: 'Usual SSH path', hint: hintOf[name] ?? 'not session helper' })
-      expect(w.title).toBe(note)
-      expectState(plain(w))
-    }
-    expect(plain(wordsOfNote(usualPathNoteOf('')))).toEqual({ text: 'Usual SSH path', hint: 'not session helper' })
+  // 2.1.3-beta.38 (the remote cutover, ADR-046): the usual SSH path's note
+  // is read by its reason KEY (lib/routeStateToast.ts, route-states.test.ts),
+  // no longer by its sentence here: a sentence no rule reads is its own text.
+  it('a start\'s note of the usual SSH path is no longer read by its sentence', () => {
+    const note = 'This tab took the usual SSH path, not the session helper, because it runs in a container.'
+    expect(wordsOfNote(note)).toEqual({ text: note })
+    expect(LAUNCH_WORDS.usualPath).toBe('Usual SSH path')
   })
 
   it('a note already in words is shown as it was given, with no title of its own', () => {

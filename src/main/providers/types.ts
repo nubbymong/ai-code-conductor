@@ -5,6 +5,15 @@ import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { AccountLease } from './core'
 
+/** The model names a run's footer may carry, as the screen readers take
+ *  them: `listed` names, and whether a name on no list passes too. The same
+ *  shape as the screen module's own type, declared here so the provider
+ *  contract reaches no provider's module (the dependency boundaries). */
+export interface RunFooterModels {
+  readonly listed: readonly string[]
+  readonly unlisted: boolean
+}
+
 export interface SpawnOptions {
   sessionId: string
   /** Provider discriminator. Defaults to 'claude' if unspecified. */
@@ -736,6 +745,9 @@ export interface LifecycleCore {
   isCurrentProcess(sessionId: string, proc: IPty): boolean
   /** S2.7: the agent the tab's current run runs, or null (none, or a terminal). */
   currentAgent(sessionId: string): ProviderId | null
+  /** S2.7.4: which account the tab runs on (sessions/session-directory.ts accountOf): its provider and the account's
+   *  id there (null: the provider's default account), or null when none is known. */
+  accountOf(sessionId: string): { readonly provider: ProviderId; readonly id: string | null } | null
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
   bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
@@ -879,13 +891,11 @@ export interface ProviderLifecycle<Bind = unknown> {
   holdHooks?(sessionId: string, hookFile: { hookFile: string; dispose(): void }, core: LifecycleCore): void
   /** What the reached part holds of its launch's hooks goes, its hook file disposed. */
   forgetHooks?(sessionId: string, core: LifecycleCore): void
-  /** The session's gateway token was minted. `throughHookFile` is the core's one flag (pty-manager.ts
-   *  noteGatewayToken's): true for a token minted through the core's hook-file doors (a launch's hook file, a kept
-   *  session's written again), false for any other launch's (a Claude Code launch's settings), which replaces it.
-   *  Every registered lifecycle is told the same flag and the core cannot say whose launch minted it, so ONE provider
-   *  only may keep a mark from it (the one whose hooks take their token from that file) until the minting provider's
-   *  id is passed in its place (owner change 1, the harness contract: S2.7.3). */
-  gatewayTokenMinted?(sessionId: string, throughHookFile: boolean): void
+  /** The session's gateway token was minted, by the launch of provider `minter` (S2.7.3, the harness contract: the
+   *  minting provider's id, which replaced the core's one hook-file flag). Every registered lifecycle is told; one
+   *  keeps its mark when `minter` is its own id, and drops it otherwise, since another provider's launch replaced the
+   *  token. */
+  gatewayTokenMinted?(sessionId: string, minter: ProviderId): void
   /** The session's gateway token went. */
   gatewayTokenDropped?(sessionId: string): void
   holdsGatewayToken?(sessionId: string): boolean
@@ -1255,7 +1265,7 @@ export interface SessionRunScreen {
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
    *  nowhere. A package that reads no screen of its own does nothing with
    *  it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */

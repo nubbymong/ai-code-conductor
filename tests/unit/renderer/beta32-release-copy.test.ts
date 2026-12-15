@@ -84,7 +84,10 @@ describe('README: the pictures are of the UI this beta ships', () => {
 
   it('shows the new sidebar from its CI shot and no shot of the old UI', () => {
     const r = readme()
-    expect(r).toContain('<img src="docs/screenshots/shot-sidebar.png" alt="The session sidebar: Quick Start pins, and session cards with their machine, account and harness pill" width="256">')
+    // 2.1.3-beta.38 surface sweep: the beta.32 shot is off the page (its rail
+    // predates Agent tools), and the README's comment says a current one is owed.
+    expect(r).not.toContain('<img src="docs/screenshots/shot-sidebar.png"')
+    expect(r).toContain('Taken off this page at the 2.1.3-beta.38 surface sweep')
     for (const old of ['hero-banner.png', 'shot-sessions.png', 'shot-canvas.png', 'shot-tokenomics.png', 'shot-logs.png', 'shot-insights.png']) {
       expect(r, old).not.toContain(`docs/screenshots/${old}`)
     }

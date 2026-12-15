@@ -98,10 +98,12 @@ describe('Sidebar — every config-edit entry point goes through the #54 guard c
   const click = (el: HTMLElement | null) => act(() => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   // 2.1.3-beta.33 lane SB (mockup v8): a row's Edit is its menu's, behind
   // More (and on right-click); the hover strip is gone.
+  // The menu is drawn on the page itself (the one menu part).
+  const menuItem = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
   const rowEditButton = () => {
     const more = q('[data-testid="config-row"] [data-testid="config-row-more"]')
-    if (more && !q('[data-testid="ctx-edit"]')) click(more)
-    return q('[data-testid="ctx-edit"]')
+    if (more && !menuItem('ctx-edit')) click(more)
+    return menuItem('ctx-edit')
   }
 
   it('REGRESSION: the row\'s Edit button on a running SSH config opens the guard, not the editor; Edit anyway then opens the editor', async () => {
@@ -133,7 +135,7 @@ describe('Sidebar — every config-edit entry point goes through the #54 guard c
     render()
     const row = q('[data-testid="config-row"]')!
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 })) })
-    const item = q('[data-testid="ctx-edit"]')
+    const item = menuItem('ctx-edit')
     expect(item, 'context-menu Edit item').toBeTruthy()
     await click(item)
     expect(guard()).toBeTruthy()
@@ -165,7 +167,9 @@ describe('Sidebar source shape: no entry point opens the editor around the choke
   const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/Sidebar.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
   it('every onEdit / onOpenConfigEditor handler calls requestEditConfig', () => {
-    const handlers = [...src.matchAll(/(onEdit|onOpenConfigEditor)=\{([\s\S]*?)\}\s*\n/g)]
+    // A JSX prop (onEdit={...}) or a key of the values a menu is built from
+    // (onEdit: ..., the one menu part's config menu since 2.1.3-beta.38).
+    const handlers = [...src.matchAll(/(onEdit|onOpenConfigEditor)(?:=\{|: )([\s\S]*?)\}\s*,?\s*\n/g)]
     // The context menu and the colour-migration notice. The row has no Edit prop of its own
     // since the v8 sidebar (2.1.3-beta.33 lane SB): its Edit is the menu's, reached by More or a right-click.
     expect(handlers.length).toBeGreaterThanOrEqual(2)

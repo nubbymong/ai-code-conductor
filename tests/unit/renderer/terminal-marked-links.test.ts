@@ -443,7 +443,7 @@ describe('the marked-link handler (xterm\'s linkHandler option)', () => {
     expect(shownText).toHaveBeenCalledWith(ROW)
   })
 
-  it('a right or middle click, or macOS Ctrl + click, opens nothing (aicc_planning#126)', () => {
+  it('a right or middle click, or macOS Ctrl + click, opens nothing', () => {
     const { h, open } = make()
     h.activate(click(2), SIGN_IN, ROW)
     h.activate(click(1), SIGN_IN, ROW)

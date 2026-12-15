@@ -101,7 +101,7 @@ export function SshBadge() {
 export const PERSISTENT_TITLE: Record<PersistentKeeper, string> = {
   helper: 'Persistent SSH session, kept by the session helper on its machine until you end it; a dropped connection or a quit reattaches',
   tmux: 'Persistent SSH session — kept alive in tmux; a dropped connection reattaches',
-  either: 'Persistent SSH session, kept on its machine by the session helper or in tmux, as the remote sessions switch and the Machines page decide at its start; a dropped connection reattaches',
+  either: 'Persistent SSH session, kept on its machine by the session helper or in tmux, as its machine on the Machines page decides at its start; a dropped connection reattaches',
   // planning #489's review: its sessions go through the helper on a machine that does not keep them.
   notKept: 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a session ends when you close its tab or quit, and its next start carries on with its conversation',
 }
@@ -326,7 +326,7 @@ function formatWatchdogCountdown(totalSeconds: number): string {
 }
 
 /* ==========================================================================
-   The session card's two pills (planning #567; 2.1.3-beta.32, lane L16), as
+   The session card's two pills (2.1.3-beta.32, lane L16), as
    the approved "Sidebar session cards" mockup v7 draws them (v6, approved
    with note a7 on canvas 6c79d992240ffd63898464e0, review R6, plus the
    Services R1 amendment: the harness pill is one flat dark pill, its logo in
@@ -493,7 +493,7 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
           </span>
         )}
       </span>
-      {/* planning #562 (lane L13): what still runs under a session (its
+      {/* Lane L13: what still runs under a session (its
           sub-agents and workflows, as one count) is its own part here, after
           the state, when the card is given it. */}
     </span>
@@ -625,7 +625,8 @@ export function harnessFit(i: HarnessFitInput): { fit: HarnessFit; room: number 
 }
 
 /** The effort levels the pill colours, each its own. */
-const EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultra'])
+// CXF38 (2.1.3-beta.38): and "persistent", a level Codex 0.177.4 draws.
+const EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultra', 'persistent'])
 
 /**
  * The card's bottom-right pill: the harness's logo, the model, the effort.

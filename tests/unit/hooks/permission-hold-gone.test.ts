@@ -49,7 +49,7 @@ function textFiles(dir: string, out: string[] = []): string[] {
 /** `name` as a word of its own: no letter, digit, `_`, `$` or `-` touches it. */
 const asWord = (name: string) => new RegExp(`(?<![A-Za-z0-9_$-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_$-])`)
 
-describe('the dormant permission hold is gone (aicc_planning#358)', () => {
+describe('the dormant permission hold is gone', () => {
   it('the match is whole-word: it finds each name alone and not inside a longer one', () => {
     expect(asWord('setGate').test('gateway.setGate(x)')).toBe(true)
     expect(asWord('setGate').test('export function setGateway(gw)')).toBe(false)

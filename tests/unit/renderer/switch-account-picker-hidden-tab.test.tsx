@@ -22,6 +22,12 @@
  * root), as the session menu's "Other accounts..." does, and no list of its
  * own: no popup is left behind a page tab to hear its keys. The popup itself
  * still serves the Model and effort picker, and keeps its rule.
+ *
+ * 2.1.3-beta.38 (lane MENU38): the Model and effort picker is the one menu
+ * part (ui/ItemMenu.tsx), and the popup is gone. The part closes when its tab
+ * leaves the screen, so nothing is left behind a page tab to hear a key. The
+ * Model and Effort controls (lane PICKM38, strip/ModelEffortControls.tsx)
+ * draw it with no digit keys: a digit picks nothing, in the menu or out.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -59,7 +65,9 @@ vi.mock('../../../src/renderer/hooks/useSwitchAccount', async (importOriginal) =
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
-const { default: ToolbarPopup } = await import('../../../src/renderer/components/ToolbarPopup')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
+const { modelMenu } = await import('../../../src/renderer/components/strip/ModelEffortControls')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 
@@ -69,6 +77,7 @@ let switched: ReturnType<typeof vi.fn>
 let platform: unknown
 
 beforeEach(() => {
+  composeRendererProviders()
   // Switch account for Claude Code is offered on Windows (sessionLaunch.ts).
   platform = (window as any).electronPlatform
   ;(window as any).electronPlatform = 'win32'
@@ -155,34 +164,69 @@ describe("the strip's account pill opens the Switch Account dialog", () => {
   })
 })
 
-describe('the popup on its own, its props unchanged across the tab switch (a parent that does not draw again)', () => {
-  const sections = [{ title: 'Switch account', items: [{ label: 'Work', value: 'p-work' }, { label: 'Home', value: 'p-home' }] }]
-  it('hidden, it hears nothing; shown again, it picks: it follows its tab by itself, not by its parent drawing again', () => {
-    const onSelect = vi.fn()
+describe("the strip's Model control opens the Model menu, which a page tab in front closes", () => {
+  const modelPill = () => container.querySelector('[title="Model"]') as HTMLButtonElement | null
+  const modelMenuOpen = () => document.querySelector('[data-testid="model-menu"]') !== null
+  it('a click opens it from the pill; Ctrl+Tab to a page closes it, and a 1 typed into a page field picks nothing', () => {
+    const pageKey = vi.fn()
+    render('sessions', pageKey)
+    expect(modelPill()!.getAttribute('aria-haspopup')).toBe('menu')
+    expect(modelPill()!.getAttribute('aria-expanded')).toBe('false')
+    act(() => { modelPill()!.click() })
+    expect(modelMenuOpen()).toBe(true)
+    expect(modelPill()!.getAttribute('aria-expanded')).toBe('true')
+    render('page', pageKey)
+    expect(modelMenuOpen()).toBe(false)
+    const one = press(container.querySelector('[data-testid="page-field"]')!, '1')
+    expect(pageKey).toHaveBeenCalledTimes(1)
+    expect(one.defaultPrevented).toBe(false)
+    expect((window as any).electronAPI.pty.write).not.toHaveBeenCalled()
+  })
+})
+
+describe('the Model menu on its own, its props unchanged across the tab switch (a parent that does not draw again)', () => {
+  const rows = [{ id: 'kite-2', label: 'Kite 2', older: false }, { id: 'kite-3', label: 'Kite 3', older: false }]
+  const now = { model: null, name: null, level: null, byDefault: false, picker: false }
+  it('hidden, it closes and hears nothing: it follows its tab by itself, not by its parent drawing again', () => {
+    const onPick = vi.fn()
     const onClose = vi.fn()
-    const at = (shown: boolean) => act(() => { root.render(<TabOnScreen shown={shown}><ToolbarPopup sections={sections} onSelect={onSelect} onClose={onClose} /></TabOnScreen>) })
+    const at = (shown: boolean) => act(() => { root.render(<TabOnScreen shown={shown}><ItemMenu label="Model" items={modelMenu(rows, now, onPick)} at={document.body} onClose={onClose} /></TabOnScreen>) })
     at(true)
+    expect(onClose).not.toHaveBeenCalled()
     at(false)
+    expect(onClose).toHaveBeenCalledTimes(1)
     press(document.body, '1')
     press(document.body, 'Escape')
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
-    at(true)
-    press(document.body, '1')
-    expect(onSelect).toHaveBeenCalledWith(0, 'p-work')
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('on screen: Ctrl+2 (a jump to tab 2), Alt+2 and Cmd+2 pick nothing; a plain 2 picks the second item (section 0); Escape closes it', () => {
-    const onSelect = vi.fn()
+  it('on screen: Ctrl+2 (a jump to tab 2), Alt+2, Cmd+2 and a plain 2 pick nothing (no digit keys); ArrowDown to the second row and a press on it (what Enter does on a button) picks it and closes it', () => {
+    const onPick = vi.fn()
     const onClose = vi.fn()
-    act(() => { root.render(<TabOnScreen shown><ToolbarPopup sections={sections} onSelect={onSelect} onClose={onClose} /></TabOnScreen>) })
-    press(document.body, '2', { ctrlKey: true })
-    press(document.body, '2', { altKey: true })
-    press(document.body, '2', { metaKey: true })
-    expect(onSelect).not.toHaveBeenCalled()
-    press(document.body, '2')
-    expect(onSelect).toHaveBeenCalledWith(0, 'p-home')
-    press(document.body, 'Escape')
-    expect(onClose).toHaveBeenCalled()
+    act(() => { root.render(<TabOnScreen shown><ItemMenu label="Model" items={modelMenu(rows, now, onPick)} at={document.body} onClose={onClose} /></TabOnScreen>) })
+    const focused = document.activeElement!
+    expect(focused.closest('[role="menu"]')).not.toBeNull()
+    press(focused, '2', { ctrlKey: true })
+    press(focused, '2', { altKey: true })
+    press(focused, '2', { metaKey: true })
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    press(focused, '2')
+    expect(onPick).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    press(focused, 'ArrowDown')
+    act(() => { (document.activeElement as HTMLButtonElement).click() })
+    expect(onPick).toHaveBeenCalledWith('kite-3')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('on screen: Escape closes it, and picks nothing', () => {
+    const onPick = vi.fn()
+    const onClose = vi.fn()
+    act(() => { root.render(<TabOnScreen shown><ItemMenu label="Model" items={modelMenu(rows, now, onPick)} at={document.body} onClose={onClose} /></TabOnScreen>) })
+    press(document.activeElement!, 'Escape')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onPick).not.toHaveBeenCalled()
   })
 })

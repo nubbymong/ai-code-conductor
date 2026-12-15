@@ -28,7 +28,9 @@ interface ConductorMcpState {
   // Actions
   loadConfig: () => Promise<void>
   saveConfig: (config: GlobalVisionConfig) => Promise<{ ok: boolean; error?: string }>
-  launchBrowser: () => Promise<void>
+  /** Resolves whether the browser started (a failure's words go to `error`). */
+  launchBrowser: () => Promise<boolean>
+  /** Rejects when main could not stop it. */
   stopBrowser: () => Promise<void>
   fetchStatus: () => Promise<void>
   handleStatusChanged: (data: { connected: boolean; browser: string; mcpPort: number }) => void
@@ -111,6 +113,7 @@ export const useConductorMcpStore = create<ConductorMcpState>((set, get) => ({
     } else {
       set({ error: result.error || 'Failed to launch browser' })
     }
+    return result.ok
   },
 
   stopBrowser: async () => {

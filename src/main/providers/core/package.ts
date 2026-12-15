@@ -15,6 +15,7 @@ import type {
   SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm,
 } from '../../../shared/providers'
 import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
+import type { HarnessClaim } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
 import type { LaunchLeaseKind } from './consumer-leases'
@@ -632,6 +633,22 @@ export interface ProviderUsageOperations {
    *  asks for it only for an enabled, signed-in, managed account nothing
    *  uses, under an operation lease on it. Absent: the provider has none. */
   read?(realm: RealmRef, opts?: UsageReadOptions): Promise<UsageReadResult>
+  /** CXF38 (2.1.3-beta.38, ADR-052): the models the ACCOUNT's own list
+   *  offers, read by the provider's own tool in the realm of a closed
+   *  account. It starts a process in the realm as `read` does, so the
+   *  accounts service asks for it only under the same rule, lease, turn and
+   *  last word (`mayStart`), after a usage read of that account. Absent: the
+   *  provider has none. Never rejects. */
+  readModels?(realm: RealmRef, opts?: UsageReadOptions): Promise<ModelListReadResult>
+}
+
+/** A fresh model list read and the end of what it started (CXF38): `ended`
+ *  settles once every process it started has ended and its hold on the realm
+ *  is let go (at once when none started). A refusal before any start is
+ *  `not-started`. Never rejects. */
+export interface ModelListReadResult {
+  outcome: ModelCatalogueResult
+  ended: Promise<void>
 }
 
 export interface ProviderRealmOperations {
@@ -704,6 +721,12 @@ export interface ProviderPackage {
   /** The existing runtime surface (spawn, telemetry, resume). Unchanged in WP1. */
   readonly session: SessionProvider
   readonly capabilities: ProviderCapabilities
+  /** S2.7.3, the harness contract: the level this harness claims against the
+   *  one checklist (src/shared/providers/harness.ts) and, for every item at or
+   *  below it, how it is done (its own members, a built-in row, or a known gap
+   *  by name). Judged by core/harness.ts harnessProblems; the conformance test
+   *  holds every registered package to it. Not read at registration. */
+  readonly harness: HarnessClaim
   /** Ambient authentication variables that could override the bound realm
    *  (D3). Removed from every managed launch before the realm patch is applied. */
   readonly ambientAuthVariables: readonly string[]

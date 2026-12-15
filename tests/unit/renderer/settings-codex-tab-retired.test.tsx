@@ -21,7 +21,8 @@ import { join, resolve } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { resolveSettingsTab, openSettingsHandler, SETTINGS_TAB_IDS, TabsRail } from '../../../src/renderer/components/SettingsPage'
 import { CODEX_OFF_LAUNCH_REASON } from '../../../src/renderer/hooks/useLaunchConfig'
-import CodexReviewSubTool from '../../../src/renderer/components/conductor-mcp/CodexReviewSubTool'
+import { reviewToolView } from '../../../src/renderer/components/settings/CodeReviewTools'
+import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -95,10 +96,14 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
     expect(CODEX_OFF_LAUNCH_REASON).toBe('Codex is off. Turn it on in Settings, Accounts to launch this config.')
   })
 
-  it('the Codex review tool card', () => {
-    const html = renderToStaticMarkup(<CodexReviewSubTool />)
-    expect(html).toContain('while Codex is on (Settings, Accounts)')
-    expect(html).not.toMatch(OLD_POINTER)
+  // 2.1.3-beta.38: the Conductor MCP page's review card went with the page;
+  // the Agent tools page's Codex review switch says the way back in its hover
+  // title, the reason reviewToolView gives (code-review-tools.test.tsx pins
+  // that the title is that reason).
+  it('the Agent tools page\'s Codex review switch, with Codex off', () => {
+    const view = reviewToolView(null, 'codexReview', { masterOn: true, platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
+    expect(view.message).toBe('Codex is off. Turn it on in Settings, Accounts.')
+    expect(view.message).not.toMatch(OLD_POINTER)
   })
 
   it('the Codex training step', () => {

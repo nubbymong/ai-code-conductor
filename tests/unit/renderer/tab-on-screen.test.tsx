@@ -55,9 +55,9 @@ import { resolve } from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const { usePaneOcclusionStore, nativePaneCover, TabOnScreen, PortalOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
-const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
+const { dockRowMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
 const { DialogOverlay, useDialogEscape } = await import('../../../src/renderer/components/ui/Dialog')
-const { RowMenu } = await import('../../../src/renderer/components/ui/RowMenu')
+const { DotsButton, ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { AccountsModal } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
 const { default: MemoryReadingDrawer } = await import('../../../src/renderer/components/memory/MemoryReadingDrawer')
 const { default: WindowPickerModal } = await import('../../../src/renderer/components/WindowPickerModal')
@@ -106,7 +106,7 @@ const mount = (el: React.ReactElement) => act(() => { root.render(el) })
 /** Let a turn of the event loop pass, with React's queue flushed. */
 const drain = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
-const aMenu = () => <DockRowMenu x={0} y={0} label="Tips" onHide={noop} onClose={noop} />
+const aMenu = () => <ItemMenu label="Tips" items={dockRowMenu({ name: 'tips', onHide: noop })} at={{ x: 0, y: 0, from: document.body }} onClose={noop} />
 const aDialog = () => <DialogOverlay testId="a-dialog"><div>Rename</div></DialogOverlay>
 
 describe('a registration counts only while its tab is on screen', () => {
@@ -385,7 +385,9 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
     expect(onAnswer).toHaveBeenCalledWith(['s1', 's2'])
   })
 
-  it('the terminal\'s right-click menu left open in a session the user switched away from: Escape in the terminal in front reaches it, and the menu stays', () => {
+  // 2.1.3-beta.38 (lane MENU38): the terminal's menu is the one menu part,
+  // which closes when its tab leaves the screen, as every menu of it does.
+  it('the terminal\'s right-click menu, open in a session the user switches away from, closes; Escape in the terminal in front reaches the terminal', () => {
     const onClose = vi.fn()
     const terminalKey = vi.fn()
     const at = (shown: boolean) => (
@@ -396,15 +398,14 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
         <TerminalStandIn onKey={terminalKey} />
       </>
     )
+    mount(at(true))
+    expect(onClose).not.toHaveBeenCalled()
     mount(at(false))
+    expect(onClose).toHaveBeenCalledTimes(1)
     const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
     expect(terminalKey).toHaveBeenCalledTimes(1)
     expect(e.defaultPrevented).toBe(false)
-    expect(onClose).not.toHaveBeenCalled()
-    mount(at(true))
-    pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
     expect(onClose).toHaveBeenCalledTimes(1)
-    expect(terminalKey).toHaveBeenCalledTimes(1)
   })
 
   const sessionAreaDialogs: Array<[string, (onCancel: () => void) => React.ReactNode]> = [
@@ -747,22 +748,35 @@ describe('two layers the first listing got wrong (follow-up 3)', () => {
   })
 })
 
-describe('a portal onto document.body stays on screen when its tab is hidden, so its hold stays', () => {
-  it('the shared "..." row menu, open when its tab is hidden: still on the body, still held, until it closes', () => {
+describe('a menu on the one menu part closes when its tab is hidden, and its hold goes with it', () => {
+  function Row() {
+    const [at, setAt] = React.useState<HTMLElement | null>(null)
+    return (
+      <>
+        <DotsButton label="Row actions" expanded={at !== null} onOpen={(el) => setAt((x) => (x ? null : el))} testId="row" />
+        {at && <ItemMenu label="Row actions" items={[{ id: 'x', label: 'Do it', run: noop }]} at={at} onClose={() => setAt(null)} testId="row-menu" />}
+      </>
+    )
+  }
+  it('a "..." menu, open when its tab is hidden: gone, and nothing held; shown again, it stays closed', () => {
     const row = (shown: boolean) => (
       <TabOnScreen shown={shown}>
-        <RowMenu label="Row actions" testId="row" items={[{ key: 'x', label: 'Do it', onSelect: noop }]} />
+        <Row />
       </TabOnScreen>
     )
     mount(row(true))
     act(() => { (container.querySelector('[data-testid="row"]') as HTMLButtonElement).click() })
     expect(menus()).toBe(1)
     mount(row(false))
-    expect(document.querySelector('[data-testid="row-menu"]')).toBeTruthy()
-    expect(menus()).toBe(1)
-    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(document.querySelector('[data-testid="row-menu"]')).toBeNull()
+    expect(menus()).toBe(0)
+    mount(row(true))
+    expect(document.querySelector('[data-testid="row-menu"]')).toBeNull()
     expect(menus()).toBe(0)
   })
+})
+
+describe('a portal onto document.body stays on screen when its tab is hidden, so its hold stays', () => {
 
   it('an account dialog opened from Settings still covers the window after a tab switch, and still hides the panes', () => {
     const modal = (shown: boolean) => (

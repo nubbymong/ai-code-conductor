@@ -97,14 +97,15 @@ async function renderButton(): Promise<void> {
 async function renderPopover(onClose = () => {}): Promise<void> {
   await useCanvasTotalsStore.getState().refresh(SID)
   await act(async () => {
-    root.render(<CanvasQueuePopover sessionId={SID} onClose={onClose} />)
+    root.render(<CanvasQueuePopover sessionId={SID} at={container} onClose={onClose} />)
   })
   await settle()
 }
 
-const testid = (id: string): HTMLElement | null => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// The queue is drawn on the page (the one menu part), not in the button.
+const testid = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const testids = (id: string): HTMLElement[] =>
-  Array.from(container.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
+  Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 
 function click(el: Element | null): void {
   expect(el, 'expected element to click').toBeTruthy()
@@ -250,8 +251,9 @@ describe('the queue popover — the Resume section', () => {
     listResumables.mockResolvedValue([])
     await clickAsync(testid('canvas-queue-resume-action'))
 
-    expect(container.textContent).toContain('picked that up first')
-    expect(container.textContent, 'never a raw reason code').not.toContain('changed')
+    const menu = testid('canvas-queue-popover')!
+    expect(menu.textContent).toContain('picked that up first')
+    expect(menu.textContent, 'never a raw reason code').not.toContain('changed')
     expect(useExcalidrawStore.getState().bySessionId[SID]?.isOpen ?? false).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
     // Re-read on the refusal — the row must not linger.
@@ -263,8 +265,8 @@ describe('the queue popover — the Resume section', () => {
     await renderPopover()
     resume.mockResolvedValueOnce({ ok: false, reason: 'owner-live' })
     await clickAsync(testid('canvas-queue-resume-action'))
-    expect(container.textContent).toContain('picked that up first')
-    expect(container.textContent).not.toContain('owner-live')
+    expect(testid('canvas-queue-popover')!.textContent).toContain('picked that up first')
+    expect(testid('canvas-queue-popover')!.textContent).not.toContain('owner-live')
   })
 
   it('Dismiss arms, and the confirm names the evidence that goes with it', async () => {
@@ -310,7 +312,7 @@ describe('the queue popover — the Resume section', () => {
     listAll.mockResolvedValue([owedEntry()])
     await renderPopover()
     expect(testids('canvas-queue-row')).toHaveLength(1)
-    expect(container.textContent).not.toContain('Verdict')
+    expect(testid('canvas-queue-popover')!.textContent).not.toContain('Verdict')
     expect(testid('canvas-queue-row')!.textContent).toContain('Review')
   })
 })

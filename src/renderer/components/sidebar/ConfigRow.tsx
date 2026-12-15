@@ -26,6 +26,9 @@ interface ConfigRowProps {
   config: TerminalConfig
   onLaunch: () => void
   onContextMenu: (e: React.MouseEvent) => void
+  /** Its "..." (the row's menu from that button), and whether that menu is open. */
+  onMore?: (button: HTMLElement) => void
+  menuOpen?: boolean
   /** How many live sessions this config has (owner revision 2026-08-24: a
    *  config is a template — it may relaunch while running, so the row shows a
    *  COUNT pill instead of locking; clicking the pill opens the session). */
@@ -126,7 +129,7 @@ export function useEntryFacts(config: TerminalConfig, runningCount: number) {
 }
 
 /** A row of Saved: the one-line session card (sidebar/EntryRow.tsx). */
-export default function ConfigRow({ config, onLaunch, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedSelect, onPromptHoverOut, dim, found, failed, starting, ids = SAVED_ROW_IDS, harness }: ConfigRowProps & { ids?: EntryRowIds; harness?: EntryHarness }) {
+export default function ConfigRow({ config, onLaunch, onContextMenu, onMore, menuOpen, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedSelect, onPromptHoverOut, dim, found, failed, starting, ids = SAVED_ROW_IDS, harness }: ConfigRowProps & { ids?: EntryRowIds; harness?: EntryHarness }) {
   const f = useEntryFacts(config, runningCount)
   return (
     <EntryRow
@@ -145,6 +148,8 @@ export default function ConfigRow({ config, onLaunch, onContextMenu, runningCoun
       onBlockedSelect={onBlockedSelect}
       onPromptHoverOut={onPromptHoverOut}
       onContextMenu={onContextMenu}
+      onMore={onMore}
+      menuOpen={menuOpen}
       draggable={draggable}
       onDragStart={onDragStart}
       onDragOver={onDragOver}

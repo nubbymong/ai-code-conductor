@@ -76,7 +76,7 @@ function loggedText(): string {
   return errors.mock.calls.flat().map((v: unknown) => String(v)).join('\n')
 }
 
-describe('Sentinel state at start (aicc_planning#480)', () => {
+describe('Sentinel state at start', () => {
   it('a start with Sentinel off answers the state read with null and logs no "No handler registered" line', async () => {
     const { startSentinel } = await sentinelStart()
     startSentinel(false, dir)

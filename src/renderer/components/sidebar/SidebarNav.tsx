@@ -2,18 +2,13 @@ import React from 'react'
 import { ViewType } from '../../types/views'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTokenomicsStore } from '../../stores/tokenomicsStore'
+import { SpannerIcon } from '../../page-tab-meta'
 
 interface SidebarNavProps {
   currentView: ViewType
   onViewChange: (view: ViewType) => void
   insightsStatus: string | null
   insightsMessage: string | null
-  visionRunning?: boolean
-  // P7.7: serverRunning replaces visionConnected for the Conductor MCP dot.
-  // The dot now reflects MCP HTTP listener health, not Chrome CDP attach,
-  // matching the P7.4 spec ("Red only if the MCP HTTP listener actually
-  // died"). visionConnected was removed because it was the only consumer.
-  serverRunning?: boolean
   tokenomicsIndexComplete?: boolean
   collapsed?: boolean
 }
@@ -71,16 +66,11 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
     )
   },
   {
+    // 2.1.3-beta.38: the Agent tools page (the view key stays 'vision' for
+    // saved view state), the spanner its tab and header draw too.
     view: 'vision',
-    label: 'Conductor MCP',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="2" width="20" height="8" rx="2" />
-        <rect x="2" y="14" width="20" height="8" rx="2" />
-        <line x1="6" y1="6" x2="6.01" y2="6" />
-        <line x1="6" y1="18" x2="6.01" y2="18" />
-      </svg>
-    )
+    label: 'Agent tools',
+    icon: <SpannerIcon size={20} strokeWidth={1.5} />,
   },
   {
     view: 'memory',
@@ -145,14 +135,12 @@ const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenom
 const RAIL_BUTTON_EXPANDED = 'flex-1 min-w-0 h-9'
 const RAIL_ICON_FIT = 'min-w-0 [&>svg]:max-w-full [&>svg]:h-auto'
 
-function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMessage, visionRunning, serverRunning, tokenomicsIndexComplete, isCollapsed, loggingEnabled, tooltipAlign = 'start' }: {
+function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMessage, tokenomicsIndexComplete, isCollapsed, loggingEnabled, tooltipAlign = 'start' }: {
   item: typeof navItems[0]
   currentView: ViewType
   onViewChange: (view: ViewType) => void
   insightsStatus: string | null
   insightsMessage: string | null
-  visionRunning?: boolean
-  serverRunning?: boolean
   tokenomicsIndexComplete?: boolean
   isCollapsed: boolean
   loggingEnabled?: boolean
@@ -178,18 +166,8 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   // and tinted every icon blue.
   const isInsightsAnimating = isInsightsActive && (insightsStatus === 'running' || insightsStatus === 'extracting_kpis')
   // Cloud agents is retired in 2.1.3 (replaced in 2.2): nothing runs, so its
-  // button carries no running count, dot or tint.
-  // P7.7: dot reflects MCP server health, not browser CDP attach. Show
-  // the dot whenever serverRunning has been reported (defined) so users
-  // see red immediately if the listener dies, not just when the browser
-  // is also up. Sidebar key stayed 'vision' for back-compat with saved
-  // view state.
-  const isConductorMcpIcon = item.view === 'vision'
-  const showServerDot = isConductorMcpIcon && serverRunning !== undefined
-  // visionRunning is still consumed by callers but no longer gates the
-  // dot rendering -- kept in the signature for future per-tool status
-  // indicators on the Conductor MCP page.
-  void visionRunning
+  // button carries no running count, dot or tint. 2.1.3-beta.38: nor does
+  // Agent tools (the server's state is the Services pill's and row's).
 
   const title = isLogsDisabled
     ? 'Turn on "Index conversation logs" in Settings'
@@ -252,19 +230,6 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
           }}
         />
       )}
-      {showServerDot && (
-        <span
-          data-testid="conductor-mcp-dot"
-          role="img"
-          aria-label={serverRunning ? 'Conductor MCP server running' : 'Conductor MCP server stopped'}
-          title={serverRunning ? 'Conductor MCP server running' : 'Conductor MCP server stopped'}
-          className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full"
-          style={{
-            backgroundColor: serverRunning ? 'var(--status-success)' : 'var(--status-danger)',
-            boxShadow: `0 0 6px 2px color-mix(in srgb, ${serverRunning ? 'var(--status-success)' : 'var(--status-danger)'} 38%, transparent)`,
-          }}
-        />
-      )}
       {isTokenomicsBadge && (
         <span
           data-testid="tokenomics-index-dot"
@@ -281,7 +246,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   )
 }
 
-export default function SidebarNav({ currentView, onViewChange, insightsStatus, insightsMessage, visionRunning, serverRunning, tokenomicsIndexComplete, collapsed }: SidebarNavProps) {
+export default function SidebarNav({ currentView, onViewChange, insightsStatus, insightsMessage, tokenomicsIndexComplete, collapsed }: SidebarNavProps) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const helpActive = currentView === 'help'
   const helpButton = (
@@ -316,7 +281,7 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
   const renderItem = (item: typeof navItems[0], tooltipAlign: 'start' | 'end') => (
     <NavButton key={item.view} item={item} currentView={currentView} onViewChange={onViewChange}
       insightsStatus={insightsStatus} insightsMessage={insightsMessage}
-      visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
+      tokenomicsIndexComplete={tokenomicsIndexComplete}
       isCollapsed={false} loggingEnabled={loggingEnabled} tooltipAlign={tooltipAlign} />
   )
 
@@ -330,14 +295,14 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
         {primary.map(item => (
           <NavButton key={item.view} item={item} currentView={currentView} onViewChange={onViewChange}
             insightsStatus={insightsStatus} insightsMessage={insightsMessage}
-            visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
+            tokenomicsIndexComplete={tokenomicsIndexComplete}
             isCollapsed loggingEnabled={loggingEnabled} />
         ))}
         <span className="h-px w-6 my-1 bg-surface1" aria-hidden />
         {system.map(item => (
           <NavButton key={item.view} item={item} currentView={currentView} onViewChange={onViewChange}
             insightsStatus={insightsStatus} insightsMessage={insightsMessage}
-            visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
+            tokenomicsIndexComplete={tokenomicsIndexComplete}
             isCollapsed loggingEnabled={loggingEnabled} />
         ))}
         {helpButton}

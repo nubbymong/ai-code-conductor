@@ -96,7 +96,8 @@ const ended = { key: KEY, line: LINE, reason: 'session-gone', ended: true, canva
 
 let container: HTMLDivElement
 let root: Root
-const testid = (id: string): HTMLElement | null => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is drawn on the page (the one menu part), not in its trigger's box.
+const testid = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve() })
@@ -467,7 +468,7 @@ describe('Resume\'s warning', () => {
 
   async function showQueue(): Promise<void> {
     await useCanvasTotalsStore.getState().refresh(SID)
-    await show(<CanvasQueuePopover sessionId={SID} onClose={() => {}} />)
+    await show(<CanvasQueuePopover sessionId={SID} at={container} onClose={() => {}} />)
   }
   async function clickAndWait(el: Element | null): Promise<void> {
     await click(el)

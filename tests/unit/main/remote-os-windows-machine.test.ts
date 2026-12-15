@@ -6,7 +6,9 @@
  * The real spawn and End handlers (ipc/pty-handlers.ts), the real
  * remote-helper module with a machines list plugged in, and the real
  * pty-manager with the Claude provider: (1) a tab on the usual SSH path (the
- * switch off) is sent the Windows setup, never the POSIX one; (2) End of a
+ * switch off until 2.1.3-beta.38; from then a shape on the NOT-YET list, a
+ * password sign-in this build's helper cannot run) is sent the Windows setup,
+ * never the POSIX one; (2) End of a
  * session that was left running, rebuilt from the saved config, sends the
  * Windows clean-up, never the tmux kill. The control of each: the same
  * config on a Linux machine takes the POSIX ones, as before.
@@ -22,6 +24,8 @@ const h = vi.hoisted(() => ({
   writes: [] as string[],
   execs: [] as Array<{ bin: string; args: string[] }>,
   configs: [] as unknown[],
+  /** The config's saved password (its keychain slot), or none. */
+  password: null as string | null,
 }))
 vi.mock('node-pty', () => ({
   spawn: () => ({
@@ -48,7 +52,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ getWatchdogManager: () => null }))
 vi.mock('../../../src/main/config-manager', async (orig) => ({ ...(await orig<Record<string, unknown>>()), readConfig: (key: string) => (key === 'configs' ? h.configs : null) }))
-vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
+vi.mock('../../../src/main/credential-store', () => ({ loadCredential: (id: string) => (id === 'cfgW' ? h.password : null) }))
 vi.mock('../../../src/main/session-state', async (orig) => ({ ...(await orig<Record<string, unknown>>()), readDetachedRemotesRegistry: () => [] }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ remoteLaunchRefusal: () => null, launchRefusal: () => null, localLaunchRefusal: () => null }) }))
@@ -75,9 +79,12 @@ const FOLDER = 'C:\\Users\\Zoë O\'Neil\\My Work'
 const SSH = { host: 'winbox.lan', port: 22, username: 'zoe', remotePath: FOLDER }
 const record = (flavour?: 'windows') => ({ did: 'd'.repeat(32), user: 'zoe', host: 'winbox.lan', port: 22, ...(flavour ? { flavour } : {}) })
 let records: unknown[] = []
-/** The switch is off: every tab takes the usual SSH path. */
+/** The machine is added (a machine not added starts nothing from 2.1.3-beta.38). */
+const findOf = (t: { host: string; port: number; username: string }) => (records as Array<{ host: string; port: number; user: string }>).find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
 const plugDeps = () => setRemoteHelperDeps({
-  machines: { list: () => records, findByTarget: () => undefined },
+  machines: { list: () => records, findByTarget: findOf },
+  // No password sign-in runner: the route reads its absence (NOT-YET `password`).
+  runner: {},
   settings: () => ({}),
   log: () => {},
   platform: 'linux',
@@ -100,6 +107,12 @@ afterEach(() => {
 })
 
 describe('the usual SSH path on a machine added as Windows', () => {
+  // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch sends a tab there.
+  // The config keeps a password and no helper sign-in is plugged in (runner
+  // {}), so its route is the NOT-YET key `password`: the usual SSH path, as
+  // the switch off made it until then. No expected value changed.
+  beforeEach(() => { h.password = 'made-up' })
+  afterEach(() => { h.password = null })
   const launch = async (): Promise<string[]> => {
     vi.useFakeTimers()
     const r = await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH } })

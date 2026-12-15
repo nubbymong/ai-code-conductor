@@ -106,7 +106,7 @@ describe('per-session mcp-config: the MCP token is not world-readable', () => {
     expect(statSync(f).mode & 0o777).toBe(0o600)
   })
 
-  it.runIf(IS_POSIX)('leaves the mode of ~/.claude as it found it (planning #579)', () => {
+  it.runIf(IS_POSIX)('leaves the mode of ~/.claude as it found it', () => {
     mkdirSync(join(h.home, '.claude'), { mode: 0o755 })
     chmodSync(join(h.home, '.claude'), 0o755)
     writeLocalSessionMcpConfig('sess-1', true)

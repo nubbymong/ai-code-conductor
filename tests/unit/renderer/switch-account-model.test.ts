@@ -22,7 +22,7 @@ import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/a
 import { ragFor } from '../../../src/renderer/components/usage-dots'
 import type { AccountsPageData } from '../../../src/renderer/components/accounts/model'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
-import { mergeUsage, switchAction, switchBand, switchGroups, switchOrder, switchRows, type SwitchAllowed, type SwitchPlace, type SwitchRow } from '../../../src/renderer/components/switch-account/model'
+import { mergeUsage, switchAction, switchBand, switchFigure, switchGroups, switchOrder, switchRows, type SwitchAllowed, type SwitchPlace, type SwitchRow } from '../../../src/renderer/components/switch-account/model'
 import { HOUR, MIN, NOW, PROFILES, REGISTRY, ownerSeed, pid, rid, weekly, session as fiveHour } from './fixtures/accounts-page-seeds'
 import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../src/shared/account-state-words'
 import { NOT_READ, SIGN_IN, USED_BY_ANOTHER_INSTALL } from '../../../src/renderer/components/accounts/words'
@@ -44,6 +44,17 @@ function profileRows(d: AccountsPageData, place: SwitchPlace = here(), current =
 }
 const names = (rows: readonly SwitchRow[]) => rows.map((r) => r.name)
 const rowOf = (rows: readonly SwitchRow[], slug: string) => rows.find((r) => r.id === pid(slug))!
+
+// CXF38 part 2 (2.1.3-beta.38): a registry account whose reading is its
+// credits alone (no window) has no share: a dash, and its credits as the
+// hover, as its card says them; never a 0%.
+describe('a reading of credits alone', () => {
+  it('no share, the credits count as the hover', () => {
+    const d = data((x) => { x.registry.usage[rid(1)] = { ...x.registry.usage[rid(1)]!, buckets: [] } })
+    const item = ledgerItems(d).find((it) => it.providerId === REGISTRY && it.account.id === rid(1))!
+    expect(switchFigure(item, NOW)).toMatchObject({ used: null, band: 'none', hours: null, usedTitle: `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(412)} credits` })
+  })
+})
 
 describe('the band: the app\'s one rule (ragFor), its edges', () => {
   it('green to 49, amber from 50 to 89, red from 90; no share, none', () => {

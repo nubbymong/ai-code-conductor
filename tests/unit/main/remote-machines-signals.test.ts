@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
   usages: [] as unknown[],
 }))
 
-vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({ remoteSessionsThroughHelper: true }) }))
+vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({}) }))
 vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
   setRemoteHelperDeps: (d: Record<string, any>) => { h.deps.push(d) },

@@ -140,7 +140,7 @@ beforeEach(() => {
 // Look up per call: handlers are registered in beforeEach, after module load.
 const runStream = (ev: any, arg: any) => handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL_STREAM)!(fromApp(ev), arg)
 
-describe('the page never starts a background check (nubbymong/aicc_planning#509)', () => {
+describe('the page never starts a background check', () => {
   it('fetchAll, fetchOne (whatever it sends) and the stream read what main holds and never reach the check', async () => {
     emit.push(usage('a'))
     await handlers.get(IPC.ACCOUNT_USAGE_FETCH_ALL)!(fromApp({}))

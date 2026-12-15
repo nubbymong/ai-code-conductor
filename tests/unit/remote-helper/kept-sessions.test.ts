@@ -100,7 +100,7 @@ function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE):
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -678,7 +678,7 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     plugIn(signals().deps)
     setRemoteHelperDeps({
       platform: 'win32',
-      settings: () => ({ remoteSessionsThroughHelper: true }),
+      settings: () => ({}),
       machines: { findByTarget: () => undefined, get: () => undefined, list: () => [], installId: () => INSTALL } as unknown as RemoteMachines,
       runner: ssh,
       bundledSha256: () => SHA,

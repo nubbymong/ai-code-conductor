@@ -42,7 +42,7 @@
  */
 
 import type { AllowanceReading } from '../../../shared/usage-types'
-import { normaliseCodexRateLimits } from './rate-limits'
+import { creditsShowAFigure, normaliseCodexRateLimits } from './rate-limits'
 
 /** The longest line (one message) the client reads, in characters. */
 export const APP_SERVER_MAX_LINE = 64 * 1024
@@ -216,7 +216,9 @@ export function createAppServerUsageClient(deps: AppServerClientDeps): AppServer
     try { const n = deps.now(); if (Number.isFinite(n)) now = n } catch { /* the wall clock */ }
     let reading: AllowanceReading | null = null
     try { reading = normaliseCodexRateLimits(result, 'app-server', now, now) } catch { reading = null }
-    if (!reading || reading.limits.length === 0) { fail('no-reading'); return }
+    // A credits figure alone is a reading too (CXF38 part 2, 2.1.3-beta.38):
+    // the Accounts page shows the account's credits as its figure.
+    if (!reading || (reading.limits.length === 0 && !creditsShowAFigure(reading.credits))) { fail('no-reading'); return }
     decide({ ok: true, reading })
   }
 

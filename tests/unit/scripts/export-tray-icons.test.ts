@@ -3,13 +3,15 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 // Plain ESM with its run behind an entry-point check, and playwright-core
 // imported only when it renders: importing it here starts no browser.
-import { BADGE_SHARE, LIGHTS, OUT_DIR, SIZES, SMALL_UP_TO, badgeSvg, framePage, keyFile, packIco, parseArgs, pngSize, readIco } from '../../../scripts/export-tray-icons.mjs'
+import { BADGE_SHARE, ICONS, KEY, LIGHTS, OUT_DIR, SIZES, SMALL_UP_TO, badgeSvg, framePage, keyFile, packIco, parseArgs, pngSize, readIco } from '../../../scripts/export-tray-icons.mjs'
 
 /**
  * The helper tray's icons (2.1.3-beta.37, lane TRAY37): four committed ICOs
  * that helper/src/tray.rs embeds with include_bytes!, exported once from the
  * brand kit by scripts/export-tray-icons.mjs. Each must hold one PNG frame of
- * every size asked for, and nothing else.
+ * every size asked for, and nothing else. From 2.1.3-beta.38 (RECP3) a fifth,
+ * key.ico, is the notice's title-bar icon (helper/src/notice.rs KEY_ICON):
+ * the key alone, as the approved notice shows it.
  */
 
 const ROOT = resolve(__dirname, '../../..')
@@ -32,7 +34,12 @@ describe('the committed tray icons', () => {
     expect(OUT_DIR).toBe('helper/assets/tray')
   })
 
-  for (const light of ['grey', 'green', 'amber', 'red']) {
+  it('are followed by the key alone, the notice\'s title-bar icon', () => {
+    expect(KEY).toBe('key')
+    expect(ICONS).toEqual(['grey', 'green', 'amber', 'red', 'key'])
+  })
+
+  for (const light of ['grey', 'green', 'amber', 'red', 'key']) {
     it(`${light}.ico holds one PNG frame of each size, each its entry's size`, () => {
       const frames = readIco(readFileSync(resolve(ROOT, OUT_DIR, `${light}.ico`)))
       expect(frames.map((f: { width: number }) => f.width)).toEqual(SIZES)
@@ -82,6 +89,16 @@ describe('the drawing', () => {
     expect(page).toContain('background:transparent')
     expect(framePage('<svg xmlns="http://www.w3.org/2000/svg"/>', 'red', 32)).not.toContain('grayscale')
   })
+
+  it('draws the key alone for the notice, from the small key at every size, as the approved notice shows it', () => {
+    const page = framePage('<svg xmlns="http://www.w3.org/2000/svg"/>', KEY, 32)
+    expect(page.match(/<img /g)).toHaveLength(1)
+    expect(page).not.toContain('grayscale')
+    expect(page).not.toContain('id="b"')
+    expect(SIZES.map((size: number) => keyFile(size, KEY))).toEqual(SIZES.map(() => 'shift-key-small.svg'))
+    // The lights keep the full key from 32 px.
+    expect(keyFile(32, 'red')).toBe('shift-key.svg')
+  })
 })
 
 describe('the command line', () => {
@@ -93,5 +110,13 @@ describe('the command line', () => {
     expect(parseArgs(['--kit', resolve(ROOT, 'helper')]).error).toMatch(/inside this repo/)
     expect(parseArgs(['--kit', resolve(ROOT, '..', 'no-such-kit-folder')]).error).toMatch(/has no shift-key-small\.svg/)
     expect(parseArgs(['--kit', resolve(ROOT, '..', 'k'), '--chromium', resolve(ROOT, 'no-such-chrome.exe')]).error).toMatch(/there is no/)
+  })
+
+  it('exports one icon with --only, needing only the key files it draws', () => {
+    expect(parseArgs(['--kit', resolve(ROOT, '..', 'k'), '--only', 'blue']).error).toMatch(/^usage:/)
+    expect(parseArgs(['--kit', resolve(ROOT, '..', 'k'), '--only']).error).toMatch(/^usage:/)
+    // The key needs the small key only; a light needs both.
+    expect(parseArgs(['--kit', resolve(ROOT, '..', 'no-such-kit-folder'), '--only', 'key']).error).toMatch(/has no shift-key-small\.svg/)
+    expect(parseArgs(['--kit', resolve(ROOT, '..', 'no-such-kit-folder'), '--only', 'red']).error).toMatch(/has no shift-key-small\.svg/)
   })
 })

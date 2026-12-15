@@ -83,12 +83,7 @@ const FOLDER = '/data/codex-hooks/ccc-codex-hook-AbC123'
 
 function makePorts() {
   const ports = {
-    ptySessions: new Map(),
     takenCodexLeases: new WeakSet<object>(),
-    indexedRuns: new Map(),
-    notIndexedSessions: new Map(),
-    claudeTranscripts: new Map<string, string>(),
-    claudeFolders: new Map(),
     noteGatewayToken: () => {},
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
     markCodexConversationUncertain: () => {},
@@ -96,8 +91,6 @@ function makePorts() {
     conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string) => h.rec('endSessionNotIndexed')(sid),
     savedConfigLoggingOff: () => undefined,
-    noteClaudeFolder: () => {},
-    noteClaudeTranscript: () => {},
     markSessionNotIndexed: () => {},
     closeCodexRunScreen: (sid: string) => h.rec('closeCodexRunScreen')(sid),
   }
@@ -196,6 +189,9 @@ describe('what the release records of a kept session (describeLaunch)', () => {
     launched(KEPT)
     dir.setTabFact(KEPT, 'codex', 'keptConversation', { uuid: ID }, 512)
     part(KEPT)!.lease = { accountId: 'acct-7', release: () => {} }
+    // S2.7.4: the lease's bind writes the tab's account (session-directory.ts accountOf), which the description reads;
+    // the lease is held by hand here, so the account the bind would write is written with it.
+    dir.setAccount(KEPT, { provider: dir.partOf(KEPT)!.id, id: 'acct-7' })
     expect(lb.describeLaunch(KEPT)).toEqual({ conversation: ID, account: 'acct-7', hookFolder: `${FOLDER}-${KEPT}` })
   })
 

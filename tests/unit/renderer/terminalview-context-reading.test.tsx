@@ -243,7 +243,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('the context meter and the terminal text (planning #508)', () => {
+describe('the context meter and the terminal text', () => {
   it("a Claude Code session: an agent's \"100% used\" in its terminal is not its context reading", async () => {
     await mount({ provider: 'claude', ...reading }, { provider: 'claude' })
     send(agentOutput)
@@ -277,7 +277,7 @@ describe('the context meter and the terminal text (planning #508)', () => {
   })
 })
 
-describe("an agent session's cost and 5h and 7d figures are its status line's (planning #508)", () => {
+describe("an agent session's cost and 5h and 7d figures are its status line's", () => {
   it("a Claude Code session: an agent's \"$5.00\" and \"5h: 80%\" in its terminal change neither figure", async () => {
     await mount({ provider: 'claude', ...reading, ...statusFigures }, { provider: 'claude' })
     send(agentUsageLine)

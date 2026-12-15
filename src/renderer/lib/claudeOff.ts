@@ -21,6 +21,12 @@ export const CLAUDE_OFF = providerOffMessage('Claude Code')
 /** The reason on a config that cannot launch because Claude Code is off. */
 export const CLAUDE_OFF_LAUNCH_REASON = providerOffMessage('Claude Code', 'to launch this config')
 
+/** Claude Code off, as a state of a few words: the tag a config that cannot
+ *  launch wears, and so the reason the sidebar's menus give for an item they
+ *  refuse while it is off (a config row's Start, a session row's Sign in to
+ *  Claude Code): one wording for both. */
+export const CLAUDE_OFF_WORDS = 'Claude Code off'
+
 /** OD27 M1 D5 (approved as drawn): the one muted line shown where a Claude
  *  Code accounts section would be while it is switched off (the Account
  *  usage page, the AI usage popover, the onboarding recap's Account row). */

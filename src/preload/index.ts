@@ -16,6 +16,7 @@ import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
+import type { AgentToolsInUse } from '../shared/agent-tools'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -129,6 +130,11 @@ export interface ElectronAPI {
   appIsDev: () => Promise<boolean>
   /** Command buttons v1 (ADR-040): this computer's home folder, or null. */
   appHomeDir: () => Promise<string | null>
+  /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
+   *  the sessions using it now; null when main does not answer. */
+  agentTools: {
+    inUse: () => Promise<AgentToolsInUse | null>
+  }
   config: {
     /** `readFailed` = the CONFIG dir could not be reached (nothing read);
      *  `failedKeys` = files that exist but could not be read or parsed. Either
@@ -310,7 +316,7 @@ export interface ElectronAPI {
        *  account (ADR-041 decision 8). Main honours it only while that
        *  account is the provider default in its own registry. */
       accountFromDefault?: boolean
-    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean } | void>
+    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
      *  pane; main types it by one rule and reads the Send or Type it only
@@ -350,8 +356,9 @@ export interface ElectronAPI {
      *  RemotePlanModeWhy's words reaches the callback. */
     onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
     /** 2.1.3-beta.30 (planning #531): why this SSH tab's start took the
-     *  usual SSH path while the session helper switch is on, as one line
-     *  (shared/remote-machines.ts usualPathNoteOf); only a string of 1 to
+     *  usual SSH path, and from 2.1.3-beta.38 (the remote cutover) why it
+     *  started nothing, as one line led by the reason's key
+     *  (shared/remote-machines.ts routeNoteOf); only a string of 1 to
      *  REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback. */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
@@ -1062,6 +1069,11 @@ export interface ElectronAPI {
       rename: (did: string, name: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
     }
   }
+  /** 2.1.3-beta.38 (the upgrade migration): the update flow's machines page; machines are added by machines.remote.prepare/add. */
+  upgradeMove: {
+    plan: () => Promise<import('../shared/upgrade/move-types').UpgradeMovePlan>
+    answer: (req: import('../shared/upgrade/move-types').UpgradeMoveRequest) => Promise<import('../shared/upgrade/move-types').UpgradeMoveResult>
+  }
   cli: {
     check: () => Promise<boolean>
     path: () => Promise<string | null>
@@ -1206,6 +1218,9 @@ interface GitHubBridge {
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
   appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
+  agentTools: {
+    inUse: () => ipcRenderer.invoke(IPC.AGENT_TOOLS_IN_USE),
+  },
   config: {
     loadAll: () => ipcRenderer.invoke(IPC.CONFIG_LOAD_ALL),
     save: (key, data) => ipcRenderer.invoke(IPC.CONFIG_SAVE, key, data),
@@ -1756,6 +1771,10 @@ const electronAPI: ElectronAPI = {
       rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
     },
+  },
+  upgradeMove: {
+    plan: () => ipcRenderer.invoke(IPC.UPGRADE_MOVE_PLAN),
+    answer: (req: import('../shared/upgrade/move-types').UpgradeMoveRequest) => ipcRenderer.invoke(IPC.UPGRADE_MOVE_ANSWER, req),
   },
   cli: {
     check: () => ipcRenderer.invoke(IPC.CLI_CHECK),

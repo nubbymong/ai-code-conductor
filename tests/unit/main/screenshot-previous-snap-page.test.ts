@@ -111,7 +111,7 @@ beforeEach(async () => {
   lib.removed = []
 })
 
-describe('the previous Snap\'s page after its press (aicc_planning#408)', () => {
+describe('the previous Snap\'s page after its press', () => {
   it('after an OK: kept while the overlay is up, closed once it closes, and made again at the next press', async () => {
     const press = captureRectangle(win, windows)
     const first = await overlayUp(1)

@@ -87,7 +87,7 @@ async function render(el: React.ReactElement) {
   await act(async () => { root.render(el) })
 }
 
-describe('the Multi Spawn page has the window controls and a drag bar (aicc_planning #211)', () => {
+describe('the Multi Spawn page has the window controls and a drag bar', () => {
   for (const platform of ['win32', 'linux']) {
     it(`${platform}: minimize, maximize and close are in the page's top bar, each wired to the window`, async () => {
       ;(window as any).electronPlatform = platform

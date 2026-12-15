@@ -13,7 +13,10 @@
 // Studio's Spectre-mitigated libraries (node-pty's source build needs them and
 // stops at MSB8040 without them) installing cleanly. A module with no prebuild
 // for this machine is still rebuilt from source. On macOS and Linux both are
-// rebuilt against Electron, as CI and the release build do there. Then
+// rebuilt against Electron, as CI and the release build do there, after
+// scripts/node-pty-close-on-exec.mjs has put its one line into node-pty's
+// Linux source (a terminal closes with the app; never on Windows, which does
+// not compile that file). A change it refuses fails the install. Then
 // node-pty's own post-install step runs, after any rebuild, as before (on
 // Windows it puts the bundled ConPTY beside a from-source build). A rebuild or
 // post-install that fails fails the install.
@@ -55,10 +58,11 @@ export function modulesToRebuild({ platform, arch, exists }) {
 }
 
 /**
- * Prepare the native modules of the package tree at `root`: rebuild those
- * modulesToRebuild names with @electron/rebuild, then run node-pty's own
- * post-install step (after any rebuild, and when nothing was rebuilt). Returns
- * the exit status: a rebuild or post-install that fails, or cannot start,
+ * Prepare the native modules of the package tree at `root`: off Windows, put
+ * node-pty's close-on-exec line in (scripts/node-pty-close-on-exec.mjs), then
+ * rebuild those modulesToRebuild names with @electron/rebuild, then run
+ * node-pty's own post-install step (after any rebuild, and when nothing was
+ * rebuilt). Returns the exit status: a step that fails, or cannot start,
  * fails the install. `run` starts a process (spawnSync's signature).
  *
  * @param {{ platform?: string, arch?: string, root?: string, run?: (command: string, args: string[], options: { cwd: string, stdio: 'inherit' }) => { status: number|null } }} [options]
@@ -69,6 +73,10 @@ export function main({ platform = process.platform, arch = process.env.npm_confi
   const prebuilt = NATIVE_MODULES.filter((m) => !rebuild.includes(m))
   if (prebuilt.length) {
     console.log(`[postinstall] ${prebuilt.join(' and ')}: using the prebuilt binaries shipped for ${platform}-${arch}, as CI and the release build do`)
+  }
+  if (platform !== 'win32') {
+    const closeOnExec = run(process.execPath, [path.join(root, 'scripts', 'node-pty-close-on-exec.mjs')], { cwd: root, stdio: 'inherit' })
+    if (closeOnExec.status !== 0) return closeOnExec.status ?? 1
   }
   if (rebuild.length) {
     const cli = path.join(root, 'node_modules', '@electron', 'rebuild', 'lib', 'cli.js')

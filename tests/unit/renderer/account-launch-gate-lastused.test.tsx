@@ -6,6 +6,13 @@
 // On a RESUME (O9) it names the session's OWN account instead, never the
 // global one: in a multi-session resume the global value names whichever
 // session was answered just before.
+//
+// 2.1.3-beta.38: the dropdown is the account control and its Account menu
+// (the Switch account v3 rows on the one menu part). The shortcut row shows
+// only while its account is not the selection; while it is, the control
+// carries the shortcut's mark (it replaces the row's "selected" and the
+// option's "(this session)"). A resume whose own account cannot be used
+// shows its state alone: Account removed, Account inactive, No saved account.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -43,6 +50,15 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove() })
 const render = () => act(() => root.render(<AccountLaunchGate />))
 const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
+/** The account control, the account it has selected, and the mark it carries. */
+const control = () => q('[data-testid="account-launch-select"]')!
+const selectedId = () => control().getAttribute('data-account')
+const controlMark = () => q('[data-testid="account-launch-select-mark"]')?.textContent ?? null
+/** An account's row in the Account menu (opened from the control; the menu
+ *  draws on the page, outside the dialog's own box). */
+const menuRow = (id: string) => document.body.querySelector(`[data-testid="account-launch-row-${id}"]`) as HTMLElement | null
+const openMenu = () => act(() => control().click())
+const choose = (id: string) => { openMenu(); act(() => menuRow(id)!.click()) }
 
 describe('AccountLaunchGate — suppressed while a boot gate owns the screen', () => {
   it('renders the picker when no boot gate is up', () => {
@@ -125,8 +141,10 @@ describe('AccountLaunchGate: Most recent line (new session)', () => {
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p-pinned', resolve: () => {} }]
     render()
     expect(q('[data-testid="account-launch-lastused"]')).toBeNull()
-    expect(container.querySelector('option[value="p-pinned"]')).toBeNull()
-    expect((q('[data-testid="account-launch-select"]') as HTMLSelectElement).value).toBe('primary')
+    openMenu()
+    expect(menuRow('primary'), 'the menu is open').not.toBeNull()
+    expect(menuRow('p-pinned')).toBeNull()
+    expect(selectedId()).toBe('primary')
   })
 
   it('does not show the line when there is no last-used account, or it was deleted', () => {
@@ -143,14 +161,14 @@ describe('AccountLaunchGate: Most recent line (new session)', () => {
   it('#446: a session pinned to a DELETED account pre-selects a real account, not blank', () => {
     // The 'ask' resume path routes an already-pinned profileId through this
     // gate; if that account was deleted, the pre-select must fall through to
-    // primary rather than pointing at a non-existent <option> (a blank picker
+    // primary rather than pointing at an account with no row (a blank picker
     // that then launches a dead id).
     profilesState.profiles = [profile({ id: 'primary', isPrimary: true }), profile({ id: 'p-other', accountEmail: 'o@b.co' })]
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'deleted-acct', resolve: () => {} }]
     render()
-    const select = q('[data-testid="account-launch-select"]') as HTMLSelectElement | null
-    expect(select).not.toBeNull()
-    expect(select!.value).toBe('primary') // fell through to primary, not '' or the dead id
+    expect(q('[data-testid="account-launch-select"]')).not.toBeNull()
+    expect(selectedId()).toBe('primary') // fell through to primary, not '' or the dead id
+    expect(control().textContent).toContain('Acct') // the control draws the account's row, never blank
     // Launch resolves a REAL account.
     const launchBtn = Array.from(container.querySelectorAll('button')).find((b) => /launch|start/i.test(b.textContent || '')) as HTMLButtonElement
     act(() => launchBtn.click())
@@ -190,26 +208,32 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     profile({ id: 'p3', name: 'Third acct', accountEmail: 'three@b.co' }),
   ]
   const row = () => q('[data-testid="account-launch-lastused"]')
-  const select = () => q('[data-testid="account-launch-select"]') as HTMLSelectElement
-  const optionText = (id: string) => (Array.from(select().options).find((o) => o.value === id)?.textContent ?? '')
 
-  it('(a) pinned p2 while the global last-used is p3: the row names p2 as this session\'s account, selected; nothing offers p3', () => {
+  it('(a) pinned p2 while the global last-used is p3: p2 is selected and carries the mark "This session\'s account"; chosen away, the row names p2; nothing offers p3', () => {
     profilesState.profiles = P()
     settingsState.settings.lastUsedAccountId = 'p3'
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p2', resolve: () => {} }]
     gateState.restored = ['s1']
     render()
+    // Its account is the selection: no row; the control carries its mark.
+    expect(row()).toBeNull()
+    expect(selectedId()).toBe('p2')
+    expect(control().textContent).toContain('Second acct')
+    expect(controlMark()).toBe("This session's account")
+    expect(container.textContent).not.toContain('selected')
+    expect(container.textContent).not.toContain('Third acct')
+    expect(container.textContent).not.toContain('Most recent')
+    expect(container.textContent).not.toContain('Last used')
+    expect(q('[data-testid="account-launch-lastused-use"]')).toBeNull()
+    expect(container.textContent).toContain('Resume session')
+    // Another account chosen: the row is back, naming p2, never p3.
+    choose('p3')
     expect(container.querySelectorAll('[data-testid="account-launch-lastused"]')).toHaveLength(1)
     expect(row()!.textContent).toContain('Second acct')
     expect(row()!.textContent).toContain("This session's account")
     expect(row()!.getAttribute('data-kind')).toBe('own')
-    expect(row()!.textContent).toContain('selected')
     expect(row()!.textContent).not.toContain('Third acct')
-    expect(container.textContent).not.toContain('Most recent')
-    expect(container.textContent).not.toContain('Last used')
-    expect(q('[data-testid="account-launch-lastused-use"]')).toBeNull()
-    expect(select().value).toBe('p2')
-    expect(container.textContent).toContain('Resume session')
+    expect(controlMark()).toBeNull()
   })
 
   it('(b) a multi-session resume: after s1 is answered on p2, s2 (pinned p3) shows p3, selected, and no shortcut to p2', () => {
@@ -221,7 +245,7 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     ]
     gateState.restored = ['s1', 's2']
     render()
-    expect(select().value).toBe('p2')
+    expect(selectedId()).toBe('p2')
     act(() => q('[data-testid="account-launch-confirm"]')!.click())
     expect(gateState.resolveChoice).toHaveBeenCalledWith('p2')
     // What answering s1 does in the app: the queue moves on and the global
@@ -230,26 +254,35 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     settingsState.settings.lastUsedAccountId = 'p2'
     render()
     expect(container.textContent).toContain('second')
+    // s2's own account is its selection: the control names p3 with the mark,
+    // and nothing offers p2 (the global value) as a shortcut.
+    expect(row()).toBeNull()
+    expect(selectedId()).toBe('p3')
+    expect(control().textContent).toContain('Third acct')
+    expect(controlMark()).toBe("This session's account")
+    expect(container.textContent).not.toContain('Most recent')
+    expect(q('[data-testid="account-launch-lastused-use"]')).toBeNull()
+    choose('p2')
     expect(container.querySelectorAll('[data-testid="account-launch-lastused"]')).toHaveLength(1)
     expect(row()!.textContent).toContain('Third acct')
     expect(row()!.textContent).not.toContain('Second acct')
     expect(row()!.getAttribute('data-kind')).toBe('own')
-    expect(select().value).toBe('p3')
-    expect(q('[data-testid="account-launch-lastused-use"]')).toBeNull()
   })
 
-  it('(c) no pin saved: the row is the primary, with a tooltip saying why', () => {
+  it('(c) no pin saved: the primary is this session\'s account, selected with its mark; no hover sentence', () => {
     profilesState.profiles = P()
     settingsState.settings.lastUsedAccountId = 'p3'
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: undefined, resolve: () => {} }]
     gateState.restored = ['s1']
     render()
+    expect(selectedId()).toBe('primary')
+    expect(controlMark()).toBe("This session's account")
+    expect(q('[data-testid="account-launch-own-notice"]')).toBeNull()
+    choose('p3')
     expect(row()!.textContent).toContain('Primary acct')
     expect(row()!.getAttribute('data-kind')).toBe('own')
-    expect(row()!.getAttribute('title')).toBe('No account was saved with this session, so it ran on your primary account.')
+    expect(row()!.getAttribute('title')).toBeNull()
     expect(row()!.textContent).not.toContain('Third acct')
-    expect(select().value).toBe('primary')
-    expect(q('[data-testid="account-launch-own-notice"]')).toBeNull()
   })
 
   it('(c2) no pin and no primary: no row, a notice, and the picker still offers a choice', () => {
@@ -259,51 +292,62 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     gateState.restored = ['s1']
     render()
     expect(row()).toBeNull()
-    expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('No account was saved with this session. Choose one to start it.')
-    expect(select().value).toBe('p2')
+    expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('No saved account')
+    expect(selectedId()).toBe('p2')
+    openMenu()
+    expect(menuRow('p2')).not.toBeNull()
+    expect(menuRow('p3')).not.toBeNull()
   })
 
-  it('(d) pinned to a DELETED account: no row, a notice, the picker falls back to primary, and the secondary button reads "Not now"', () => {
+  it('(d) pinned to a DELETED account: no row, the state Account removed, the picker falls back to primary, and the secondary button reads "Not now"', () => {
     profilesState.profiles = P()
     settingsState.settings.lastUsedAccountId = 'p3'
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'deleted-acct', resolve: () => {} }]
     gateState.restored = ['s1']
     render()
     expect(row()).toBeNull()
-    expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('The account this session last ran on is no longer set up here. Choose one to start it.')
-    expect(select().value).toBe('primary')
+    expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('Account removed')
+    expect(selectedId()).toBe('primary')
     const cancel = q('[data-testid="account-launch-cancel"]')!
     expect(cancel.textContent).toBe('Not now')
     expect(cancel.getAttribute('title')).toBe('Keep the tab without starting it. Its account is no longer set up here.')
-    expect(container.textContent).not.toContain('(this session)')
+    expect(container.textContent).not.toContain("This session's account")
   })
 
-  it('(g) a PARKED pin on a resume is not offered; a notice says it is switched off and the dropdown falls back', () => {
+  it('(g) a PARKED pin on a resume is not offered; the state Account inactive, and the picker falls back', () => {
     profilesState.profiles = [profile({ id: 'primary', name: 'Primary acct', accountEmail: 'primary@b.co', isPrimary: true }), profile({ id: 'p-parked', name: 'Parked acct', accountEmail: 'parked@b.co', active: false }), profile({ id: 'p3', name: 'Third acct', accountEmail: 'three@b.co' })]
     settingsState.settings.lastUsedAccountId = 'p3'
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p-parked', resolve: () => {} }]
     gateState.restored = ['s1']
     render()
     expect(row()).toBeNull()
-    expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('The account this session last ran on is inactive. Choose another to start it.')
-    expect(container.querySelector('option[value="p-parked"]')).toBeNull()
-    expect(select().value).toBe('primary')
+    expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('Account inactive')
+    expect(selectedId()).toBe('primary')
+    openMenu()
+    expect(menuRow('p3'), 'the menu is open').not.toBeNull()
+    expect(menuRow('p-parked')).toBeNull()
   })
 
-  it('(h) the session\'s own option carries "(this session)" in the dropdown, and only that one', () => {
+  it('(h) the session\'s own account carries the mark "This session\'s account" while it is selected, and only it; the menu\'s rows carry none', () => {
     profilesState.profiles = P()
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p2', resolve: () => {} }]
     gateState.restored = ['s1']
     render()
-    expect(optionText('p2')).toBe('Second acct (this session)')
-    expect(optionText('p3')).toBe('Third acct')
-    expect(optionText('primary')).toBe('Primary acct')
+    expect(controlMark()).toBe("This session's account")
+    openMenu()
+    for (const id of ['p2', 'p3', 'primary']) expect(menuRow(id)!.textContent).not.toContain("This session's account")
+    expect(container.textContent).not.toContain('(this session)')
+    act(() => menuRow('p3')!.click())
+    expect(controlMark()).toBeNull()
     // With no pin, the primary is the session's own account.
     act(() => root.unmount()); root = createRoot(container)
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: undefined, resolve: () => {} }]
     render()
-    expect(optionText('primary')).toBe('Primary acct (this session)')
-    expect(optionText('p2')).toBe('Second acct')
+    expect(selectedId()).toBe('primary')
+    expect(controlMark()).toBe("This session's account")
+    choose('p2')
+    expect(controlMark()).toBeNull()
+    expect(row()!.textContent).toContain('Primary acct')
   })
 
   it('choosing another account and then the row\'s Use puts it back on the session\'s own account', () => {
@@ -312,10 +356,10 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p2', resolve: () => {} }]
     gateState.restored = ['s1']
     render()
-    act(() => { const s = select(); s.value = 'p3'; s.dispatchEvent(new Event('change', { bubbles: true })) })
-    expect(select().value).toBe('p3')
+    choose('p3')
+    expect(selectedId()).toBe('p3')
     act(() => q('[data-testid="account-launch-lastused-use"]')!.click())
-    expect(select().value).toBe('p2')
+    expect(selectedId()).toBe('p2')
     act(() => q('[data-testid="account-launch-confirm"]')!.click())
     expect(gateState.resolveChoice).toHaveBeenCalledWith('p2')
   })

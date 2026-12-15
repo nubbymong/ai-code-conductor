@@ -51,18 +51,37 @@ describe('MenuTick', () => {
     const tick = draw(React.createElement(MenuTick, { on: true, className: 'ml-3 shrink-0' }))
     expect(tick.getAttribute('class')).toBe('ml-3 shrink-0')
   })
+
+  // 2.1.3-beta.38 (lanes PICKA38 and MENU38): the Start session dialog's
+  // Account menu and a session row's Switch account layer tick their account
+  // in the account's own colour, as Switch account v3's RowTick does; every
+  // other menu leaves the colour out and keeps the accent.
+  it('takes a colour of its own, the mixed colour v3 gives an account; with none it is the accent', () => {
+    // As the page reads a colour back (jsdom writes the hex as rgb, and the mix's other share).
+    const asRead = (c: string) => { const el = document.createElement('span'); el.style.color = c; return el.style.color }
+    const mixed = 'color-mix(in srgb, #cba6f7 78%, white)'
+    expect(asRead(mixed)).toContain('color-mix(')
+    const own = draw(React.createElement(MenuTick, { on: true, colour: mixed } as never))
+    expect(own.style.color).toBe(asRead(mixed))
+    act(() => { root!.render(React.createElement(MenuTick, { on: true, colour: 'rgb(1, 2, 3)' } as never)) })
+    expect((container!.querySelector('svg') as unknown as SVGElement).style.color).toBe('rgb(1, 2, 3)')
+    act(() => { root!.render(React.createElement(MenuTick, { on: true })) })
+    expect((container!.querySelector('svg') as unknown as SVGElement).style.color).toBe('var(--accent)')
+  })
 })
 
 describe('one drawing of the tick', () => {
   const read = (rel: string): string => fs.readFileSync(path.resolve(__dirname, '../../../', rel), 'utf8')
   const CHECK = 'points="20 6 9 17 4 12"'
 
-  it('the command bar menu and the sidebar\'s Compact view both use MenuTick, and neither draws the check by hand', () => {
-    for (const rel of ['src/renderer/components/command-bar/menus.tsx', 'src/renderer/components/sidebar/CompactView.tsx']) {
-      const src = read(rel)
-      expect(src, `${rel} imports it`).toMatch(/import \{ MenuTick \} from '.*MenuTick'/)
-      expect(src, `${rel} uses it`).toContain('<MenuTick')
-      expect(src, `${rel} draws no check of its own`).not.toContain(CHECK)
+  // 2.1.3-beta.38 lane MENU38: the sidebar's Compact view and the command
+  // bar's are the one menu part's switch, so the part draws their tick.
+  it('the one menu part (the sidebar\'s Compact view and the command bar\'s) uses MenuTick, and no menu draws the check by hand', () => {
+    const part = read('src/renderer/components/ui/ItemMenu.tsx')
+    expect(part, 'the part imports it').toMatch(/import \{ MenuTick \} from '.*MenuTick'/)
+    expect(part, 'the part uses it').toContain('<MenuTick')
+    for (const rel of ['src/renderer/components/command-bar/menus.tsx', 'src/renderer/components/ui/ItemMenu.tsx']) {
+      expect(read(rel), `${rel} draws no check of its own`).not.toContain(CHECK)
     }
     expect(read('src/renderer/components/ui/MenuTick.tsx')).toContain(CHECK)
   })

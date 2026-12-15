@@ -7,6 +7,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useMagicButtonStore } from '../../stores/magicButtonStore'
 import { sessionCapabilities, type SessionCapabilities } from '../../lib/session-capabilities'
 import { storedPlaceWord } from '../../lib/command-place'
+import { SHOWS_IN_WORDS } from '../../lib/shows-in-words'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../../utils/tabWhere'
 import type { HostMachineRef } from '../../utils/hostAccounts'
@@ -15,7 +16,9 @@ import { cardConnOf } from '../sidebar/cardState'
 import { effectiveKind } from '../command-bar/layout'
 import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
-import { commandSecretKey } from '../../../shared/command-secret'
+import { commandSecretKeys } from '../../../shared/command-secret'
+import { secretsGoWords, writeButtonSecrets } from '../../lib/command-secret-save'
+import { configListOf } from '../../../shared/command-shows-in'
 import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/snap-engine'
 import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
 import { Toggle } from '../SettingsPage'
@@ -24,7 +27,7 @@ import CommandDialog from '../CommandDialog'
 /**
  * Settings → Custom Commands (ADR-018 D11), kept deliberately SMALL -- owner:
  * "useful, not Nth-degree optionality". Four cards and nothing else:
- *   1. Command bar  -- one row / two rows then fold; show the command bar
+ *   1. Command bar  -- show the command bar (it is one row; the rest folds)
  *   2. Core tools   -- where hidden tools come back (Logs notes the privacy toggle)
  *   3. Snap         -- the pictures an earlier build kept, while there are
  *                      some: their count and size, and Clear (2.1.3-beta.32,
@@ -63,10 +66,8 @@ const GENERIC_CAPS = sessionCapabilities({ provider: 'claude', sessionType: 'loc
 export function CustomCommandsTab() {
   // ---- 1. command bar ---------------------------------------------------------
   const barState = useCommandBarStore((s) => s.state)
-  const setOverflow = useCommandBarStore((s) => s.setOverflow)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
-  const overflow = barState.overflow
   const hidden = barState.hiddenCoreTools
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   // #333: what a prompt button does, in every session (main reads it at each press).
@@ -75,6 +76,8 @@ export function CustomCommandsTab() {
 
   // ---- 2. core tools ------------------------------------------------------------
   const sessions = useSessionStore((s) => s.sessions)
+  /** The tab whose toast says a failed secret write (none: the console only). */
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const sessionLabel = (id: string) => sessions.find((s) => s.id === id)?.label ?? 'a closed session'
 
   // ---- 3. snap --------------------------------------------------------------------
@@ -118,10 +121,17 @@ export function CustomCommandsTab() {
   const [deleting, setDeleting] = useState<CustomCommand | null>(null)
 
   const configById = useMemo(() => new Map(configs.map((c) => [c.id, c])), [configs])
+  /** The saved configs, in their order, for the dialog's Selected configs. */
+  const configRefs = useMemo(() => configs.map((c) => ({ id: c.id, label: c.label })), [configs])
   const machines = useHostAccountsStore((s) => s.machines)
-  const configOf = (cmd: CustomCommand) => (cmd.scope === 'config' && cmd.configId ? configById.get(cmd.configId) : undefined)
+  /** The configs a Selected configs button lists (2.1.3-beta.38), else null. */
+  const listOf = (cmd: CustomCommand) => (cmd.scope === 'config' ? configListOf(cmd) : null)
+  /** A button's one config: none for All configs, and none for Selected
+   *  configs, whose configs can be on different machines. */
+  const configOf = (cmd: CustomCommand) => (cmd.scope === 'config' && cmd.configId && !listOf(cmd) ? configById.get(cmd.configId) : undefined)
   /** What a button's config can do, its machine named as the sidebar names
-   *  it (Command buttons v1); a Global button's, none in particular. */
+   *  it (Command buttons v1); an All configs or Selected configs button's,
+   *  none in particular. */
   const capsFor = (cmd: CustomCommand): SessionCapabilities => {
     const cfg = configOf(cmd)
     if (!cfg) return GENERIC_CAPS
@@ -134,24 +144,18 @@ export function CustomCommandsTab() {
   const rows = commands.filter((c) => (!onlyReview || !!c.needsReview?.length) && (!q || c.label.toLowerCase().includes(q) || (c.prompt || '').toLowerCase().includes(q)))
   const reviewCount = commands.filter((c) => c.needsReview?.length).length
 
+  /** Every key the button holds goes with it: its own, held or not, and each
+   *  named secret's (shared/command-secret commandSecretKeys). */
   const deleteCommand = (cmd: CustomCommand) => {
-    void window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
+    for (const key of commandSecretKeys(cmd, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(cmd.id)
     setDeleting(null)
   }
 
   return (
     <div className="space-y-4" data-testid="custom-commands-tab">
-      <Card title="Command bar" sub="How the row behaves. Two rows take about two terminal lines." testId="settings-command-bar">
-        <div className="space-y-2" role="radiogroup" aria-label="Overflow">
-          {([['fold', 'One row — buttons that don\'t fit fold into "N more"'], ['wrap2', 'Two rows, then fold']] as const).map(([value, label]) => (
-            <label key={value} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface0/30 transition-colors cursor-pointer">
-              <input type="radio" name="command-bar-overflow" checked={overflow === value} onChange={() => setOverflow(value)} className="accent-blue" data-testid={`settings-overflow-${value}`} />
-              <span className="text-sm text-text leading-tight">{label}</span>
-            </label>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 px-3 py-2 mt-1 rounded-lg hover:bg-surface0/30 transition-colors">
+      <Card title="Command bar" testId="settings-command-bar">
+        <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface0/30 transition-colors">
           <Toggle on={!barState.barCollapsed} onClick={() => setBarCollapsed(!barState.barCollapsed)} label="Show the command bar" />
           <div className="min-w-0">
             <div className="text-sm text-text leading-tight">Show the command bar</div>
@@ -257,14 +261,20 @@ export function CustomCommandsTab() {
               // Question 7: the chip, then its kind and place in words, then
               // where it shows; no sentence.
               const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
-              const placeWord = storedPlaceWord(cmd, kind, caps)
-              const showsIn = cmd.scope === 'global' ? 'Global' : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
+              // A Selected configs button's place reads as an All configs
+              // button's: it follows the tab it is pressed on.
+              const list = listOf(cmd)
+              const placeWord = storedPlaceWord(list ? { ...cmd, scope: 'global' } : cmd, kind, caps)
+              const showsIn = cmd.scope === 'global' ? SHOWS_IN_WORDS.global : list ? `${list.length} configs` : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
+              const showsInNames = list ? list.map((id) => configById.get(id)?.label ?? 'Deleted config').join(', ') : undefined
               const section = sections.find((s) => s.id === cmd.sectionId)?.name
               return (
                 <div key={cmd.id} className="flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-surface0/30 transition-colors" data-testid="settings-command-row" data-command-id={cmd.id}>
                   <CommandChip cmd={cmd} caps={caps} onClick={() => setEditing(cmd)} onContextMenu={(e) => { e.preventDefault(); setEditing(cmd) }} tabIndex={-1} />
                   <span className="text-[11px] text-overlay0 flex-1 min-w-0 truncate" data-testid="settings-command-words">
-                    {[kindWord, placeWord, showsIn, section].filter(Boolean).join(' · ')}
+                    {[kindWord, placeWord].filter(Boolean).map((w) => `${w} · `).join('')}
+                    <span title={showsInNames} data-testid="settings-command-shows-in">{showsIn}</span>
+                    {section ? ` · ${section}` : ''}
                   </span>
                   <button type="button" onClick={() => setEditing(cmd)} className="text-[11px] text-blue hover:text-blue/80 shrink-0" data-testid="settings-command-edit">Edit</button>
                   <button type="button" onClick={() => setDeleting(cmd)} className="text-[11px] text-red hover:text-red/80 shrink-0" data-testid="settings-command-delete">Delete</button>
@@ -280,16 +290,16 @@ export function CustomCommandsTab() {
           initial={editing}
           configId={editing.configId}
           configName={editing.configId ? configById.get(editing.configId)?.label : undefined}
+          configs={configRefs}
           capabilities={capsFor(editing)}
           machineConn={configOf(editing) ? cardConnOf(configOf(editing) as never) : undefined}
-          onConfirm={(data, argSecret) => {
-            updateCommand(editing.id, { ...data, needsReview: undefined })
-            const key = commandSecretKey(editing.id)
-            if (data.hasSecretArg && argSecret) {
-              void Promise.resolve(window.electronAPI.credentials.save(key, argSecret))
-                .then((ok) => { if (ok === false) console.warn('[CustomCommands] the secret for', key, 'was NOT stored (keychain unavailable)') })
-                .catch((err: unknown) => console.warn('[CustomCommands] secret save failed:', err))
-            } else if (!data.hasSecretArg) void window.electronAPI.credentials.delete(key)
+          onConfirm={(data, argSecret, namedValues) => {
+            const id = editing.id
+            updateCommand(id, { ...data, needsReview: undefined })
+            // The button's secrets by the one list of its keys
+            // (lib/command-secret-save), as the command bar writes them; a
+            // failed write says Secret not saved on the active tab's toast.
+            writeButtonSecrets(editing, { ...editing, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, { who: 'CustomCommands', sessionId: activeSessionId })
             setEditing(null)
           }}
           onCancel={() => setEditing(null)}
@@ -299,7 +309,7 @@ export function CustomCommandsTab() {
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${deleting.label}"?`}
-          body={deleting.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from its config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{secretsGoWords(deleting)}</> : <>It disappears from {(listOf(deleting)?.length ?? 1) > 1 ? `its ${listOf(deleting)?.length} configs` : 'its config'}.{secretsGoWords(deleting)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => deleteCommand(deleting) }]}
           onCancel={() => setDeleting(null)}
         />

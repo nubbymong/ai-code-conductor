@@ -112,8 +112,6 @@ export interface HostRun {
 interface HostAccountsStore {
   /** Remote sessions through the helper exist here (Windows) and were read. */
   available: boolean
-  /** The helper switch (Settings, General, under Terminal). */
-  switchOn: boolean
   /** The added machines, as the Machines page lists them. */
   machines: RemoteMachineView[]
   /** Each machine's Claude Code accounts, by device id. */
@@ -197,7 +195,6 @@ export function startCarried(sessionId: string): boolean {
 
 const INITIAL = {
   available: false,
-  switchOn: false,
   machines: [] as RemoteMachineView[],
   byDid: {} as Record<string, HostMachineAccounts>,
   byProvider: {} as Record<string, Record<string, HostMachineAccounts>>,
@@ -231,7 +228,7 @@ export const useHostAccountsStore = create<HostAccountsStore>((set, get) => ({
     return loading
   },
 
-  setMachines: (state) => set({ available: state.available, switchOn: state.switchOn, machines: state.machines, loaded: true }),
+  setMachines: (state) => set({ available: state.available, machines: state.machines, loaded: true }),
 
   setAccounts: (state) => {
     const byDid: Record<string, HostMachineAccounts> = {}

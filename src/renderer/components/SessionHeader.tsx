@@ -10,13 +10,11 @@ import { useClaudeOff } from '../lib/claudeOff'
 import { useSettingsStore } from '../stores/settingsStore'
 import { resolveAccountName, resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
 import { chipColourKeyForEmail } from '../utils/accountChip'
-import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { providerAccountActions, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { BrandMark } from './BrandMark'
 import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark, throughHelperTitle } from './sidebar/Badges'
 import { containerNameOf, resolveTransportBadge } from './sidebar/transportBadge'
 import { useRestartSession } from '../hooks/useRestartSession'
-import { useRestartFlowStore } from '../stores/restartFlowStore'
-import { RowMenu } from './ui/RowMenu'
 import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
@@ -92,45 +90,14 @@ function AskHeaderLead({ session }: { session: Session }) {
   )
 }
 
-/**
- * A Codex session's Restart (canvas F7), until 2.1.3-beta.34: a menu with
- * "Restart" (the same conversation, as Claude's Restart: main resumes the
- * one the tab is on, P3.5; a new one when it is on none) and "Restart and
- * pick a conversation" (the
- * resume picker, the existing terminal script). A Codex session has no Model / Compact / Restart
- * cluster in the status strip -- those write Claude slash commands -- so its
- * Restart lives here, where the canvas puts it. A launch on an unverified
- * sign-in asks for its confirmation again on the way back up (TerminalView).
- *
- * 2.1.3-beta.25 phase 2 (review round 2): on another machine, "Restart and
- * pick a conversation" opens Codex's own list there (main: `codex resume`).
- * A tab the session helper keeps there (SSH Persistent, as main counts it:
- * remote-helper/index.ts `persistent`) has no such item: its Restart opens
- * again the session its machine keeps, so nothing new starts and there is
- * nothing to pick.
+/*
+ * A Codex session's conversation caret (canvas F7; from 2.1.3-beta.34 it kept
+ * only "Pick a conversation") is gone (CXF38 part 2, 2.1.3-beta.38; the
+ * owner: "pick a conversation this is a divergence from what claude has").
+ * Pick a conversation is one choice inside the status line's Restart warning
+ * (components/RestartControl.tsx), for the tabs the caret was on; the Codex
+ * CLI part has Claude's refresh in its place (CodexGroup).
  */
-function CodexRestartMenu({ session }: { session: Session }) {
-  // 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the status
-  // line's Restart is the one Restart (components/RestartControl.tsx); this
-  // caret keeps only "Pick a conversation", which opens that Restart's
-  // warning, its Restart then opening the picker. A tab its machine keeps
-  // has nothing to pick, so no caret.
-  const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
-  if (keptOnMachine) return null
-  return (
-    <RowMenu
-      label="Restart this session"
-      title="Pick a conversation"
-      testId="codex-restart"
-      itemTestId={(key) => `codex-restart-${key}`}
-      triggerClass="cap-mini"
-      trigger={CARET_GLYPH}
-      items={[
-        { key: 'pick', label: 'Pick a conversation', onSelect: () => useRestartFlowStore.getState().openWarning(session.id, { pick: true }) },
-      ]}
-    />
-  )
-}
 
 /**
  * Click-to-edit session "work name" for the active session. Shows the current
@@ -219,9 +186,6 @@ function SessionNameField({ session }: { session: Session }) {
 
 const REFRESH_GLYPH = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" /></svg>
-)
-const CARET_GLYPH = (
-  <svg viewBox="0 0 10 10" aria-hidden><path d="M2.2 3.6 5 6.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
 )
 const GITHUB_GLYPH = (
   <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden>
@@ -569,13 +533,33 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
  * The Codex group (as the mockup v8 draws a Codex session): chatgpt.com, the account's web
  * session on this computer (its amber dot and Sign in until it is signed in;
  * "expired" and Sign in when it lapsed), then Codex CLI, the account's sign-in
- * as the account list last knew it, with the caret that opens Pick a
- * conversation (CodexRestartMenu, 2.1.3-beta.34). A tab with no account of
- * this computer to act on has no chatgpt.com part.
+ * as the account list last knew it, with Claude's refresh (CXF38 part 2,
+ * 2.1.3-beta.38: the same glyph, class and words as a Claude tab's), which
+ * checks both sign-ins again: the CLI's (`codex login status`, the Accounts
+ * page's Check sign-in) and chatgpt.com's; held while they run. A tab with no
+ * account of this computer to act on has no chatgpt.com part and no refresh
+ * (nothing to check: a button that could never act is not drawn).
  */
 function CodexGroup({ session }: { session: Session }) {
   const webId = useProviderAccountsStore((s) => codexWebActionAccountId(session, s.snapshot))
   const cli = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.lastKnownAuthState)
+  const cliId = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.id)
+  const [checking, setChecking] = React.useState(false)
+  const checkingRef = React.useRef(false)
+  const doRefresh = async () => {
+    if (checkingRef.current || (!cliId && !webId)) return
+    checkingRef.current = true
+    setChecking(true)
+    try {
+      await Promise.all([
+        cliId ? providerAccountActions.checkSignIn(cliId) : null,
+        webId ? useCodexWebStore.getState().refresh(webId) : null,
+      ])
+    } finally {
+      checkingRef.current = false
+      setChecking(false)
+    }
+  }
   const web = useCodexWebStore((s) => (webId ? s.byAccount[webId]?.status : undefined))
   // A sign-in that failed says why on the part's hover (the store keeps the
   // reason main gave, per account).
@@ -609,7 +593,19 @@ function CodexGroup({ session }: { session: Session }) {
         title="Codex CLI sign-in for this session's account"
         testId="session-pill-codexcli"
       >
-        <CodexRestartMenu session={session} />
+        {(cliId || webId) && (
+          <button
+            type="button"
+            onClick={() => { void doRefresh() }}
+            disabled={checking}
+            title="Refresh auth status"
+            aria-label="Refresh auth status"
+            className="cap-mini"
+            data-testid="session-pill-refresh"
+          >
+            {REFRESH_GLYPH}
+          </button>
+        )}
       </CapPart>
     </Cap>
   )

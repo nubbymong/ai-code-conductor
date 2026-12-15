@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
+import { accountOf, awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -124,8 +124,6 @@ export interface LaunchBindingPorts {
   conversationUncertain(uuid: string): boolean
   endSessionNotIndexed(sessionId: string, now: number, opts?: { coversStay?: boolean }): void
   savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: ProviderId): boolean | undefined
-  noteClaudeFolder(sessionId: string, launchCwd: string): void
-  noteClaudeTranscript(sessionId: string, transcriptPath: string): void
   markSessionNotIndexed(sessionId: string, provider: ProviderId, since: number, now?: number): void
   /** Closes the session's reading in every registered provider's run screen
    *  (Codex's pane, or a held run's holder's screen; session-input's
@@ -145,9 +143,9 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 10 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 9 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
-  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
+  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held
   uncertainCodexConversations: Held
   sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
@@ -274,6 +272,8 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
   // every registered provider's that holds leases).
   for (const lifecycle of holdersOf(sessionId, 'holdLease')) lifecycle.holdLease?.(sessionId, lease, lifecycleCore())
   ports().takenCodexLeases.add(lease)
+  // S2.7.4: the tab runs on the lease's account from here (session-directory.ts accountOf).
+  setAccount(sessionId, { provider: lease.providerId, id: lease.accountId })
 }
 
 /**
@@ -317,7 +317,7 @@ export function bindCodexPane(binding: CodexPaneBinding): ColorQueryResponder {
  * switches, or marked not indexed, and a local Codex run's log binder started.
  */
 export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
-  const { savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed } = ports()
+  const { savedConfigLoggingOff, markSessionNotIndexed } = ports()
   const {
     sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
     runProvider, codexRunProvider, claudeRunProvider, provider,
@@ -352,8 +352,9 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // it; one that is indexed is recorded for the logging switches.
   // P3.16 (M1): a local Claude session's projects folder (round 1, N1) and,
   // when it resumes one exactly, its conversation are known at launch; its
-  // hooks and status line name the transcript after.
-  if (claudeRunProvider && effectiveLaunchCwd) noteClaudeFolder(sessionId, effectiveLaunchCwd)
+  // hooks and status line name the transcript after. Each is told to the run part the tab's id reaches (S2.10: no
+  // pass-through port of pty-manager.ts between).
+  if (claudeRunProvider && effectiveLaunchCwd) runFolderNoted(sessionId, effectiveLaunchCwd)
   // aicc_planning#570 (beta.33 lane V5): the account this launch runs on and
   // the conversation it resumes by id, so a Switch Account that carried the
   // conversation copies its workflow journals under the new id the session
@@ -361,7 +362,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   noteLocalClaudeLaunch(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
   if (claudeRunProvider && resumeUuidForBind && effectiveLaunchCwd) {
     const resumed = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
-    if (resumed) noteClaudeTranscript(sessionId, resumed)
+    if (resumed) transcriptNamed(sessionId, resumed)
   }
   if (logSup) {
     // A run is registered only for a local launch that starts a provider
@@ -513,7 +514,8 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // now, not at the blanks' ten minutes (planning #579 review round 4). A
   // start's mark of having gone without its files is kept: its tab says so.
   giveBackSessionTokenFiles(b.sessionId)
-  logInfo(`[pty] ${b.sessionId}: took over the session the last update kept running, with no launch (conversation ${kept.conversation ?? 'none'})`)
+  // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
+  logInfo(`[pty] ${b.sessionId}: took over the session ${taken.afterCrash ? 'the last run held when it did not quit' : 'the last update kept running'}, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
   return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
 }
@@ -686,7 +688,7 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
  *  keepCodexHooks): its launch's provider's lifecycle when it keeps that (`member`), else every registered one that
  *  does. Before S2.7 the core's map by the tab's id held it, whichever provider's launch borrowed the door; a provider
  *  that keeps none of its own (a third one's take-over, which records its provider before it binds) borrows the
- *  keeper's part on its spawn (named for S2.10). */
+ *  keeper's part on its spawn (S2.10 left it so: a known wrinkle for the next harness, in its ADR). */
 function holdersOf(sessionId: string, member: 'holdLease' | 'holdHooks'): ProviderLifecycle[] {
   const own = lifecyclesFor(sessionId).filter((lifecycle) => lifecycle[member] !== undefined)
   return own.length > 0 ? own : everyLifecycle().filter((lifecycle) => lifecycle[member] !== undefined)
@@ -721,6 +723,7 @@ export function lifecycleCore(): LifecycleCore {
     partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, takeTabFact, tabFacts, isCurrentProcess,
     notIndexedOf, dropNotIndexed: (sessionId) => setNotIndexed(sessionId, null),
     currentAgent: (sessionId) => currentRun(sessionId)?.agent ?? null,
+    accountOf,
   }
   return core
 }
@@ -741,10 +744,10 @@ export function sessionLease(sessionId: string): AccountLease | undefined {
   const reached = partOf(sessionId)
   return reached ? tryGetProvider(reached.id)?.lifecycle?.partLease?.(reached.part) : undefined
 }
-/** The session's gateway token was minted, through the core's hook-file doors or not; each registered lifecycle is
- *  told the same flag (providers/types.ts gatewayTokenMinted says why one provider only may keep a mark from it). */
-export function noteTokenMinted(sessionId: string, throughHookFile: boolean): void {
-  for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenMinted?.(sessionId, throughHookFile)
+/** The session's gateway token was minted by provider `minter`'s launch; each registered lifecycle is told whose
+ *  (providers/types.ts gatewayTokenMinted): its own keeps its mark, any other drops it. */
+export function noteTokenMinted(sessionId: string, minter: ProviderId): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenMinted?.(sessionId, minter)
 }
 /** The session's gateway token went. */
 export function noteTokenDropped(sessionId: string): void {
@@ -860,7 +863,7 @@ export const SESSION_STORE_NAMES = {
   folderSpellings: 'session-directory run.provider folders', keptConversations: 'session-directory tab keptConversation', contextRollouts: 'session-directory tab contextRollout',
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'session-directory tab resumeTarget', indexedRuns: 'session-directory indexed',
   notIndexedSessions: 'session-directory notIndexed', claudeTranscripts: 'session-directory run.provider transcript', claudeFolders: 'session-directory run.provider folder',
-  windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
+  windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'session-directory run.profileHold',
   livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const
 export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
@@ -890,6 +893,8 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   // S2.7, second part: the two logging facts of the tab's record in the session directory.
   facts.indexedRuns = indexedOf(sessionId) !== null
   facts.notIndexedSessions = notIndexedOf(sessionId) !== null
+  // S2.7.4: a plain shell's profile hold is its run's: the tab's current run's, or one of the runs given.
+  facts.shellOnlyProfileHolds = [currentRun(sessionId), ...(keys.runs ?? []).map((proc) => processEndOf(proc)?.run ?? null)].some((run) => (run?.profileHold ?? null) !== null)
   // S2.7: the facts a provider's run part, its tab slot and its own records hold, read by its package's own reader.
   for (const lifecycle of everyLifecycle()) {
     for (const [fact, value] of Object.entries(lifecycle.factsForTest?.(sessionId, lifecycleCore()) ?? {})) {

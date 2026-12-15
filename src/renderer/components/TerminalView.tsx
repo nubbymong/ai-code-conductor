@@ -37,6 +37,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { sayRouteNote } from '../lib/routeStateToast'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
@@ -336,7 +337,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   )
   // Explicit right-click menu (Copy/Paste). Opened by the contextmenu handler
   // whenever a blind copy-or-paste decision would be unsafe; null = closed.
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean; linkUri?: string } | null>(null)
+  // `from`: the terminal it opened on (the menu follows it, ui/ItemMenu.tsx).
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; from: Element; hasSelection: boolean; linkUri?: string } | null>(null)
   // Close the menu the instant this tab is deactivated. Every TerminalView stays
   // mounted (App renders inactive ones display:none), and the menu arms a
   // document-level capture Escape listener — a menu left open in a hidden session
@@ -839,8 +841,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // The session object outlives the process, and until the exit handler
     // below existed nothing in the renderer recorded that. A caller that finds
     // the session and writes to it -- Ask Conductor did exactly this -- has its
-    // bytes buffered into a pendingWrites map that only a spawn drains, and a
-    // spawn CLEARS that buffer before it fills it. So the write is not delayed,
+    // bytes dropped by main: a tab with no process holds no write (a run holds
+    // its own, only while its launch line is pending). So the write is not delayed,
     // it is lost. clearSpawned too, so a remount is allowed to respawn this id,
     // except for a terminal that starts again on its own (`keepTracker`,
     // aicc_planning#473): its Restart's own kill clears it, so a view mounted
@@ -1625,7 +1627,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const launchedPreset = !nothingStarted && result && typeof result === 'object' && 'launched' in result
                   ? result.launched?.codexPreset : undefined
                 // A launch that started nothing (refused, cancelled) has none.
-                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset })
+                // 2.1.3-beta.38 (lane PICKM38): and the version of the CLI
+                // this run started, for the strip's Model and Effort: this
+                // computer's installed CLI as the provider snapshot reads it
+                // (Restart's reading; main's spawn does not say it), and only
+                // for a fresh start here: a restored start (resume set) may
+                // re-attach a kept terminal whose CLI is older, and another
+                // machine's CLI is not this one. Nor is a start that may have taken
+                // over a session the helper kept for this tab (main's answer says
+                // keptAtStart; the tab need not hold a resume target for it): it
+                // runs the CLI that was kept, not the one this start resolved.
+                const keptAtStart = !nothingStarted && result && typeof result === 'object' && 'keptAtStart' in result && result.keptAtStart === true
+                const ranVersion = !nothingStarted && !resume && !keptAtStart && !session?.sshConfig && session?.sessionType !== 'ssh'
+                  ? useProviderAccountsStore.getState().snapshot?.providers.find((p) => p.providerId === provider)?.version || undefined
+                  : undefined
+                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, launchedCliVersion: ranVersion })
                 // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
                 // Codex has no launch flag for it: the session starts read-only
                 // (main), and its own /plan is typed into its FIRST ready
@@ -2177,13 +2193,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         })
       }
       // 2.1.3-beta.30 (planning #531): an SSH tab whose start took the usual
-      // SSH path while the session helper switch is on says why in the same
-      // place, above the terminal and outside its buffer (a tmux screen or a
-      // CLI's first frame would hide a line written into it). Main sends it
+      // SSH path says why in its toast, outside its buffer (a tmux screen or
+      // a CLI's first frame would hide a line written into it). Main sends it
       // before the usual path starts, so this listens from the view's start.
+      // 2.1.3-beta.38 (the remote cutover, ADR-046): a tab that started
+      // nothing gets one too; each is its reason key's state and action
+      // (lib/routeStateToast.ts), the sentence on the toast's title.
       if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
-          if (!disposed) sayStartNote(sessionId, note)
+          if (!disposed && !sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
@@ -2376,7 +2394,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // with Shift held the menu opens with both.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
-          setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection(), linkUri })
+          setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection(), linkUri })
           return
         }
         if (action === 'copy') {
@@ -2406,14 +2424,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (trackingNow || blindPasteNeedsMenu(text, bracketedPaste)) {
             // Ambiguous now, or multi-line into a non-bracketed prompt (which
             // submits line-by-line) — require the explicit menu click.
-            setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+            setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection() })
             return
           }
           term.paste(text)
           return
         }
         // action === 'menu'
-        setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+        setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
 
@@ -2598,7 +2616,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           {signInBannerText(session?.signInAgain === true, session?.signInProblem)}
         </div>
       )}
-      {/* Lane L19 recheck MINOR 2 (planning #553): a start's notes (the
+      {/* Lane L19 recheck MINOR 2: a start's notes (the
           P3.6 switch note's place, VM findings V1 and V4) are the tab's
           toast out of its status line (sayStartNote), never a bar here that
           moved the terminal. */}
@@ -2648,6 +2666,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         <TerminalContextMenu
           x={ctxMenu.x}
           y={ctxMenu.y}
+          from={ctxMenu.from}
           hasSelection={ctxMenu.hasSelection}
           linkUri={ctxMenu.linkUri}
           onCopyLink={ctxMenuCopyLink}

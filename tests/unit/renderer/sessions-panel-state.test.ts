@@ -17,7 +17,6 @@ import {
   quickStartConfigs,
   DELETE_WHILE_RUNNING_REASON,
   pinMenuLabel,
-  PIN_WHILE_RUNNING_HINT,
   runningCountLabel,
   launchableInGroup,
   launchableInSection,
@@ -135,10 +134,6 @@ describe('pin menu + count labels', () => {
     expect(pinMenuLabel(undefined)).toBe('Pin to Quick Start')
     expect(pinMenuLabel(false)).toBe('Pin to Quick Start')
     expect(pinMenuLabel(true)).toBe('Unpin from Quick Start')
-  })
-  it('the while-running hint says Quick Start can spawn another — not that it waits', () => {
-    expect(PIN_WHILE_RUNNING_HINT).toMatch(/another/i)
-    expect(PIN_WHILE_RUNNING_HINT).not.toMatch(/closes/i)
   })
   it('the count pill label reads naturally for one and many', () => {
     expect(runningCountLabel(1)).toMatch(/^1 session running/)

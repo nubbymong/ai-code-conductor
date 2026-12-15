@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import './onboarding.css'
 import { OnboardingShell } from './OnboardingShell'
 import { stepsNewSince } from './gate'
+import { MachinesMoveStep } from './MachinesMoveStep'
+import { upgradeMoveDue } from '../stores/upgradeMoveStore'
 import { WhatsNewV2Step } from './WhatsNewV2Step'
 import { WelcomeStep } from './WelcomeStep'
 import { CommandBarStep } from './CommandBarStep'
@@ -75,6 +77,9 @@ interface RunShape {
   whatsNewOnly: boolean
   /** True when nothing follows this page — its CTA ends the run. */
   isLast: boolean
+  /** The id of the page its CTA goes to (the next applicable one), or
+   *  undefined when it is the last; read at render, as when() is. */
+  nextId?: string
   /** True when no page comes before this one: Back would go nowhere. */
   isFirst: boolean
   /** Where What's New diffs from (whatsNewAnchorFor), fixed for the run.
@@ -159,13 +164,19 @@ const PAGES: BuiltStep[] = [
         hint={
           run.isLast
             ? notesRunEndHint(!codexAnswered(useSettingsStore.getState().settings))
-            : run.whatsNewOnly
+            // 2.1.3-beta.38: the update's Machines page, when it is the next page.
+            : run.nextId === 'machinesMove'
+              ? 'Next: Machines.'
+              : run.whatsNewOnly
               ? "Next: the settings this release added, and nothing else."
               : 'The next pages set these up, one at a time.'
         }
       />
     ),
   },
+  // The upgrade migration (2.1.3-beta.38): straight after the notes, while main
+  // says it is due (read with the config load; passing it sets it false).
+  { id: 'machinesMove', phase: 0, when: upgradeMoveDue, render: (nav, _ctx, _done, run) => <MachinesMoveStep onNext={nav.onNext} isLast={run.isLast} /> },
   { id: 'welcome', phase: 0, render: (nav) => <WelcomeStep onNext={nav.onNext} /> },
   {
     id: 'whatsNewV2Fresh',
@@ -349,7 +360,9 @@ export function OnboardingHarness({
     const fresh = new Set(stepsNewSince(lastSeen, { codexEnabled, claudeEnabled }).map((s) => s.id))
     const handOff = codexHandOff()
     return {
-      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || fresh.has(p.id) || (handOff && (p.id === 'codexSetup' || p.id === 'helloCodex'))),
+      // The machines page joins every notes run; its when() (main's due test) decides, so an
+      // upgrade that quit on it is asked again even once its version was stamped.
+      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || p.id === 'machinesMove' || fresh.has(p.id) || (handOff && (p.id === 'codexSetup' || p.id === 'helloCodex'))),
       newIds: fresh,
     }
   })
@@ -371,7 +384,8 @@ export function OnboardingHarness({
   const idx = Math.max(0, pages.findIndex((p) => p.id === cursor))
   const step = pages[idx]
   const applicable = (p: BuiltStep | undefined) => !!p && (!p.when || p.when())
-  const isLast = !pages.slice(idx + 1).some(applicable)
+  const nextId = pages.slice(idx + 1).find(applicable)?.id
+  const isLast = nextId === undefined
   const isFirst = !pages.slice(0, idx).some(applicable)
   const done: StepDone = {
     finish: (startTour) => {
@@ -412,7 +426,7 @@ export function OnboardingHarness({
     version, setVersion, stepAside: () => setAside(true), returns,
     requestCodexSession: () => { codexSessionRequested.current = true },
   }
-  const run: RunShape = { whatsNewOnly, isLast, isFirst, whatsNewAnchor, seenVersion: seen }
+  const run: RunShape = { whatsNewOnly, isLast, nextId, isFirst, whatsNewAnchor, seenVersion: seen }
   return (
     <>
       <OnboardingShell phase={step.phase} isNew={newIds.has(step.id)} showPhases={!whatsNewOnly && !codexSetupOnly} hidden={aside}>

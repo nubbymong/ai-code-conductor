@@ -1020,7 +1020,7 @@ function promptButtonMode(): PromptButtonMode {
  *  whether the call reached pty-manager's spawn (P3.13), and the note for a
  *  Claude Code session's saved extra CLI arguments a start left out
  *  (aicc_planning #544 part 2, S34). */
-interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string; withoutAppTools?: boolean }
+interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }
 
 /**
  * Review round 2 (planning #579): a local Claude Code start whose token files
@@ -1051,6 +1051,24 @@ export function withExtraArgsLeftOut<R>(result: R, note: string | undefined): R 
   if (!note) return result
   if (result === undefined || result === null) return { started: true as const, extraArgsLeftOut: note }
   if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), extraArgsLeftOut: note } as R
+  return result
+}
+
+/**
+ * 2.1.3-beta.38 (lane PICKM38; ADR-053, review fix): a start made while the
+ * session helper kept a session for this tab (keptForItsTab) may have taken
+ * that session over instead of launching a CLI: the CLI it runs is the one
+ * the helper kept, whose version this start did not resolve (an app update
+ * can have changed the installed one since). Its answer says so, one checked
+ * boolean in the object, for the window to record no version for the run, so
+ * the status strip's Model and Effort answer the picker until the next start
+ * that launches one (Restart). Only an answer that started something carries
+ * it.
+ */
+export function withKeptAtStart<R>(result: R, kept: boolean): R | { started: true; keptAtStart: true } {
+  if (!kept) return result
+  if (result === undefined || result === null) return { started: true as const, keptAtStart: true as const }
+  if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), keptAtStart: true } as R
   return result
 }
 
@@ -1942,6 +1960,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // made (the batch failed, logged by session-token-files.ts) goes on
       // without them, and its tab says so (`withoutAppTools`).
       if (startWritesSpawnFolders && startWithoutTokenFiles(sessionId)) claim.withoutAppTools = true
+      // 2.1.3-beta.38 (lane PICKM38): read just before the spawn, where the
+      // take-over of a session the helper kept for this tab is decided.
+      if (keptForItsTab(sessionId)) claim.keptAtStart = true
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
@@ -2005,7 +2026,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // aicc_planning #544 part 2 (S34): only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)
-      return withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true)
+      return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
     } finally {
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A

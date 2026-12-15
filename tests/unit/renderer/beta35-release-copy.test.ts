@@ -210,7 +210,9 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(manager).toContain('function markReason(marker: string): \'update\' | \'kept\' | null')
     expect(manager).toContain('this.keptForTabs.size > 0 ? \'kept\'')
     expect(manager).toContain('keptWaiting = reason === \'kept\'')
-    expect(manager).toContain('this.keptAtStart(crashed && (updated || keptWaiting))')
+    // 2.1.3-beta.38: a start after any run that did not quit keeps them (the
+    // crash start), the mark naming why.
+    expect(manager).toContain('this.keptAtStart(crashed, updated ? \'update\' : keptWaiting ? \'kept\' : null)')
     // The step it asks for: a restored tab takes its session over once it is shown.
     expect(manager).toContain('a restored tab not on screen')
   })

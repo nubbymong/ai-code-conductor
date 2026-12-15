@@ -159,7 +159,7 @@ describe('index.ts wiring pinned by shape', () => {
     expect(src).toContain('setStatuslineUsageSink((sid, buckets, hasCredits, transcriptPath, accountEmail) => recordLiveUsageForSession(sid, buckets, hasCredits, transcriptPath, Date.now(), accountEmail))')
   })
 
-  it('main starts the background usage checker, and stops it on quit (nubbymong/aicc_planning#509)', () => {
+  it('main starts the background usage checker, and stops it on quit', () => {
     expect(src).toContain('startAccountUsageChecker()')
     expect(src).toContain('try { stopAccountUsageChecker() } catch')
   })

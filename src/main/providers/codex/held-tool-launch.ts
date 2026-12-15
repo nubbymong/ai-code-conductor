@@ -31,12 +31,9 @@
  */
 import { SID_RE } from '../../session-helper/protocol'
 import { CMD_EXE_LINE_MAX, codexCmdExeTarget } from './spawn'
-import { codexRelayEntries } from './session-flags'
+import { codexRelayEntries, codexLoopbackUrlTail, CODEX_LOOPBACK_URL_HEAD, CODEX_TOOL_ENABLED_ENTRY, CODEX_TOOL_TOKEN_VAR_ENTRY } from './session-flags'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../types'
 
-const SERVER = 'mcp_servers.conductor'
-const ENABLED_ENTRY = `${SERVER}.enabled=true`
-const TOKEN_VAR_ENTRY = `${SERVER}.bearer_token_env_var=CONDUCTOR_MCP_TOKEN`
 /** A file Windows runs through cmd.exe: a batch file, its name read as
  *  Windows reads it (trailing dots and spaces dropped), as spawn.ts reads it. */
 const WIN_BATCH_NAME_RE = /\.(bat|cmd)[. ]*$/i
@@ -53,9 +50,9 @@ const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF
 /** Whether `arg` is the builder's loopback address entry for this session. */
 function isLoopbackUrlEntry(arg: string | undefined, sessionId: string): boolean {
   if (typeof arg !== 'string') return false
-  const head = `${SERVER}.url=http://localhost:`
+  const head = CODEX_LOOPBACK_URL_HEAD
   let tail: string
-  try { tail = `/mcp?cccSessionId=${encodeURIComponent(sessionId)}` } catch { return false }
+  try { tail = codexLoopbackUrlTail(sessionId) } catch { return false }
   if (arg.length <= head.length + tail.length || !arg.startsWith(head) || !arg.endsWith(tail)) return false
   return /^[0-9]{1,5}$/.test(arg.slice(head.length, arg.length - tail.length))
 }
@@ -66,7 +63,7 @@ function isLoopbackUrlEntry(arg: string | undefined, sessionId: string): boolean
 function loopbackAt(args: readonly string[], sessionId: string): number {
   for (let i = 0; i + 5 < args.length; i++) {
     if (args[i] === '--') return -1
-    if (args[i] === '-c' && isLoopbackUrlEntry(args[i + 1], sessionId) && args[i + 2] === '-c' && args[i + 3] === ENABLED_ENTRY && args[i + 4] === '-c' && args[i + 5] === TOKEN_VAR_ENTRY) return i
+    if (args[i] === '-c' && isLoopbackUrlEntry(args[i + 1], sessionId) && args[i + 2] === '-c' && args[i + 3] === CODEX_TOOL_ENABLED_ENTRY && args[i + 4] === '-c' && args[i + 5] === CODEX_TOOL_TOKEN_VAR_ENTRY) return i
   }
   return -1
 }

@@ -123,13 +123,26 @@ describe('useRestartSession (P4 Task A)', () => {
 
   // P3.8 round 4 (L1): the preset the last run launched with is that run's;
   // the remount clears it with the other per-run fields.
-  it("restart() clears the last run's launched Codex preset", () => {
-    const session = makeSession({ sessionType: 'local', shellOnly: false, launchedCodexPreset: 'plan' } as Partial<Session>)
+  it("restart() clears the last run's launched Codex preset and the version it started", () => {
+    const session = makeSession({ sessionType: 'local', shellOnly: false, launchedCodexPreset: 'plan', launchedCliVersion: '0.170.0' } as Partial<Session>)
     useSessionStore.getState().addSession(session)
     renderHarness(session)
     act(() => { capturedActions!.restart() })
     const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
     expect(stored!.launchedCodexPreset).toBeUndefined()
+    expect(stored!.launchedCliVersion).toBeUndefined()
+  })
+
+  // CXF38 (2.1.3-beta.38): the last run's footer reading and reported level
+  // were that run's; the Model pill and the card read them.
+  it("restart() drops the last run's Codex footer reading and reported level", () => {
+    const session = makeSession({ sessionType: 'local', shellOnly: false, provider: 'codex', reasoningEffort: 'xhigh', codexFooter: { model: 'GPT-6.3-Astra', level: 'xhigh', planMode: true } } as Partial<Session>)
+    useSessionStore.getState().addSession(session)
+    renderHarness(session)
+    act(() => { capturedActions!.restart() })
+    const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
+    expect(stored!.codexFooter).toBeUndefined()
+    expect(stored!.reasoningEffort).toBeUndefined()
   })
 
   it('restart() calls markSessionForResumePicker and re-adds session with status idle', () => {
@@ -201,6 +214,29 @@ describe('useRestartSession (P4 Task A)', () => {
     const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
     expect(stored).toBeDefined()
     expect(stored!.usageBuckets).toBeUndefined()
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38): the account's report mark and its credits
+  // are the run's. An account switch goes through this same restart: left
+  // behind, the last account's credits would stay on the strip and its mark
+  // would stop the new account's waiting meters.
+  it("restart() drops the last run's account report mark and credits (an account switch goes through it)", () => {
+    const session = makeSession({
+      sessionType: 'local',
+      shellOnly: false,
+      provider: 'codex',
+      allowanceReported: true,
+      allowanceCredits: { hasCredits: true, unlimited: false, balance: 5 },
+    })
+    useSessionStore.getState().addSession(session)
+
+    renderHarness(session)
+    act(() => { capturedActions!.restart() })
+
+    const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
+    expect(stored).toBeDefined()
+    expect(stored!.allowanceReported).toBeUndefined()
+    expect(stored!.allowanceCredits).toBeUndefined()
   })
 
   it('restart() does NOT call markSessionForResumePicker for shell sessions', () => {

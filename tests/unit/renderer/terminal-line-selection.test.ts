@@ -107,7 +107,7 @@ async function paintThroughAligner(term: Terminal): Promise<void> {
   await new Promise<void>((done) => aligner.write(paint, done))
 }
 
-describe('a triple-click line selection and a narrowing of the columns only, on xterm itself (the measurement, aicc_planning#422)', () => {
+describe('a triple-click line selection and a narrowing of the columns only, on xterm itself', () => {
   it('xterm keeps it as a start and a length: the end runs on into the next row, and a copy ends with a line break and that row\'s text', async () => {
     const term = await programTerminal(12)
     // The view starts on row 9 (12 shell lines, 10 rows: 9 above the screen).
@@ -160,7 +160,7 @@ const UNDER_LONG = ['$ shell 1', 'x'.repeat(25), '$ shell 3', '$ shell 4', '$ sh
 /** A 45-cell line of five runs, each told apart: A to D ten cells, E five. */
 const RUNS_45 = 'A'.repeat(10) + 'B'.repeat(10) + 'C'.repeat(10) + 'D'.repeat(10) + 'E'.repeat(5)
 
-describe('a drag over part of a line and a change of the columns only, on xterm itself (the measurement, aicc_planning#424)', () => {
+describe('a drag over part of a line and a change of the columns only, on xterm itself', () => {
   it('a drag inside a row below a longer line the narrowing re-wraps: xterm leaves it on its row, which now holds the longer line\'s last part', async () => {
     const term = await linesTerminal(30, UNDER_LONG)
     dragCells(term, 2, 0, 4)
@@ -236,7 +236,7 @@ const countOf = (term: Terminal, text: string) => {
 
 const SHELL = ['$ shell 1', '$ shell 2', '$ shell 3', '$ shell 4', '$ shell 5', '$ shell 6']
 
-describe('kept on its line by keepLineSelection, as TerminalView wires it (aicc_planning#422)', () => {
+describe('kept on its line by keepLineSelection, as TerminalView wires it', () => {
   it('a triple-click\'s line, the columns narrowed: the same line, exactly, with no line break and nothing of the next row (xterm: runs on)', async () => {
     const term = await programTerminal(12)
     keepLineSelection(term)
@@ -473,7 +473,7 @@ describe('kept on its line by keepLineSelection, as TerminalView wires it (aicc_
 /** 40 wide characters, each told apart (U+4E00 on: two cells each). */
 const WIDE_40 = Array.from({ length: 40 }, (_, i) => String.fromCodePoint(0x4e00 + i)).join('')
 
-describe('a drag over part of a line kept on its text by keepLineSelection, as TerminalView wires it (aicc_planning#424)', () => {
+describe('a drag over part of a line kept on its text by keepLineSelection, as TerminalView wires it', () => {
   it('a drag inside a row below a longer line the narrowing re-wraps: the same text a row down, and back on its row when widened again (xterm: the longer line\'s last part)', async () => {
     const term = await linesTerminal(30, UNDER_LONG)
     keepLineSelection(term)
@@ -702,7 +702,7 @@ const rowOf = (term: Terminal, text: string) => {
   return -1
 }
 
-describe('a full scrollback: the rows a narrowing adds push rows off the top, and xterm leaves every marker that many rows above its line (aicc_planning#424)', () => {
+describe('a full scrollback: the rows a narrowing adds push rows off the top, and xterm leaves every marker that many rows above its line', () => {
   it('a drag over part of a line in view, narrowed by one column, widened back and narrowed to 25: the same text on its line (unfixed: the rule line above it)', async () => {
     const term = await fullTerminal()
     expect(term.buffer.active.length).toBe(60)
@@ -774,7 +774,7 @@ describe('a full scrollback: the rows a narrowing adds push rows off the top, an
   })
 })
 
-describe('a drag in progress when the columns change (aicc_planning#424)', () => {
+describe('a drag in progress when the columns change', () => {
   it('an earlier drag noted, the mouse pressed and moved for a new one, the columns narrowed: the earlier one is not selected again, and the new drag goes on', async () => {
     const term = await linesTerminal(30, UNDER_LONG)
     keepLineSelection(term)
@@ -813,7 +813,7 @@ describe('a drag in progress when the columns change (aicc_planning#424)', () =>
   })
 })
 
-describe('a selection that a trim takes above row 0: xterm clears a drag there, and moves one made by a start and a length (a triple-click\'s line, one selected again by select) to row 0, on other text (SelectionModel.handleTrim; aicc_planning#424)', () => {
+describe('a selection that a trim takes above row 0: xterm clears a drag there, and moves one made by a start and a length (a triple-click\'s line, one selected again by select) to row 0, on other text (SelectionModel.handleTrim)', () => {
   it('a triple-clicked line that a narrowing pushes off the top of a full scrollback: nothing stays selected (unfixed: the rule line on row 0)', async () => {
     const term = await fullTerminal()
     keepLineSelection(term)
@@ -883,7 +883,7 @@ describe('a selection that a trim takes above row 0: xterm clears a drag there, 
   })
 })
 
-describe('a drag in progress when output pushes the noted selection off the top (aicc_planning#424)', () => {
+describe('a drag in progress when output pushes the noted selection off the top', () => {
   it('an earlier drag on the top rows noted, the mouse pressed and moved for a new one lower down, 10 lines of output: the new drag goes on and its release is reported', async () => {
     const term = await fullTerminal()
     keepLineSelection(term)
@@ -907,7 +907,7 @@ describe('a drag in progress when output pushes the noted selection off the top 
   })
 })
 
-describe('a selection over several lines whose first line alone goes off the top (aicc_planning#424)', () => {
+describe('a selection over several lines whose first line alone goes off the top', () => {
   it('a drag over three lines selected again once (40 to 39), its first line pushed off by output: the rest, from row 0, column 0, to its end, kept at the next change of the columns (unfixed: runs on past its end)', async () => {
     const term = await fullTerminal()
     keepLineSelection(term)
@@ -968,7 +968,7 @@ const sameRows = (term: Terminal): string => {
   return Array.from({ length: term.rows }, (_, i) => `\x1b[${i + 1};1H${b.getLine(b.baseY + i)?.translateToString(true) ?? ''}`).join('')
 }
 
-describe('a program erases or deletes the rows a selection is on: xterm disposes the markers on those rows too (InputHandler._resetBufferLine, a splice\'s delete), and that is not a trim: the selection stays as xterm keeps it (aicc_planning#424)', () => {
+describe('a program erases or deletes the rows a selection is on: xterm disposes the markers on those rows too (InputHandler._resetBufferLine, a splice\'s delete), and that is not a trim: the selection stays as xterm keeps it', () => {
   it('a drag in view, the program erases from home (ESC[H ESC[J) and paints the same rows: still selected, the same text (unfixed: nothing selected)', async () => {
     const term = await fullTerminal()
     keepLineSelection(term)
@@ -1089,7 +1089,7 @@ async function alternateScreen(): Promise<Terminal> {
   return term
 }
 
-describe('an end on the buffer\'s first row (the top row of a program\'s alternate screen, or of a session with no scrollback yet): an erase of that row takes the first-row marker with the end\'s, and is still not a trim (aicc_planning#424)', () => {
+describe('an end on the buffer\'s first row (the top row of a program\'s alternate screen, or of a session with no scrollback yet): an erase of that row takes the first-row marker with the end\'s, and is still not a trim', () => {
   it('the alternate buffer: a drag on the top row of the screen, the program erases its screen (ESC[2J ESC[H) and paints the same rows: still selected, the same text (unfixed: nothing selected)', async () => {
     const term = await alternateScreen()
     keepLineSelection(term)

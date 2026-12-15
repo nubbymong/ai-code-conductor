@@ -413,7 +413,7 @@ INSERT OR IGNORE INTO meta(key, value) VALUES ('schemaVersion', '1');
 -- write (its resumeTargetsAt, or savedAt when an older version wrote it)
 -- (or names the conversation that file saved the tab as bound to before its
 -- transcript was written), names another conversation and its transcript is
--- there (aicc_planning#466).
+-- there.
 -- Save and close reads it for a tab with no live exact bind.
 CREATE TABLE IF NOT EXISTS session_conversation (
   sessionId  TEXT PRIMARY KEY,

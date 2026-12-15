@@ -23,7 +23,7 @@ function code(rel: string): string {
 
 const index = code('src/main/index.ts')
 
-describe('the IPC call feeds of the stall line are installed at start (aicc_planning#473)', () => {
+describe('the IPC call feeds of the stall line are installed at start', () => {
   it('index.ts imports both from ipc-call-tracking', () => {
     expect(index).toMatch(/^import \{[^}]*\btrackIpcCalls\b[^}]*\} from '\.\/ipc-call-tracking'$/m)
     expect(index).toMatch(/^import \{[^}]*\bwatchIpcMessages\b[^}]*\} from '\.\/ipc-call-tracking'$/m)

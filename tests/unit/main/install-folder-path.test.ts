@@ -157,7 +157,7 @@ describe('what a check that found nothing says (Windows)', () => {
 // built from %APPDATA% in this process's environment as npm builds its own
 // default, and offers to add it as it does for Claude Code. Nothing is
 // started to ask npm, and a custom npm prefix is not guessed.
-describe("Codex installed with npm on Windows: npm's own folder, %APPDATA%\\npm (aicc_planning#288)", () => {
+describe("Codex installed with npm on Windows: npm's own folder, %APPDATA%\\npm", () => {
   const APPDATA = w('C:/Users/u/AppData/Roaming')
   const CODEX_CMD = w('C:/Users/u/AppData/Roaming/npm/codex.cmd')
   const CODEX_EXE = w('C:/Users/u/AppData/Roaming/npm/codex.exe')

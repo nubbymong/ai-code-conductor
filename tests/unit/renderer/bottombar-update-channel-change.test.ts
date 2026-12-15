@@ -103,7 +103,7 @@ function updatePill(): HTMLButtonElement | undefined {
   return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Update')
 }
 
-describe('BottomBar Update pill after the update channel changes (aicc_planning#455)', () => {
+describe('BottomBar Update pill after the update channel changes', () => {
   it('checks again once the user picks the beta channel, and shows the pill for the waiting beta', async () => {
     await render()
     expect(check).toHaveBeenCalledTimes(1)

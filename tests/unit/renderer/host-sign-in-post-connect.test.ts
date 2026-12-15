@@ -32,7 +32,7 @@ beforeEach(() => {
   useSessionStore.setState({ sessions: [], activeSessionId: null })
 })
 
-describe('a sign-in tab from a config with a post-connect command (planning #486)', () => {
+describe('a sign-in tab from a config with a post-connect command', () => {
   it('opens on the config\'s target alone: no post-connect command, no saved sudo password', () => {
     const r = openHostSignInTab(ROCKY, 'p1')
     expect(r.ok).toBe(true)

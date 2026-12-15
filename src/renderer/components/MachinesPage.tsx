@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
-import type { MachineKind } from '../../shared/machine-kinds'
+import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
 import { MACHINE_ACTIONS, MACHINE_WORDS } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
@@ -30,7 +30,8 @@ import { AddMachinePanel } from './machines/AddMachinePanel'
 import type { BarSession } from './machines/BarParts'
 import { RemoteBar, ThisComputerBar } from './machines/Bars'
 import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Cards'
-import { MachineMenu } from './machines/MachineMenu'
+import { DotsButton, ItemMenu } from './ui/ItemMenu'
+import { machineBarMenu } from './machines/machineMenus'
 import {
   HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
   type AccountRow, type DotTone, type MachineContext,
@@ -41,7 +42,7 @@ import { useThisComputer, type LocalResult } from './machines/useThisComputer'
 import { useLocalSignIns } from './machines/useLocalSignIns'
 import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
-import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
+import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
@@ -64,10 +65,6 @@ const headerIcon = (
   </svg>
 )
 
-/** This computer's mark and its system's plain name while main has not said
- *  its system (before its first answer, or a read that failed). */
-const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
-
 /** The provider whose accounts are this app's profiles (Claude Code's). */
 const PROFILE_PROVIDER: ProviderId = 'claude'
 
@@ -81,7 +78,9 @@ function openAccounts(account?: { provider: ProviderId; id: string }) {
 }
 
 /** The bar: This computer's, another machine's, or Add a machine. */
-type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add' }
+// 2.1.3-beta.38 (the remote cutover): the Add panel may open filled with a
+// saved config (a tab's Install: its `config`).
+type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; config?: string }
 
 /** A tab of this app that runs on no machine's helper list. */
 function liveTab(s: Session): boolean {
@@ -124,6 +123,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const [context, setContext] = useState<MachineContext>('all')
   const [toast, setToast] = useState<Toast | null>(null)
   const [removing, setRemoving] = useState<'ask' | 'not-answering' | null>(null)
+  // The bar head's menu, open for the machine it opened on (the one menu part).
+  const [barMenu, setBarMenu] = useState<{ did: string; at: HTMLElement } | null>(null)
   const [justPassed, setJustPassed] = useState(false)
   const toastSeq = useRef(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -242,7 +243,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const thisTone: DotTone = local.readFailed ? 'red' : (helperState && HELPER_STATE_TONES[helperState]) || 'none'
   const thisWord = local.readFailed ? MACHINE_WORDS.notRead : helperStateWord(helperState)
   const system = status?.system
-  const kind: MachineKind = system?.kind ?? PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown'
+  // This computer's mark and its system's plain name while main has not said
+  // its system (before its first answer, or a read that failed): its platform's.
+  const kind: MachineKind = thisComputerKind(system, window.electronPlatform)
   const systemName = system?.name ?? (kind === 'unknown' ? '' : MARK_LABELS[kind])
   // Section 3.4: Failed has one reason line; Off has Open Settings and no
   // line; Not installed and Starting say it in their word; a read that
@@ -283,8 +286,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         ...(id ? { tabId: id } : {}),
         word: keptState(r).text,
         ...(r.open && id ? { goTo: () => goToSession(id) } : {}),
-        // Re-attach while remote sessions are on (off: the list says so, with Turn on).
-        ...(!r.open && r.session.untilEnded && r.config && state?.switchOn ? { reattach: () => { const out = remote.reattachKept(m.did, r); if (!out.ok) say(out, '') } } : {}),
+        // Re-attach (2.1.3-beta.38, the remote cutover: with no switch to wait for).
+        ...(!r.open && r.session.untilEnded && r.config ? { reattach: () => { const out = remote.reattachKept(m.did, r); if (!out.ok) say(out, '') } } : {}),
         ...(!r.open || !r.session.attached ? { end: () => { void remote.endKept(m.did, r).then((out) => say(out, ENDED, r.label)).then(() => runningHeading.current?.focus()) } } : {}),
       }
     })
@@ -342,7 +345,15 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const focused = useRef<number | null>(null)
   useEffect(() => {
     if (!focusMachine || focused.current === focusMachine.seq) return
-    const { did } = focusMachine
+    const { did, addConfig } = focusMachine
+    // 2.1.3-beta.38 (the remote cutover): a tab's Install opens the Add panel
+    // filled with its config, once the list (and so its Add list) is read.
+    if (addConfig) {
+      if (!state && remote.door && !remote.readFailed) return
+      focused.current = focusMachine.seq
+      openBar({ kind: 'add', config: addConfig })
+      return
+    }
     if (did !== null) {
       // The list is still being read: wait for it, so a machine not held is told from one not loaded yet.
       if (!state && remote.door && !remote.readFailed) return
@@ -449,19 +460,18 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         label={name}
         testId="machines-bar"
         actions={(
-          <MachineMenu
-            items={[{
-              key: 'remove',
-              label: MACHINE_ACTIONS.remove,
-              ariaLabel: `${MACHINE_ACTIONS.remove} ${name}`,
-              danger: true,
-              disabled: working || m.inUse > 0,
-              ...(m.inUse > 0 ? { why: tabsOpenText(m.inUse) } : {}),
-              onSelect: () => setRemoving('ask'),
-            }]}
-            label={`${name}: ${W.actions}`}
-            testId="machines-bar-menu"
-          />
+          <>
+            <DotsButton className="svc-dots focus-ring" label={`${name}: ${W.actions}`} expanded={barMenu?.did === m.did} onOpen={(b) => setBarMenu((x) => (x?.did === m.did ? null : { did: m.did, at: b }))} testId="machines-bar-menu" />
+            {barMenu?.did === m.did && barMenu.at.isConnected && (
+              <ItemMenu
+                label={`${name}: ${W.actions}`}
+                items={machineBarMenu({ inUse: m.inUse, busy: working }, { remove: () => setRemoving('ask') }, 'machines-bar-menu')}
+                at={barMenu.at}
+                onClose={() => setBarMenu(null)}
+                testId="machines-bar-menu-menu"
+              />
+            )}
+          </>
         )}
       >
         <RemoteBar
@@ -481,7 +491,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             onOpenAccount: (a) => openAccounts(a),
           }}
           onSignOut={(a, confirm) => onSignOut(m.did, a, confirm)}
-          connection={connectionRowsOf(m, !!state?.switchOn, listed)}
+          connection={connectionRowsOf(m, listed)}
           helperVersion={m.helperVersion}
           harnesses={harnessesOf(m)}
           lastSeen={m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null}
@@ -498,10 +508,13 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     )
   } else if (bar?.kind === 'add' && state) {
     const openConfigIds = new Set(openSessions.map((s) => s.configId).filter((x): x is string => !!x))
+    const fill = fillItems(state.addMachines, openConfigIds)
+    const filledFrom = bar.config ? fill.find((f) => f.configId === bar.config) : undefined
     barNode = (
       <RightBar mode="add-machine" title={MACHINE_ACTIONS.addMachine} onClose={closeAdd} testId="machines-bar">
         <AddMachinePanel
-          fill={fillItems(state.addMachines, openConfigIds)}
+          fill={fill}
+          {...(filledFrom ? { initial: filledFrom } : {})}
           passwordConfigs={new Set(configs.filter((c) => c.sshConfig?.hasPassword).map((c) => c.id))}
           addedAt={(host, user, port) => addedAt(state.machines, host, user, port)}
           nameOf={(did) => { const m = state.machines.find((x) => x.did === did); return m ? machineLabel(m) : undefined }}
@@ -570,7 +583,6 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
               onRename={onRename}
               onAdd={() => (bar?.kind === 'add' ? closeAdd() : openBar({ kind: 'add' }))}
               addRef={addButton}
-              onTurnOn={() => { void remote.turnOn() }}
               onRefresh={() => { void remote.refresh() }}
             />
           )}

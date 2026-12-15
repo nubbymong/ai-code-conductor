@@ -78,7 +78,7 @@ function click(el: Element | null) {
 }
 async function copyReport() {
   click(container.querySelector('[data-testid="sentinel-panel-menu"]'))
-  const item = [...document.querySelectorAll('[data-services-menu] [role="menuitem"]')].find((e) => e.textContent === 'Copy report')
+  const item = [...document.querySelectorAll('[data-item-menu] [role="menuitem"]')].find((e) => e.textContent === 'Copy report')
   await act(async () => { click(item ?? null) })
 }
 

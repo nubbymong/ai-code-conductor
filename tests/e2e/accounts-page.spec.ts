@@ -220,7 +220,7 @@ async function shoot(name: string, target?: Locator): Promise<void> {
   await test.info().attach(name, { path: file, contentType: 'image/png' })
 }
 
-test.describe('the Accounts page\'s cards (aicc_planning#534, #540; mockup v2)', () => {
+test.describe('the Accounts page\'s cards (mockup v2)', () => {
   test(`at a ${WINDOW_PX} px window with the bar open: two columns of one card width, one card height, one pie each, nothing cut; one column at ${NARROW_WINDOW_PX} px; Tab goes row by row`, async () => {
     const narrow = await measure({ windowPx: NARROW_WINDOW_PX })
     expect(Math.max(...narrow.bands.map((b) => b.columns)), `at a ${NARROW_WINDOW_PX} px window (a ${narrow.page} px page)`).toBe(1)

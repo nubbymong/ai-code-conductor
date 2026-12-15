@@ -84,6 +84,17 @@ describe('a helper tab\'s status line (dispatchHelperStatus)', () => {
     expect(sent[0].usageBuckets).toBeUndefined()
   })
 
+  // CXF38 part 2 (2.1.3-beta.38): an account's credits reach the strip only
+  // from main's own reading of a session on this computer. A host's frame
+  // that names them, in any shape, sets none: the shape filter drops every
+  // nested object it does not check by name. The report mark is a plain
+  // flag and passes, as the host's own figures do.
+  it('a frame cannot set the credits; the report mark passes as a flag', () => {
+    dispatchHelperStatus('tab-remote', { model: 'Opus', allowanceReported: true, allowanceCredits: { hasCredits: true, unlimited: true, balance: 99 } } as Record<string, unknown>)
+    dispatchHelperStatus('tab-remote', { allowanceCredits: null } as Record<string, unknown>)
+    expect(sent).toEqual([{ sessionId: 'tab-remote', model: 'Opus', allowanceReported: true }, { sessionId: 'tab-remote' }])
+  })
+
   it('the shape filter still bounds it: an over-long label and a value of the wrong type are dropped', () => {
     dispatchHelperStatus('tab-remote', { model: 'x'.repeat(300), contextUsedPercent: Number.NaN, costUsd: 1.5, rateLimitExtra: { enabled: true } } as Record<string, unknown>)
     expect(sent).toEqual([{ sessionId: 'tab-remote', costUsd: 1.5 }])

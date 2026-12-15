@@ -193,6 +193,45 @@ function relief(kind: MachineKind, p: MarkPart, key: number): React.ReactNode {
     : <React.Fragment key={key}>{copies}</React.Fragment>
 }
 
+/** How strong a plate part (lv 1) shows under its figure in a flat glyph. */
+const GLYPH_PLATE_OPACITY = 0.4
+
+/**
+ * 2.1.3-beta.38 (the Agent tools page's machine chips, the approved mockup
+ * "Agent tools" v3): `kind`'s mark flat and in one colour (currentColor), at
+ * `size` px, with no relief: a plate part (lv 1) faint under its figure, a
+ * hole (ink) left out, the box cut square round what it shows. Named for a
+ * screen reader by the system's name. A kind this build does not know draws
+ * the unknown mark.
+ */
+export function MachineGlyph({ kind, size = 14 }: { kind: MachineKind; size?: number }) {
+  const known: MachineKind = Object.prototype.hasOwnProperty.call(PARTS, kind) ? kind : 'unknown'
+  const b = markBounds(known)
+  const side = Math.max(b.w, b.h) + 2
+  const x = b.x + b.w / 2 - side / 2
+  const y = b.y + b.h / 2 - side / 2
+  return (
+    <svg
+      role="img"
+      aria-label={MARK_LABELS[known]}
+      width={size}
+      height={size}
+      viewBox={`${num(x)} ${num(y)} ${num(side)} ${num(side)}`}
+      focusable="false"
+      className="block shrink-0"
+      data-testid="machine-glyph"
+      data-kind={known}
+    >
+      {PARTS[known].map((p, i) => {
+        if (p.ink) return null
+        const g = placed(known, p.draw)
+        const clip = p.disc ? { clipPath: `circle(${MARK_DISC / 2}px at ${MARK_BOX / 2}px ${MARK_BOX / 2}px) view-box` } : {}
+        return <g key={i} style={{ ...clip, opacity: p.lv === 1 ? GLYPH_PLATE_OPACITY : undefined }}>{g}</g>
+      })}
+    </svg>
+  )
+}
+
 /**
  * `kind`'s mark in its 44 px box at the card's top-left padding corner: the
  * card it stands in is `relative isolate`, and the mark sits behind the

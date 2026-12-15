@@ -196,7 +196,7 @@ async function raiseNothingToPaste(id: string): Promise<void> {
   await expect(page().getByTestId('tab-toast-text')).toHaveText('Nothing to paste')
 }
 
-test.describe('A tab\'s notice is its toast (planning #553)', () => {
+test.describe('A tab\'s notice is its toast', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
 

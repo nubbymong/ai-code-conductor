@@ -21,6 +21,21 @@ describe('handoverTabsFrom (main reads the renderer\'s list)', () => {
     ])
   })
 
+  // 2.1.3-beta.38 fix round 1: the window's question at its load names
+  // `atStart` (main answers it kept only after a crash, never right after an
+  // update); read only as true, as the mark is.
+  it('keeps atStart only as true', () => {
+    expect(handoverTabsFrom([
+      { id: 'tab1', where: 'local', terminal: false, atStart: true },
+      { id: 'tab2', where: 'local', terminal: false, atStart: 'yes' },
+      { id: 'tab3', where: 'local', terminal: false, atStart: false },
+    ])).toEqual([
+      { id: 'tab1', where: 'local', terminal: false, atStart: true },
+      { id: 'tab2', where: 'local', terminal: false },
+      { id: 'tab3', where: 'local', terminal: false },
+    ])
+  })
+
   it('leaves out a tab that does not read, and names each tab once (the first wins)', () => {
     expect(handoverTabsFrom([
       null, 7, 'tab', [],
@@ -62,6 +77,20 @@ describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
     ])
   })
 
+  // 2.1.3-beta.38 fix round 2 (recheck MINOR): a stop this start made by its
+  // own rule carries its reason. Red before: the reason was dropped.
+  it('a stop keeps the one reason a stop can carry (notKept); another reason is dropped and the stop kept', () => {
+    expect(handoverOutcomesFrom([
+      { id: 'a', outcome: 'stopped', reason: 'notKept' },
+      { id: 'b', outcome: 'stopped', reason: 'machineNotAdded' },
+      { id: 'c', outcome: 'stopped' },
+    ], asked)).toEqual([
+      { id: 'a', outcome: 'stopped', reason: 'notKept' },
+      { id: 'b', outcome: 'stopped' },
+      { id: 'c', outcome: 'stopped' },
+    ])
+  })
+
   it('every reason main can give reads, the machine\'s session helper no longer holding the session among them', () => {
     expect(HANDOVER_REASONS).toContain('sessionEnded')
     for (const reason of HANDOVER_REASONS) expect(handoverOutcomesFrom([{ id: 'a', outcome: 'sshWaits', reason }], asked)).toEqual([{ id: 'a', outcome: 'sshWaits', reason }])
@@ -78,5 +107,19 @@ describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
       null, 'x',
     ], asked)).toEqual([{ id: 'c', outcome: 'kept' }])
     for (const raw of [undefined, null, {}, 'answer']) expect(handoverOutcomesFrom(raw, asked)).toEqual([])
+  })
+
+  // 2.1.3-beta.38 (the remote cutover, ADR-046; its fix round, review NIT 8):
+  // the remote sessions switch is gone, so no reason names it. The answer is
+  // worked out live by this build (main's update-handover.ts, from the tab's
+  // standing now), never read from a record an earlier build wrote, so a wait
+  // that names helperOff is one no main of this build gives: it is dropped,
+  // as any reason the notice does not know.
+  it('a wait that names helperOff, the switch an earlier build had, is dropped: the reason is not one of this build\'s', () => {
+    expect(HANDOVER_REASONS as readonly string[]).not.toContain('helperOff')
+    expect(handoverOutcomesFrom([
+      { id: 'a', outcome: 'sshWaits', reason: 'helperOff' },
+      { id: 'b', outcome: 'sshWaits', reason: 'machineNotAdded' },
+    ], asked)).toEqual([{ id: 'b', outcome: 'sshWaits', reason: 'machineNotAdded' }])
   })
 })

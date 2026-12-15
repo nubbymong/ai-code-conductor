@@ -57,15 +57,15 @@ function placeholderTooltip(status: import('../../../shared/github-types').AiUsa
 }
 
 // Shared compact AI-usage chip. Mirrors github.com's AI-usage card idiom
-// ("Copilot X / Y" + billed budget) condensed to fit a strip. Rendered in the
+// ("GitHub Copilot X / Y" + billed budget) condensed to fit a strip. Rendered in the
 // per-session status strip (and reusable elsewhere). Shown only when the meter
 // is enabled. Clicking it toggles the unified usage popover.
 //
 // No-report states render a placeholder so an enabled meter never fails
 // silently (review nit on cd96a71):
 //   - needs-auth (scope-missing / no-auth) -> actionable warning chip:
-//       "Copilot {warn} Fix auth"
-//   - loading / error -> muted "Copilot" placeholder
+//       "GitHub Copilot {warn} Fix auth"
+//   - loading / error -> muted "GitHub Copilot" placeholder
 function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 'statusline') => void }) {
   const enabled = useSettingsStore((s) => s.settings.githubAiUsageEnabled)
   const aiUsage = useGitHubStore((s) => s.aiUsage)
@@ -131,7 +131,7 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
   if (chip) {
     // The credit count leads; when a cap is set a slim inline progress bar trails
     // it, mirroring the status line's RateLimitBar / context-bar idiom so the
-    // Copilot meter reads as one family with the other meters. The over-allowance
+    // GitHub Copilot meter reads as one family with the other meters. The over-allowance
     // glyph follows the bar (rendered via String.fromCodePoint -- never a \u{...}
     // escape in JSX). The data layer stays ASCII-clean: glyph + bar live here.
     content = (
@@ -161,11 +161,11 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
     )
     ariaLabel = chip.ariaLabel
   } else if (needsAuth) {
-    content = `Copilot ${WARN_GLYPH} Fix auth`
-    ariaLabel = 'Copilot usage: re-authentication needed'
+    content = `GitHub Copilot ${WARN_GLYPH} Fix auth`
+    ariaLabel = 'GitHub Copilot usage: re-authentication needed'
   } else {
-    content = 'Copilot'
-    ariaLabel = 'Copilot usage: no data yet'
+    content = 'GitHub Copilot'
+    ariaLabel = 'GitHub Copilot usage: no data yet'
   }
 
   return (

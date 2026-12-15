@@ -76,7 +76,7 @@ describe('CloseDialog', () => {
   })
 })
 
-describe('CloseDialog says what each choice does to the tabs open (aicc_planning#514)', () => {
+describe('CloseDialog says what each choice does to the tabs open', () => {
   type Tab = { id: string; sessionType: 'local' | 'ssh'; shellOnly?: boolean; transient?: boolean; neverStarted?: boolean; sshConfig?: { detachable?: boolean } }
   const tabs: Tab[] = [
     { id: 'a1', sessionType: 'local' }, { id: 'a2', sessionType: 'local' }, { id: 'a3', sessionType: 'local' },

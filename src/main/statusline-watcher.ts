@@ -46,6 +46,7 @@ import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageN
 import type { RemoteAccountUsage } from './providers/types'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from './usage/remote-tab-usage'
 import { forgetTabLaunch, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from './remote-helper/tab-launch-account'
+import { setRunAccount } from './sessions/session-directory'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
  *  caller and done by the Claude package through the registry. Throws while
@@ -378,6 +379,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   deliverHelperAccount(appPtyId)
   if (!email || !source) {
     st.resolved = true
+    setRunAccount(appPtyId, undefined)
     return
   }
   void (async () => {
@@ -394,12 +396,15 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     if (!id) {
       now.usageNotShown = 'own-sign-in'
       now.resolved = true
+      setRunAccount(appPtyId, undefined)
       deliverHelperAccount(appPtyId)
       await applyHelperStart(appPtyId)
       return
     }
     now.profileId = id
     now.resolved = true
+    // S2.7.4: the tab runs on the account this start found here (session-directory.ts accountOf).
+    setRunAccount(appPtyId, id)
     // The tab is a session open on that account (in use on the Accounts
     // page), told before any of its readings and before this start's end,
     // which tells its usage source in turn.
@@ -454,6 +459,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   endHelperTabSession(appPtyId, st)
   const gen = st.gen
   st.profileId = want
+  setRunAccount(appPtyId, want) // S2.7.4: the account kept for its launch is the tab's
   st.lastWindows = undefined
   if (!want) {
     st.usageNotShown = 'own-sign-in'

@@ -629,7 +629,7 @@ describe('github-update', () => {
   // set here as the build sets it. Each release carries the Mac download named
   // with its macOS 13 floor (see the aicc_planning#369 block below), so the macOS CI leg
   // answers as the others do.
-  describe('the channel a build starts on (aicc_planning#469)', () => {
+  describe('the channel a build starts on', () => {
     const proc = process as unknown as { getSystemVersion?: () => string }
     const realGetSystemVersion = proc.getSystemVersion
     beforeEach(() => {
@@ -739,7 +739,7 @@ describe('github-update', () => {
   // process.getSystemVersion; Electron adds it, and it is read only on a Mac),
   // and each case asks twice: on this host, and as a Mac. Without the floored
   // download the macOS CI leg was offered nothing at all.
-  describe('the version the user is shown (aicc_planning#369)', () => {
+  describe('the version the user is shown', () => {
     const proc = process as unknown as { getSystemVersion?: () => string }
     const realPlatform = process.platform
     const realGetSystemVersion = proc.getSystemVersion
@@ -800,7 +800,7 @@ describe('github-update', () => {
       ['a beta', 'v2.1.3-beta.12', 'v2.1.3-beta.12'],
       ['an rc', 'v2.1.3-rc.1', 'v2.1.3-rc.1'],
       ['a stable release', 'v2.1.3', 'v2.1.3'],
-    ])('the log line for %s names the offer in full (aicc_planning#379)', async (_what, tag, label) => {
+    ])('the log line for %s names the offer in full', async (_what, tag, label) => {
       const isPrerelease = tag.includes('-')
       for (const [where, result] of await answers(offer(tag, tag.slice(1), isPrerelease))) {
         expect(result, where).not.toBeNull()
@@ -948,7 +948,7 @@ describe('github-update', () => {
 
     // aicc_planning#379: the skip line names the full label too, so a log that
     // says why a beta was not offered says which beta it was.
-    it('names the skipped release in full in the log (aicc_planning#379)', async () => {
+    it('names the skipped release in full in the log', async () => {
       currentChannel = 'beta'
       httpsState.nextResponse = {
         statusCode: 200,

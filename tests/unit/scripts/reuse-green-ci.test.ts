@@ -326,7 +326,7 @@ describe('reuse-green-ci: the search', () => {
   })
 })
 
-describe("reuse-green-ci: the release PR's own run, found directly before the window (aicc_planning#361)", () => {
+describe("reuse-green-ci: the release PR's own run, found directly before the window", () => {
   // 2.1.3-beta.9 (release run 44624973440): the release PR's green run 44469921465
   // on its head had the release tree, but 42 other commits had green runs after
   // it that day, so it sat outside the MAX_COMMITS window and the suite ran again.

@@ -2589,10 +2589,10 @@ export class RemoteDriver implements HelperPtyDriver {
         ? 'Press Check on the Machines page, then choose Sign in on this machine again.'
         : this.untilEnded
           ? 'Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.'
-          // 2.1.3-beta.25 phase 2: a provider with no usual SSH path (Codex) names none.
-          : this.current.plan?.via.helperOnly === true
-            ? 'Press Check on the Machines page, then Restart.'
-            : 'Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.'
+          // 2.1.3-beta.25 phase 2: a provider with no usual SSH path names
+          // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
+          // the remote sessions switch that chose it is gone.
+          : 'Press Check on the Machines page, then Restart.'
     return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 

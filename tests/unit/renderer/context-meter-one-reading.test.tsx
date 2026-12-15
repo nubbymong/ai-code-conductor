@@ -86,7 +86,8 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 // Codex's two producers, for the shapes its status line really has: its local
 // rollout tail and the status a session helper posts from another machine.
-const { mapTokenCountToStatusline } = await import('../../../src/main/providers/codex/telemetry')
+const { mapTokenCountToStatusline, withAllowance } = await import('../../../src/main/providers/codex/telemetry')
+const { normaliseCodexRateLimits, CODEX_DEFAULT_LIMIT_ID } = await import('../../../src/main/providers/codex/rate-limits')
 const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
 // Claude Code's status line as the session helper maps it, for the shape
 // Claude Code 2.1.336 really sends (planning #524).
@@ -126,7 +127,7 @@ describe('statusContextReading: one update, one reading', () => {
     expect(r!.autoCompactLevel).toBeUndefined()
   })
 
-  it('planning #525: with an auto-compact level the share is of the level, and the level is part of the reading: 257,958 of 400k is 64.5', () => {
+  it('with an auto-compact level the share is of the level, and the level is part of the reading: 257,958 of 400k is 64.5', () => {
     const r = statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 }, 400_000)
     expect(r).toMatchObject({ inputTokens: 257_958, contextWindowSize: 1_000_000, autoCompactLevel: 400_000 })
     expect(r!.contextPercent).toBeCloseTo(64.4895, 9)
@@ -293,7 +294,7 @@ const codexUsage = {
   last_token_usage: { input_tokens: 58_000, cached_input_tokens: 50_000, output_tokens: 1_432 },
 }
 
-describe('the session record, the strip and the card (planning #508)', () => {
+describe('the session record, the strip and the card', () => {
   it('the owner\'s moment: "194k / 1.0m", 19%, in the strip and the card alike', () => {
     mountHook()
     tick(mainTick)
@@ -302,7 +303,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
 
   // planning #524 showed this moment as "258k / 1.0m" and 26%; the owner's
   // approved design (planning #525) shows the share of the auto-compact level.
-  it('planning #525, the owner\'s moment on Claude Code 2.1.336: "258k / 400k (1.0m)" and 64%, the card 64% with its meter at 64.5%', () => {
+  it('the owner\'s moment on Claude Code 2.1.336: "258k / 400k (1.0m)" and 64%, the card 64% with its meter at 64.5%', () => {
     mountHook()
     tick(fableTick)
     expect(session().autoCompactLevel).toBe(400_000)
@@ -322,7 +323,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
   // (session-strip-layout.ts says how; tests/e2e/session-strip-1280.spec.ts
   // measures it). jsdom lays nothing out, so this pins the elements and the
   // classes, and the figure's title, which names the window when it drops.
-  it('planning #525: the window in brackets is its own element in the meter\'s give box, after the track in its order; the figure\'s title keeps "258k / 400k (1.0m)"', () => {
+  it('the window in brackets is its own element in the meter\'s give box, after the track in its order; the figure\'s title keeps "258k / 400k (1.0m)"', () => {
     mountHook()
     tick(fableTick)
     expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
@@ -352,7 +353,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(track.classList.contains('min-w-12'), 'the 48 px floor is gone').toBe(false)
   })
 
-  it('planning #525: with no level nothing can drop: "150k / 1.0m" whole, no title, the give box holds the track alone', () => {
+  it('with no level nothing can drop: "150k / 1.0m" whole, no title, the give box holds the track alone', () => {
     mountHook()
     tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
     expect(shown().stripTokens).toBe('150k / 1.0m')
@@ -364,7 +365,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect([...give.children].map((el) => el.getAttribute('data-testid'))).toEqual(['strip-context-track'])
   })
 
-  it('planning #525: with the context bar turned off the figure keeps its window in its own text: "258k / 400k (1.0m)", no title', () => {
+  it('with the context bar turned off the figure keeps its window in its own text: "258k / 400k (1.0m)", no title', () => {
     mountHook()
     tick(fableTick)
     const statusLine = settingsState.settings.statusLine
@@ -380,7 +381,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
     }
   })
 
-  it('planning #525: a session with no level of its own shows "150k / 1.0m" and 15%, the card 15% with its meter at 15%', () => {
+  it('a session with no level of its own shows "150k / 1.0m" and 15%, the card 15% with its meter at 15%', () => {
     mountHook()
     // Opus 5.5's 1.0m window, with its share of the full window (Claude Code
     // 2.1.335 and older, or auto-compact off): its range holds the window.
@@ -393,7 +394,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
   // 150,000 tokens at 15 put the level from 967,742 to 1,034,483, which does
   // not meet Fable's 399,935 to 406,233: the empty overlap alone starts the
   // level again, whatever the model.
-  it('planning #525: an update outside the level\'s range starts it again: from "258k / 400k (1.0m)" to "150k / 1.0m"', () => {
+  it('an update outside the level\'s range starts it again: from "258k / 400k (1.0m)" to "150k / 1.0m"', () => {
     mountHook()
     tick(fableTick)
     expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
@@ -408,7 +409,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
   // rule starts the level again from the update's own range, which is too
   // wide to name one (400k and 500k both fit), so the meter reads against the
   // window until a later update narrows it to 500k.
-  it('planning #525: another model starts the level again even where its range meets the old one: "8k / 1.0m" and 1%, then "300k / 500k (1.0m)" and 60%', () => {
+  it('another model starts the level again even where its range meets the old one: "8k / 1.0m" and 1%, then "300k / 500k (1.0m)" and 60%', () => {
     mountHook()
     tick(fableTick)
     expect(shown().stripTokens).toBe('258k / 400k (1.0m)')
@@ -420,7 +421,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(shown()).toEqual({ stripTokens: '300k / 500k (1.0m)', stripPercent: '60%', cardPercent: '60%' })
   })
 
-  it('planning #525: the colour steps on the share of the level: 290k of 400k is 73% in the 70% colour, 345k is 86% in the 85% colour', () => {
+  it('the colour steps on the share of the level: 290k of 400k is 73% in the 70% colour, 345k is 86% in the 85% colour', () => {
     mountHook()
     tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 290_000, 400_000))
     expect(session().autoCompactLevel).toBe(400_000)
@@ -433,7 +434,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
     expect(shownWidths().cardMeter).toBeCloseTo(86.25, 9)
   })
 
-  it('planning #525: tokens past the level, before Claude Code compacts, read as a full meter: "420k / 400k (1.0m)" and 100%', () => {
+  it('tokens past the level, before Claude Code compacts, read as a full meter: "420k / 400k (1.0m)" and 100%', () => {
     mountHook()
     tick(fableTick)
     tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 420_000, 400_000))
@@ -567,7 +568,7 @@ describe('the session record, the strip and the card (planning #508)', () => {
   // nothing of one, and one that is (5, 23, 25, 50, or 100 past the window)
   // puts it in a range that holds the window, local and remote alike. At 5
   // that range also holds 250k, a round value well under the window.
-  it("planning #525: a Codex session never shows an auto-compact level, even when its share is a whole number", () => {
+  it("a Codex session never shows an auto-compact level, even when its share is a whole number", () => {
     useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
     mountHook()
     const meta = { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.157.1', timestamp: '' }
@@ -591,5 +592,63 @@ describe('the session record, the strip and the card (planning #508)', () => {
       figures.push(shown().stripTokens!)
     }
     expect(figures).toEqual(['13k / 258k', '63k / 258k', '59k / 258k', '65k / 258k', '129k / 258k', '270k / 258k'])
+  })
+})
+
+// CXF38 part 2 (2.1.3-beta.38): a Codex session's credits and the mark that
+// its account's report arrived, from main's own update through the one
+// subscription to the record and the strip. The record takes the credits
+// only as the three fields of the right types: a malformed value never
+// reaches the render, and null (the report gives none) clears a figure.
+describe('a Codex session\'s credits and report mark, through the subscription (CXF38 part 2)', () => {
+  const meta = { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.177.4', timestamp: '' }
+  const FIGURE = { hasCredits: true, unlimited: false, balance: 1250 }
+  const meters = () => container.querySelector('[data-testid="strip-credits"]')?.textContent ?? null
+  beforeEach(() => {
+    settingsState.settings.statusLine = { ...settingsState.settings.statusLine, showRateLimits: true }
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+  })
+  afterEach(() => {
+    settingsState.settings.statusLine = { showTokens: true, showContextBar: true, font: 'sans', fontSize: 11 }
+  })
+
+  it('main\'s update for a credits-only report: the record and the strip show the credits alone', () => {
+    mountHook()
+    const reading = normaliseCodexRateLimits({ limit_id: CODEX_DEFAULT_LIMIT_ID, credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } }, 'rollout', Date.now())
+    tick(withAllowance(mapTokenCountToStatusline(codexUsage, meta, 's1', 258_400), reading, true))
+    expect(session().allowanceReported).toBe(true)
+    expect(session().allowanceCredits).toEqual(FIGURE)
+    shown()
+    expect(meters()).toBe('credits: 1,250')
+    expect(container.querySelectorAll('[data-testid="rate-limit-pending"]').length).toBe(0)
+  })
+
+  it('a malformed credits value is never taken; null clears a figure; the mark is taken only as true', () => {
+    mountHook()
+    tick({ sessionId: 's1', allowanceReported: true, allowanceCredits: FIGURE })
+    expect(session().allowanceCredits).toEqual(FIGURE)
+    for (const bad of [{ hasCredits: 'yes', unlimited: false, balance: 5 }, { hasCredits: true, unlimited: false, balance: Number.POSITIVE_INFINITY }, { hasCredits: true, unlimited: 1, balance: null }, 'credits', [FIGURE]]) {
+      tick({ sessionId: 's1', allowanceCredits: bad })
+      expect(session().allowanceCredits, JSON.stringify(bad)).toEqual(FIGURE)
+    }
+    // Only the three fields are kept, never anything else the object carries.
+    tick({ sessionId: 's1', allowanceCredits: { ...FIGURE, balance: 7, label: 'x'.repeat(100) } })
+    expect(session().allowanceCredits).toEqual({ ...FIGURE, balance: 7 })
+    tick({ sessionId: 's1', allowanceCredits: null })
+    expect(session().allowanceCredits).toBeUndefined()
+    useSessionStore.getState().updateSession('s1', { allowanceReported: undefined })
+    tick({ sessionId: 's1', allowanceReported: 'yes' as unknown as boolean })
+    expect(session().allowanceReported).toBeUndefined()
+  })
+
+  it('a status from another machine with a count and no limits ends the waiting meters', () => {
+    mountHook()
+    shown()
+    expect(container.querySelectorAll('[data-testid="rate-limit-pending"]').length).toBe(2)
+    tick({ sessionId: 's1', ...codexRemoteStatusLine({ model: 'gpt-5.5', window: 258_400, tokens: { input: 600_000, output: 30_000, total: 630_000 } })! })
+    expect(session().allowanceReported).toBe(true)
+    shown()
+    expect(container.querySelectorAll('[data-testid="rate-limit-pending"]').length).toBe(0)
+    expect(container.querySelector('[data-testid="rate-limit-not-reported"]')?.textContent).toBe('Limits:not reported')
   })
 })

@@ -501,3 +501,124 @@ describe('readUsage: the last word before the spawn, and the chain end (MP8)', (
     expect(r.ok).toBe(true)
   })
 })
+
+// CXF38 (2.1.3-beta.38, ADR-052): the account's own model list, `codex debug
+// models` without --bundled, in a closed managed account's folder, under the
+// usage read's bounds (ADR-022 bounds 2 to 4).
+describe('readModels: the account\'s own model list (ADR-052)', () => {
+  const LIST = JSON.stringify({ models: [
+    { slug: 'gpt-test-b', display_name: 'GPT Test B', visibility: 'list', priority: 2 },
+    { slug: 'gpt-test-a', display_name: 'GPT Test A', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }] },
+    { slug: 'gpt-test-hidden', display_name: 'Hidden', visibility: 'hide', priority: 0 },
+  ] })
+  const ok = (stdout = LIST): CodexRunResult => ({ exitCode: 0, stdout, stderr: '', timedOut: false, truncated: false })
+  /** The operations with `debug models` answered by `answer` (each call's
+   *  options recorded); every other run as setup's. */
+  function models(o: { version?: string; compatibility?: string; proven?: () => CodexDiscovery | null; answer?: (opts: CodexRunOptions) => Promise<CodexRunResult> | CodexRunResult } = {}) {
+    const t = setup({ version: o.version ?? '0.177.4', compatibility: o.compatibility, proven: o.proven })
+    const orig = t.run.getMockImplementation()!
+    const listRuns: Array<{ cmd: CodexCommand; opts: CodexRunOptions }> = []
+    t.run.mockImplementation(async (cmd, opts) => {
+      if (cmd.args[0] === 'logout') return { exitCode: 0, stdout: 'Successfully logged out\n', stderr: '', timedOut: false, truncated: false }
+      if (cmd.args[0] === 'login' && cmd.args[1] === 'status') return { exitCode: 0, stdout: '', stderr: 'Logged in using ChatGPT\n', timedOut: false, truncated: false }
+      if (cmd.args[0] !== 'debug') return orig(cmd, opts)
+      listRuns.push({ cmd, opts })
+      return o.answer ? o.answer(opts) : ok()
+    })
+    const read = (realm = MANAGED, opts: Parameters<typeof t.raw.readModels>[1] = { mayStart: () => true }) => t.raw.readModels({ authRealmId: realm }, opts)
+    return { ...t, listRuns, read }
+  }
+
+  it('a managed realm on any version the app may use (too-new too): one `debug models` run, no --bundled, -c, --enable or --disable, CODEX_HOME the realm, no ambient authority; the list as the reader takes it', async () => {
+    for (const [version, compatibility] of [['0.177.4', 'supported'], ['0.178.0', 'too-new']]) {
+      const t = models({ version, compatibility })
+      expect(await t.read(), version).toEqual({ ok: true, version, models: [{ id: 'gpt-test-a', label: 'GPT Test A', efforts: ['low', 'high'] }, { id: 'gpt-test-b', label: 'GPT Test B' }] })
+      expect(t.listRuns).toHaveLength(1)
+      expect(t.listRuns[0].cmd.args).toEqual(['debug', 'models'])
+      for (const a of t.listRuns[0].cmd.args) expect(a).not.toMatch(/^(--bundled|-c|--config|--enable|--disable)$/)
+      expect(t.listRuns[0].opts.env.CODEX_HOME).toBe(homeOf(MANAGED).home)
+      expect(t.listRuns[0].opts.env.OPENAI_API_KEY).toBeUndefined()
+      expect(t.listRuns[0].opts.timeoutMs).toBe(20_000)
+      expect(t.listRuns[0].opts.maxOutput).toBe(4 * 1024 * 1024)
+    }
+  })
+
+  it('never for a version the app may not use, or an unproven CLI', async () => {
+    for (const [version, compatibility] of [['0.150.0', 'too-old'], ['0.155.1', 'unknown']]) {
+      const t = models({ version, compatibility })
+      expect(await t.read(), `${version} ${compatibility}`).toEqual({ ok: false, reason: 'version' })
+      expect(t.runs).toHaveLength(0)
+    }
+    const none = models({ proven: () => null })
+    expect(await none.read()).toEqual({ ok: false, reason: 'version' })
+    expect(none.runs).toHaveLength(0)
+  })
+
+  it('never this computer\'s own Codex folder', async () => {
+    const t = models()
+    expect(await t.read(EXTERNAL)).toEqual({ ok: false, reason: 'external-realm' })
+    expect(t.runs).toHaveLength(0)
+  })
+
+  it('the caller\'s last word is required: none, no, or a throw starts nothing and frees the one helper slot', async () => {
+    // A version the usage read takes too (it never reads a too-new CLI).
+    const t = models({ version: '0.155.1' })
+    expect(await t.read(MANAGED, {})).toEqual({ ok: false, reason: 'may-not-start' })
+    expect(await t.read(MANAGED, { mayStart: () => false })).toEqual({ ok: false, reason: 'may-not-start' })
+    expect(await t.read(MANAGED, { mayStart: () => { throw new Error('gone') } })).toEqual({ ok: false, reason: 'may-not-start' })
+    expect(t.runs).toHaveLength(0)
+    expect((await t.read()).ok).toBe(true)
+    expect((await t.ops.readUsage({ authRealmId: MANAGED })).ok).toBe(true)
+  })
+
+  it('one helper at a time, shared with the usage read; the realm is held against a sign-out until the run has ended', async () => {
+    let answer: (r: CodexRunResult) => void = () => {}
+    // The first run answers when the test says; any later one at once.
+    let held = 0
+    const t = models({ version: '0.155.1', answer: () => (held++ === 0 ? new Promise<CodexRunResult>((r) => { answer = r }) : ok()) })
+    let ended: Promise<void> | null = null
+    const first = t.read(MANAGED, { mayStart: () => true, onEnded: (p) => { ended = p } })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(t.listRuns).toHaveLength(1)
+    expect(await t.read()).toEqual({ ok: false, reason: 'busy' })
+    expect(await t.ops.readUsage({ authRealmId: MANAGED })).toEqual({ ok: false, kind: 'refused', reason: 'busy' })
+    expect(await t.ops.logout({ authRealmId: MANAGED })).toMatchObject({ ok: false, code: 'busy' })
+    answer(ok())
+    expect((await first).ok).toBe(true)
+    await ended
+    expect((await t.read()).ok).toBe(true)
+  })
+
+  it('no list from an answer the reader does not take, a failed exit, a cut output, a stop or a timeout', async () => {
+    const cases: Array<[Partial<CodexRunResult>, string]> = [
+      [{ stdout: '{"models":[{"slug":"gpt-test-a"}]}' }, 'unreadable'],
+      [{ stdout: 'not json' }, 'unreadable'],
+      [{ exitCode: 1 }, 'exit'],
+      [{ truncated: true }, 'unreadable'],
+      [{ timedOut: true, stopped: 'deadline' }, 'timed-out'],
+      [{ exitCode: null, spawnError: 'ENOENT' }, 'not-started'],
+    ]
+    for (const [r, reason] of cases) {
+      const t = models({ answer: () => ({ ...ok(), ...r }) })
+      expect(await t.read(), reason).toEqual({ ok: false, reason })
+    }
+  })
+
+  it('an executable replaced while the CLI ran gives no list', async () => {
+    let swapped = false
+    const t = models({
+      proven: () => (swapped ? proven('0.177.4', 'supported', { ...STAT, size: 11 }) : proven('0.177.4')),
+      answer: () => { swapped = true; return ok() },
+    })
+    expect(await t.read()).toEqual({ ok: false, reason: 'executable-changed' })
+    expect(t.listRuns).toHaveLength(1)
+  })
+
+  it('a caller\'s stop before the start runs nothing', async () => {
+    const t = models()
+    const stop = new AbortController()
+    stop.abort()
+    expect(await t.read(MANAGED, { mayStart: () => true, signal: stop.signal })).toEqual({ ok: false, reason: 'cancelled' })
+    expect(t.runs).toHaveLength(0)
+  })
+})

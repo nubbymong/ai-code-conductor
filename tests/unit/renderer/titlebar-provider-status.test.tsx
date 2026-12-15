@@ -130,7 +130,7 @@ describe('title-bar provider status pills', () => {
 // provider's status is one cap, its logo in the harness colour and then its
 // parts, each a dot and a word; a part that is not well is tinted in its tone
 // and says how.
-describe('title-bar caps (planning #567)', () => {
+describe('title-bar caps', () => {
   const cap = (id: string) => container.querySelector(`[data-testid="status-group-${id}"]`) as HTMLElement
 
   it('Claude Code\'s cap: its logo, then Code and Claude.ai, each a dot and its word', async () => {

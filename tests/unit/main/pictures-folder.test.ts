@@ -26,7 +26,9 @@
  * sweep's date put back to the running build's own time (a file an older
  * build wrote is then left for good); the sweep's 10-minute follow-up pass
  * dropped; the quit hook dropped or taking an unlisted name; Clear taking
- * every file in the folder; the summary counting a sub-folder's files.
+ * every file in the folder; the summary counting a sub-folder's files; a
+ * pass taking a file another pass is removing (two Clears at once then
+ * count a picture twice where both removals succeed, as on Windows).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'
@@ -392,6 +394,39 @@ describe('D18, D17: the summary and Clear read the three prefixes directly in th
       expect(a.removed + b.removed).toBe(4)
       expect(a.bytes + b.bytes).toBe(127)
       expect(a.left + b.left).toBe(0)
+    }
+    expect(listing()).toEqual(['catalogue.json', 'notes.png', 'screenshot-1.txt', 'sub'])
+  })
+
+  it('two Clears at once count each picture once where two removals of one file can both succeed, as on Windows (made so on every system)', async () => {
+    // Windows can answer success to two removals of one file at once: each
+    // opens the file and marks it for deletion before either closes it (seen
+    // once in CI, the test above: 5 removed of 4). The removal here answers
+    // so on every system: one that finds the file there succeeds. Each is
+    // held until both Clears' four are under way, or for 200 ms when the
+    // second Clear starts none of its own (it leaves them to the first).
+    let calls = 0
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const timer = setTimeout(() => release(), 200)
+    const unlink = vi.spyOn(fs.promises, 'unlink').mockImplementation(async (file) => {
+      const there = fs.existsSync(file as string)
+      if (++calls >= 8) release()
+      await gate
+      if (!there) throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      fs.rmSync(file as string, { force: true })
+    })
+    try {
+      const [a, b] = await Promise.all([sweep.clearPictures(), sweep.clearPictures()])
+      expect(a.ok && b.ok).toBe(true)
+      if (a.ok && b.ok) {
+        expect(a.removed + b.removed).toBe(4)
+        expect(a.bytes + b.bytes).toBe(127)
+        expect(a.left + b.left).toBe(0)
+      }
+    } finally {
+      clearTimeout(timer)
+      unlink.mockRestore()
     }
     expect(listing()).toEqual(['catalogue.json', 'notes.png', 'screenshot-1.txt', 'sub'])
   })

@@ -1,19 +1,23 @@
 import React, { useId, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretEnvName, commandSecretIds, commandSecretRef, COMMAND_SECRET_TOKEN, NAMED_SECRETS_MAX, namedSecretToken, namedSecretsOf, SECRET_NAME_PATTERN, secretRefCore, secretTokensIn, secretValueProblem, secretPlacementProblem, type SecretResolver, type SecretTokenFilter } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
 import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { describeReviewReason, planSecretMove, REVIEW_WORDS } from '../lib/command-upgrade'
-import { machineWord, placeOf, tabIsFar, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
+import { machineWord, placeOf, tabIsFar, tabPlaceWord, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
 import { CommandChip } from './command-bar/chips'
 import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
-import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
+import { broadcastBlocker, BROADCAST_WHY, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
+import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/command-secret-save'
+import { configListOf } from '../../shared/command-shows-in'
 import type { CardConn } from './sidebar/Badges'
 
 /**
@@ -36,8 +40,12 @@ interface Props {
   /** `argSecret` is a NEW secret value to store for this command, handed to
    *  the caller so it can be written to the OS keychain under the command's
    *  id. It is never part of the command record. Undefined on edit means
-   *  "keep whatever is stored"; `command.hasSecretArg` false means delete it. */
-  onConfirm: (command: Omit<CustomCommand, 'id'>, argSecret?: string) => void
+   *  "keep whatever is stored"; `command.hasSecretArg` false means delete it.
+   *  `namedValues` (2.1.3-beta.38): NEW values of its named secrets, by
+   *  secret id, handed apart from the record the same way; absent when none
+   *  was typed. A secret the record no longer holds has its key deleted by
+   *  the caller, on Save. */
+  onConfirm: (command: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => void
   onCancel: () => void
   initial?: CustomCommand
   configId?: string
@@ -51,11 +59,37 @@ interface Props {
   /** A NEW command opened from a band / section: start in that scope and section. */
   presetScope?: 'global' | 'config'
   presetSectionId?: string
-  /** The config's name, for the Session half's hover. */
+  /** The config's name, for the This config only half's hover. */
   configName?: string
   /** How the session reaches its machine (the sidebar's connection mark,
    *  sidebar/cardState cardConnOf), drawn on the machine's row. */
   machineConn?: CardConn
+  /** The saved configs, in their order, for Selected configs (2.1.3-beta.38):
+   *  each its id and its label. Fewer than two: that half of Shows in is off. */
+  configs?: readonly SavedConfigRef[]
+}
+
+/** A saved config as the dialog lists it: its id and its label. */
+export interface SavedConfigRef { id: string; label: string }
+
+/** Shows in, as the switch holds it (2.1.3-beta.38): All configs (scope
+ *  'global'), This config only (scope 'config', this tab's config) or
+ *  Selected configs (scope 'config' with the configs ticked). */
+export type ShowsIn = 'global' | 'config' | 'selected'
+
+/** Where a save says the button shows. Selected configs: the configs ticked,
+ *  in the saved configs' order, configId the first; two or more are the
+ *  list, one is This config only for it. `configIds` is always there,
+ *  undefined included: the store merges a save into the record, so a button
+ *  saved as All configs or This config only loses a list it held. */
+export function storedShowsIn(
+  showsIn: ShowsIn,
+  configId: string | undefined,
+  ticked: readonly string[],
+): { scope: 'global' | 'config'; configId: string | undefined; configIds: string[] | undefined } {
+  if (showsIn === 'global') return { scope: 'global', configId: undefined, configIds: undefined }
+  if (showsIn === 'config') return { scope: 'config', configId, configIds: undefined }
+  return { scope: 'config', configId: ticked[0], configIds: ticked.length > 1 ? [...ticked] : undefined }
 }
 
 /** Where a shell command runs: the main pane (when it IS a shell) or the partner shell. */
@@ -65,6 +99,14 @@ type ShellWhere = 'main' | 'partner'
 export function kindOf(cmd: Pick<CustomCommand, 'target' | 'kind' | 'scope' | 'hasSecretArg'> | undefined, caps: SessionCapabilities): CommandKind {
   if (!cmd) return 'prompt'
   return effectiveKind({ kind: cmd.kind, target: cmd.target, scope: cmd.scope ?? 'global', hasSecretArg: cmd.hasSecretArg }, caps)
+}
+
+/** The kind a NEW button opens on (2.1.3-beta.38): the one picked last in a
+ *  new button's switch, Prompt the first time. On a tab with no agent a
+ *  Prompt cannot be made, so it opens on Command, and that is not kept. */
+export function firstKind(remembered: CommandKind | undefined, caps: Pick<SessionCapabilities, 'agent'>): CommandKind {
+  const kind = remembered ?? 'prompt'
+  return kind === 'prompt' && !caps.agent ? 'shell' : kind
 }
 
 /** The target a (kind, where) pair resolves to. A page button runs in the
@@ -80,9 +122,23 @@ export function targetFor(kind: CommandKind, caps: SessionCapabilities, shellWhe
  * uses (`prompt + ' ' + args.join(' ')`). Exported so a caller that shows it
  * and the bar cannot drift.
  */
-export function previewLine(prompt: string, args: readonly string[], secretRef?: string | null): string {
-  return buildCommandLine(prompt, args, secretRef)
+export function previewLine(prompt: string, args: readonly string[], resolve?: SecretResolver | null): string {
+  return buildCommandLine(prompt, args, resolve)
 }
+
+/** The reference a press types for this button's secret, as the dialog's
+ *  line shows it (2.1.3-beta.38): the button's own variable, or, for a new
+ *  button that has no id yet, the same name with <id> in its place. A
+ *  reference, never a value. */
+export function shownSecretRef(id: string | undefined, isWin: boolean): string {
+  const own = id ? commandSecretRef(id, isWin) : null
+  if (own) return own
+  const name = commandSecretEnvName('0') ?? ''
+  return secretRefCore(`${name.slice(0, -1)}<id>`, isWin)
+}
+
+/** Where a page button opens: the place word its line ends in. */
+const BROWSER_PANE = 'Browser pane'
 
 /** A row of Where it runs: the agent (a prompt), a terminal-only tab's own
  *  terminal, the session's machine's partner, or this computer's. */
@@ -132,6 +188,19 @@ export function checkedWhere(kind: CommandKind, where: WhereKey | null, caps: Se
   return where === 'agent' ? 'session' : where
 }
 
+/** Whether Where it runs is drawn (2.1.3-beta.38): only when there is a
+ *  choice, that is when more than one row shows (a folded row does not
+ *  count), or when a Command has no row chosen (a place this build does not
+ *  know: Save waits for a pick, so the rows must be there). So never for a
+ *  Prompt (its one row is Agent) or a Page (none), nor for a This config
+ *  only Command on an agent tab on this computer (its one row is This
+ *  computer). What is stored does not change. */
+export function whereIsDrawn(kind: CommandKind, rows: readonly WhereRow[], checked: WhereKey | null): boolean {
+  if (kind === 'page') return false
+  if (kind === 'shell' && checked === null) return true
+  return rows.filter((r) => !r.folded).length > 1
+}
+
 /** What a choice stores (Command buttons v1): a prompt, kind prompt and
  *  target claude; a terminal-only tab's own terminal, kind shell and target
  *  claude; a partner, kind shell, target partner, and its place: absent for
@@ -142,6 +211,24 @@ export function storedWhere(kind: CommandKind, where: WhereKey | null): { target
   // until one is (canSubmit).
   if (where === null) return { target: 'partner', place: undefined }
   return { target: 'partner', place: where === 'here' ? 'here' : undefined }
+}
+
+/** Shows in's own states (2.1.3-beta.38): nothing ticked under Selected
+ *  configs, and why that half is off. */
+export const SHOWS_IN_STATES = Object.freeze({
+  pickOne: 'Pick a config',
+  needsTwo: 'Needs two configs',
+})
+
+/** Shows in's state for a save that widens where a button's secrets ride
+ *  (widenedSecretReach, beta.38 merge gate): its secret, or its secrets,
+ *  then in every shell on this computer, or in N more configs. The words
+ *  of the scope card, or the configs, are its hover. */
+export function secretReachState(secrets: number, reach: SecretReach): string {
+  const whose = secrets > 1 ? 'Secrets:' : 'Secret:'
+  if (reach.every) return `${whose} every shell`
+  const n = reach.configIds.length
+  return `${whose} +${n} ${n === 1 ? 'config' : 'configs'}`
 }
 
 /** The kind's own words, icon and colour (a new button's icon and colour
@@ -160,25 +247,67 @@ const swatchName = (hex: string): string => {
   return at === -1 ? 'Kept colour' : SWATCH_NAMES[at]
 }
 
+/** A list row's remove mark, as an argument chip's. */
+const REMOVE_X = <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" /></svg>
+
 /** The short words of a refusal the dialog itself makes. */
 const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http(s) only' } as const
-/** Send to all's refusal in words, by the reason broadcastBlocker names (its
- *  sentence is the hover). Keyed on the reason, never on its wording. */
-export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
-  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
-  [BROADCAST_BLOCKED.notGlobal]: 'Global only',
-  [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
+/** The Secret row's states (2.1.3-beta.38): why it is off on a Prompt or a
+ *  Page, when a new value arrives, and the shell that expands the reference
+ *  (PowerShell 5.1 on Windows, the sh family elsewhere: shared/command-secret). */
+export const SECRET_WORDS = Object.freeze({
+  commandOnly: 'Command only',
+  nextShell: 'Next shell start',
+  shellWin: 'PowerShell',
+  shellElsewhere: 'bash, zsh',
+  // A named secret's states (2.1.3-beta.38): no name yet, a name the name
+  // rule refuses, a name another secret of the button has, a name whose
+  // token is not in the text.
+  nameNeeded: 'Name needed',
+  nameRefused: 'Letters, digits, _',
+  nameTaken: 'Name taken',
+  noToken: 'No token',
+  // A {secret} in the text that no secret fills (beta.38 merge gate): it is
+  // typed as written until Add fills it.
+  noSecret: 'No secret',
 })
+/** The states that stand where the old dialog's paragraphs were
+ *  (2.1.3-beta.38): arguments are joined with single spaces and never
+ *  quoted, a Ctrl+click changes them for one run, and a Shift+click on a
+ *  Send to all button asks where too. */
+export const MORE_WORDS = Object.freeze({
+  notQuoted: 'Not quoted',
+  ctrlClick: 'Ctrl+click',
+  forOneRun: 'For one run',
+  shiftClick: 'Shift+click',
+})
+
+/** What More holds beyond the defaults, in row order, for the More line
+ *  while More is closed: names only, never a value. */
+export function moreHolds(held: { section: boolean; args: boolean; secret: boolean; sendToAll: boolean; pageWatch: boolean }): string[] {
+  const names: string[] = []
+  if (held.section) names.push('Section')
+  if (held.args) names.push('Arguments')
+  if (held.secret) names.push('Secret')
+  if (held.sendToAll) names.push('Send to all')
+  if (held.pageWatch) names.push('Page watch')
+  return names
+}
+/** Send to all's refusal in words: lib/commandBroadcast.ts holds them once
+ *  (the right-click menu says the same). */
+export { BROADCAST_WHY }
 
 const noop = () => {}
 
-/** A row of More: its name, then what it holds. */
-function MoreRow({ name, uxId, testId, disabled, children, after }: { name: string; uxId: string; testId?: string; disabled?: boolean; children: React.ReactNode; after?: React.ReactNode }) {
+/** A row of More: its name, then what it holds; `under`, a control too wide
+ *  to sit beside the name, on the row's line under it. */
+function MoreRow({ name, uxId, testId, disabled, children, under, after }: { name: string; uxId: string; testId?: string; disabled?: boolean; children: React.ReactNode; under?: React.ReactNode; after?: React.ReactNode }) {
   return (
     <>
-      <div className="cb-mrow" aria-disabled={disabled || undefined} data-ux-id={uxId} data-testid={testId}>
+      <div className={under ? 'cb-mrow cb-mrow--under' : 'cb-mrow'} aria-disabled={disabled || undefined} data-ux-id={uxId} data-testid={testId}>
         <span className="cb-mrow-n">{name}</span>
         <span className="cb-mrow-e">{children}</span>
+        {under && <span className="cb-mrow-u">{under}</span>}
       </div>
       {after}
     </>
@@ -207,7 +336,9 @@ const Caret = () => (
   <svg className="cb-caret" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
 )
 
-export default function CommandDialog({ onConfirm, onCancel, initial, configId, capabilities, mainPaneIsShell = false, presetScope, presetSectionId, configName, machineConn = 'ssh' }: Props) {
+const NO_CONFIGS: readonly SavedConfigRef[] = []
+
+export default function CommandDialog({ onConfirm, onCancel, initial, configId, capabilities, mainPaneIsShell = false, presetScope, presetSectionId, configName, machineConn = 'ssh', configs = NO_CONFIGS }: Props) {
   // Window-covering modal with its own backdrop (not DialogOverlay): hold the
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()
@@ -218,9 +349,12 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const titleId = `${ids}-title`
   const moreId = `${ids}-more`
 
-  // A new button opens on Command (on a tab with no agent too); an edit on
+  // A new button opens on the kind picked last (Prompt the first time; on a
+  // tab with no agent, Command), kept in the bar's preferences; an edit on
   // the stored (or inferred) kind.
-  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : 'shell'))
+  const rememberedKind = useCommandBarStore((s) => s.state.lastButtonKind)
+  const rememberKind = useCommandBarStore((s) => s.setLastButtonKind)
+  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : firstKind(rememberedKind, caps)))
   /** A stored line for a terminal-only tab's own shell (kind shell, target
    *  the main pane). Edited from Settings or an agent tab it keeps that row,
    *  This terminal, so a save does not move it to a partner (question 4). */
@@ -230,7 +364,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // Where a command runs. An edit reads its place; a place this build does
   // not know is no row (null) until one is picked.
   const initialWhere = (): WhereKey | null => {
-    if (!initial) return shellDefault
+    if (!initial) return kind === 'prompt' ? 'agent' : shellDefault
     const k = kindOf(initial, caps)
     if (k === 'prompt') return 'agent'
     if (k !== 'shell' || initial.target !== 'partner') return shellDefault
@@ -244,7 +378,23 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
 
   const [label, setLabel] = useState(initial?.label || '')
   const [prompt, setPrompt] = useState(initial?.prompt || '')
-  const [scope, setScope] = useState<'global' | 'config'>(configId ? (initial?.scope || presetScope || 'config') : 'global')
+  // Shows in. A button with a list (Selected configs) opens on it, its
+  // configs ticked; otherwise the stored or preset scope, All configs on a
+  // tab with no config. The list keeps its ticks while another half is
+  // chosen; a new pick starts from this tab's own config.
+  const initialList = initial?.scope === 'config' ? configListOf(initial) : null
+  const [showsIn, setShowsIn] = useState<ShowsIn>(() => initialList ? 'selected' : configId ? (initial?.scope || presetScope || 'config') : 'global')
+  const [picked, setPicked] = useState<readonly string[]>(() => initialList ?? (configId ? [configId] : []))
+  /** The scope stored: a Selected configs button is a 'config' button. */
+  const scope: 'global' | 'config' = showsIn === 'global' ? 'global' : 'config'
+  /** Where it runs reads a Selected configs button as an All configs one:
+   *  its configs can be on different machines, so its place follows the tab. */
+  const whereScope: 'global' | 'config' = showsIn === 'config' ? 'config' : 'global'
+  /** Selected configs needs two saved configs to pick from. */
+  const canSelect = configs.length >= 2
+  /** The configs ticked, in the saved configs' order (a deleted config's id
+   *  is not among them, so a save drops it). */
+  const ticked = configs.filter((c) => picked.includes(c.id)).map((c) => c.id)
   const [color, setColor] = useState(initial?.color || (initial ? DEFAULT_COMMAND_COLOR : KIND_FACE[kind].colour))
   const [icon, setIcon] = useState<string | undefined>(initial ? initial.icon : KIND_FACE[kind].icon)
   /** A new button's icon and colour follow its kind until one is picked. */
@@ -268,8 +418,18 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // keychain holds one already; `secretValue` is a NEW value typed now. On
   // edit with a stored secret and nothing typed, the stored one is kept.
   const storedSecret = !!initial?.hasSecretArg
+  /** The named secrets the button holds (2.1.3-beta.38), by the one reader. */
+  const storedNamed = React.useMemo(() => namedSecretsOf(initial), [initial])
+  /** Whether it holds any secret: "Saving drops secret" covers every one. */
+  const storedAny = storedSecret || storedNamed.length > 0
   const [hasSecret, setHasSecret] = useState<boolean>(storedSecret)
   const [secretValue, setSecretValue] = useState('')
+  /** The named secrets as listed: each its id (the app's generator, kept
+   *  across a rename so its stored value stays its), its name, a NEW value
+   *  typed now, and whether the keychain holds one already. */
+  const [named, setNamed] = useState<Array<{ id: string; name: string; value: string; stored: boolean }>>(
+    () => namedSecretsOf(initial).map((s) => ({ ...s, value: '', stored: true })),
+  )
   // #399: a plain press goes to every open session, or the sessions picked
   // (it asks, #413); a simple prompt only.
   const [broadcast, setBroadcast] = useState<boolean>(!!initial?.broadcast)
@@ -287,15 +447,22 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const sectionsFor = (s: 'global' | 'config'): CommandSection[] =>
     sections.filter((x) => (s === 'global' ? x.scope === 'global' : (x.scope === 'config' && x.configId === configId)))
   const visibleSections = sectionsFor(scope)
+  /** A section is made in the band the button sits in: none can be made for
+   *  a config's band on a tab with no config. */
+  const canMakeSection = scope === 'global' || !!configId
 
   const { target, place } = storedWhere(kind, where)
-  const rows = whereRows(kind, caps, scope, keepsTerminal)
-  const checked = checkedWhere(kind, where, caps, scope)
+  const rows = whereRows(kind, caps, whereScope, keepsTerminal)
+  const checked = checkedWhere(kind, where, caps, whereScope)
   /** The place the secret rule reads: this computer's partner, or the session's. */
   const secretPlace: CommandPlace = where === 'here' ? 'here' : 'session'
 
   const pickKind = (next: CommandKind) => {
-    if (next === kind || (next === 'prompt' && !caps.agent)) return
+    if (next === 'prompt' && !caps.agent) return
+    // A pick in a NEW button's switch is the last choice, kept at the pick (a
+    // cancelled dialog too); a pick inside an edit is not.
+    if (!isEdit) rememberKind(next)
+    if (next === kind) return
     setKind(next)
     if (!faceTouched && !isEdit) { setIcon(KIND_FACE[next].icon); setColor(KIND_FACE[next].colour) }
     if (next === 'prompt') setWhere('agent')
@@ -306,11 +473,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     const k = key as WhereKey
     // A Session command on a tab on this computer keeps its place: its one
     // row is this computer, whichever it holds.
-    if (kind === 'shell' && k !== 'terminal' && !far && scope !== 'global') { setWhere(keptPartner); return }
+    if (kind === 'shell' && k !== 'terminal' && !far && whereScope !== 'global') { setWhere(keptPartner); return }
     setWhere(k)
     // A secret reaches a shell on this computer only: choosing the machine
     // turns it off (Command buttons v1).
-    if (kind === 'shell' && k === 'session' && far) setHasSecret(false)
+    if (kind === 'shell' && k === 'session' && far) { setHasSecret(false); setNamed([]) }
   }
 
   const handleAddArg = () => {
@@ -322,13 +489,17 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   }
   const handleRemoveArg = (idx: number) => setDefaultArgs(defaultArgs.filter((_, i) => i !== idx))
 
-  /** Flip the scope: the chosen section must exist in the NEW band, or it goes. */
-  const changeScope = (next: 'global' | 'config') => {
+  /** Pick a half of Shows in: the chosen section must exist in the NEW band,
+   *  or it goes. */
+  const changeShowsIn = (next: ShowsIn) => {
     if (next === 'config' && !configId) return
-    setScope(next)
-    if (sectionId && !sectionsFor(next).some((s) => s.id === sectionId)) setSectionId(undefined)
+    if (next === 'selected' && !canSelect) return
+    const band: 'global' | 'config' = next === 'global' ? 'global' : 'config'
+    setShowsIn(next)
+    if (sectionId && !sectionsFor(band).some((s) => s.id === sectionId)) setSectionId(undefined)
     if (showNewSection) { setShowNewSection(false); setNewSectionName('') }
   }
+  const tickConfig = (id: string, on: boolean) => setPicked((p) => (on ? (p.includes(id) ? p : [...p, id]) : p.filter((x) => x !== id)))
 
   const handleCreateSection = () => {
     const name = newSectionName.trim()
@@ -361,30 +532,71 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const secretAllowed = kind === 'shell' && where !== null && caps.canDeliverSecret(target, target === 'partner' ? secretPlace : undefined)
   // A stored secret where it cannot arrive stays until it is switched off
   // (nothing is deleted unasked); it says why.
+  // `secretOn` is the unnamed secret's; the named ones are listed by the
+  // same rule (2.1.3-beta.38).
   const secretOn = kind === 'shell' && hasSecret && (secretAllowed || storedSecret)
+  const liveNamed = kind === 'shell' && (secretAllowed || storedAny) ? named : []
+  /** Whether the button will hold any secret: the switch, the More line,
+   *  the shell word, the forgotten Ctrl+click arguments. */
+  const anySecretOn = secretOn || liveNamed.length > 0
   // A value PowerShell 5.1 cannot pass to a command intact is refused here,
   // because the app cannot rewrite a secret (shared/command-secret).
   const secretProblem = secretOn && secretValue.length > 0 ? secretValueProblem(secretValue, isWin) : null
-  // Where the token SITS matters as much as what the value is (#371).
-  const placementProblem = secretOn
-    ? secretPlacementProblem(prompt, { isCommandLine: true }) ?? defaultArgs.map((a) => secretPlacementProblem(a)).find(Boolean) ?? null
+  /** The tokens the text holds, in order: null for {secret}, else a name. */
+  const textTokens = new Set([prompt, ...defaultArgs].flatMap((t) => secretTokensIn(t)))
+  const nameUses = new Map<string, number>()
+  for (const s of liveNamed) nameUses.set(s.name, (nameUses.get(s.name) ?? 0) + 1)
+  const nameProblemOf = (name: string): string | null =>
+    name === '' ? SECRET_WORDS.nameNeeded : !SECRET_NAME_PATTERN.test(name) ? SECRET_WORDS.nameRefused : (nameUses.get(name) ?? 0) > 1 ? SECRET_WORDS.nameTaken : null
+  /** Each named secret a press resolves: a good name, used once, with a
+   *  reference the id rule allows. One with none is left out, so its token
+   *  stays as written and Save waits: an empty reference would type nothing. */
+  const namedRefs = new Map<string, string>()
+  for (const s of liveNamed) {
+    if (!SECRET_NAME_PATTERN.test(s.name) || nameUses.get(s.name) !== 1) continue
+    const ref = commandSecretRef(s.id, isWin)
+    if (ref) namedRefs.set(s.name, ref)
+  }
+  // Where a token SITS matters as much as what the value is (#371): one
+  // rule for every token a secret will fill, the unnamed one and each name.
+  const counts: SecretTokenFilter = (name) => (name === null ? secretOn : namedRefs.has(name))
+  const placementProblem = anySecretOn
+    ? secretPlacementProblem(prompt, { isCommandLine: true, counts }) ?? defaultArgs.map((a) => secretPlacementProblem(a, { counts })).find(Boolean) ?? null
     : null
   const typedSecret = secretValue.trim().length > 0
-  const secretReady = !secretOn || ((storedSecret || typedSecret) && !secretProblem && !placementProblem)
-  const tokenMissing = secretOn && ![prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
+  const namedReady = liveNamed.every((s) => namedRefs.has(s.name) && (s.stored || s.value.trim().length > 0) && !secretValueProblem(s.value, isWin))
+  const secretReady = (!secretOn || ((storedSecret || typedSecret) && !secretProblem)) && namedReady && !placementProblem
+  const holdsToken = textTokens.has(null)
+  const tokenMissing = secretOn && !holdsToken
+  // More opens by itself the first time a Command's text or an argument
+  // comes to hold {secret} or {secret:NAME}, so the Secret row it needs is
+  // in view. Once: a More closed after that stays closed, and an edit that
+  // already holds it opens with More closed.
+  const commandHoldsToken = kind === 'shell' && textTokens.size > 0
+  const heldToken = React.useRef(commandHoldsToken)
+  const openedForToken = React.useRef(false)
+  React.useEffect(() => {
+    if (commandHoldsToken && !heldToken.current && !openedForToken.current) {
+      openedForToken.current = true
+      setMoreOpen(true)
+    }
+    heldToken.current = commandHoldsToken
+  }, [commandHoldsToken])
   // "Send to every open session", for a simple Global prompt only. Its
   // remembered Ctrl+click arguments are forgotten on a save with it on.
-  const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
+  const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: anySecretOn || undefined })
   const broadcastOn = kind === 'prompt' && broadcast && broadcastWhyNot === null
-  const canSubmit = !!label.trim() && secretReady && (kind === 'page' ? !!pageUrl.trim() : !!prompt.trim() && (kind !== 'shell' || where !== null))
+  const pickNeeded = showsIn === 'selected' && ticked.length === 0
+  /** The named secrets a save writes: ids and names, by the one reader. */
+  const savedNamed = namedSecretsOf({ id: initial?.id, secrets: liveNamed.map(({ id, name }) => ({ id, name })) })
+  const canSubmit = !!label.trim() && secretReady && !pickNeeded && (kind === 'page' ? !!pageUrl.trim() : !!prompt.trim() && (kind !== 'shell' || where !== null))
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!canSubmit) return
     const base = {
       label: label.trim(),
-      scope,
-      configId: scope === 'config' ? configId : undefined,
+      ...storedShowsIn(showsIn, configId, ticked),
       color,
       icon,
       sectionId,
@@ -397,7 +609,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       const result = normaliseBrowserInput(pageUrl)
       if (!result.ok) { setPageUrlError(result.error); return }
       setPageUrlError(null)
-      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, webView: undefined, broadcast: undefined })
+      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, secrets: undefined, webView: undefined, broadcast: undefined })
       return
     }
     if (webViewEnabled) {
@@ -405,7 +617,10 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       if (urlError) { setWebViewUrlError(urlError); setMoreOpen(true); return }
     }
     setWebViewUrlError(null)
-    onConfirm({
+    // Each NEW named value, by secret id, apart from the record.
+    const namedValues: Record<string, string> = {}
+    for (const s of liveNamed) if (s.value.trim()) namedValues[s.id] = s.value
+    const record: Omit<CustomCommand, 'id'> = {
       ...base,
       prompt: prompt.trim(),
       target,
@@ -418,11 +633,18 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       // on, or a value was just moved to the keychain, they may hold that value
       // in plain text -- they are forgotten rather than re-typed. A button that
       // goes to every open session has no arguments at all.
-      lastCustomArgs: secretOn || movedValue !== null || broadcastOn ? undefined : initial?.lastCustomArgs,
+      lastCustomArgs: anySecretOn || movedValue !== null || broadcastOn ? undefined : initial?.lastCustomArgs,
       hasSecretArg: secretOn ? true : undefined,
+      // Written either way, as the store merges: a save that drops them (a
+      // kind change, the switch off, each removed) writes them without, and
+      // the caller deletes their keys. Ids and names only, never a value.
+      secrets: savedNamed.length > 0 ? savedNamed : undefined,
       webView: webViewEnabled ? { enabled: true, url: webViewUrl.trim() } : undefined,
       broadcast: broadcastOn ? true : undefined,
-    }, secretOn && typedSecret ? secretValue : undefined)
+    }
+    const own = secretOn && typedSecret ? secretValue : undefined
+    if (Object.keys(namedValues).length > 0) onConfirm(record, own, namedValues)
+    else onConfirm(record, own)
   }
 
   // The preview draws the REAL chip (D12): the same component the bar uses,
@@ -432,8 +654,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     id: initial?.id ?? '__preview',
     label: label.trim() || 'Button',
     prompt,
-    scope,
-    configId: scope === 'config' ? configId : undefined,
+    ...storedShowsIn(showsIn, configId, ticked),
     color,
     icon,
     target,
@@ -442,11 +663,48 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     pageUrl: pageNormalised?.ok ? pageNormalised.url : undefined,
     defaultArgs: defaultArgs.length ? defaultArgs : undefined,
     hasSecretArg: secretOn || undefined,
+    secrets: savedNamed.length > 0 ? savedNamed : undefined,
     webView: webViewEnabled && webViewUrl.trim() ? { enabled: true, url: webViewUrl.trim() } : undefined,
     pinned: initial?.pinned,
     sectionId,
     broadcast: broadcastOn || undefined,
   }
+
+  // A save that widens where the secrets ride says so beside Shows in (the
+  // third consent point, beside the scope card and the section-band card):
+  // an edit only, read off the stored record by the show rule main reads.
+  const reach = widenedSecretReach(initial, draft)
+  const configLabel = (id: string): string => configs.find((c) => c.id === id)?.label ?? (id === configId ? configName : undefined) ?? id
+  const reachHover = reach === null ? undefined : reach.every ? secretsRideWords(draft).trim() : `Also ${reach.configIds.map(configLabel).join(', ')}`
+
+  // The line the button types, by the bar's own rule (previewLine), drawn
+  // only where it is not the field as written: arguments joined, a secret's
+  // reference in its token's place, a page's address as it opens. It ends
+  // in where it runs.
+  const typedLine = kind === 'page'
+    ? (pageNormalised?.ok ? pageNormalised.url : '')
+    : previewLine(prompt, defaultArgs, anySecretOn ? (name) => (name === null ? (secretOn ? shownSecretRef(initial?.id, isWin) : null) : namedRefs.get(name) ?? null) : undefined)
+  const lineShown = typedLine && typedLine !== (kind === 'page' ? pageUrl : prompt).trim() ? typedLine : null
+  // The word follows the row ticked: This terminal for a terminal-only tab's
+  // own terminal, on a far tab too (tabPlaceWord says the machine there, as a
+  // chip's hover does, which is also the machine's partner row's word).
+  const lineAt = kind === 'page'
+    ? BROWSER_PANE
+    : kind === 'shell' && where === null
+      ? PLACE_WORDS.unknown
+      : kind === 'shell' && where === 'terminal'
+        ? PLACE_WORDS.thisTerminal
+        : tabPlaceWord(draft, caps, kind)
+
+  // The More line names what More holds beyond the defaults while it is
+  // closed, so nothing set is hidden behind it.
+  const held = moreHolds({
+    section: !!sectionId,
+    args: kind !== 'page' && defaultArgs.length > 0,
+    secret: anySecretOn,
+    sendToAll: broadcastOn,
+    pageWatch: kind !== 'page' && webViewEnabled,
+  })
 
   // ---- the upgrade review line (D13) ----------------------------------------
   const pendingReasons = (initial?.needsReview ?? []).filter((r) => !fixedReasons.includes(r))
@@ -464,6 +722,48 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     setMovedValue(secretMove.value)
     markFixed('secret-like-arg')
   }
+  /** The first {secret:NAME} of the text that no listed secret has yet. */
+  const freeTokenName = (): string | undefined => {
+    const taken = new Set(named.map((s) => s.name))
+    return [...textTokens].find((n): n is string => typeof n === 'string' && SECRET_NAME_PATTERN.test(n) && !taken.has(n))
+  }
+  /** Add: a named secret, its id from the app's generator (checked against
+   *  the id rule before use), named after the first token of the text no
+   *  secret has yet (no name when every one has). Whether it was listed. */
+  const addNamed = (name: string = freeTokenName() ?? ''): boolean => {
+    if (!secretAllowed || liveNamed.length >= NAMED_SECRETS_MAX) return false
+    const id = generateId()
+    if (!commandSecretEnvName(id) || id === initial?.id) return false
+    setNamed([...named, { id, name, value: '', stored: false }])
+    return true
+  }
+  /** A {secret} in the text that no secret fills: the unnamed secret is off
+   *  (named ones may be listed). It is not counted until it is filled (the
+   *  line shows it as written, and a press would type it so), and the
+   *  Secret row says No secret; Add offers the unnamed secret for it first,
+   *  keeping every named one: the switch, whose off drops them all, is never
+   *  the only way to it. */
+  const ownTokenFree = secretAllowed && !secretOn && holdsToken
+  /** Add: the unnamed secret for a {secret} no secret fills; else a named
+   *  secret, as before. The cap of 8 is the named ones'. */
+  const addSecret = () => {
+    if (ownTokenFree) { setHasSecret(true); return }
+    addNamed()
+  }
+  const changeNamed = (id: string, change: { name?: string; value?: string }) =>
+    setNamed((list) => list.map((s) => (s.id === id ? { ...s, ...change } : s)))
+  const removeNamed = (id: string) => setNamed((list) => list.filter((s) => s.id !== id))
+  /** The switch. On: a text that holds a {secret:NAME} and no {secret}
+   *  starts on that named secret, named after its token, with no unnamed
+   *  row to remove first; any other text turns the unnamed secret on, as it
+   *  always has. Off drops every secret of the button. */
+  const switchSecrets = (on: boolean) => {
+    if (!on) { setHasSecret(false); setNamed([]); return }
+    const free = textTokens.has(null) ? undefined : freeTokenName()
+    if (free !== undefined && addNamed(free)) return
+    setHasSecret(true)
+  }
+
   const dismissReview = () => {
     if (initial) store.clearReview?.(initial.id)
     setReviewDismissed(true)
@@ -514,7 +814,9 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   }))
 
   const typing = kind !== 'page'
-  const secretWhy = kind === 'shell' && !secretAllowed ? PLACE_WORDS.secretHereOnly : null
+  // Secret is drawn for every kind (2.1.3-beta.38): off on a Prompt and a
+  // Page, which type nothing a shell expands.
+  const secretWhy = kind !== 'shell' ? SECRET_WORDS.commandOnly : !secretAllowed ? PLACE_WORDS.secretHereOnly : null
   const swatches = swatchesFor(initial?.color)
 
   return (
@@ -554,7 +856,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       <button type="button" onClick={makeArgSecret} className="cb-pick" title={defaultArgs[secretMove.index]} data-testid="command-review-fix-secret">Make secret</button>
                     )}
                     {r === 'prompt-inert-on-shell-configs' && configId && scope === 'global' && (
-                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">Session only</button>
+                      <button type="button" onClick={() => { changeShowsIn('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">{SHOWS_IN_WORDS.config}</button>
                     )}
                   </span>
                 ))}
@@ -588,7 +890,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               })}
             </div>
 
-            {storedSecret && kind !== 'shell' && (
+            {storedAny && kind !== 'shell' && (
               <p className="cb-why-line" data-testid="command-secret-dropped">Saving drops secret</p>
             )}
 
@@ -642,7 +944,14 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               </label>
             )}
 
-            {typing && (
+            {lineShown && (
+              <p className="cb-line" title={lineShown} data-testid="command-preview-line" data-ux-id="cb-dialog-line">
+                <span className="cb-line-t" data-testid="command-preview-line-text">{lineShown}</span>
+                <span className="cb-line-at" data-testid="command-preview-line-at">{lineAt}</span>
+              </p>
+            )}
+
+            {whereIsDrawn(kind, rows, checked) && (
               <div className="cb-field" data-testid="command-field-runs" data-ux-id="cb-where">
                 <span className="cb-lab">Where it runs</span>
                 <NdChoices<WhereKey> label="Where it runs" choices={choices} value={(checked ?? '') as WhereKey} onPick={pickWhere} testId="command-runs-in" />
@@ -652,6 +961,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
             <button type="button" className="cb-more-line focus-ring" aria-expanded={moreOpen} aria-controls={moreId} onClick={() => setMoreOpen((o) => !o)} data-testid="command-more" data-ux-id="cb-dialog-more">
               <span className="cb-lab">More</span>
               <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
+              {!moreOpen && held.length > 0 && (
+                <span className="cb-holds" data-testid="command-more-holds" data-ux-id="cb-dialog-more-holds">
+                  {held.map((name) => <span key={name}>{name}</span>)}
+                </span>
+              )}
             </button>
             <div className="cb-fold" id={moreId} data-open={moreOpen ? '' : undefined} data-testid="command-more-fold">
               <div>
@@ -732,17 +1046,40 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       >
                         <option value="">None</option>
                         {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                        <option value="__new__">New section…</option>
+                        {canMakeSection && <option value="__new__">New section…</option>}
                       </select>
                       <Caret />
                     </span>
                   </MoreRow>
 
-                  <MoreRow name="Shows in" uxId="cb-more-shows-in" testId="command-field-scope">
-                    <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={scope === 'global' ? 'global' : 'session'} data-testid="command-scope">
-                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">Global</button>
-                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">Session</button>
-                    </span>
+                  {/* Shows in (2.1.3-beta.38): three halves do not fit beside
+                      the name in the 440 px dialog, so the switch takes the
+                      line under it; Selected configs opens the tick list of
+                      the saved configs under the row. */}
+                  <MoreRow
+                    name="Shows in"
+                    uxId="cb-more-shows-in"
+                    testId="command-field-scope"
+                    under={(
+                      <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={showsIn === 'config' ? 'session' : showsIn} data-testid="command-scope">
+                        <button type="button" role="radio" aria-checked={showsIn === 'global'} onClick={() => changeShowsIn('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">{SHOWS_IN_WORDS.global}</button>
+                        <button type="button" role="radio" aria-checked={showsIn === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeShowsIn('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">{SHOWS_IN_WORDS.config}</button>
+                        <button type="button" role="radio" aria-checked={showsIn === 'selected'} aria-disabled={!canSelect || undefined} disabled={!canSelect} onClick={() => changeShowsIn('selected')} title={canSelect ? undefined : SHOWS_IN_STATES.needsTwo} data-testid="command-scope-selected" data-ux-id="cb-more-shows-in-selected">{SHOWS_IN_WORDS.selected}</button>
+                      </span>
+                    )}
+                    after={showsIn === 'selected' ? (
+                      <div className="cb-cfgs" role="group" aria-label={SHOWS_IN_WORDS.selected} data-testid="command-configs" data-ux-id="cb-more-shows-in-configs">
+                        {configs.map((c) => (
+                          <label key={c.id} className="cb-cfg" data-testid="command-config" data-config-id={c.id}>
+                            <input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => tickConfig(c.id, e.target.checked)} />
+                            <span className="cb-cfg-n" title={c.label}>{c.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : undefined}
+                  >
+                    {pickNeeded && <span className="cb-why" data-testid="command-configs-none" data-ux-id="cb-more-shows-in-pick">{SHOWS_IN_STATES.pickOne}</span>}
+                    {reach && <span className="cb-why" title={reachHover} data-testid="command-scope-secret" data-ux-id="cb-more-shows-in-secret">{secretReachState(commandSecretIds(draft).length, reach)}</span>}
                   </MoreRow>
 
                   {typing && (
@@ -767,6 +1104,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                         </div>
                       ) : undefined}
                     >
+                      {defaultArgs.some((a) => /\s/.test(a)) && <span className="cb-why" data-testid="command-args-not-quoted" data-ux-id="cb-more-arguments-not-quoted">{MORE_WORDS.notQuoted}</span>}
+                      {defaultArgs.length > 0 && <kbd className="cb-key" title={MORE_WORDS.forOneRun} data-testid="command-args-key" data-ux-id="cb-more-arguments-key">{MORE_WORDS.ctrlClick}</kbd>}
                       {defaultArgs.map((arg, idx) => (
                         <span key={`${idx}-${arg}`} className="cb-arg">
                           {arg}
@@ -782,42 +1121,92 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     </MoreRow>
                   )}
 
-                  {kind === 'shell' && (
-                    <MoreRow
-                      name="Secret"
-                      uxId="cb-more-secret"
-                      testId="command-field-secret"
-                      disabled={!secretAllowed && !secretOn}
-                      after={secretOn ? (
-                        <div className="cb-mrow cb-mrow--in cb-mrow--stack">
-                          <input
-                            type="password"
-                            value={secretValue}
-                            onChange={(e) => setSecretValue(e.target.value)}
-                            className="cb-input cb-input--mono"
-                            placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
-                            autoComplete="off"
-                            aria-label="Secret value"
-                            aria-invalid={!!secretProblem}
-                            data-testid="command-secret-value"
-                          />
-                          {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
-                          {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
-                          {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
-                        </div>
-                      ) : undefined}
-                    >
-                      {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
-                      <Switch label="Secret" checked={secretOn} disabled={!secretAllowed && !secretOn} onChange={setHasSecret} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
-                    </MoreRow>
-                  )}
+                  <MoreRow
+                    name="Secret"
+                    uxId="cb-more-secret"
+                    testId="command-field-secret"
+                    disabled={!secretAllowed && !anySecretOn}
+                    after={anySecretOn ? (
+                      <div className="cb-mrow cb-mrow--in cb-mrow--stack" data-testid="command-secret-list" data-ux-id="cb-more-secret-list">
+                        {secretOn && (
+                          <div className="cb-sec">
+                            <span className="cb-sec-n">{COMMAND_SECRET_TOKEN}</span>
+                            <input
+                              type="password"
+                              value={secretValue}
+                              onChange={(e) => setSecretValue(e.target.value)}
+                              className="cb-input cb-input--mono"
+                              placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
+                              autoComplete="off"
+                              aria-label="Secret value"
+                              aria-invalid={!!secretProblem}
+                              data-testid="command-secret-value"
+                            />
+                            <button type="button" className="cb-sec-x" onClick={() => setHasSecret(false)} aria-label={`Remove ${COMMAND_SECRET_TOKEN}`} data-testid="command-secret-remove">{REMOVE_X}</button>
+                          </div>
+                        )}
+                        {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
+                        {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
+                        {liveNamed.map((s) => {
+                          const nameProblem = nameProblemOf(s.name)
+                          const valueProblem = s.value.length > 0 ? secretValueProblem(s.value, isWin) : null
+                          const token = SECRET_NAME_PATTERN.test(s.name) ? namedSecretToken(s.name) : null
+                          return (
+                            <div key={s.id} className="cb-sec-w" data-testid="command-secret-row" data-secret-id={s.id}>
+                              <div className="cb-sec">
+                                <input
+                                  type="text"
+                                  value={s.name}
+                                  onChange={(e) => changeNamed(s.id, { name: e.target.value })}
+                                  className="cb-input cb-input--mono cb-sec-name"
+                                  placeholder="Name"
+                                  maxLength={32}
+                                  spellCheck={false}
+                                  autoComplete="off"
+                                  aria-label="Secret name"
+                                  aria-invalid={!!nameProblem}
+                                  data-testid="command-secret-name"
+                                />
+                                <input
+                                  type="password"
+                                  value={s.value}
+                                  onChange={(e) => changeNamed(s.id, { value: e.target.value })}
+                                  className="cb-input cb-input--mono"
+                                  placeholder={s.stored ? 'Stored' : token ? `Value of ${token}` : 'Value'}
+                                  autoComplete="off"
+                                  aria-label={`Value of ${token ?? 'secret'}`}
+                                  aria-invalid={!!valueProblem}
+                                  data-testid="command-secret-named-value"
+                                />
+                                <button type="button" className="cb-sec-x" onClick={() => removeNamed(s.id)} aria-label={`Remove ${token ?? 'secret'}`} data-testid="command-secret-named-remove">{REMOVE_X}</button>
+                              </div>
+                              {nameProblem && <span className="cb-why" data-testid="command-secret-name-problem">{nameProblem}</span>}
+                              {!nameProblem && token && !textTokens.has(s.name) && <span className="cb-why" data-testid="command-secret-named-token-missing">{SECRET_WORDS.noToken}</span>}
+                              {valueProblem && <span className="cb-err" role="alert" data-testid="command-secret-named-problem">{valueProblem}</span>}
+                              {!valueProblem && s.value.trim().length > 0 && <span className="cb-why" data-testid="command-secret-named-next">{SECRET_WORDS.nextShell}</span>}
+                            </div>
+                          )
+                        })}
+                        {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
+                        <button type="button" className="cb-pick" disabled={!secretAllowed || (liveNamed.length >= NAMED_SECRETS_MAX && !ownTokenFree)} onClick={addSecret} data-testid="command-secret-add" data-ux-id="cb-more-secret-add">
+                          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+                          <span>Add</span>
+                        </button>
+                      </div>
+                    ) : undefined}
+                  >
+                    {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
+                    {ownTokenFree && <span className="cb-why" title={`${COMMAND_SECRET_TOKEN} is typed as written`} data-testid="command-secret-unfilled" data-ux-id="cb-more-secret-unfilled">{SECRET_WORDS.noSecret}</span>}
+                    {secretOn && typedSecret && !secretProblem && <span className="cb-why" data-testid="command-secret-next" data-ux-id="cb-more-secret-next">{SECRET_WORDS.nextShell}</span>}
+                    {anySecretOn && <span className="cb-why" data-testid="command-secret-shell" data-ux-id="cb-more-secret-shell">{isWin ? SECRET_WORDS.shellWin : SECRET_WORDS.shellElsewhere}</span>}
+                    <Switch label="Secret" checked={anySecretOn} disabled={!secretAllowed && !anySecretOn} onChange={switchSecrets} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
+                  </MoreRow>
 
-                  {kind === 'prompt' && (
-                    <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
-                      {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
-                      <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
-                    </MoreRow>
-                  )}
+                  <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
+                    {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
+                    {broadcastOn && <kbd className="cb-key" data-testid="command-broadcast-key" data-ux-id="cb-more-send-to-all-key">{MORE_WORDS.shiftClick}</kbd>}
+                    <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
+                  </MoreRow>
 
                   {typing && (
                     <MoreRow

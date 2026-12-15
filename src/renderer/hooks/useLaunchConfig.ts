@@ -4,7 +4,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
-import { isClaudeOff, CLAUDE_OFF_LAUNCH_REASON } from '../lib/claudeOff'
+import { isClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
@@ -67,7 +67,7 @@ export function launchBlockedTag(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string {
-  if ((config.provider ?? 'claude') !== 'codex') return 'Claude Code off'
+  if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_WORDS
   return codexPreference(settings) === 'off' ? 'Codex off' : 'Codex not set up'
 }
 

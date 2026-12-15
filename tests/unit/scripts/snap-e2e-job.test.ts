@@ -138,7 +138,8 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
   it('builds the helper in release with the lock file and checks its imports, installs as the Windows test jobs do, and builds the app, before Playwright runs', () => {
     const build = step('Build the helper')
-    expect(build.run).toBe('cargo build --locked --release --bin aicc-helper')
+    // 2.1.3-beta.38: and the fake CLI, which the crash keepers check runs as Claude Code.
+    expect(build.run).toBe('cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli')
     expect(build['working-directory']).toBe('helper')
     expect(step('Check the helper carries its own C runtime').run).toBe('node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe')
     expect(step('Install dependencies').run).toBe('npm ci --ignore-scripts')
@@ -253,10 +254,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: sentinel.hooks, tests: sentinel.tests, own: sentinel.own }, 'the Sentinel spec: its start hook, then its five tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 5, own: [150_000] })
     expect(sentinel.ms / MIN).toBe(5.5)
     // 2.1.3-beta.36, Command buttons v1 PR 2: the command button shots, its
-    // start hook bound and three tests at the config timeout.
+    // start hook bound and three tests at the config timeout; 2.1.3-beta.38
+    // adds a fourth, the notes list, at the config timeout too.
     const commandButtons = slots('tests/e2e/command-buttons.spec.ts')
-    expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its three tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 3, own: [150_000] })
-    expect(commandButtons.ms / MIN).toBe(4.5)
+    expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
+    expect(commandButtons.ms / MIN).toBe(5)
     // 2.1.3-beta.37, Cloud Agents retired: the page check, two hooks and
     // three tests, all at the config timeout.
     const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
@@ -273,6 +275,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const hangRecord = slots('tests/e2e/hang-record.spec.ts')
     expect({ hooks: hangRecord.hooks, tests: hangRecord.tests, own: hangRecord.own }, 'the hang record spec: its start hook, then its five tests, each with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000, 180_000, 300_000, 120_000, 180_000] })
     expect(hangRecord.ms / MIN).toBe(17)
+    // 2.1.3-beta.38, crash recovery phase 3: the crash keepers check, three
+    // Windows tests and the macOS and Linux test (skipped on this runner but
+    // counted), each with a bound of its own; no hooks.
+    const crashKeepers = slots('tests/e2e/crash-keepers.spec.ts')
+    expect({ hooks: crashKeepers.hooks, tests: crashKeepers.tests, own: crashKeepers.own }, 'the crash keepers spec: four tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 4, own: [480_000, 480_000, 480_000, 240_000] })
+    expect(crashKeepers.ms / MIN).toBe(28)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -296,18 +304,23 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const pw2 = LAUNCH + 30_000 + 120_000 + config
     // A PW1 group: start hook, its one test, close hook.
     const pw1 = start + 4 * 2 * (PLACEHOLDER + CLAUDE_TURN + 25_000) + 60_000 + close
-    // The gate's two groups: start hook, eight presses, close hook; the Codex
-    // group's press 1 is its conversation's first turn.
-    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + (CODEX_START + CODEX_TURN) + close + start + presses * (PRESS + 2 * CLAUDE_TURN) + close
-    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_920_000])
+    // The gate's groups: start hook, eight presses, close hook; the Codex
+    // group's press 1 is its conversation's first turn. GATE C4 runs twice
+    // (2.1.3-beta.38, SMF38): in a direct tab, then in a tab the session
+    // helper holds, each its own app and group, one text in the spec.
+    const c4 = snap.slice(snap.indexOf('for (const held of [false, true] as const) {'))
+    expect(c4.indexOf("test.describe(`GATE C4${held ? ' held' : ''}:"), 'GATE C4 is declared once inside the loop over the two routes').toBeGreaterThan(0)
+    expect(snap.indexOf("test.describe('GATE C2 on the clipboard route")).toBeLessThan(snap.indexOf('for (const held of [false, true] as const) {'))
+    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + (CODEX_START + CODEX_TURN) + close + 2 * (start + presses * (PRESS + 2 * CLAUDE_TURN) + close)
+    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms
-    expect(checks / MIN).toBe(64)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms
+    expect(checks / MIN).toBe(92.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([109, 142, 141])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([138, 170, 185])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -348,6 +361,42 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
     expect(run.env?.SNAP_E2E_CLAUDE).toBe('${{ steps.claudebin.outputs.dir }}')
     expect(read(SPEC)).toContain('SNAP_E2E_PASTE')
     expect(read(SPEC)).toContain('SNAP_E2E_CLAUDE')
+  })
+
+  // 2.1.3-beta.38 (SMF38, part A): GATE C4 once more with Claude Code's tab in
+  // a holder of the session helper. The unpackaged app reads its helper beside
+  // out/main, which this job fills only before the crash keepers check, so the
+  // held group puts the build the spec is handed (SNAP_E2E_HELPER) there for
+  // itself, and takes away only what it put, after its holders are ended, so
+  // every check after it meets the job as before.
+  it('runs GATE C4 held: the route on, the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
+    const spec = read(SPEC)
+    const c4 = spec.slice(spec.indexOf('for (const held of [false, true] as const) {'))
+    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
+    expect(spec).toContain("const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release/aicc-helper.exe')")
+    expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
+    expect(spec).toContain('r.label === sid')
+    const before = c4.slice(c4.indexOf('test.beforeAll('), c4.indexOf('test.afterAll('))
+    expect(before.indexOf('placed = held && putHelper()')).toBeLessThan(before.indexOf('await launchClaudePasteApp('))
+    expect(before.indexOf('await openClaudePasteTab(')).toBeLessThan(before.indexOf('await holderOf('))
+    // A record alone is no held tab (a holder that refused the launch keeps
+    // one, its child "waiting", while the tab starts the usual way): the app
+    // attached to it, its Claude Code running there, and the holder running.
+    expect(spec).toContain("if (seen?.attached && seen.child === 'running') return seen")
+    expect(before).toContain(".toEqual({ attached: true, child: 'running' })")
+    expect(before).toContain('expect(pidRuns(holder!.holderPid)')
+    const after = c4.slice(c4.indexOf('test.afterAll('), c4.indexOf('const sent: string[] = []'))
+    expect(after.indexOf('endHolders(')).toBeLessThan(after.indexOf('await closeIsolatedApp(ctx)'))
+    expect(after.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)'))
+    expect(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)')).toBeLessThan(after.indexOf('if (placed) '))
+    expect(after.indexOf('if (placed) ')).toBeLessThan(after.indexOf('savePaste(`${name}-closed`, closed)'))
+    // What the app leaves running from its data folder (the helper's tray and
+    // server, which outlive an app ended rather than quit) is ended by the
+    // folder's own name (run 49286116892: the held group's data folder could
+    // not be removed, EPERM, and the Services shots' start after it got no key).
+    expect(spec).toContain("-like '*${folder}*'")
+    // Where the crash keepers check reads it, and the job puts it, later.
+    expect(String(step('Put the session helper beside the built app for the crash keepers check').run)).toContain('out/main/helper/target/release/aicc-helper.exe')
   })
 })
 
@@ -881,6 +930,79 @@ describe('ci.yml: the Snap e2e dispatch also runs the hang record spec', () => {
   })
 })
 
+// 2.1.3-beta.38, crash recovery phase 3 ("Sessions outlive the app", PR 1):
+// the same dispatch runs the crash keepers spec against the built app, after
+// the hang record check, whatever the checks before it answered, with
+// retries off, and fails on a retried or flaky test as they do. The fake CLI
+// it runs as Claude Code is built with the helper.
+describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () => {
+  const CRASH_SPEC = 'tests/e2e/crash-keepers.spec.ts'
+  const RUN = 'Run the crash keepers check'
+  const CHECK = 'Fail a crash keepers run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the hang record check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${CRASH_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a hang record run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('puts the session helper the job built beside out/main, where the unpackaged app reads it, just before the run', () => {
+    const PUT = 'Put the session helper beside the built app for the crash keepers check'
+    const put = step(PUT)
+    expect(put.if).toBe('${{ !cancelled() }}')
+    expect(String(put.run)).toContain('cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe')
+    expect(names().indexOf('Build the helper (release)')).toBeLessThan(names().indexOf(PUT))
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(PUT))
+    expect(names().indexOf(PUT) + 1).toBe(names().indexOf(RUN))
+    expect(read(CRASH_SPEC)).toContain("path.join(appPath, 'helper', 'target', 'release', 'aicc-helper.exe')")
+  })
+
+  it('runs the fake CLI the job built, from where the helper build puts it, and waits 150 s after each crash', () => {
+    const spec = read(CRASH_SPEC)
+    expect(String(step('Build the helper (release)').run).split(/\s+/)).toEqual(expect.arrayContaining(['--bin', 'aicc-fake-cli']))
+    expect(spec).toContain("'../../helper/target/release/aicc-fake-cli.exe'")
+    expect(spec).toContain('const AWAY_WAIT_MS = 150_000')
+    expect(spec).toContain("['/pid', String(pid), '/T', '/F']")
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.CRASH_E2E_OUT ?? '')
+    expect(out, 'CRASH_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(CRASH_SPEC)
+    expect(spec).toContain('process.env.CRASH_E2E_OUT')
+    expect(spec).toContain("'crash-keepers-readings.json'")
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('crash keepers check')
+  })
+})
+
 // nubbymong/aicc_planning#555 (review of the motion step): every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
@@ -890,7 +1012,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the hang record spec', () => {
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
@@ -926,6 +1048,7 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     expect(dirs).not.toContain(String(step(RUNS[7]).env?.COMMAND_BUTTONS_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[9]).env?.GROUP_DRAG_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[10]).env?.HANG_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[11]).env?.CRASH_E2E_OUT))
     for (const a of dirs.slice(1)) for (const b of dirs.slice(1)) if (a !== b) expect(a.startsWith(`${b}/`), `${a} in ${b}`).toBe(false)
   })
 

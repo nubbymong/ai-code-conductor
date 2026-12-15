@@ -155,3 +155,30 @@ describe('vision config persistence', () => {
     expect(await readConfig()).toEqual(REAL)
   })
 })
+
+// 2.1.3-beta.38: Start browser (the MCP server row's menu in Services) calls
+// vision:launch. A launch that fails answers its reason to the window, which
+// shows it only while its note is pointed at; the log keeps one plain line too.
+describe('vision:launch, a launch that fails', () => {
+  it('answers the reason and logs one line with it', async () => {
+    const vm = await import('../../../src/main/vision-manager')
+    const logger = await import('../../../src/main/debug-logger')
+    vi.mocked(logger.logInfo).mockClear()
+    vi.mocked(logger.logError).mockClear()
+    vi.mocked(vm.launchBrowser).mockRejectedValueOnce(new Error('Port 9222 is in use'))
+    const res = await handlers.get('vision:launch')!({}, 'chrome', 9222, undefined, true)
+    expect(res).toEqual({ ok: false, error: 'Port 9222 is in use' })
+    const lines = [...vi.mocked(logger.logInfo).mock.calls, ...vi.mocked(logger.logError).mock.calls].map((a) => a.map(String).join(' '))
+    expect(lines.filter((l) => l.startsWith('[vision] Start browser failed'))).toEqual(['[vision] Start browser failed: Port 9222 is in use'])
+  })
+
+  it('a launch that works logs no failure', async () => {
+    const logger = await import('../../../src/main/debug-logger')
+    vi.mocked(logger.logInfo).mockClear()
+    vi.mocked(logger.logError).mockClear()
+    const res = await handlers.get('vision:launch')!({}, 'chrome', 9222, undefined, true)
+    expect(res.ok).toBe(true)
+    const lines = [...vi.mocked(logger.logInfo).mock.calls, ...vi.mocked(logger.logError).mock.calls].map((a) => a.map(String).join(' '))
+    expect(lines.filter((l) => l.includes('Start browser failed'))).toEqual([])
+  })
+})

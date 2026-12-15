@@ -15,7 +15,7 @@ import {
 } from '../../../scripts/ci/upstream-cli-watch.mjs'
 
 /**
- * The daily upstream CLI watch (aicc_planning#368): the newest published Codex
+ * The daily upstream CLI watch: the newest published Codex
  * and Claude Code are looked up, compared with the newest version the app was
  * tested with, and, when newer and not already checked green, ci.yml is
  * dispatched on beta with the version so the real-CLI conformance jobs run

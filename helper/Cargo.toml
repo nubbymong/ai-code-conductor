@@ -26,6 +26,12 @@ rust-version = "1.90"
 publish = false
 description = "Per-machine session helper: frame codec, hello line, output ring, PTY holder on a local pipe or socket"
 
+# The build script (2.1.3-beta.38, RECP3 PR 2), std only: it reads the app's
+# package.json for the product's name (the tray's and the notice's) and the
+# app's version, and on Windows MSVC links the keeper's version resource into
+# aicc-helper.exe alone (src/version_info.rs). It adds no crate.
+build = "build.rs"
+
 [lib]
 name = "aicc_helper"
 path = "src/lib.rs"

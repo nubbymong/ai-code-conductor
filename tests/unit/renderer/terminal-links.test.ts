@@ -43,7 +43,7 @@ describe('decorateTerminalLinks (#21)', () => {
     expect(open).toHaveBeenNthCalledWith(2, 'http://b.local')
   })
 
-  describe('only a plain left click opens the link (aicc_planning#126)', () => {
+  describe('only a plain left click opens the link', () => {
     // xterm calls activate on the mouseup of ANY button over a link, so a
     // right-click (whose job is the context menu with "Copy link address")
     // also opened the browser. The decorator now filters the gesture.

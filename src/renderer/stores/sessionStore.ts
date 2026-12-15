@@ -3,6 +3,9 @@ import type { ProviderId, CodexOptions, TerminalOptions, SshRuntime } from '../.
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
+import type { CodexFooterReading } from '../../shared/codex-screen'
+import type { ModelControl } from '../../shared/providers/model-control'
+import type { ModelRegistry } from '../../shared/model-registry'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
@@ -10,6 +13,12 @@ import { useConfigStore } from './configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
+
+/** 2.1.3-beta.38 (lane PICKM38; ADR-053): a harness's model and effort
+ *  control written over this record, a pick saved as a change of it: the type
+ *  each harness's package gives its member, and the one the status strip reads
+ *  it as (the provider core holds it with its record left open). */
+export type SessionModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
 export type SessionType = 'local' | 'ssh'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
@@ -88,6 +97,12 @@ export interface Session {
   modelName?: string
   // Codex: reasoning effort label (e.g. "xhigh"). Always undefined for Claude sessions.
   reasoningEffort?: string
+  /** CXF38 (2.1.3-beta.38): the last reading of Codex's own footer on this
+   *  run (its model, its level, its Plan mode), written by the status strip
+   *  while the tab is shown and only when it changed; it holds while no
+   *  footer shows and goes with the run (a Restart's newRunFields). Runtime
+   *  only: never saved (session-persistence.ts is an allowlist). */
+  codexFooter?: CodexFooterReading
   linesAdded?: number
   linesRemoved?: number
   contextWindowSize?: number
@@ -118,6 +133,15 @@ export interface Session {
   /** Nothing will report this session's allowance (D3; Codex: no rollout was
    *  claimed): the footer says so instead of a placeholder. */
   usageUnavailable?: 'no-reading'
+  /** CXF38 part 2 (2.1.3-beta.38): the account's report arrived on this run
+   *  (StatuslineData.allowanceReported): a window it left out is not coming,
+   *  so the strip stops waiting for it. Runtime only (session-persistence.ts
+   *  is an allowlist); a Restart's newRunFields clears it. */
+  allowanceReported?: boolean
+  /** CXF38 part 2: the account's credits count from that report, as the
+   *  renderer's validator kept it (usage-parts.tsx allowanceCreditsOf); the
+   *  strip draws it after the meters. Runtime only, cleared as above. */
+  allowanceCredits?: import('../../shared/usage-types').AllowanceCredits
   /** 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
    *  helper whose account is not named, and why (the header's account pill).
    *  Main's own, set from the tab's start; never persisted. */
@@ -185,8 +209,8 @@ export interface Session {
    *  terminal, and the session stays in the list looking exactly like a live
    *  one. Anything that decides "there is already a session, write to it"
    *  therefore has to consult liveness -- see findAskSession, where writing to
-   *  a dead PTY buffered the user's question into a pendingWrites map that only
-   *  a spawn drains, and a spawn clears it first.
+   *  a dead PTY lost the user's question: main holds no write for a tab with
+   *  no process.
    *
    *  Ephemeral, like effortLive/fastMode: NOT in session-persistence's field
    *  allowlist, so a restored session starts unset (it has no PTY yet either
@@ -303,6 +327,13 @@ export interface Session {
    *  with, as main reported it at the spawn; per run and not persisted. The
    *  command bar compares the choice for the next start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
+  /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
+   *  started, where the app knows it: stamped at a fresh start on this
+   *  computer from the installed CLI's reading (the one Restart reads), and
+   *  cleared with the run. Per run and not persisted. Absent (a restored or
+   *  re-attached tab, another machine, a version not read) the strip's Model
+   *  and Effort take the harness's own picker. */
+  launchedCliVersion?: string
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept
@@ -329,7 +360,7 @@ interface SessionState {
   getSession: (id: string) => Session | undefined
   hasWorkingSessions: () => boolean  // Check if any session is actively working
   setRestoring: (restoring: boolean) => void
-  restoreSessions: (sessions: Session[], activeId: string | null) => void
+  restoreSessions: (sessions: Session[], activeId: string | null, order?: ReadonlyArray<string>) => void
   /** Enter/leave inline-rename mode for a session (id) or clear it (null). */
   beginRename: (id: string | null) => void
   /** Commit a new custom name. Blank/whitespace clears it (reverts to `label`).
@@ -470,10 +501,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   // the restore lands. They stay, after the restored ones, and a restored tab
   // whose id is already open is not added again: the live one stays as it is.
   // The restored active tab is focused, else the one focused already.
-  restoreSessions: (sessions, activeId) =>
+  // 2.1.3-beta.38 (fix round 1): `order`, the saved order of a restore in two
+  // steps (the live tabs after a crash, then the rest): the tabs it names go
+  // first in that order, then every other tab as it stood.
+  restoreSessions: (sessions, activeId, order) =>
     set((state) => {
       const open = new Set(state.sessions.map((s) => s.id))
-      const merged = [...sessions.filter((s) => !open.has(s.id)), ...state.sessions]
+      let merged = [...sessions.filter((s) => !open.has(s.id)), ...state.sessions]
+      if (order) {
+        const at = new Map(order.map((id, i) => [id, i] as const))
+        const named = merged.filter((s) => at.has(s.id)).sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
+        merged = [...named, ...merged.filter((s) => !at.has(s.id))]
+      }
       const has = (id: string | null | undefined): id is string => !!id && merged.some((s) => s.id === id)
       return {
         sessions: merged,
@@ -514,6 +553,100 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     return true
   },
 }))
+
+/**
+ * What a new run of a tab starts without: the last run's own live state,
+ * cleared. ONE list, read by both new starts, so they cannot drift apart:
+ * a Restart (hooks/useRestartSession.ts newRunFields, remountSession) and an
+ * Ask Conductor revive (lib/askConductor.ts revive), which is a new start
+ * too, on the same assistant or the other one (a Claude tab's usage limits
+ * must not stay painted on the Codex run that revives it). Before the
+ * beta.38 merge of Codex parity part 2 each kept its own copy, and the
+ * revive's had fallen behind. A field a new run must not inherit goes here.
+ */
+export const NEW_RUN_CLEARED = {
+  contextPercent: undefined,
+  costUsd: undefined,
+  needsAttention: false,
+  modelName: undefined,
+  // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
+  // reading were that run's; the Model pill and the card read them.
+  reasoningEffort: undefined,
+  codexFooter: undefined,
+  // P3.8 round 4 (L1): the preset the last Codex run launched with was
+  // that run's; the new run's spawn reports its own.
+  launchedCodexPreset: undefined,
+  // 2.1.3-beta.38 (lane PICKM38): and the version it started; the new
+  // run's start stamps its own.
+  launchedCliVersion: undefined,
+  // Graceful-fail: the previous run's live indicators must not linger on the
+  // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
+  // the bolt) until the new run's first statusline tick confirms them.
+  effortLive: undefined,
+  fastMode: undefined,
+  // The whole point of a remount is that a new PTY is about to exist.
+  // Leaving the previous run's exit flag set would make every liveness
+  // check (findAskSession's, the dock's dot) read the fresh session as
+  // dead.
+  ptyExited: undefined,
+  // A tab whose last launch started nothing (neverStarted) stays Not
+  // started through the remount, and so is not counted as running (the
+  // sidebar, the Multi Spawn rule) until its new view starts it:
+  // TerminalView clears it at its pre-spawn check, once the launch passes
+  // the Multi Spawn rule and before the PTY starts (and it is set again if
+  // main then starts nothing). A Restart pressed while the partner view
+  // is shown remounts a main view that is hidden, and a hidden view starts
+  // only when it is shown, so clearing it here would count a tab as running
+  // that nothing had started. (A restart's record carries it from the
+  // live one.)
+  // #85: the wheel->tmux-scrollback translation is armed off this flag,
+  // and a restart re-runs SSH connect, auth and remote setup before
+  // anything decides whether tmux is in play this time. Left set, the
+  // wheel would be writing tmux keys into a login shell or a password
+  // prompt. Main re-pushes it when the new launch is actually wrapped.
+  sshTmuxPersistent: undefined,
+  // A restart re-runs the spawn effect. Ask Conductor's opening question
+  // is one-shot: without this, restarting an Ask session would re-submit
+  // whatever the user first typed. TerminalView also consumes it at spawn;
+  // this is the second fence, because forceRemount merges the CAPTURED
+  // session on top of nothing when the store read races.
+  askPrompt: undefined,
+  linesAdded: undefined,
+  linesRemoved: undefined,
+  inputTokens: undefined,
+  // The auto-compact level is the run's own, worked out
+  // again from the new run's status line (an account switch comes through
+  // here, and the new run may compact at another level).
+  autoCompactLevel: undefined,
+  autoCompactBounds: undefined,
+  outputTokens: undefined,
+  totalDurationMs: undefined,
+  rateLimitCurrent: undefined,
+  rateLimitCurrentResets: undefined,
+  rateLimitWeekly: undefined,
+  rateLimitWeeklyResets: undefined,
+  rateLimitExtra: undefined,
+  // Per-model usage buckets (statusline limits[], incl. the weekly Fable
+  // bucket) are live indicators too -- omitting them left the previous
+  // account's hit limit painted on the card after a mid-session switch
+  // (which routes through this same remount) until a later tick overwrote
+  // it. Clear them like the rateLimit* siblings.
+  usageBuckets: undefined,
+  usageUnavailable: undefined,
+  // CXF38 part 2 (2.1.3-beta.38): the last run's report and its credits.
+  allowanceReported: undefined,
+  allowanceCredits: undefined,
+  // 2.1.3-beta.19 section 3: a helper tab's not-shown reasons are its
+  // run's; the next start reads its account again.
+  remoteAccountNotShown: undefined,
+  remoteUsageNotShown: undefined,
+  // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
+  sandboxState: undefined,
+  // #266 MAJOR-4: the watchdog badge (waiting/gave-up) belongs to the
+  // PREVIOUS run's watcher, which the restart tears down; main pushes a
+  // fresh 'monitoring' state when the new run arms one.
+  watchdog: undefined,
+} satisfies Partial<Session>
 
 /**
  * The session fields the app shell's RENDER path actually reads (App.tsx's

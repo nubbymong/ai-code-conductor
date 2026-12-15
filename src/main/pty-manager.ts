@@ -23,7 +23,7 @@ import { isProviderId, type RealmOwnership, type ProviderId } from '../shared/pr
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
-import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, cancelPastes, sendExitKeys } from './session-input'
+import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
 import { resolveRunningClaudeInfo } from '../shared/ssh-tmux-persistence'
 import { buildTmuxStageCommand, type TmuxStageTarget } from './ssh-tmux-stage'
 import { buildTmuxPushCommand, buildArchProbeCommandBracketed, parseArchProbeSentinel, PUSH_ACCUMULATOR_VAR } from './ssh-tmux-push'
@@ -66,8 +66,6 @@ import { windowsPathFolderIsFullyQualified } from './providers/windows-path-name
 import { isShFamilyShell, localSessionShell } from './login-shell'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
-import { forgetSession } from './background-context'
-import { forgetSessionEffort } from './effort-tracker'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
 import { injectHooks } from './hooks/session-hooks-writer'
@@ -75,6 +73,7 @@ import { writeLocalSessionSettings, writeLocalSessionMcpConfig } from './hooks/p
 import { unregisterCodexReviewSession, releaseMcpSessionProvider } from './conductor-mcp-server'
 import { ensureCanvasPlugin } from './canvas/canvas-plugin'
 import { designatedWorktreeDir } from './canvas/canvas-worktree'
+import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
 import { forgetSessionForCanvas, setCanvasCodexConversationLookup } from './canvas/canvas-session-link'
 import { disposeSession as disposeCodexReviewUsage } from './codex-review-usage'
 import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL, refusalSentenceOrMessage } from './account-profiles'
@@ -92,15 +91,14 @@ import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
-import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
-import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runFolderNoted, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
+import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -246,18 +244,6 @@ function emitSshSessionInfo(win: BrowserWindow, sessionId: string, info: { tmuxP
     win.webContents.send(`ssh:sessionInfo:${sessionId}`, info)
   } catch { /* renderer gone */ }
 }
-
-// #48: a shell-only session pinned to a profile (a plain shell, or the
-// add-account /login shell) runs in that profile's credential home for its whole
-// life, but by design never captures an identity (B3), so it was invisible to
-// isProfileInUseByLiveSession -- the usage page could rotate the token under a
-// /login in progress, and the account could be deleted under an open shell.
-// Each such session holds a transient-consumer ref instead, keyed by session id.
-// Re-established per spawn (spawnPty opens with killPty -> the cleanup rows,
-// which releases the previous hold) and released on both exit paths through
-// the cleanup rows. Interactive Claude sessions are NOT here: the
-// identity maps already cover them.
-const shellOnlyProfileHolds = new Map<string, () => void>()
 
 /** A Codex session's launch, prepared and held in main (WP2, plan A10): the
  *  lease on its account, the executable setup proved (re-verified at
@@ -548,21 +534,6 @@ function endSessionNotIndexed(sessionId: string, now: number, opts: { coversStay
   try { closeNotIndexedWindow(sessionId, now, opts) } catch { /* best-effort */ }
 }
 
-/** P3.16 (M1): a Claude session is on the transcript at `transcriptPath`
- *  (its exact resume, at its logging run's binding: the launch bindings'
- *  port). S2.7, second part: its run part's, by its provider's package
- *  (providers/claude/session-part.ts noteTranscript, where its rules are). */
-function noteClaudeTranscript(sessionId: string, transcriptPath: string): void {
-  transcriptNamed(sessionId, transcriptPath)
-}
-
-/** P3.16 round 1 (N1): a local Claude session's projects folder, from the
- *  folder it is launched in (the launch bindings' port). S2.7, second part:
- *  its run part's (providers/claude/session-part.ts noteRunFolder). */
-function noteClaudeFolder(sessionId: string, launchCwd: string): void {
-  runFolderNoted(sessionId, launchCwd)
-}
-
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
  *  realm's sessions folder), for the GitHub Session Context; null when none. */
 export function codexRolloutForSessionContext(sessionId: string): { path: string; sessionsDir: string } | null {
@@ -581,7 +552,7 @@ function codexRunWriters(codexRun: pty.IPty): { write: (data: string) => void; w
 /** P3.10 round 1 (B1): the session's gateway token was just minted, by a
  *  Codex launch or not. */
 function noteGatewayToken(sessionId: string, codex: boolean): void {
-  noteTokenMinted(sessionId, codex)
+  noteTokenMinted(sessionId, codex ? 'codex' : CLAUDE_SHELL_PROVIDER)
 }
 
 /** P3.10 round 1 (B1, B2): the session's gateway token goes -- its process
@@ -852,16 +823,11 @@ export async function codexRunEnded(sessionId: string, timeoutMs: number): Promi
 // spawn. Fail-open: a null/missing entry => unchanged existing resume behaviour.
 // S2.7, second part: the target is the Claude Code tab slot's (providers/claude/session-part.ts), through the launch
 // bindings' doors, at the same three moments: kept after the spawn's own kill, read and let go of by the launch that
-// follows (takeLastResumeTarget: one lookup that returns the target and lets go of it; the spawn under way still holds
+// follows (resumeTargetTaken: one lookup that returns the target and lets go of it; the spawn under way still holds
 // the tab's record, so the record is not settled), let go of at every later kill (the cleanup's resumeTarget row) and
-// by a start that asks for a new conversation (dropLastResumeTarget: lets go of it and settles the record).
-function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
-  return resumeTargetOf(sessionId)
-}
-
-function takeLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined { return resumeTargetTaken(sessionId) }
-function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }
-onFreshStart(dropLastResumeTarget) // a new conversation lets go of the captured target, even when its start is refused
+// by a start that asks for a new conversation (resumeTargetDropped: lets go of it and settles the record). Read with
+// resumeTargetOf. S2.10: the doors are called by their own names (the three pass-throughs here went).
+onFreshStart(resumeTargetDropped) // a new conversation lets go of the captured target, even when its start is refused
 
 // SSH tmux enhancement (item 4): the connection target for each live SSH
 // session, captured at spawn so endSshRemote can open a SEPARATE ssh exec to
@@ -1738,7 +1704,7 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  const target = resumeUnlessFresh(options, options?.resume ?? getLastResumeTarget(sessionId)) // planning #533: a new conversation gates no target folder
+  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // planning #533: a new conversation gates no target folder
   if (!target?.cwd) return dirs
   if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
@@ -1964,7 +1930,7 @@ function localLaunchFor(options: SpawnPtyOptions | undefined): LocalLaunch | nul
  * localLaunchFor, as each caller of spawnPtyResolved asks it for `sessionId`.
  *
  * A launch that is refused never reaches spawnPtyResolved, which is where a
- * Restart's mark is cleared for every launch that does (restartKills). So a
+ * Restart's mark is cleared for every launch that does (the session directory's). So a
  * refused one clears it here: no process follows the one the Restart ended,
  * and that process's exit is the session's end on the Services page, with
  * its event, and not a count started again.
@@ -2031,7 +1997,7 @@ function deferSpawnUntil<T>(
   // on every Restart and every account switch (adversarial re-attack, MAJOR).
   // The target the first pass captured -- and gated -- is carried here and
   // re-entered as the persisted target, which wins by the branch's own rule.
-  const carriedResume = getLastResumeTarget(sessionId)
+  const carriedResume = resumeTargetOf(sessionId)
   setPendingStart(sessionId, {
     cancel: () => { cancelled = true; clearPendingStart(sessionId); release() },
     // Carried over from the wait this spawn superseded (see spawnPty).
@@ -2169,7 +2135,7 @@ export interface SpawnPreparation {
 }
 
 /** Register a spawn main is preparing as a WAIT, on the same contract as a
- *  refresh wait (refreshWaitSpawns): a close or a sweep cancels it (killPty,
+ *  refresh wait (the session directory's pending start): a close or a sweep cancels it (killPty,
  *  killAllPty -- with a synthetic exit when it replaced nothing), a newer
  *  spawn of the same session supersedes it and inherits the replaced PTY's
  *  teardown, writes meanwhile are dropped rather than queued, and the
@@ -2247,6 +2213,29 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
     }
     throw err
   }
+}
+
+/** S2.8: a launch's own facts (session-directory.ts LaunchFacts), from its options alone, read before its spawn: the
+ *  configured folder resolved (never a resume's), the folder its tab is labelled with (the resume's, else the config's
+ *  as given), the resume's id, the config's id (only one CANVAS_CONFIG_ID_RE passes) and its label. */
+function launchOwnFacts(options: { cwd?: string; ssh?: unknown; resume?: { uuid: string; cwd: string }; configId?: unknown; configLabel?: string } | undefined, configuredFolder: string): LaunchOwnFacts {
+  const configId = options?.configId
+  return {
+    ...(options?.ssh ? {} : { machine: 'local' as const }),
+    configuredFolder,
+    labelFolder: options?.resume?.cwd ?? options?.cwd,
+    resumeUuid: options?.resume?.uuid,
+    configId: typeof configId === 'string' && CANVAS_CONFIG_ID_RE.test(configId) ? configId : undefined,
+    configLabel: options?.configLabel,
+  }
+}
+/** S2.8: the worktree the app designates for an agent launch on this computer, by the take-over's rule (the Claude Code
+ *  branch computes its own once, below, by the same rule). The second provider's own start computes it too, by its own
+ *  rule (its canvas roots module), which answers a throw with none: a say of a fact never fails a start, so this
+ *  answers none as well. launch-facts.test.ts pins the two equal. */
+function launchWorktree(configuredFolder: string, sessionId: string): string | null {
+  if (isHomeOrAncestor(configuredFolder)) return null
+  try { return designatedWorktreeDir(configuredFolder, sessionId) } catch { return null }
 }
 
 function spawnPtyResolved(
@@ -2328,7 +2317,7 @@ function spawnPtyResolved(
      * the persisted {uuid,cwd} on a restored session so the respawn resumes the
      * SAME conversation it was on at quit (not the newest in the cwd's folder).
      * In-session Restart/Switch DO NOT set this — main self-captures via
-     * lastResumeTarget. Fail-open: ignored if the transcript/cwd no longer exist.
+     * the tab slot's resume target (resumeTargetTaken). Fail-open: ignored if the transcript/cwd no longer exist.
      * Codex (P3.5): the same field, resumed with `codex resume <id>` when the
      * conversation's rollout is in the launch's realm; a Restart resumes the
      * tab's kept conversation (its tab fact since S2.7).
@@ -2376,7 +2365,7 @@ function spawnPtyResolved(
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
 
   killPty(sessionId)
-  openScopes(sessionId, createScope) // S2.6 H1: before this spawn acquires anything; its keys are claimed through it
+  openSession(sessionId) // S2.6 H1: before this spawn acquires anything; its keys are claimed in the record's key table
 
   if (capturedResumeTarget) {
     resumeTargetKept(sessionId, capturedResumeTarget)
@@ -2398,6 +2387,9 @@ function spawnPtyResolved(
   // previously declared inside the codex/claude branches and so were out of scope
   // at capture?.start() in the tail -> a latent ReferenceError on spawn-with-logging.
   const resolvedCwd = resolveCwd(options?.cwd)
+  // S2.8: this launch's own facts, read before its spawn; its route and a remote tab's machine are said by the place
+  // that decides each, and its run is given them all at its adoption (session-directory.ts LaunchFacts).
+  beginLaunch(sessionId, launchOwnFacts(options, resolvedCwd))
   // FIX 4: the directory Claude is ACTUALLY launched in. Defaults to the
   // configured resolvedCwd, but the Claude branch overrides it to the resume
   // target's real cwd (claudeCwd) when an exact-resume applies. runStart()'s
@@ -2451,6 +2443,7 @@ function spawnPtyResolved(
     // 2.1.3-beta.17 A2: through the session helper on its machine (remote-helper/), or on as below.
     const viaHelper = remoteHelperPty(win, sessionId, options, cols, rows)
     if (viaHelper) { ptyProcess = viaHelper; break sshBranch }
+    sayLaunch(sessionId, { route: 'ssh' }) // S2.8: the old SSH path (a NOT-YET shape); a start through the helper said its own
     // 2.1.3-beta.25: Codex has no usual SSH path (remoteHelperPty answers every Codex session); fail closed.
     if ((options?.provider ?? 'claude') === 'codex') throw new Error('Codex runs on other machines through the session helper only; it was not started.')
 
@@ -5550,6 +5543,7 @@ function spawnPtyResolved(
     })
   } else if (localLaunch && (takenOver = takeOverKeptLaunch({ win, sessionId, launch: localLaunch, resolvedCwd, cols, rows, codexLaunch: options?.codexLaunch, profileId: options?.profileId, isAsk: options?.isAsk === true }))) {
     ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
+    sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
     if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
     // 2.1.3-beta.19 section 2 (aicc_planning#439): a provider whose CLI is the
@@ -5558,6 +5552,7 @@ function spawnPtyResolved(
     // names, whose package has one). This branch names no provider: the
     // group is the session's own provider's, given the provider the lookup
     // found, and this run's records and doors (localLaunchCore).
+    sayLaunch(sessionId, { designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: said before the spawn (its route: its spawnAgentPty's)
     ;({ ptyProcess, launchedAt: codexLaunchedAt } = localLaunch.local.start({ win, sessionId, id: localLaunch.id, provider: localLaunch.provider, options, resolvedCwd, cols, rows }, localLaunchCore))
   } else {
     // Local session — delegate binary + env construction to the provider.
@@ -5819,6 +5814,7 @@ function spawnPtyResolved(
     const designatedWorktree = !shellOnly && !isHomeOrAncestor(resolvedCwd)
       ? designatedWorktreeDir(resolvedCwd, sessionId)
       : null
+    sayLaunch(sessionId, { designatedWorktree }) // S2.8: this launch's facts (its route: its spawn's)
     // Set only when THIS session designates; otherwise DELETE any value inherited
     // from CCC's own environment (a dev CCC launched from inside a guarded tile
     // inherits the outer tile's CCC_SESSION_WORKTREE — it must not leak into a
@@ -5860,14 +5856,6 @@ function spawnPtyResolved(
         useConpty: true
       })
       localStarted = ptyProcess
-
-      // #48: hold the profile for this shell's life (see shellOnlyProfileHolds).
-      // Only after pty.spawn succeeded, mirroring B3 for the identity capture:
-      // a spawn throw must not leave a ref nothing will ever release.
-      if (resolvedProfileId) {
-        shellOnlyProfileHolds.get(sessionId)?.()
-        shellOnlyProfileHolds.set(sessionId, acquireProfileConsumer(resolvedProfileId, { maxAgeMs: Infinity }))
-      }
 
       // Explicitly cd to ensure the shell is in the right directory
       // (PowerShell profiles can change cwd before the user sees the prompt)
@@ -5948,7 +5936,7 @@ function spawnPtyResolved(
       //
       // Effective target precedence (all fail-open):
       //   options.resume          (app-relaunch: persisted on the restored session)
-      //   lastResumeTarget        (in-session Restart / Switch-account: self-captured)
+      //   resumeTargetTaken       (in-session Restart / Switch-account: self-captured)
       //
       // The whole override is gated by the pure resolveResumeLaunch() helper:
       // transcript file present AND the RAW target cwd is a real directory
@@ -5963,7 +5951,7 @@ function spawnPtyResolved(
       // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
       // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
       const persistedTarget = options?.resume
-      const selfCapturedTarget = takeLastResumeTarget(sessionId)
+      const selfCapturedTarget = resumeTargetTaken(sessionId)
       const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
@@ -6332,13 +6320,30 @@ function spawnPtyResolved(
   // terminal here (agent null, appStartedCli false), and `signInProvider`
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
-  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
+  const launchAgent = options?.provider ?? 'claude'
+  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
-    openScopes(sessionId, createScope) // the session's and the tab's (opened by the spawn; again if its session ended since)
+    openSession(sessionId) // the session's keys and the tab (opened by the spawn; again if its session ended since)
     // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
     if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
+    // S2.7.4: a plain shell runs on the profile it was started under, under
+    // its tab's provider; with none, no account is known.
+    if (options?.shellOnly) setAccount(sessionId, resolvedProfileId ? { provider: launchAgent, id: resolvedProfileId } : null)
+    // #48: a shell-only session pinned to a profile (a plain shell, or the
+    // add-account /login shell) runs in that profile's credential home for its
+    // whole life, but by design never captures an identity (B3), so it was
+    // invisible to isProfileInUseByLiveSession -- the usage page could rotate
+    // the token under a /login in progress, and the account could be deleted
+    // under an open shell. Its run holds a transient-consumer ref instead
+    // (S2.7.4: the run's, session-directory.ts Run.profileHold), taken only
+    // after pty.spawn succeeded, mirroring B3 for the identity capture (a spawn
+    // throw must not leave a ref nothing will ever release), and let go of on
+    // both exit paths by the cleanup row profileHold: the kill's, or the
+    // session's end. Interactive Claude sessions are not held here: the
+    // identity capture covers them.
+    if (options?.shellOnly && resolvedProfileId) holdProfile(run, acquireProfileConsumer(resolvedProfileId, { maxAgeMs: Infinity }))
     // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
     // error on its input or its output never quits the app.
     guardSessionPty(win, sessionId, run)
@@ -6508,8 +6513,8 @@ setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(s
 setLaunchBindingPorts({
   takenCodexLeases,
   noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, dropConversationDoubt, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
-  endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  endSessionNotIndexed, savedConfigLoggingOff, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
@@ -6603,21 +6608,19 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
 /** The cleanup rows (T3) of the release table (sessions/release-table.ts, where each row's why is written): what a run held,
  *  by session id. Walked at every kill, again at the session's end, and by a local spawn that fails after its process
  *  started; each call is a no-op when there is nothing to release. Not here on purpose: the SSH targets and the tmux flag
- *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18). */
+ *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18); nor
+ *  the held rows (S2.9), whose features say what a tab holds where they take it (release-table.ts hold). */
 const CLEANUP_ROWS: CleanupCalls = {
-  profileHold: (id) => { const hold = shellOnlyProfileHolds.get(id); if (hold) { shellOnlyProfileHolds.delete(id); hold() } },
+  profileHold: (id) => { takeProfileHold(id)?.() },
   launchProvider: (id) => unbindLaunchProvider(id),
   integrityCount: (id) => getPtyIntegrityMonitor()?.resetSession(id),
   statusTail: (id) => { sshOscBuffers.delete(id) },
   sentinelBuffers: (id) => clearAllSshLineBuffers(id),
   nonce: (id) => { sshNonceBySession.delete(id) },
   entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
-  pastes: (id) => cancelPastes(id),
   statusFile: (id) => cleanupStatusFile(id),
-  backgroundContext: (id) => forgetSession(id),
-  resumeTarget: (id) => dropLastResumeTarget(id),
+  resumeTarget: (id) => resumeTargetDropped(id),
   telemetry: (id) => unbindLaunchTelemetry(id),
-  idleMarks: (id) => clearCodexIdleAttention(id),
   sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },
   registrations: (id) => unbindLaunchRegistrations(id),
   // SECURITY (adversarial review, FINDING 1): unconditionally, at every kill too, so no Watchdog outlives its run.
@@ -6663,9 +6666,8 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   credentialSync: ({ run }) => { if (!keyHeldByNewer(run, 'accountWatch')) { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } } },
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
-  effort: ({ id }) => forgetSessionEffort(id),
   captureTime: ({ id }) => forgetCaptureSlot(id),
-  sessionScope: ({ id }) => releaseSessionScope(id),
+  sessionKeys: ({ id }) => closeSessionKeys(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {
       logDebug(`[pty] Window already destroyed, skipping exit notification for ${id}`)
@@ -6944,7 +6946,7 @@ export function isSessionWritable(sessionId: string): boolean {
 
 // P3.13: whether main holds this session, running or on its way to running: a
 // PTY, or a spawn parked on a profile refresh, the project gate or a launch
-// preparation (refreshWaitSpawns). The one-at-a-time rule (launch-one-at-a-time.ts)
+// preparation (a pending start). The one-at-a-time rule (launch-one-at-a-time.ts)
 // counts a copy of a config from the moment its spawn is accepted, so a second
 // copy asked for while the first is still preparing is refused too.
 export function isSessionLiveOrStarting(sessionId: string): boolean {

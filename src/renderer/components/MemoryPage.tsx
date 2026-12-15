@@ -20,7 +20,7 @@ import { remoteAccountRows } from './machines/model'
 import { sessionMachine } from '../utils/hostAccounts'
 import { goToSession } from '../lib/goToSession'
 import type { ProviderId } from '../../shared/types'
-import type { MachineKind } from '../../shared/machine-kinds'
+import { thisComputerKind } from '../../shared/machine-kinds'
 import { MemoryTree } from './memory/MemoryTree'
 import { useMemoryMap } from './memory/useMemoryMap'
 import { HERE, MEMORY_WORDS as W, plural, type TreeAccount, type TreeMachine, type TreeSession } from './memory/memory-tree'
@@ -28,8 +28,6 @@ import './memory/memory-page.css'
 
 /** The memory this page shows is Claude Code's: only its sessions load it. */
 const MEMORY_PROVIDER: ProviderId = 'claude'
-
-const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 
 const memoryIcon = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -80,7 +78,7 @@ export default function MemoryPage({ onClose, onJumpToSession }: {
     const thisComputer: TreeMachine = {
       id: HERE,
       name: W.thisComputer,
-      kind: PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown',
+      kind: thisComputerKind(undefined, window.electronPlatform),
       here: true,
       state: here?.state ?? 'pending',
       read: here?.read ?? null,

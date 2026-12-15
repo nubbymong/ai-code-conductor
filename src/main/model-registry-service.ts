@@ -19,7 +19,12 @@
 //     in memory (installed-codex-models.ts) and never kept: once it is read,
 //     the Codex models are that list's, each with its own levels, and a row
 //     of layers 1 to 3 only adds a price or corrects a label
-//     (withInstalledCodexModels). No list: layers 1 to 3 alone.
+//     (withInstalledCodexModels). No list: layers 1 to 3 alone. CXF38
+//     (2.1.3-beta.38, ADR-052): that list is overlaid with the lists read
+//     from the closed Codex accounts (each account's own list), which ARE
+//     kept, seven days, in CONFIG/codex-account-models.json
+//     (accountModelListFile; models, versions and read times, never an
+//     account).
 //
 // Layers 1 and 2 make the baseline (getBaseline); the overlay, then the
 // installed Codex's list, are merged onto it (getRegistry). A change to any
@@ -71,6 +76,14 @@ function overlayPath(): string | null {
  *  the chosen folder's CONFIG, where the next start looks for it. */
 export function modelDataFile(): string | null {
   return overlayDir && configDirOf ? path.join(configDirOf(), 'model-data.json') : null
+}
+
+/** CXF38 (2.1.3-beta.38, ADR-052): where the Codex model lists read from the
+ *  accounts are kept (installed-codex-models.ts): beside the model data, in
+ *  the CONFIG folder in use when asked. Models, versions and read times only;
+ *  never an account. */
+export function accountModelListFile(): string | null {
+  return overlayDir && configDirOf ? path.join(configDirOf(), 'codex-account-models.json') : null
 }
 
 export function loadOverlay(): RegistryOverlay | null {

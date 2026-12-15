@@ -7,7 +7,8 @@ import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, useA
 import { ASK_CLAUDE_OFF, useAskConductorBlocked, useAskConductorChoiceShown, useAskConductorProvider } from '../../lib/askConductorGate'
 import { LightbulbMark } from '../ui/LightbulbMark'
 import askMarkUrl from '../../assets/aicc-code-conductor.svg'
-import DockRowMenu from './DockRowMenu'
+import { ItemMenu, type MenuAt } from '../ui/ItemMenu'
+import { dockRowMenu } from './sidebarMenus'
 import HideDockFeatureDialog, { type DockFeature } from '../HideDockFeatureDialog'
 import { HarnessPill, ProviderMark, harnessName } from './Badges'
 import { Cap } from '../ui/Cap'
@@ -100,13 +101,13 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
     [currentTipId, tracking],
   )
 
-  const [menu, setMenu] = useState<{ feature: DockFeature; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ feature: DockFeature; at: MenuAt } | null>(null)
   const [confirming, setConfirming] = useState<DockFeature | null>(null)
 
   const openMenu = (feature: DockFeature) => (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    setMenu({ feature, x: e.clientX, y: e.clientY })
+    setMenu({ feature, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
   }
 
   const hide = (feature: DockFeature) => {
@@ -181,26 +182,28 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   )
 
   // On the page itself: the dock is a size container (styles.css .dock), and
-  // these are `fixed`.
+  // these are `fixed` (the one menu part draws itself there).
   const menus = (
-    <PagePortal>
+    <>
       {menu && (
-        <DockRowMenu
-          x={menu.x}
-          y={menu.y}
-          label={menu.feature === 'tips' ? 'tips' : ASK_LABEL}
-          onHide={() => { setConfirming(menu.feature); setMenu(null) }}
+        <ItemMenu
+          label={menu.feature === 'tips' ? 'Tips' : ASK_LABEL}
+          items={dockRowMenu({ name: menu.feature === 'tips' ? 'tips' : ASK_LABEL, onHide: () => { setConfirming(menu.feature); setMenu(null) } })}
+          at={menu.at}
           onClose={() => setMenu(null)}
+          attrs={{ 'ux-id': 'dock-row-menu' }}
         />
       )}
-      {confirming && (
-        <HideDockFeatureDialog
-          feature={confirming}
-          onConfirm={() => hide(confirming)}
-          onCancel={() => setConfirming(null)}
-        />
-      )}
-    </PagePortal>
+      <PagePortal>
+        {confirming && (
+          <HideDockFeatureDialog
+            feature={confirming}
+            onConfirm={() => hide(confirming)}
+            onCancel={() => setConfirming(null)}
+          />
+        )}
+      </PagePortal>
+    </>
   )
 
   if (collapsed) {

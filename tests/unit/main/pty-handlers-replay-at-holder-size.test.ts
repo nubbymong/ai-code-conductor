@@ -49,7 +49,7 @@ beforeEach(() => {
   win = { isDestroyed: () => destroyed, webContents: { send } }
 })
 
-describe("a restored tab told its replay is at its holder's size (aicc_planning#392)", () => {
+describe("a restored tab told its replay is at its holder's size", () => {
   it("goes on the tab's own channel to the app's window, as it is, and answers that it went", () => {
     expect(H.notice).toBeTypeOf('function')
     const at = { cols: 103, rows: 27, length: 9 }

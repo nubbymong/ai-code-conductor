@@ -75,8 +75,8 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
   useCommandBarStore: (sel: any) =>
     sel({
-      state: { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } },
-      toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
+      state: { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } },
+      toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
     }),
 }))
 
@@ -94,7 +94,6 @@ vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: 
 vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 ;(globalThis as any).window.electronAPI = {
@@ -244,8 +243,9 @@ describe('crossing a band is a scope change and is confirmed first (D7)', () => 
     expect(moveCommand).not.toHaveBeenCalled()
     const card = mustGet('confirm-scope')
     expect(mustGet('confirm-scope-title', card).textContent).toBe('Show "Session one" in every config?')
-    expect(mustGet('confirm-scope-body', card).textContent).toContain('It becomes Global: it appears in every config')
-    expect(mustGet('confirm-scope-ok', card).textContent).toBe('Make Global')
+    expect(mustGet('confirm-scope-body', card).textContent).toContain('It shows in All configs: it appears in every config')
+    expect(mustGet('confirm-scope-ok', card).textContent).toBe('Show in All configs')
+    expect(mustGet('confirm-scope-body', card).textContent).not.toMatch(/Global|Session/)
     click(byTestId('confirm-scope-ok', card))
     expect(moveCommand).toHaveBeenCalledTimes(1)
     expect(moveCommand).toHaveBeenCalledWith('c1', 'g1', 'global', 'cfg')
@@ -271,7 +271,8 @@ describe('crossing a band is a scope change and is confirmed first (D7)', () => 
     expect(moveCommand).not.toHaveBeenCalled()
     const card = mustGet('confirm-scope')
     expect(mustGet('confirm-scope-title', card).textContent).toBe('Keep "Global one" only in this config?')
-    expect(mustGet('confirm-scope-body', card).textContent).toContain('It becomes Session-only')
+    expect(mustGet('confirm-scope-body', card).textContent).toContain('It shows in This config only: it leaves')
+    expect(mustGet('confirm-scope-body', card).textContent).not.toMatch(/Global|Session/)
     const ok = mustGet('confirm-scope-ok', card)
     expect(ok.textContent).toBe('Keep it here only')
     click(ok)
@@ -474,7 +475,7 @@ describe('dragging a section label: reorder inside a band, a confirmed scope cha
     expect(setCommandSection).not.toHaveBeenCalled()
   })
 
-  it('a Session section label dropped on a Global one asks "Move … and its N buttons to Global?" and reorders nothing; OK re-scopes the section and moves every member', () => {
+  it('a Session section label dropped on a Global one asks "Move … and its N buttons to All configs?" and reorders nothing; OK re-scopes the section and moves every member', () => {
     render()
     fire(sectionLabel('sec-c'), 'dragstart')
     fire(sectionLabel('sec-g'), 'dragover')
@@ -484,7 +485,7 @@ describe('dragging a section label: reorder inside a band, a confirmed scope cha
     expect(updateSection).not.toHaveBeenCalled()
     expect(moveCommand).not.toHaveBeenCalled()
     const card = mustGet('confirm-section-band')
-    expect(mustGet('confirm-section-band-title', card).textContent).toBe('Move "Sess sec" and its 1 button to Global?')
+    expect(mustGet('confirm-section-band-title', card).textContent).toBe('Move "Sess sec" and its 1 button to All configs?')
     expect(mustGet('confirm-section-band-body', card).textContent).toContain('They will show in every config.')
     click(byTestId('confirm-section-band-ok', card))
     expect(updateSection).toHaveBeenCalledTimes(1)
@@ -498,12 +499,12 @@ describe('dragging a section label: reorder inside a band, a confirmed scope cha
     expect(reorderSections).not.toHaveBeenCalled()
   })
 
-  it('a Global section label dropped on a Session one asks "… to Session?"; OK binds the section to this config and moves every member', () => {
+  it('a Global section label dropped on a Session one asks "… to This config only?"; OK binds the section to this config and moves every member', () => {
     render()
     fire(sectionLabel('sec-g'), 'dragstart')
     fire(sectionLabel('sec-c'), 'drop')
     const card = mustGet('confirm-section-band')
-    expect(mustGet('confirm-section-band-title', card).textContent).toBe('Move "Glob sec" and its 1 button to Session?')
+    expect(mustGet('confirm-section-band-title', card).textContent).toBe('Move "Glob sec" and its 1 button to This config only?')
     expect(mustGet('confirm-section-band-body', card).textContent).toContain('They will show only in this config (My config).')
     click(byTestId('confirm-section-band-ok', card))
     expect(updateSection).toHaveBeenCalledWith('sec-g', { scope: 'config', configId: 'cfg' })

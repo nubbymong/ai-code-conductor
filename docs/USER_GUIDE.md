@@ -56,8 +56,24 @@ instance of it. You can run many sessions from the same config.
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
-- **Plain terminals on another machine.** With *Remote sessions through the
-  session helper* on (a preview, off by default, in the app on every system),
+- **One remote path (from 2.1.3-beta.38).** Every SSH tab runs through the
+  session helper on its machine (a preview, in the app on every system), with
+  no setting for it and no old path to choose. A tab that cannot start starts
+  nothing and says its state on the tab, with the one action that mends it:
+  *Needs helper*, with *Install*, when its machine is not added (Install opens
+  *Add a machine* on the Machines page, filled from the tab's config; nothing
+  connects until you press Connect, and nothing is installed until you agree);
+  *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
+  helper build*; *Saved password not usable* or *Runtime not valid*, with
+  *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
+  the whole reason. A few saved shapes the helper cannot run yet (a Claude
+  Code config in a container, a post-connect command on a login shell outside
+  the sh family or one that opens a shell of its own, some Windows commands, a
+  password sign-in the app cannot answer here, and a session already under
+  tmux) start on the usual SSH path as before, and say *Usual SSH path* every
+  time; the Feature Guide's Known issues lists each, with what to change.
+- **Plain terminals on another machine.** Through the session helper (a
+  preview, in the app on every system),
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine, a
   Mac or a Windows machine you added and checked on the Machines page, run
@@ -75,8 +91,8 @@ instance of it. You can run many sessions from the same config.
   container, a line says you are back on the machine, and you are at your
   shell there. A Claude Code config in a container keeps the usual SSH path,
   and a Codex config in a container does not start. A config whose container
-  name or folder the app does not accept keeps the usual SSH path, which
-  refuses it and says why.
+  name or folder the app does not accept starts nothing and says *Runtime not
+  valid*, with *Edit config*.
 - **A second partner on This computer.** Every SSH tab has two partner
   terminals: the machine's, and one on **This computer**, a plain shell here
   in your home folder. **Partner** opens a menu of the two (the machine by its
@@ -99,14 +115,45 @@ instance of it. You can run many sessions from the same config.
   computer every button runs in its one partner.
 - **The button dialog.** **New button** (or **Edit button**) with the button
   drawn beside it; one switch, **Prompt**, **Command** or **Page** (a new
-  button opens on Command); the label and the prompt, command or page;
-  **Where it runs** (a prompt runs in the **Agent**; a terminal-only tab
-  offers **This terminal** first). **More** holds its icon, colour, section,
-  **Shows in** (Global or Session), arguments, secret, **Send to all** (a
-  Global prompt with no arguments) and **Page watch**. Settings, **Custom
-  Commands** lists each button's kind, where it runs and where it shows.
-- **Sudo in a post-connect command on another machine.** With the same
-  preview on, a `sudo` in an *After connecting, run* command (and the
+  button opens on the kind you picked last, **Prompt** the first time, or
+  **Command** on a tab with no agent; a pick while editing is not kept); the
+  label and the prompt, command or page, and under it the line the button
+  types when that differs from what you wrote (arguments joined, a secret's
+  reference, never its value, or a page's address as it opens), ending in
+  where it runs; **Where it runs**, shown only when there is a choice (a
+  prompt runs in the **Agent**; a terminal-only tab offers **This terminal**
+  first). **More** holds its icon, colour, section, **Shows in** (**All
+  configs**, **This config only** or **Selected configs**), arguments,
+  secret, **Send to all** (a prompt in All configs with no arguments) and
+  **Page watch**; closed, its
+  line names what it holds beyond the defaults. **Secret** is for a
+  Command (on a Prompt or a Page it says *Command only*), names the shell
+  that reads it, and a new value says *Next shell start*: restart the
+  partner to use it. Settings, **Custom Commands** lists each button's kind,
+  where it runs and where it shows.
+- **Named secrets.** A **Command** button can hold several secrets, each by
+  name. Under **Secret**, **Add** gives one a name (letters, digits and `_`,
+  starting with a letter) and a value; write `{secret:NAME}` where that
+  value goes in the command or an argument, by the same rules as
+  `{secret}`. Turned on for a command that holds a `{secret:NAME}` and no
+  `{secret}`, **Secret** starts on that secret, by its name. A button holds
+  up to 8, each name once. A name whose token is
+  not in the command says *No token*, and a `{secret:NAME}` with no secret
+  by that name is typed as written. Each value is kept by the keychain,
+  never in the button or the line it types; a secret you remove has its
+  value deleted when you save, and a value the keychain cannot store says
+  *Secret not saved* on the tab's toast.
+- **Selected configs.** With two saved configs or more, **Shows in** offers
+  **Selected configs**: a list of your saved configs to tick, the tab's own
+  already ticked. The button shows on the bar of each config ticked, its
+  secret reaches the shells of those configs and no other, it runs where an
+  **All configs** button runs, and it cannot **Send to all**. One config
+  ticked saves it as **This config only** for that config. Deleting a config
+  takes it off the button's list; a button left with one config is **This
+  config only** for it. Settings, **Custom Commands** says *N configs* for
+  such a button, and names them when you point at it.
+- **Sudo in a post-connect command on another machine.** Through the
+  session helper, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
@@ -115,17 +162,16 @@ instance of it. You can run many sessions from the same config.
   types it into the terminal or shows it. With no saved sudo password, sudo
   asks in the terminal as before. A config with a saved sudo password whose
   command calls no `sudo` by that name (its sudo is inside a script, or
-  called as `/usr/bin/sudo`) keeps the usual SSH path, which types the
-  password at sudo's prompt; a Codex session, and an SSH Persistent session
-  the helper keeps, go through the helper all the same, and that sudo asks in
-  the terminal. A sudo that asks after the one answer (after a wrong saved
+  called as `/usr/bin/sudo`) goes through the helper all the same (it took
+  the usual SSH path before 2.1.3-beta.38), and that sudo asks in the
+  terminal: the tab says *Sudo asks in terminal*. A sudo that asks after the one answer (after a wrong saved
   password, or a second sudo on a machine set to ask again for every sudo)
   asks in the terminal, where you type the password; it is not shown. `su`,
   `doas` and a sudo you type later ask in the terminal too. To fix a wrong
   saved password, edit the config and Restart the tab. On a Mac, a saved sudo
   password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
-  With the same preview on, a Claude Code or Codex SSH tab whose config has an
+  A Claude Code or Codex SSH tab through the session helper whose config has an
   *After connecting, run* command runs through the session helper too. The
   command runs first, in the machine's login shell in your home folder, as the
   usual path types it there. Claude Code or Codex then starts in the session's
@@ -139,8 +185,8 @@ instance of it. You can run many sessions from the same config.
   harmless reason (a file it reads only when there, `nvm use` with no
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
-  A login shell outside the sh family keeps the usual SSH path, as for a
-  Terminal only tab, and so does a config whose Runtime is a container (the
+  A login shell outside the sh family keeps the usual SSH path, and says so,
+  as for a Terminal only tab, and so does a config whose Runtime is a container (the
   assistant would run inside it, where the helper is not), and a command that
   opens a shell or a session of its own (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
@@ -158,8 +204,8 @@ instance of it. You can run many sessions from the same config.
   saved password the app answers ssh's own password
   prompt for that machine,
   once for each connection, and only on a host key this computer already
-  knows: open an SSH tab to the machine once with the setting off, to accept
-  its key before you add it. The password is never put on a command line, in
+  knows: *Add a machine* accepts its key at the machine's first connection
+  (ssh asks, or takes the password typed in the form). The password is never put on a command line, in
   a variable or in a file. A password the machine refused is not sent again,
   and nothing is asked for that machine, until you correct it in the config
   or press Check. Such a config keeps the usual SSH path (a Codex config
@@ -181,7 +227,7 @@ instance of it. You can run many sessions from the same config.
   asks only for keyboard-interactive sign-in or a one-time code is not signed
   in by the helper, and a machine your ssh configuration reaches through a
   jump host signs in by key as before.
-- **A Windows machine.** With the same preview on, the Machines page adds a
+- **A Windows machine.** For remote sessions, the Machines page adds a
   Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows
   Server 2019 or later, with its OpenSSH server on. Add looks at the machine
   first, writing nothing there, so it knows a Windows machine before it asks.
@@ -194,10 +240,10 @@ instance of it. You can run many sessions from the same config.
   Connection, whether SSH Persistent tabs are kept there after a disconnect; where they are not, such
   a tab ends with its connection and carries on its conversation at its next
   start. A post-connect command runs first in that shell; the few cases the
-  helper cannot run there (a container, a saved sudo password with a
-  post-connect command, a cmd.exe command that holds %, among them) keep the
-  usual SSH path, and the tab's toast says so (point at it for why and what
-  to change). A session's folder
+  helper cannot run there (a container, a cmd.exe command that holds %, among
+  them) keep the usual SSH path, and the tab's toast says so (point at it for
+  why and what to change); a saved sudo password with a post-connect command
+  goes through the helper, and that sudo asks in the terminal. A session's folder
   on such a machine is a drive path, with backslashes or forward slashes, or
   a folder under your home folder there, as in ~/My Work. A config needs no
   setting for it: the app knows the machine is Windows from the machine you
@@ -213,9 +259,8 @@ instance of it. You can run many sessions from the same config.
   reach the machine with its saved password, not a key: a key sign-in cannot
   unlock Windows' data protection there, so a CLI that keeps its sign-in that
   way cannot sign in.
-- **SSH Persistent where logind ends your processes at logout.** With the
-  same preview on, an SSH Persistent tab goes through the session helper on a
-  checked machine. Where the machine's logind does not end your processes
+- **SSH Persistent where logind ends your processes at logout.** An SSH
+  Persistent tab goes through the session helper on a checked machine. Where the machine's logind does not end your processes
   when you log out, the helper keeps it until you end it; a Mac has no logind,
   and the app reads it as such a machine, so an SSH Persistent tab on a Mac is
   kept until you end it. Where the machine's logind does
@@ -231,12 +276,13 @@ instance of it. You can run many sessions from the same config.
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
   its logind settings, or to add your user to `KillExcludeUsers`, then press
   Check. On a Linux machine where the Check got no answer from logind (no
-  loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
-  them, and a Codex session, which has no usual SSH path, goes through the
-  helper not kept; the Check reads logind's own settings, so no setting of
+  loginctl there, or no logind), SSH Persistent tabs go through the helper
+  not kept, as a Codex session there does, and the tab says *Not kept* (before
+  2.1.3-beta.38 they took the usual SSH path, where tmux kept them); the Check reads logind's own settings, so no setting of
   the machine's ssh server changes that answer. A machine last checked by an
-  older version of the app, which did not read logind, keeps SSH Persistent
-  tabs on the usual SSH path until you press Check.
+  older version of the app, which did not read logind, starts no SSH
+  Persistent tab until you press Check: the tab says *Not checked*, with
+  *Check*.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
   starts it again on the same conversation (by its id, or the newest one in
@@ -262,7 +308,7 @@ instance of it. You can run many sessions from the same config.
 
 The **Machines** page (on the left rail) shows every machine as a card:
 **This computer** full width on top, and the machines you added for remote
-sessions (a preview, off by default) two to a row below it. A card names the
+sessions (a preview) two to a row below it. A card names the
 machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
 Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
 accounts; a machine that needs a Check wears a **Check** pill. **All**,
@@ -306,6 +352,18 @@ are listed.
   for an SSH Persistent tab runs on through it. If the update fails, the tab
   says **Helper update failed**, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
+- **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
+  the first start after an update from 2.1.2 or an earlier beta, a
+  **Machines** page follows the release notes, listing each machine your
+  saved SSH configs reach, with its configs beside it. Nothing connects to a
+  machine until you press its **Install**, which asks **Install helper on**
+  the machine, with **Details**, as Add a machine does; **Install all** asks
+  for each machine in turn. **Skip** leaves a machine for its tabs' own
+  **Install**. Under **Sessions**, a session an older version left running
+  under tmux has **End**. **Continue** records what you did not answer as
+  skipped, and the page is not shown again on this computer. Nothing an
+  older version saved is rewritten, except that **End** removes the session
+  it ended from the saved list of running sessions.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
@@ -344,6 +402,15 @@ is short, the sections scroll under the overlay's head.
 - **A server that could not start** says why (for example *Port 19333 is in
   use*), and the MCP server has **Relaunch**, which starts it again without
   restarting the app.
+- **The MCP server row** shows **Port**, **Up** (since its last start) and
+  **Restarts** (its relaunches that worked) in Advanced. Its menu has **Start
+  browser** and **Stop browser** for Vision's browser: Start ends the one the
+  app started, if it still runs, and starts it again; Stop ends it for this
+  run. One that failed says Not started or Not stopped, and the reason shows
+  when you point at that note. The event log lists its starts with their port, a start that failed
+  and why, Relaunch and a stop, and, under This computer, the session
+  helper's own: starting, ready, failed or not installed with the reason, and
+  off.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
   `app.log` (**Open logs**, in the overlay's menu). An error box waiting for
@@ -367,22 +434,49 @@ While either of the session helper's settings is on, the helper shows an
 AI Code Conductor icon in the notification area (Windows may put it behind
 the arrow there at first). It stays when the app stops answering or closes,
 so you can still see what became of the Claude Code and Codex sessions the
-helper holds. **Grey**: just started. **Green**: the app is running
-(*AI Code Conductor: 5 sessions running*). **Amber**: the app is still open
-but has sent nothing to the sessions it had open for over a minute
-(*AI Code Conductor is not responding. 5 sessions still running*); with no
-session held it stays green. **Red**: the app has closed while sessions are
-held (*AI Code Conductor closed. 5 sessions end in 1 min, or when it opens*):
-they end just under two minutes after the app went, and opening the app ends
-them at once, as the icon and its menu say. After an app update the icon
-leaves that out: the new version keeps them for their tabs if it starts
-before they end.
+helper holds. The first time it starts with Claude Code and Codex sessions
+through the session helper on, one quiet Windows notification from it says
+*Sessions are kept here: If AI Code Conductor crashes or updates, your
+sessions keep running for 30 minutes. Quitting ends them.* **Grey**: just started. **Green**: the app is running
+(*AI Code Conductor: 5 sessions running*). **Amber**: sessions are held and
+the app is not there for them. Either it is still open but has sent nothing
+to the sessions it had open for over a minute (*AI Code Conductor is not
+responding. 5 sessions still running*), or it has closed, crashed or been
+ended in Task Manager (*AI Code Conductor closed. 5 sessions held, 27
+minutes left.*). It turns amber the same way, with no session held as with
+some, when the app's window or its page stops answering for a few seconds
+(*AI Code Conductor is not responding*); otherwise, with no session held,
+it stays green while the app runs.
+**Red**: the app is gone and the first held session ends within 5 minutes.
+Each held Claude Code or Codex session waits 30 minutes for the app,
+counted down in whole minutes (under a minute at the last); open the app
+before then and its tab takes the session back. What still ends one is under Known
+issues in the Feature Guide.
+
+**The notice.** When the app closes, crashes or is ended while the helper
+holds Claude Code or Codex sessions, a small window at the lower right of
+the screen says so once: *AI Code Conductor closed*, then how many sessions
+are still running and how many minutes they wait for the app, with
+**Open app** (it starts the app as the icon's menu does) and **Close**.
+When the app stops answering (its window or its page, with or without
+sessions held, or the sessions it had open for over a minute), the same
+window says *AI Code Conductor is not responding*, then *Your 5 sessions
+are safe. Give it a minute before ending it.* (with none held, *Give it a
+minute before ending it.*), with **Close** only. If you end a frozen app in Task
+Manager, end AI Code Conductor alone, not the *AI Code Conductor session
+keeper* entries: those hold your sessions for its next start. The notice
+never takes the keyboard from what you are typing in, follows Windows' high
+contrast colours, updates in place, and goes by itself once the app is back
+or answers (or, once it has closed, nothing is held); **Close** hides it until the app next closes or stops
+answering. It does not come up after a normal quit, after the PC wakes from
+sleep, or while an update restarts the app, unless the app is still gone two
+minutes later.
 
 Click or right-click the icon for its menu: **Open AI Code Conductor** starts
 the app as the Start menu does, and **End all sessions** ends every held
 Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
-the default; Escape cancels). Plain terminals are neither counted nor ended
-there. The icon goes by itself once the app has closed with no session held.
+the default; Escape cancels). Plain terminals, and an Insights report the app
+runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held.
 
 ### Notices, copying and pictures
 
@@ -422,8 +516,8 @@ there. The icon goes by itself once the app has closed with no session held.
   **Prompt buttons** set to **Type it only** (Settings, Custom Commands),
   Announce types it into each session for you to send.
 - The command bar's buttons look the same on Claude Code and Codex sessions,
-  and a Codex session's **Permissions** and **Model** pills are on its status strip,
-  beside Claude Code's **Model** pill.
+  and a Codex session's **Permissions** pill is on its status strip, beside the
+  **Model** and **Effort** every session has there.
 - A prompt button's text that holds a line break goes into Codex's prompt in
   one paste and is sent. On Windows, Codex drops a character it cannot take,
   such as an emoji, from that paste: the prompt is sent without it, and the
@@ -431,8 +525,8 @@ there. The icon goes by itself once the app has closed with no session held.
 - In the sidebar, **drag** a session card or a saved config to a new place in
   its own group or list, or give it the focus and press **Alt+Up** or
   **Alt+Down**. A row moves only inside the list it is in: to put a config in
-  another group, right-click it and choose **Move to Group** or **Move to
-  Section**. A session is drawn in its config's group, and a new session joins
+  another group, right-click it and choose **Move to group** or **Move to
+  section**. A session is drawn in its config's group, and a new session joins
   the bottom of its group.
 - Drag a group by its header, a group of one too, to move it, with everything
   in it, above or below another group of its own list (the groups of one
@@ -533,7 +627,7 @@ Clear the name (blank + Enter) to revert to the config's label.
 
 CCC isolates accounts per session so you can run different Claude logins side by
 side. Switch a session's account from its sidebar right-click menu → *Switch
-Account*, or from the account pill at the far left of its status line. A Codex
+account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
 session moves between your Codex accounts the same way and keeps its
 conversation (see [Codex accounts](#codex-accounts)). (On macOS only one Claude
 account can be used, because Claude Code keeps its sign-in in the login
@@ -664,8 +758,8 @@ are on this Providers card, your Codex accounts are on the **Accounts** page,
 and *Test connection* is now **Check sign-in**, in the Sign-in part of each
 account's details. The ChatGPT plan label is no longer shown.
 
-Codex runs on this computer, or, with the remote sessions preview turned on
-(off by default: Settings, General, in the app on every system), on a Linux
+Codex runs on this computer, or, as a preview in the app on every system,
+on a Linux
 machine, a Mac or a Windows machine you added on the Machines page (a Mac not
 tried yet, and on a Windows machine only its start), through the session
 helper only, on its Codex
@@ -779,7 +873,7 @@ Claude and Codex.
   *Replace this sign-in with a Codex account*, with **Add a Codex account**
   and **Not now**. It signs nothing out. When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
-  **More** menu has **Use another account**, which opens **Switch Account**
+  **More** menu has **Use another account**, which opens **Switch account**
   for that tab. A saved config starts on the account it last ran on, so once
   a session of it has moved off the sign-in, its next start stays off it
   too. To keep a restored tab's conversation, choose **Start**, then use
@@ -807,7 +901,9 @@ confirm it (see *Sign-in recovery* below).
   Codex adds shows up without an app update. Each model offers only the effort
   levels Codex lists for it, and a saved effort its model cannot run is
   dropped. If the app cannot read the list (Codex not found, or the read
-  failed), it offers the models it shipped with.
+  failed), it offers the models it shipped with. On the status line, **Model**
+  lists the newest model of each line first and the older ones under **More
+  versions**, and **Effort** only the levels the model runs.
 - **Permissions.** *Read-only*, *Standard*, *Plan mode*, *Auto* and
   *Unrestricted*. *Plan mode* starts the session read-only and turns on
   Codex's own Plan mode once Codex is ready; if it cannot, a note says so
@@ -815,19 +911,22 @@ confirm it (see *Sign-in recovery* below).
   permission pill reads *plan* only while Codex shows its Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
-  yet), and the caret in its header has **Pick a conversation**, which lists
-  its recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
+  yet). Its warning offers **Pick a conversation**: with it on, Restart lists
+  the session's recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
   includes the project's other git worktrees, tagged with the worktree's name,
   and leads with a session's name where you gave it one. A Codex session that
   was open when CCC closed reopens in the same conversation, under the same
   account.
-- **Compact and the model pill.** On a running Codex session, **Compact** on
-  the status line types Codex's own `/compact`, and the model pill opens
-  Codex's own model and effort picker. Each types only while Codex waits at an
-  empty prompt, and says why when it cannot. On a session that is not
-  running, the model pill is a list, applied when the session restarts.
-- **Switch Account.** With two or more Codex accounts, the account pill at the
-  far left of a Codex session's status line, or **Switch Account** in its
+- **Compact, Model and Effort.** On a running Codex session, **Compact** on
+  the status line types Codex's own `/compact`. On Codex 0.164.0 or later a
+  pick in **Model** or **Effort** types Codex's `/model` line, so it applies at
+  once; on an older Codex, a session CCC restored (until its next Restart) or a
+  session on another machine, either opens Codex's own model and effort
+  picker. Each types only while Codex waits at an empty prompt, and says why
+  when it cannot. On a session that is not running, both list *Default* first,
+  and a pick is saved for the session's next start.
+- **Switch account.** With two or more Codex accounts, the account pill at the
+  far left of a Codex session's status line, or **Switch account** in its
   right-click menu, moves the running session to another Codex account: it
   restarts there and carries on in the same conversation, which CCC copies
   into that account's folder. When the conversation cannot come along whole,
@@ -835,7 +934,15 @@ confirm it (see *Sign-in recovery* below).
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and
-  weekly windows; the Status Line settings apply to it.
+  weekly windows, then the account's credits where a Claude session shows
+  extra usage (*credits: 1,250*, or *credits: Unlimited*; a count, never
+  money). Once Codex has reported on the account, a window it left out is
+  not waited for: with neither window, it shows the credits alone, or
+  *Limits: not reported*. The Status Line settings apply to it. A Codex
+  session on another machine shows no credits yet.
+- **Refresh.** The Codex CLI part of a Codex session's header has the same
+  refresh as a Claude session's: it checks the account's Codex sign-in and
+  its chatgpt.com sign-in again.
 - **Multi Spawn and Quick Start** work for Codex configs as for Claude ones.
 
 ### Sign-in recovery
@@ -1017,8 +1124,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
-- With *Remote sessions through the session helper* on (a preview, in the app on
-  every system), a Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
+- Through the session helper (a preview, in the app on every system), a
+  Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
   runs on that machine: the app reads the change there and starts Codex there,
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
   be installed and signed in on the machine, and its last Check must have found
@@ -1041,9 +1148,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   CCC leaves API keys in its environment out of every Codex session, so a
   session signs in only as the account you picked. Add a Codex account with
   **Use an API key** instead; the key goes to Codex, and CCC never stores it.
-- **Codex on another machine is a preview.** With *Remote sessions through the
-  session helper* on (off by default: Settings, General, in the app on Windows,
-  macOS and Linux alike), a Codex config can run on a Linux machine, a Mac or a
+- **Codex on another machine is a preview.** In the app on Windows, macOS
+  and Linux alike, a Codex config can run on a Linux machine, a Mac or a
   Windows machine you added on the Machines page, through the session helper
   only. A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has
   not been tried yet, nor has one on a Mac. On a Windows machine Codex starts,
@@ -1204,7 +1310,7 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
 ## Tokenomics, Memory, and the rest
 
 The README covers these in depth: **Tokenomics** (cost/usage analytics),
-**Memory** page, **Sentinel**, **Conductor MCP** (incl. vision capture),
+**Memory** page, **Sentinel**, **Agent tools** (incl. vision capture),
 **Codex** provider, **GitHub** PR context, **Combined Mode / Draw**, **Snap /
 Vision**, and **Dynamic workflows**. See the README, in particular *And the
 rest of the surface*; Codex accounts and code review are covered above.
@@ -1251,6 +1357,21 @@ These two are fixed: Settings does not change them.
 |---|---|
 | Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
 | Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
+
+Every right-click and **...** menu is one menu, always inside the window:
+the sidebar's, a tab's own, the terminal's, the status bar's **Model** and
+**Effort**, Services,
+Sentinel, Accounts, Machines, the Agent Canvas's History and review queue, a
+tab's notice, **More tabs**, the launch notice, the tip card, the command bar's (a button's, a tool's, **Partner**'s, a
+section's, a band's, the bar's own and **Add**'s) and **Snap**'s. In one,
+the arrow keys walk every item, including one that cannot be used now (it
+says why on a line under it); **Home** and **End** jump; **Enter** or
+**Space** presses; **Escape** or **Tab** closes the menu and gives the keys
+back to what opened it. On a row with a right-click menu, the menu key or **Shift+F10** opens it.
+An item with **›** at its end opens its own menu beside it (Switch account's
+accounts): **Right** opens it, **Left** or **Escape** goes back.
+An item that asks something before it acts ends in **…**; **End**,
+**Delete** and **Remove** are red.
 
 ## Removing the app
 

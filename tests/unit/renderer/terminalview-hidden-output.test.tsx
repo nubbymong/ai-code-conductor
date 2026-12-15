@@ -278,7 +278,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('TerminalView output while on screen and while hidden (aicc_planning#303)', () => {
+describe('TerminalView output while on screen and while hidden', () => {
   it('the visible terminal writes every chunk at once', async () => {
     await mount({ isActive: true })
     send('a')
@@ -339,7 +339,7 @@ describe('TerminalView output while on screen and while hidden (aicc_planning#30
   })
 })
 
-describe('the lines the app writes itself come after the queued output (aicc_planning#303)', () => {
+describe('the lines the app writes itself come after the queued output', () => {
   it('a session that exits while hidden: its last output, then the exit line, nothing after', async () => {
     await mount({ isActive: false })
     send('last '); send('words')
@@ -384,7 +384,7 @@ describe('the lines the app writes itself come after the queued output (aicc_pla
   })
 })
 
-describe('a screen read and the unmount (aicc_planning#303)', () => {
+describe('a screen read and the unmount', () => {
   it('a read of a hidden terminal with output queued writes it and answers no screen until xterm has parsed it', async () => {
     await mount({ isActive: false })
     send('busy')
@@ -442,7 +442,7 @@ describe('a screen read and the unmount (aicc_planning#303)', () => {
   })
 })
 
-describe('a restart under the same id, and an SSH session (aicc_planning#303)', () => {
+describe('a restart under the same id, and an SSH session', () => {
   it('a restart (a new view for s-1, new key): the old view\'s queue never reaches a terminal, and the new view batches again', async () => {
     await mount({ isActive: false })
     send('old')
@@ -486,7 +486,7 @@ describe('a restart under the same id, and an SSH session (aicc_planning#303)', 
   })
 })
 
-describe('the active session\'s own terminal is never batched (aicc_planning#303)', () => {
+describe('the active session\'s own terminal is never batched', () => {
   it('under another pane (isActive false), it writes each chunk at once: the status strip and command bar read its screen', async () => {
     H.sessionState.activeSessionId = 's-1'
     await mount({ isActive: false })
@@ -507,7 +507,7 @@ describe('the active session\'s own terminal is never batched (aicc_planning#303
   })
 })
 
-describe('xterm refusing a write (over its parse limit) never breaks the view (aicc_planning#303)', () => {
+describe('xterm refusing a write (over its parse limit) never breaks the view', () => {
   let warn: ReturnType<typeof vi.spyOn>
   beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}) })
   afterEach(() => { warn.mockRestore() })

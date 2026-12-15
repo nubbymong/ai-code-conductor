@@ -122,7 +122,7 @@ const signInOf = (): AskpassBroker => {
 
 beforeEach(() => {
   vi.mocked(ipcMain.handle).mockReset()
-  h.settings = { remoteSessionsThroughHelper: true }
+  h.settings = {}
   h.configs = CONFIGS
   h.stored = { v: 1, installId: 'f'.repeat(32), machines: [] }
   h.runnerArgs = []
@@ -224,7 +224,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pibox'] }])
   })
 
-  it('a machine its ssh configuration reaches through a jump host or a proxy command gets no askpass: key sign-in as before, read by the same one ssh -G (the recheck of planning #487, F7)', async () => {
+  it('a machine its ssh configuration reaches through a jump host or a proxy command gets no askpass: key sign-in as before, read by the same one ssh -G (the password sign-in recheck, F7)', async () => {
     for (const line of ['proxyjump j@jump.lan:22', 'proxycommand nc %h %p']) {
       h.named = []
       h.sshG = `user pi\nhostname pi.lan\nport 22\n${line}\n`
@@ -244,18 +244,13 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     expect(h.named).toHaveLength(1)
   })
 
-  it('the local ssh\'s version is read for it while the switch is on, and not while it is off', async () => {
+  // 2.1.3-beta.38 (the remote cutover): read at every start (its off half,
+  // not read while the switch was off, went with the switch).
+  it('the local ssh\'s version is read for it at start-up', async () => {
     ssh.version = async () => [8, 1]
     registerRemoteMachinesHandlers(() => win, 'win32')
     await new Promise((r) => setImmediate(r))
     expect(signInOf().problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
-    h.settings = { remoteSessionsThroughHelper: false }
-    const asked = vi.fn(async (): Promise<[number, number] | null> => [8, 1])
-    ssh.version = asked
-    registerRemoteMachinesHandlers(() => win, 'win32')
-    await new Promise((r) => setImmediate(r))
-    expect(asked).not.toHaveBeenCalled()
-    expect(signInOf().problem()).toBeNull()
   })
 
   it('a passphrase the user types: asked in the app window, answered from the app window only, and only once', async () => {

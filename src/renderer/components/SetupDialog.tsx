@@ -789,8 +789,8 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               </DialogCallout>
             )}
             {/* With a PATH hint showing, a Check again that still finds
-                nothing would otherwise change nothing on screen (F4;
-                aicc_planning#194). */}
+                nothing would otherwise change nothing on screen (F4).
+                */}
             {tried && !probing && hint && (
               <p className="text-[11px]" role="status" style={{ color: 'var(--text-muted)' }} data-testid="setup-cli-checked-again">
                 Checked again just now: Claude Code was still not found.

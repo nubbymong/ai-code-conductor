@@ -129,7 +129,7 @@ const STEPS: Array<[string, string]> = [
   ['nothing', '   '],
 ]
 
-describe('postCommandOpensShell: a post-connect command that opens a shell or a session of its own (planning #486)', () => {
+describe('postCommandOpensShell: a post-connect command that opens a shell or a session of its own', () => {
   for (const [what, command] of OPENS) it(`opens one: ${what} (${JSON.stringify(command)})`, () => {
     expect(postCommandOpensShell(command)).toBe(true)
   })
@@ -199,7 +199,7 @@ const NOT_BY_NAME: Array<[string, string]> = [
   ['nothing', '   '],
 ]
 
-describe('callsSudoByName: a post-connect command that calls sudo by that name (planning #488 review)', () => {
+describe('callsSudoByName: a post-connect command that calls sudo by that name (the sudo review)', () => {
   for (const [what, command] of BY_NAME) it(`calls it: ${what} (${JSON.stringify(command)})`, () => {
     expect(callsSudoByName(command)).toBe(true)
   })

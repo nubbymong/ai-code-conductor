@@ -72,7 +72,7 @@ afterEach(() => {
   try { rmSync(h.dir, { recursive: true, force: true }) } catch { /* best effort */ }
 })
 
-describe('session-state.json is flushed to the disk before it replaces the saved file (aicc_planning#466)', () => {
+describe('session-state.json is flushed to the disk before it replaces the saved file', () => {
   it('a save stages the file, fsyncs it, closes it, and only then renames it over session-state.json', () => {
     const state = { sessions: [{ id: 'T', provider: 'claude' }], activeSessionId: 'T', savedAt: 1 } as never
     expect(saveSessionState(state)).toBe(true)
@@ -87,7 +87,7 @@ describe('session-state.json is flushed to the disk before it replaces the saved
   })
 })
 
-describe('atomicWriteFileSync with fsync (aicc_planning#466)', () => {
+describe('atomicWriteFileSync with fsync', () => {
   it('flushes the staged file before the rename, and writes what was given', () => {
     const file = join(h.dir, 'state.json')
     atomicWriteFileSync(file, '{"a":1}', { fsync: true })

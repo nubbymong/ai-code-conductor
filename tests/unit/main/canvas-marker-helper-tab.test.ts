@@ -315,7 +315,7 @@ describe('a canvas marker into a Claude Code tab through the session helper: the
   })
 })
 
-describe('an SSH Persistent tab through the session helper closed, restarted or quit in the Enter gap (aicc_planning#484)', () => {
+describe('an SSH Persistent tab through the session helper closed, restarted or quit in the Enter gap', () => {
   const startKept = (sessionId: string): KeptRun => { const r = new KeptRun(); runs.set(sessionId, r); return r }
   /** A close (or Leave running): the PTY manager drops the run and the kill
    *  starts the let-go, which waits for what is owed; then the kill door

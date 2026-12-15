@@ -7,7 +7,7 @@ import yaml from 'js-yaml'
 import { evalIf } from '../../helpers/gha-expr'
 
 /**
- * .github/workflows/upstream-cli-watch.yml (aicc_planning#368): the daily check
+ * .github/workflows/upstream-cli-watch.yml: the daily check
  * of the newest Codex and Claude Code. GitHub runs a schedule, and a dispatch of
  * a workflow file, only from the DEFAULT branch's copy of the file (main), so
  * the file is read here as the one both branches carry: it checks beta out

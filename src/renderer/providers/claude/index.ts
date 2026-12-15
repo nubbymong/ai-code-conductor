@@ -3,6 +3,7 @@
 import type { RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import { claudeBackgroundTasks, claudeUpdateInstalled } from '../../../shared/claude-screen'
+import { claudeModelControl } from './model-control'
 
 export const claudeDescriptor: RendererProviderDescriptor = {
   id: 'claude',
@@ -36,5 +37,9 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // kind of tab, and its warning counts the background tasks a restart ends.
   updateInstalledOnScreen: claudeUpdateInstalled,
   backgroundTasksOnScreen: claudeBackgroundTasks,
+  // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort: the
+  // registry's models and levels, each pick typed as /model or /effort at
+  // Claude Code's ready prompt, as the Model pill typed them.
+  modelControl: claudeModelControl,
   actions: (ctx) => defaultProviderActions(claudeDescriptor, ctx),
 }

@@ -61,6 +61,7 @@ import type {
   ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
+import type { AgentToolsInUse } from '../../shared/agent-tools'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -153,6 +154,12 @@ export interface ElectronAPI {
    *  header of this computer's partner terminal; null when main does not
    *  answer. Asked once, on demand (utils/homeFolder.ts). */
   appHomeDir: () => Promise<string | null>
+  /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
+   *  the sessions using it now (the page groups them by machine); null when
+   *  main does not answer. */
+  agentTools: {
+    inUse: () => Promise<AgentToolsInUse | null>
+  }
   config: {
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
     save: (key: string, data: unknown) => Promise<boolean>
@@ -338,8 +345,12 @@ export interface ElectronAPI {
        *  the tab to show once above its terminal. 2.1.3-beta.35 (planning
        *  #579, review round 2): a local Claude Code start whose token files
        *  could not be made started without the app's hooks and tools
-       *  (`withoutAppTools`), for the tab to say so with a Restart. */
-    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean }>
+       *  (`withoutAppTools`), for the tab to say so with a Restart.
+       *  2.1.3-beta.38 (lane PICKM38): a start made while the session helper
+       *  kept a session for this tab may have taken it over, so the CLI it
+       *  runs is not the one the launch resolved (`keptAtStart`): the window
+       *  records no CLI version for that run. */
+    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }>
     write: (sessionId: string, data: string) => void
     /** 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent
      *  in a session's main pane. Main types it by one rule for every session
@@ -991,6 +1002,11 @@ export interface ElectronAPI {
       /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
       rename: (did: string, name: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
     }
+  }
+  /** 2.1.3-beta.38 (the upgrade migration): the update flow's machines page. */
+  upgradeMove: {
+    plan: () => Promise<import('../../shared/upgrade/move-types').UpgradeMovePlan>
+    answer: (req: import('../../shared/upgrade/move-types').UpgradeMoveRequest) => Promise<import('../../shared/upgrade/move-types').UpgradeMoveResult>
   }
   cli: {
     check: () => Promise<boolean>

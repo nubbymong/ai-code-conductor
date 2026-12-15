@@ -3,6 +3,7 @@ import { startGlobalVision, stopGlobalVision, getGlobalVisionStatus, launchBrows
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched } from '../persist-latch'
 import { isPackagedApp } from '../update-watcher'
 import { resolveCdpPort } from '../../shared/cdp-ports'
+import { logInfo } from '../debug-logger'
 import type { GlobalVisionConfig } from '../../shared/types'
 
 /**
@@ -72,7 +73,11 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
       }
       return { ok: true, ...result }
     } catch (err: any) {
-      return { ok: false, error: err?.message || 'Failed to launch browser' }
+      const error = err?.message || 'Failed to launch browser'
+      // 2.1.3-beta.38: the window shows the reason only while its note is
+      // pointed at, so the log keeps one plain line of it too.
+      logInfo(`[vision] Start browser failed: ${error}`)
+      return { ok: false, error }
     }
   })
 

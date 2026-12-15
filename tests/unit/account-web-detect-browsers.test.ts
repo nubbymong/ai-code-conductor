@@ -52,7 +52,7 @@ beforeEach(() => {
   for (const p of REPORTER_MACHINE) PRESENT.add(p)
 })
 
-describe('detectAuthBrowsers — a per-user Chrome beside a system Edge (aicc_planning#43)', () => {
+describe('detectAuthBrowsers — a per-user Chrome beside a system Edge', () => {
   it('REGRESSION: with only the Program Files candidates, Chrome is invisible and the picker gate closes', () => {
     // No %LOCALAPPDATA% = the pre-fix list. This is the bug: one browser
     // detected on a machine that has two.

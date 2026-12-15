@@ -59,7 +59,7 @@ async function click(el: Element | null): Promise<void> {
 }
 const panel = () => container.querySelector('[data-testid="services-panel"]') as HTMLElement | null
 const card = (key: string) => container.querySelector(`[data-helper="${key}"]`) as HTMLElement
-const items = () => (Array.from(container.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)
+const items = () => (Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)
 
 /** The bar, then the Services cap pressed, then the helper's own menu opened. */
 async function menuOf(onOpenMachine: ((did: string | null) => void) | undefined, key: string): Promise<void> {
@@ -97,7 +97,7 @@ describe('the title bar carries onOpenMachine to the Services overlay', () => {
     const onOpenMachine = vi.fn()
     await menuOf(onOpenMachine, DID)
     expect(items()).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
-    await click(Array.from(container.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
+    await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
     expect(onOpenMachine).toHaveBeenCalledOnce()
     expect(onOpenMachine).toHaveBeenCalledWith(DID)
     expect(panel()?.getAttribute('data-open')).toBe('false')
@@ -106,7 +106,7 @@ describe('the title bar carries onOpenMachine to the Services overlay', () => {
   it('This computer\'s card asks for null, the way the Machines page names it', async () => {
     const onOpenMachine = vi.fn()
     await menuOf(onOpenMachine, 'this-computer')
-    await click(Array.from(container.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
+    await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
     expect(onOpenMachine).toHaveBeenCalledOnce()
     expect(onOpenMachine).toHaveBeenCalledWith(null)
     expect(panel()?.getAttribute('data-open')).toBe('false')

@@ -68,6 +68,8 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   sessionsOnProfile: (id: string) => localSessionsOn(id),
   getClaudeProfileId: (sessionId: string) => profileBySession.get(sessionId),
   noteRemoteSessionProfile: (sid: string, pid: string) => { if (pid) remoteProfile.set(sid, pid); else remoteProfile.delete(sid) },
+  // S2.7.4: the tab's account the report names (the session directory's field); this file reads the store above.
+  noteStatusLineAccount: () => {},
   remoteSessionsOnProfile: (pid: string) => [...remoteProfile].filter(([, p]) => p === pid).map(([s]) => s),
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({

@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import * as path from 'path'
 import * as fs from 'fs'
 import * as os from 'os'
-import { fakeNativeTree, recordingRunner, postInstallPath, rebuildCliPath } from '../../helpers/postinstall-native-tree'
+import { fakeNativeTree, recordingRunner, postInstallPath, rebuildCliPath, closeOnExecPath } from '../../helpers/postinstall-native-tree'
 
 const h = vi.hoisted(() => ({ warns: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
@@ -285,7 +285,9 @@ describe('the dev install (round 1, F6)', () => {
       const root = fakeNativeTree(present)
       const { run, calls } = recordingRunner()
       expect(main({ platform, arch: 'x64', root, run }), `${platform} ${only}`).toBe(0)
-      expect(calls.map((c) => c.args), `${platform} ${only}`).toEqual([[rebuildCliPath(root), `--only=${only}`], [postInstallPath(root)]])
+      // Off Windows node-pty's close-on-exec line goes in first (scripts/node-pty-close-on-exec.mjs).
+      const first = platform === 'win32' ? [] : [[closeOnExecPath(root)]]
+      expect(calls.map((c) => c.args), `${platform} ${only}`).toEqual([...first, [rebuildCliPath(root), `--only=${only}`], [postInstallPath(root)]])
     }
   })
 })

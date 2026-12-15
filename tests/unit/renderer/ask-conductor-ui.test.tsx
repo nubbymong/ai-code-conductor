@@ -28,7 +28,7 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({ killSessionPty: vi.fn(), cl
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn() }))
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
-const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSessionStore, NEW_RUN_CLEARED } = await import('../../../src/renderer/stores/sessionStore')
 const { useRestartSession } = await import('../../../src/renderer/hooks/useRestartSession')
 const { default: AskConductorDock } = await import('../../../src/renderer/components/sidebar/AskConductorDock')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -92,7 +92,7 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
     expect(container.querySelector('span.tab-dot')).toBeNull()
   })
 
-  it('takes the accent, as a page tab does, not a session colour of its own (planning #567, mockup v7 [data-ask])', () => {
+  it('takes the accent, as a page tab does, not a session colour of its own (mockup v7 [data-ask])', () => {
     useSessionStore.setState({
       sessions: [makeSession({ id: 'ask', label: 'Ask Conductor', kind: 'ask', color: '#f38ba8' }), makeSession({ color: '#f38ba8' })],
       activeSessionId: 'ask',
@@ -319,11 +319,13 @@ describe('a revive clears what a restart clears (P4.3)', () => {
     return seen
   }
   const STALE = {
-    contextPercent: 61, costUsd: 2.5, needsAttention: true, modelName: 'Opus 4.8', launchedCodexPreset: 'standard',
+    contextPercent: 61, costUsd: 2.5, needsAttention: true, modelName: 'Opus 4.8', launchedCodexPreset: 'standard', launchedCliVersion: '0.170.0',
     effortLive: 'high', fastMode: true, sshTmuxPersistent: true, linesAdded: 4, linesRemoved: 2,
     inputTokens: 900, outputTokens: 300, totalDurationMs: 5000, rateLimitCurrent: 88, rateLimitCurrentResets: 'r1',
     rateLimitWeekly: 40, rateLimitWeeklyResets: 'r2', rateLimitExtra: { used: 1 },
     usageBuckets: [{ id: 'b' }], usageUnavailable: true, watchdog: { status: 'monitoring' },
+    // CXF38 part 2 (2.1.3-beta.38): a Codex run's report mark and credits.
+    allowanceReported: true, allowanceCredits: { hasCredits: true, unlimited: false, balance: 1250 },
   } as unknown as Partial<Session>
 
   beforeEach(() => {
@@ -332,7 +334,12 @@ describe('a revive clears what a restart clears (P4.3)', () => {
   })
   afterEach(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) })
 
-  it('the fields a restart clears are cleared by a revive too, across a change of assistant and on the same one', async () => {
+  // The lane's open point (b), at the beta.38 merge: the revive's list had
+  // fallen behind the restart's (the footer reading, the reported level, a
+  // helper tab's not-shown reasons, the sandbox screen), and the test held
+  // only the fields STALE seeds. Every field the restart clears is now
+  // seeded, so a field added to the restart is held here at once.
+  it('every field a restart clears, each seeded stale, is cleared by a revive too, across a change of assistant and on the same one', async () => {
     const live = makeSession({ id: 'ask', kind: 'ask', label: 'Ask Conductor', provider: 'claude', ...STALE })
     useSessionStore.setState({ sessions: [live], activeSessionId: 'ask', renamingSessionId: null })
     const [restarted] = await recordAdds(() => {
@@ -346,13 +353,17 @@ describe('a revive clears what a restart clears (P4.3)', () => {
     })
     const cleared = Object.keys(restarted).filter((k) => (restarted as any)[k] === undefined && k !== 'askPrompt')
     expect(cleared.length, 'the restart clears fields').toBeGreaterThan(10)
+    // The restart reads the one list (sessionStore NEW_RUN_CLEARED).
+    for (const [k, v] of Object.entries(NEW_RUN_CLEARED)) if (v === undefined && k !== 'askPrompt') expect(cleared, k).toContain(k)
+    // Each one stale on the tab that is revived, not only those STALE names.
+    const stale = Object.fromEntries(cleared.map((k) => [k, (STALE as any)[k] ?? `stale ${k}`])) as Partial<Session>
 
     // Claude Code tab, Codex now the only one on (a change of assistant); then
     // the same assistant.
     for (const settings of [{ claudeEnabled: false, codexEnabled: true, codexAnswered: true }, {}]) {
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...settings } as never })
       askConductor._resetAskLaunchForTest()
-      useSessionStore.setState({ sessions: [{ ...live, ptyExited: true }], activeSessionId: null, renamingSessionId: null })
+      useSessionStore.setState({ sessions: [{ ...live, ...stale, ptyExited: true }], activeSessionId: null, renamingSessionId: null })
       const [revived] = await recordAdds(() => askConductor.launchAskConductor('again?'))
       const label = JSON.stringify(settings)
       expect(revived, label).toBeDefined()

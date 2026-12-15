@@ -7,7 +7,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { MACHINE_ACTIONS } from '../../../shared/machine-reason-words'
 import { RightBarSection } from '../RightBar'
 import { signedInRows, type AccountRow, type RunningRow } from './model'
-import { MachineMenu, type MachineMenuItem } from './MachineMenu'
+import { DotsButton, ItemMenu } from '../ui/ItemMenu'
+import { machineAccountMenu, machineAccountsMenu, machineSessionMenu } from './machineMenus'
 import { Chip, HarnessMark, InUsePill, MOTION, RowName, Tray, TrayRow } from './parts'
 import { MACHINES_PAGE_WORDS as W, inUseLabel, signedInCountText } from './words'
 
@@ -129,6 +130,7 @@ export function RunningSection({ machine, rows, empty, busy, headingRef, testId 
   testId: string
 }) {
   const [asking, setAsking] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ key: string; at: HTMLElement } | null>(null)
   const triggers = useRef(new Map<string, HTMLElement | null>())
   useEffect(() => { if (asking && !rows.some((r) => r.key === asking)) setAsking(null) }, [rows, asking])
   return (
@@ -142,10 +144,7 @@ export function RunningSection({ machine, rows, empty, busy, headingRef, testId 
         : (
             <Tray label={`${W.running}, ${machine}`} testId={`${testId}-list`}>
               {rows.map((r) => {
-                const items: MachineMenuItem[] = []
-                if (r.goTo) items.push({ key: 'go-to-tab', label: MACHINE_ACTIONS.goToTab, onSelect: r.goTo, disabled: busy })
-                if (r.reattach) items.push({ key: 'reattach', label: MACHINE_ACTIONS.reattach, onSelect: r.reattach, disabled: busy })
-                if (r.end) items.push({ key: 'end', label: MACHINE_ACTIONS.end, danger: true, onSelect: () => setAsking(r.key), disabled: busy })
+                const items = machineSessionMenu({ busy }, { goTo: r.goTo, reattach: r.reattach, end: r.end ? () => setAsking(r.key) : undefined }, `${testId}-menu`)
                 const tabWord = r.inTab ? W.inATab : W.noTab
                 return (
                   <React.Fragment key={r.key}>
@@ -157,7 +156,10 @@ export function RunningSection({ machine, rows, empty, busy, headingRef, testId 
                         {!r.account && r.connection && <ConnectionPill words={r.connection} testId={`${testId}-connection`} />}
                       </span>
                       <span ref={(el) => { triggers.current.set(r.key, el) }} className="flex shrink-0">
-                        <MachineMenu items={items} label={`${r.name}: ${W.actions}`} testId={`${testId}-menu`} />
+                        {items.length > 0 && <DotsButton className="svc-dots focus-ring" label={`${r.name}: ${W.actions}`} expanded={menu?.key === r.key} onOpen={(b) => setMenu((x) => (x?.key === r.key ? null : { key: r.key, at: b }))} testId={`${testId}-menu`} />}
+                        {menu?.key === r.key && items.length > 0 && (
+                          <ItemMenu label={`${r.name}: ${W.actions}`} items={items} at={menu.at} onClose={() => setMenu(null)} testId={`${testId}-menu-menu`} />
+                        )}
                       </span>
                     </TrayRow>
                     {asking === r.key && r.end && (
@@ -179,6 +181,9 @@ export function RunningSection({ machine, rows, empty, busy, headingRef, testId 
   )
 }
 
+/** The key of the Accounts section's own menu, beside its rows' keys (provider:id). */
+const SECTION = 'section'
+
 /** The accounts on a machine, folded to "Accounts" and the count until asked. */
 export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts, onOpenAccount, onSignOut, busy, testId }: {
   machine: string
@@ -195,6 +200,9 @@ export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts,
 }) {
   const listId = `${testId}-list`
   const [asking, setAsking] = useState<string | null>(null)
+  // The open menu: the section's, or an account row's (by its key).
+  const [menu, setMenu] = useState<{ key: string; at: HTMLElement } | null>(null)
+  const toggleMenu = (key: string, at: HTMLElement) => setMenu((x) => (x?.key === key ? null : { key, at }))
   return (
     <RightBarSection testId={testId}>
       <h3 className="flex items-center gap-2 h-7 text-[12px] leading-5 font-medium whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
@@ -213,26 +221,27 @@ export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts,
           <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-count`}>{signedInCountText(signedInRows(rows))}</span>
         </button>
         <span className="ml-auto flex">
-          <MachineMenu items={[{ key: 'open-accounts', label: MACHINE_ACTIONS.openAccounts, onSelect: onOpenAccounts }]} label={`${W.accounts}: ${W.actions}`} testId={`${testId}-menu`} />
+          <DotsButton className="svc-dots focus-ring" label={`${W.accounts}: ${W.actions}`} expanded={menu?.key === SECTION} onOpen={(b) => toggleMenu(SECTION, b)} testId={`${testId}-menu`} />
+          {menu?.key === SECTION && (
+            <ItemMenu label={`${W.accounts}: ${W.actions}`} items={machineAccountsMenu({ openAccounts: onOpenAccounts }, `${testId}-menu`)} at={menu.at} onClose={() => setMenu(null)} testId={`${testId}-menu-menu`} />
+          )}
         </span>
       </h3>
       {open && rows.length > 0 && (
         <Tray label={`${W.accounts}, ${machine}`} id={listId} testId={listId}>
           {rows.map((a) => {
-            const items: MachineMenuItem[] = [{ key: 'open-in-accounts', label: W.openInAccounts, onSelect: () => onOpenAccount(a) }]
-            if (a.signOut && onSignOut) {
-              items.push({
-                key: 'sign-out',
-                label: MACHINE_ACTIONS.signOut,
-                ariaLabel: `${MACHINE_ACTIONS.signOut} ${a.name}, ${machine}`,
-                disabled: busy || a.inUse > 0,
-                ...(a.inUse > 0 ? { why: W.inUse } : {}),
-                onSelect: () => {
+            const items = machineAccountMenu(
+              { signOut: !!a.signOut && !!onSignOut, machineOwn: a.state === 'machine-own', inUse: a.inUse, busy },
+              {
+                openInAccounts: () => onOpenAccount(a),
+                signOut: () => {
+                  if (!onSignOut) return
                   if (a.state === 'machine-own') { setAsking(a.key); return }
                   void onSignOut(a, false).then((r) => { if (r === 'confirm') setAsking(a.key) })
                 },
-              })
-            }
+              },
+              `${testId}-row-menu`,
+            )
             return (
               <React.Fragment key={a.key}>
                 <TrayRow testId={`${testId}-row`} data-key={a.key} data-state={a.state ?? undefined}>
@@ -243,7 +252,10 @@ export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts,
                   <span className="ml-auto flex items-center gap-1.5 shrink-0" title={a.inUse > 0 || a.signedIn !== true || a.state === 'someone-else' ? undefined : W.signedIn} data-testid={`${testId}-end`}>
                     {a.inUse > 0 && <InUsePill n={a.inUse} label={inUseLabel(a.inUse)} testId={`${testId}-in-use`} />}
                   </span>
-                  <MachineMenu items={items} label={`${a.name}: ${W.actions}`} testId={`${testId}-row-menu`} />
+                  <DotsButton className="svc-dots focus-ring" label={`${a.name}: ${W.actions}`} expanded={menu?.key === a.key} onOpen={(b) => toggleMenu(a.key, b)} testId={`${testId}-row-menu`} />
+                  {menu?.key === a.key && (
+                    <ItemMenu label={`${a.name}: ${W.actions}`} items={items} at={menu.at} onClose={() => setMenu(null)} testId={`${testId}-row-menu-menu`} />
+                  )}
                 </TrayRow>
                 {asking === a.key && onSignOut && (
                   <Question

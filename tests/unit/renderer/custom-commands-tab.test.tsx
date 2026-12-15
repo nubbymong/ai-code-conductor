@@ -61,7 +61,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 
 // --- two live sessions; 's-9' in a hide entry is a session that no longer exists.
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel({ sessions: [{ id: 's-1', label: 'Alpha' }, { id: 's-2', label: 'Beta' }] }),
+  useSessionStore: (sel: any) => sel({ sessions: [{ id: 's-1', label: 'Alpha' }, { id: 's-2', label: 'Beta' }], activeSessionId: 's-2' }),
 }))
 
 // --- a local Claude config and an SSH config (its partner shell is on THIS PC).
@@ -212,21 +212,14 @@ describe('the page is the four cards the owner kept, and nothing the owner cut',
 })
 
 describe('Command bar card -- writes the shared commandBarStore', () => {
-  it('"One row" is the default; "Two rows, then fold" sets overflow wrap2 in the store and the radio follows it', () => {
+  it('offers no row choice (2.1.3-beta.38): the bar is one row, so the card has no radio and no line about rows', () => {
     render()
-    const fold = must('settings-overflow-fold') as HTMLInputElement
-    const wrap2 = must('settings-overflow-wrap2') as HTMLInputElement
-    expect(fold.checked).toBe(true)
-    expect(wrap2.checked).toBe(false)
-    expect(useCommandBarStore.getState().state.overflow).toBe('fold')
-    click(wrap2)
-    expect(useCommandBarStore.getState().state.overflow).toBe('wrap2')
-    expect((byTestId('settings-overflow-wrap2') as HTMLInputElement).checked).toBe(true)
-    expect((byTestId('settings-overflow-fold') as HTMLInputElement).checked).toBe(false)
-    // And back, so the radio is not a one-way switch.
-    click(byTestId('settings-overflow-fold'))
-    expect(useCommandBarStore.getState().state.overflow).toBe('fold')
-    expect((byTestId('settings-overflow-fold') as HTMLInputElement).checked).toBe(true)
+    const card = must('settings-command-bar')
+    expect(byTestId('settings-overflow-fold')).toBeNull()
+    expect(byTestId('settings-overflow-wrap2')).toBeNull()
+    expect(card.querySelector('[role="radiogroup"], input[type="radio"]')).toBeNull()
+    expect(card.querySelector('h3 + p'), 'the card\'s hint line under its title').toBeNull()
+    expect(card.textContent).not.toMatch(/one row|two rows/i)
   })
 
   it('"Show the command bar" is on while barCollapsed is false; clicking it collapses the bar, and again restores it', () => {
@@ -301,7 +294,7 @@ describe('Core tools card -- where hidden tools come back', () => {
   })
 })
 
-describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2.1.3-beta.32, planning #554)', () => {
+describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2.1.3-beta.32)', () => {
   // Mutation to prove this can fail: put the Button colour swatches back in
   // the Snap card. Nothing draws the Snap button in that colour (the button's
   // only read of it went with the path route, aicc_planning#459, and it was
@@ -449,12 +442,12 @@ describe('Commands card -- a plain searchable list', () => {
       expect(chip!.getAttribute('data-command-id')).toBe(id)
     }
     const words = (id: string) => byTestId('settings-command-words', rowFor(id)!)?.textContent
-    // g1: a Global prompt to the agent; no harness named (2.1.3-beta.31).
-    expect(words('g1')).toBe('Prompt · Agent · Global')
+    // g1: an All configs prompt to the agent; no harness named (2.1.3-beta.31).
+    expect(words('g1')).toBe('Prompt · Agent · All configs')
     // c1: a Session command in the partner on this computer, in a section.
     expect(words('c1')).toBe('Command · This computer · My project · Release')
     // p1: a page button has no place.
-    expect(words('p1')).toBe('Page · Global')
+    expect(words('p1')).toBe('Page · All configs')
     // s1: on an SSH config the partner runs on its machine, named as
     // the sidebar names it.
     expect(words('s1')).toBe('Command · box · Box')
@@ -595,15 +588,16 @@ describe('Commands card -- Edit re-uses CommandDialog with the command\'s own co
   })
 })
 
-describe('Commands card -- Delete asks first and says what Global costs', () => {
-  it('Delete on a Global command asks, naming Global and every config; Cancel does nothing', () => {
+describe('Commands card -- Delete asks first and says what All configs costs', () => {
+  it('Delete on an All configs command asks, naming All configs and every config; Cancel does nothing', () => {
     render()
     expect(byTestId('confirm-delete')).toBeNull()
     click(byTestId('settings-command-delete', rowFor('g1')!))
     const card = must('confirm-delete')
     expect(card.querySelector('h3')?.textContent).toBe('Delete "Fix lint"?')
-    expect(card.textContent).toContain('Global')
+    expect(card.textContent).toContain('This button shows in All configs')
     expect(card.textContent).toContain('every config')
+    expect(card.textContent).not.toContain('Global')
     click(cancelButton(card))
     expect(byTestId('confirm-delete')).toBeNull()
     expect(removeCommand).not.toHaveBeenCalled()
@@ -633,6 +627,70 @@ describe('Commands card -- Delete asks first and says what Global costs', () => 
   })
 })
 
+describe('Commands card -- Selected configs (2.1.3-beta.38)', () => {
+  // A button listed in two configs: one on this computer, one over SSH.
+  const L1 = { id: 'l1', label: 'E2E', prompt: 'npm run e2e', scope: 'config' as const, configId: 'cfg', configIds: ['cfg', 'ssh1'], target: 'partner' as const, kind: 'shell' as const }
+  const shows = (id: string) => byTestId('settings-command-shows-in', rowFor(id)!)
+
+  it('a list button says N configs, its configs named in its hover, and its place as an All configs button\'s', () => {
+    COMMANDS = [G1, C1, L1]
+    render()
+    expect(byTestId('settings-command-words', rowFor('l1')!)?.textContent).toBe("Command · Session's machine · 2 configs")
+    expect(shows('l1')!.textContent).toBe('2 configs')
+    expect(shows('l1')!.getAttribute('title')).toBe('My project, Box')
+    // The other rows' words do not move; only a list has a hover.
+    expect(byTestId('settings-command-words', rowFor('c1')!)?.textContent).toBe('Command · This computer · My project · Release')
+    expect(shows('c1')!.hasAttribute('title')).toBe(false)
+    expect(shows('g1')!.hasAttribute('title')).toBe(false)
+  })
+
+  it('a listed config that is gone is named Deleted config in the hover', () => {
+    COMMANDS = [{ ...L1, configIds: ['cfg', 'gone', 'ssh1'] }]
+    render()
+    expect(shows('l1')!.textContent).toBe('3 configs')
+    expect(shows('l1')!.getAttribute('title')).toBe('My project, Deleted config, Box')
+  })
+
+  it('a list of one entry (hand-edited) is its one config: that config\'s name, no hover, never "1 configs"', () => {
+    COMMANDS = [{ ...L1, configIds: ['cfg'] }]
+    render()
+    expect(shows('l1')!.textContent).toBe('My project')
+    expect(shows('l1')!.hasAttribute('title')).toBe(false)
+  })
+
+  it('a list an older build left behind (its first entry is not configId) is its configId\'s one config', () => {
+    // Dragged by a build that does not know the list into Box's band: configId
+    // ssh1, the list it was given still naming cfg and ssh1.
+    COMMANDS = [{ ...L1, configId: 'ssh1', configIds: ['cfg', 'ssh1'] }]
+    render()
+    expect(shows('l1')!.textContent).toBe('Box')
+    expect(shows('l1')!.hasAttribute('title')).toBe(false)
+  })
+
+  it('Edit hands the dialog the saved configs (id and label, their order) and, for a list button, an All configs button\'s capabilities', () => {
+    COMMANDS = [C1, L1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('c1')!))
+    expect(dialogProps().configs).toEqual([{ id: 'cfg', label: 'My project' }, { id: 'ssh1', label: 'Box' }])
+    act(() => { dialogProps().onCancel() })
+    click(byTestId('settings-command-edit', rowFor('l1')!))
+    const dlg = must('dialog-mock')
+    expect(dlg.getAttribute('data-initial')).toBe('l1')
+    expect(dlg.getAttribute('data-remote')).toBe('')
+    expect(dialogProps().configs).toEqual([{ id: 'cfg', label: 'My project' }, { id: 'ssh1', label: 'Box' }])
+    expect(dialogProps().machineConn).toBeUndefined()
+  })
+
+  it('Delete on a list button says it disappears from its N configs', () => {
+    COMMANDS = [L1]
+    render()
+    click(byTestId('settings-command-delete', rowFor('l1')!))
+    const card = must('confirm-delete')
+    expect(card.textContent).toContain('It disappears from its 2 configs.')
+    expect(card.textContent).not.toContain('every config')
+  })
+})
+
 describe('SettingsPage registration (source-level smoke check)', () => {
   // Importing the real SettingsPage drags the whole app into a unit test, so
   // this reads the SOURCE instead: the tab id is in SETTINGS_TAB_IDS, its label
@@ -648,5 +706,67 @@ describe('SettingsPage registration (source-level smoke check)', () => {
     expect(src).toMatch(/\{\s*id:\s*'commands',\s*label:\s*'Custom Commands'\s*\}/)
     expect(src).toContain('<CustomCommandsTab />')
     expect(src).toMatch(/activeTab === 'commands' && <CustomCommandsTab \/>/)
+  })
+})
+
+describe('Commands card -- named secrets (2.1.3-beta.38): every key the button holds', () => {
+  // A Command button with its unnamed secret and two named ones; made-up ids.
+  const N1 = { id: 'n1', label: 'Fetch', prompt: 'fetch --api {secret:API} {secret}', scope: 'global' as const, target: 'partner' as const, kind: 'shell' as const, hasSecretArg: true, secrets: [{ id: 'nk1', name: 'API' }, { id: 'nk2', name: 'DB' }] }
+  const deleted = () => credentials().delete.mock.calls.map((c) => c[0])
+
+  it('Delete removes the button\'s own key and each named secret\'s, and the card says its secrets go', () => {
+    COMMANDS = [G1, N1]
+    render()
+    click(byTestId('settings-command-delete', rowFor('n1')!))
+    expect(must('confirm-delete').textContent).toContain('Its 3 secrets are removed from the keychain.')
+    click(must('confirm-delete-ok', must('confirm-delete')))
+    expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+
+  it('a button with one named secret and no other says its secret goes', () => {
+    COMMANDS = [{ ...N1, hasSecretArg: undefined, secrets: [{ id: 'nk1', name: 'API' }] }]
+    render()
+    click(byTestId('settings-command-delete', rowFor('n1')!))
+    expect(must('confirm-delete').textContent).toContain('Its secret is removed from the keychain.')
+  })
+
+  it('an Edit writes each new named value under its secret\'s key, and only for a secret the record holds', () => {
+    COMMANDS = [N1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'fetch --api {secret:API} {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: N1.secrets }, undefined, { nk2: 'made-up-db', zz9: 'made-up-stray' }) })
+    expect(credentials().save.mock.calls).toEqual([['nk2_cmdsecret', 'made-up-db']])
+    expect(JSON.stringify(updateCommand.mock.calls)).not.toContain('made-up')
+  })
+
+  it('an Edit that drops a named secret deletes its key on Save; one that drops them all deletes every key', () => {
+    COMMANDS = [N1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'fetch {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: [{ id: 'nk2', name: 'DB' }] }) })
+    expect(deleted()).toEqual(['nk1_cmdsecret'])
+    credentials().delete.mockClear()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'look it up', scope: 'global', target: 'claude', kind: 'prompt', hasSecretArg: undefined, secrets: undefined }) })
+    expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+})
+
+describe('Commands card -- a failed keychain write (2.1.3-beta.38)', () => {
+  it('says Secret not saved on the active tab\'s toast, and its warning names the key only', async () => {
+    const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      credentials().save.mockImplementation(() => Promise.resolve(false))
+      render()
+      click(byTestId('settings-command-edit', rowFor('c1')!))
+      act(() => { dialogProps().onConfirm({ label: 'Deploy', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true }, 'made-up-own') })
+      await act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)) })
+      expect(usePasteHintStore.getState().hints['s-2']).toBe('Secret not saved')
+      for (const c of warn.mock.calls) expect(c.map(String).join(' ')).not.toContain('made-up-own')
+    } finally {
+      warn.mockRestore()
+      credentials().save.mockReset()
+    }
   })
 })

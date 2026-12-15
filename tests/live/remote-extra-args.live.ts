@@ -483,7 +483,7 @@ afterAll(async () => {
   }
 })
 
-describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_planning #544 part 2)', () => {
+describe('a Claude Code session\'s extra CLI arguments on its machine', () => {
   it('1. Add and Check', async () => {
     const configs = [{ id: 'e2e-extra-args', label: 'Extra arguments e2e', sessionType: 'ssh', sshConfig: { host: target.host, port: target.port, username: target.user, ...(WINDOWS ? { remoteOs: 'windows' } : {}) } }]
     const q = await machines.prepare(configs, 'e2e-extra-args')

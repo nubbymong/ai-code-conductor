@@ -111,7 +111,7 @@ interface Api {
   machineReads: Array<{ key: string; d: Deferred<MachineUsage> }>
 }
 
-function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => RemoteMachineView[]; diag?: DiagnosticsSnapshot } = {}): Api {
+function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => RemoteMachineView[]; diag?: DiagnosticsSnapshot; status?: () => MachineStatus } = {}): Api {
   const api: Api = {
     appReads: [],
     machineReads: [],
@@ -128,7 +128,7 @@ function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => 
       appUsage: api.appUsage,
       machineUsage: api.machineUsage,
     },
-    machines: { status: vi.fn().mockResolvedValue(status()), runSelfTest: vi.fn().mockResolvedValue({ ok: true }), remote: { state: vi.fn().mockResolvedValue({ machines: (opts.machines ?? MACHINES)() }), check: vi.fn().mockResolvedValue({ ok: true }) } },
+    machines: { status: vi.fn().mockResolvedValue((opts.status ?? status)()), runSelfTest: vi.fn().mockResolvedValue({ ok: true }), remote: { state: vi.fn().mockResolvedValue({ machines: (opts.machines ?? MACHINES)() }), check: vi.fn().mockResolvedValue({ ok: true }) } },
   }
   return api
 }
@@ -777,5 +777,54 @@ describe('the model and the code', () => {
     })
     await settle()
     expect(sentencesIn(c.querySelector('[role="dialog"]')!, ['App Dev', 'Docs', 'This computer', 'lab-box', 'AICC'])).toEqual([])
+  })
+})
+
+describe('this computer\'s keepers (2.1.3-beta.38)', () => {
+  // Sessions outlive the app (RECP3 PR 2): every keeper the helper on this
+  // computer holds is a line of this computer's helper row, in the approved
+  // Services v4 format: one a restored tab took back, named by its tab, and
+  // one no tab shows (it outlived the app and its tab is not open), named by
+  // its own label. Nothing else is added to the screen.
+  const AGENT = 'ag' + 'a'.repeat(30)
+  const KEPT = 'ag' + 'b'.repeat(30)
+  const keepers = (): MachineStatus => ({
+    ...status(),
+    sessions: [
+      { id: AGENT, kind: 'claude', label: 'App Dev', startedAt: NOW - 5000, attached: true, tabOpen: true, tabId: 'tab-alpha' },
+      { id: KEPT, kind: 'claude', label: 'Release notes', startedAt: NOW - 4000, attached: false, tabOpen: false },
+    ],
+  } as MachineStatus)
+
+  it('every keeper is a line on this computer\'s helper row, named by its tab or its own label, and nothing else is added', async () => {
+    const api = mockApi({ status: keepers })
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-helper-this-computer-expand'))
+    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-s"]')) as HTMLElement[]
+    // Under way: each keeper is a line, named, with no figure.
+    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['App Dev', 'Release notes'])
+    expect(lines().map((l) => cells(l))).toEqual([['', ''], ['', '']])
+    await act(async () => {
+      api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: AGENT, cpu: 640, mem: 512 * MB }, { session: KEPT, cpu: 10, mem: 256 * MB }], unread: 0 })
+    })
+    await settle()
+    expect(lines().map((l) => [text(l.querySelector('.svc-use-n')), ...cells(l)])).toEqual([['App Dev', '6.4%', '512 MB'], ['Release notes', '0.1%', '256 MB']])
+    expect(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-m"]')).toHaveLength(0)
+    expect(sentencesIn(c.querySelector('[role="dialog"]')!, ['App Dev', 'Release notes', 'Docs', 'This computer', 'lab-box', 'AICC'])).toEqual([])
+  })
+
+  it('a keeper whose holder did not answer the read is a line of dashes, still named', async () => {
+    const api = mockApi({ status: keepers })
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-helper-this-computer-expand'))
+    await act(async () => {
+      api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: AGENT, cpu: 640, mem: 512 * MB }], unread: 0 })
+    })
+    await settle()
+    const missed = q(c, 'svc-helper-this-computer-usage-sessions-m0')!
+    expect(text(missed.querySelector('.svc-use-n'))).toBe('Release notes')
+    expect(cells(missed)).toEqual(['-', '-'])
   })
 })

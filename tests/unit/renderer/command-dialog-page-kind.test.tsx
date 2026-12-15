@@ -73,8 +73,12 @@ describe('the page card', () => {
     expect(byTest('command-page-url')).not.toBeNull()
     expect(byTest('command-text')).toBeNull()
     expect(byTest('command-watch-toggle')).toBeNull()
-    expect(byTest('command-secret-toggle')).toBeNull()
-    expect(byTest('command-broadcast-toggle')).toBeNull()
+    // 2.1.3-beta.38: Secret and Send to all are drawn for every kind, off
+    // on a page, each with the kind it needs.
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(true)
+    expect(byTest('command-secret-unavailable')!.textContent).toBe('Command only')
+    expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(true)
+    expect(byTest('command-broadcast-hint')!.textContent).toBe('Prompt only')
     expect(container.textContent).not.toContain('Arguments')
     // Command buttons v1: a page has no Where it runs field.
     expect(byTest('command-runs-in')).toBeNull()

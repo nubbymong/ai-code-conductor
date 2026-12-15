@@ -149,6 +149,42 @@ describe('pty:spawn and command secrets', () => {
     expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
   })
 
+  it('gives a SHELL spawn the secret of a Selected configs button that lists its config, read from the file on disk (2.1.3-beta.38)', async () => {
+    commandsOnDisk = [
+      { id: 'aaa111', hasSecretArg: true, scope: 'config', configId: 'other', configIds: ['other', 'cfg1'] },
+      { id: 'bbb222', hasSecretArg: true, scope: 'config', configId: 'other', configIds: ['other', 'cfg9'] },
+    ]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    vault['bbb222_cmdsecret'] = 'tok-b'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1' })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
+  })
+
+  it('a list an older build left behind (its first entry is not configId) is not read from the file on disk: configId decides', async () => {
+    // Dragged by a build that does not know the list into cfg3's band: configId
+    // cfg3, the list it was given still naming cfg1 and cfg2.
+    commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'config', configId: 'cfg3', configIds: ['cfg1', 'cfg2'] }]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1' })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
+    spawnPty.mockClear()
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg3' })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
+  })
+
+  it('gives a SHELL spawn each named secret of a visible button, read from the file on disk, beside its unnamed one (2.1.3-beta.38)', async () => {
+    commandsOnDisk = [
+      { id: 'aaa111', hasSecretArg: true, scope: 'global', secrets: [{ id: 'nnn001', name: 'API' }] },
+      { id: 'bbb222', scope: 'config', configId: 'other', secrets: [{ id: 'nnn002', name: 'DB' }] },
+    ]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    vault['nnn001_cmdsecret'] = 'tok-n1'
+    vault['nnn002_cmdsecret'] = 'tok-n2'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1', commandSecrets: { nnn002: 'renderer-lie' } })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a', nnn001: 'tok-n1' })
+    expect(credentialReads).not.toContain('nnn002_cmdsecret')
+  })
+
   it('gives a CLAUDE spawn none, even with secrets on disk', async () => {
     commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
     vault['aaa111_cmdsecret'] = 'tok-a'
@@ -159,7 +195,7 @@ describe('pty:spawn and command secrets', () => {
   // Whose tab a sign-in tab can be is the provider registry's answer
   // (SessionProvider.localSignInTab, local-sign-in-tab.ts), so the Claude
   // Code provider is registered saying so; nothing else of it is asked.
-  it('gives a sign-in tab on this computer none: the app starts Claude Code in it (aicc_planning#458)', async () => {
+  it('gives a sign-in tab on this computer none: the app starts Claude Code in it', async () => {
     _resetProviderRegistryForTest()
     registerProvider({ id: 'claude', localSignInTab: true } as never)
     try {

@@ -48,7 +48,6 @@ vi.mock('../../../src/renderer/components/WebviewButton', () => ({
   default: (p: { sessionId: string }) => React.createElement('button', { 'data-testid': 'browser-toggle', 'data-sid': p.sessionId }, 'Browser'),
 }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, pty: { write: ptyWrite } }

@@ -109,14 +109,14 @@ export type PersistentKeeper = 'tmux' | 'helper' | 'either' | 'notKept'
  * - 'notKept' (planning #489's review) when, with none kept, an open tab of
  *   it goes through the helper not kept (its mark 'notKept': the session's
  *   remoteNotKept), on a machine that does not keep it;
- * - 'tmux' when it is on the usual path: the remote sessions switch is off, or
- *   a session of it runs on that path (an open tab not marked, or a tmux
- *   entry), and main's route keeps every launch of such a config there;
- * - 'either' when nothing has decided it: the switch is on and no session of
- *   it is open or left running, so its next start's route decides.
+ * - 'tmux' when it is on the usual path: a session of it runs on that path
+ *   (an open tab not marked, or a tmux entry), and main's route keeps every
+ *   launch of such a config there;
+ * - 'either' when nothing has decided it: no session of it is open or left
+ *   running, so its next start's route decides. (2.1.3-beta.38, the remote
+ *   cutover: the remote sessions switch, read here until then, is gone.)
  */
 export function persistentKeeperOf(i: {
-  switchOn: boolean
   /** The marks of this config's open SSH tabs, one per tab: remoteVia, else
    *  'notKept' for one not kept (remoteNotKept). */
   openTabs: ReadonlyArray<string | undefined>
@@ -125,6 +125,6 @@ export function persistentKeeperOf(i: {
 }): PersistentKeeper {
   if (i.openTabs.includes('helper') || i.leftRunning.includes('helper')) return 'helper'
   if (i.openTabs.includes('notKept')) return 'notKept'
-  if (!i.switchOn || i.openTabs.length > 0 || i.leftRunning.length > 0) return 'tmux'
+  if (i.openTabs.length > 0 || i.leftRunning.length > 0) return 'tmux'
   return 'either'
 }

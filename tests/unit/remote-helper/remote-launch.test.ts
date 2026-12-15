@@ -34,7 +34,7 @@ import { createClaudePackage } from '../../../src/main/providers/claude'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { colorFgBgValue, resolveHostColorScheme } from '../../../src/main/providers/host-color-scheme'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
-import { remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
 import { remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { LaunchSpec } from '../../../src/main/session-helper/protocol'
@@ -261,7 +261,7 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
   /** The default provider, and another one. */
   const DEFAULT = DEFAULT_PROVIDER_ID
   const OTHER = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
-  function plugIn(settings: Record<string, unknown> = { remoteSessionsThroughHelper: true }): void {
+  function plugIn(settings: Record<string, unknown> = {}): void {
     const mine: string[] = []
     logs = mine
     ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -299,7 +299,7 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     const other = recording('/opt/other-cli')
     registerProvider(provider(DEFAULT, byDefault.launch))
     registerProvider(provider(OTHER, other.launch))
-    plugIn({ remoteSessionsThroughHelper: true, theme: 'light', classicTerminalCopyPaste: false })
+    plugIn({ theme: 'light', classicTerminalCopyPaste: false })
     const id = 'rl-by-id'
     store = mkdtempSync(join(tmpdir(), 'rh-launch-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -312,7 +312,7 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     expect(byDefault.calls).toEqual([])
     const sid = remoteSessionId(id)
     // No app side plugged in here: the app's tools are not served to it.
-    const options: RemoteLaunchOptions = { model: 'm1', effortLevel: 'high', permissionMode: 'plan', extraArgs: '-a b', disableAutoMemory: true, reconnect: true, cwd: '/home/dev/work', settings: { remoteSessionsThroughHelper: true, theme: 'light', classicTerminalCopyPaste: false }, tools: false }
+    const options: RemoteLaunchOptions = { model: 'm1', effortLevel: 'high', permissionMode: 'plan', extraArgs: '-a b', disableAutoMemory: true, reconnect: true, cwd: '/home/dev/work', settings: { theme: 'light', classicTerminalCopyPaste: false }, tools: false }
     const helper = { helperPath: `/home/dev/.aicc/${MACHINE.did}/helper/${MACHINE.helper.folder}/aicc-helper`, store: `/home/dev/.aicc/${MACHINE.did}/store`, sid, folder: `/home/dev/.aicc/${MACHINE.did}/sessions/${sid}` }
     expect(other.calls).toEqual([
       { step: 'hostReads', options, machine: MACHINE },
@@ -351,13 +351,18 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     ['a launch that sets the terminal\'s scheme', () => provider(DEFAULT, { hostReads: () => [], launch: () => ({ program: '/opt/cli', args: [], env: { COLORFGBG: '1;2' }, files: [], statusKeep: [], hookKeep: [] }) }), 'the provider\'s launch sets COLORFGBG, which the session helper\'s launch sets itself'],
     ['a launch that throws', () => provider(DEFAULT, { hostReads: () => [], launch: () => { throw new Error('the package could not build it') } }), 'the package could not build it'],
   ]
+  // 2.1.3-beta.38 (the remote cutover): each took the usual path until then
+  // (a null answer, node-pty's); now nothing starts and the tab says why.
   for (const [name, make, why] of usualCases) {
-    it(`${name}: the usual path, nothing asked of the machine, and the log says why`, () => {
+    it(`${name}: nothing starts, nothing asked of the machine, and the log says why`, () => {
       registerProvider(make())
       plugIn()
-      expect(remoteHelperPty(win, 'rl-usual', { ssh: SSH_TAB }, 100, 30)).toBeNull()
+      forgetRemoteHelperTab('rl-usual')
+      expect(remoteHelperPty(win, 'rl-usual', { ssh: SSH_TAB }, 100, 30)).not.toBeNull()
+      expect(remoteHelperFlowState('rl-usual')).toMatchObject({ nothing: true })
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toEqual([`[remote-helper] rl-usual: the usual SSH path, because ${why}`])
+      expect(logs).toEqual([`[remote-helper] rl-usual: nothing started, because ${why}`])
+      forgetRemoteHelperTab('rl-usual')
     })
   }
 })

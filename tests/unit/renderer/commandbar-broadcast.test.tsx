@@ -364,7 +364,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
   })
 })
 
-describe('Announce reaches every open agent session, whichever harness (aicc_planning#538)', () => {
+describe('Announce reaches every open agent session, whichever harness', () => {
   it('All sends the announcement once to the Claude Code, SSH and Codex tabs, never to a terminal-only tab, Ask Conductor or an ended one; nothing in its box or the chooser\'s sentence names a harness', async () => {
     ANNOUNCE_DRAFT = 'Stand-up in five minutes.\nBring the release notes.'
     render()

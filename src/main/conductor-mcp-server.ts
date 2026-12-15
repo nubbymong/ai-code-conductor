@@ -40,6 +40,7 @@ import type { VisionCommand, VisionResult } from './vision-manager'
 import { VisionPortHeldError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
 import { readConductorToolSettings } from './conductor-tools-switch'
+import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
 import { dispatchSSHStatuslineUpdate } from './statusline-watcher'
 import { getInstallSecret } from './install-secret'
 import { isPackagedApp } from './update-watcher'
@@ -47,7 +48,7 @@ import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
 import { isAllowedBrowserUrl } from '../shared/browser-url'
 import { pushAgentUrlToWebview } from './webview-manager'
 import type { GlobalVisionConfig } from '../shared/types'
-import { registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexReviewTool, registerRemoteClaudeReviewTool, remoteCodexReviewOffered, remoteClaudeReviewReady, abortSessionReviews, cancelReviewRequest } from './codex-review-mcp-tool'
+import { REVIEW_REMOTE_TOOLS, registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexReviewTool, registerRemoteClaudeReviewTool, remoteCodexReviewOffered, remoteClaudeReviewReady, abortSessionReviews, cancelReviewRequest } from './codex-review-mcp-tool'
 import { forgetRemoteReviewSession, remoteReviewTarget } from './remote-helper/review-sessions'
 import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
@@ -70,6 +71,8 @@ import { markPictureFetched } from './pictures-sweep'
 import { checkSaveTo, realSaveToDisk, writeSaveTo, type SaveToDisk, type SaveToSession } from './picture-save'
 import { allSessionMeta } from './session-registry'
 import { APP_STATE_TOOL, offerAppStateTool, registerAppStateTool } from './ask-conductor/app-state-tool'
+import { REMOTE_TOOLS, remoteToolRefusal, servedToRemote, type RemoteToolRow } from './remote-helper/remote-tools'
+import type { PasteSessionWhere } from './paste'
 
 /** P7.7.10: Parse the `cccSessionId` query string from the SSE request URL.
  *  The per-session --mcp-config writer bakes the CCC session id into the
@@ -172,6 +175,10 @@ interface McpSessionRecord {
    *  it was admitted under (sessionLaunchOf), and the next launch under the
    *  same id has another. */
   launch: number
+  /** The Agent tools page's rows this launch has called a tool of, each once
+   *  (noteAgentToolCall, at the wrapper every tool call passes); they go
+   *  with the record. */
+  toolRows?: AgentToolRow[]
 }
 const sessionRecords = new Map<string, McpSessionRecord>()
 /** The last launch number given (McpSessionRecord.launch). */
@@ -221,7 +228,7 @@ export function issueMcpSessionToken(sessionId: string, provider: McpClientProvi
   if (held && typeof opts?.persistent === 'boolean' && asked !== held.form) {
     logWarn(`[vision-mcp] sid=${sessionId}: a later credential issue asked for the ${asked} form; the launch keeps the ${held.form} form it was first issued`)
   }
-  sessionRecords.set(sessionId, { provider: held?.provider === 'codex' ? 'codex' : provider, form, launch: held?.launch ?? ++lastSessionLaunch })
+  sessionRecords.set(sessionId, { ...held, provider: held?.provider === 'codex' ? 'codex' : provider, form, launch: held?.launch ?? ++lastSessionLaunch })
   noRecordLogged.delete(sessionId)
   handedOverAtUpdate.delete(sessionId)
   return tokenOfForm(sessionId, form)
@@ -237,7 +244,7 @@ export function issueMcpSessionToken(sessionId: string, provider: McpClientProvi
  *  keeps the record's launch and form. */
 export function recordHeldToolSession(sessionId: string, provider: McpClientProvider): void {
   const held = sessionRecords.get(sessionId)
-  sessionRecords.set(sessionId, { provider: held?.provider ?? provider, form: held?.form ?? 'run', launch: held?.launch ?? ++lastSessionLaunch })
+  sessionRecords.set(sessionId, { ...held, provider: held?.provider ?? provider, form: held?.form ?? 'run', launch: held?.launch ?? ++lastSessionLaunch })
   noRecordLogged.delete(sessionId)
   handedOverAtUpdate.delete(sessionId)
 }
@@ -265,6 +272,30 @@ export function releaseMcpSessionProvider(sessionId: string): void {
  *  or null when none was: such a session is served nothing. */
 export function mcpSessionProvider(sessionId: string): McpClientProvider | null {
   return sessionRecords.get(sessionId)?.provider ?? null
+}
+
+/** 2.1.3-beta.38 (the Agent tools page): note on the session's record that
+ *  its launch called a tool of one of the page's rows (agentToolRowOf). A
+ *  tool in no row, a session with no record, and a call admitted under
+ *  another launch than the record's (`launch`, when the connection knows it)
+ *  note nothing. No time, no count: the row, once. */
+export function noteAgentToolCall(sessionId: string | null, toolName: string, launch: number | null): void {
+  const row = agentToolRowOf(toolName)
+  const record = row !== null && sessionId !== null ? sessionRecords.get(sessionId) : undefined
+  if (!record || row === null || (launch !== null && record.launch !== launch)) return
+  if (!record.toolRows) record.toolRows = [row]
+  else if (!record.toolRows.includes(row)) record.toolRows.push(row)
+}
+
+/** The sessions using each of the Agent tools page's rows now, for its one
+ *  channel (ipc/agent-tools-handlers.ts): row keys and session ids, nothing
+ *  else of the record. */
+export function agentToolSessionsInUse(): Record<AgentToolRow, string[]> {
+  const out: Record<AgentToolRow, string[]> = { vision: [], canvas: [], review: [] }
+  for (const [sessionId, record] of sessionRecords) {
+    for (const row of record.toolRows ?? []) out[row].push(sessionId)
+  }
+  return out
 }
 
 /** What a /mcp tool call still running when its session ended answers in
@@ -856,6 +887,34 @@ function sessionFolders(sessionId: string): string[] {
   return [r.project, r.worktree].filter((f): f is string => typeof f === 'string' && f.length > 0)
 }
 
+/** 2.1.3-beta.38 (the remote cutover, ADR-046; helper-threat-model.md section
+ *  3.5): the remote tool list, one row per tool this server registers
+ *  (remote-helper/remote-tools.ts, with the review tools' rows beside their
+ *  registrations). createServer's one wrapper registers, for a session read
+ *  as remote, only the tools it serves. */
+export const REMOTE_TOOL_LIST: readonly RemoteToolRow[] = Object.freeze([...REMOTE_TOOLS, ...REVIEW_REMOTE_TOOLS])
+
+/** Where a session's CLI runs, as main knows it: the paste module's own
+ *  reading (ipc/paste-handlers.ts sessionWhere), handed in once at startup
+ *  (src/main/index.ts, beside registerPasteHandlers, before this server
+ *  starts). Until then nothing is known, and every session is read as
+ *  remote (remoteToolSession). */
+let toolSessionWhere: (sessionId: string) => PasteSessionWhere | null = () => null
+
+/** Hands in where a session's CLI runs (see toolSessionWhere). */
+export function setToolSessionWhere(where: (sessionId: string) => PasteSessionWhere | null): void {
+  toolSessionWhere = where
+}
+
+/** Whether a connection's session is read as remote, for the remote tool
+ *  list: anything but a session known to run on this computer (a tab
+ *  through the session helper on another machine, a tab on the usual SSH
+ *  path, a session not known, or none). */
+export function remoteToolSession(sessionId: string | null): boolean {
+  if (sessionId === null) return true
+  try { return toolSessionWhere(sessionId) !== 'local' } catch { return true }
+}
+
 /** The bound session as main knows it, for `saveTo`: where its CLI runs (the
  *  paste module's own reading, src/main/ipc/paste-handlers.ts sessionWhere,
  *  loaded at the call: it reaches the PTY manager, which loads this file),
@@ -1041,7 +1100,7 @@ export async function startMcpServer(
     /** `stream`: a tool stream through the session's holder (serveToolStream). */
     transport: 'sse' | 'http' | 'stream' = 'sse',
     /** The launch the request was admitted under (sessionLaunchOf), for the
-     *  /mcp route's check below. */
+     *  /mcp route's check below and the Agent tools note (noteAgentToolCall). */
     admittedLaunch: number | null = null,
   ) => {
     const server = new McpServer(
@@ -1087,9 +1146,18 @@ export async function startMcpServer(
       logWarn(`[vision-mcp] /mcp ${toolName} (sid=${boundSessionId ?? 'unresolved'}) returned after its session ended; its answer was not passed on`)
       return endedSessionToolResult()
     }
+    // 2.1.3-beta.38 (the remote tool list, ADR-046): for a session read as
+    // remote, a tool with no row on REMOTE_TOOL_LIST, or one it does not
+    // serve, is not registered, so it is neither listed nor run, and the log
+    // says why. Read once per connection, as the tool switches are.
+    const remoteSession = remoteToolSession(boundSessionId)
     const rawTool = server.tool.bind(server)
     server.tool = (...toolArgs: any[]) => {
       const toolName = typeof toolArgs[0] === 'string' ? toolArgs[0] : 'unknown'
+      if (remoteSession && !servedToRemote(REMOTE_TOOL_LIST, toolName)) {
+        logInfo(`[mcp] sid=${boundSessionId ?? 'unresolved'}: ${remoteToolRefusal(REMOTE_TOOL_LIST, toolName)}; not registered`)
+        return undefined
+      }
       // 2.1.3-beta.34: the Ask Conductor mod reads app_state every few
       // seconds; a read that answers writes no debug line (a failure still
       // warns), or the log would hold thousands of them a day.
@@ -1101,6 +1169,7 @@ export async function startMcpServer(
           const sid = boundSessionId ?? 'unresolved'
           const startedAt = Date.now()
           if (!polled) logDebug(`[mcp] tool=${toolName} sid=${sid} transport=${transport}`)
+          noteAgentToolCall(boundSessionId, toolName, admittedLaunch) // the Agent tools page's rows (2.1.3-beta.38)
           let result: any
           try {
             result = originalHandler.apply(this, handlerArgs)
@@ -1139,6 +1208,9 @@ export async function startMcpServer(
     // Returns an image from the host's screenshots dir as inline MCP image content.
     // Used by Snap and image paste in BOTH local and SSH sessions.
     // SSH sessions reach the MCP server via the existing reverse tunnel.
+    // Under Host screenshots (hostTransfer), under the master: a saved off is
+    // read, so the tool is not registered for that user. This is the gate;
+    // the Agent tools page's Vision row only writes the key (2.1.3-beta.38).
     if (toolOn('hostTransfer')) server.tool(
       'fetch_host_screenshot',
       'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. For a session on the usual SSH path the Conductor app saves an image paste or a Snap here for a short time, then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
@@ -1569,7 +1641,7 @@ export async function startMcpServer(
           return
         }
         logInfo(`[vision-mcp] New SSE connection (source=${source}, sid=${boundSessionId})`)
-        const server = createServer(source, boundSessionId, 'sse')
+        const server = createServer(source, boundSessionId, 'sse', admittedLaunch)
         // Bake this session's OWN token + id into the /messages endpoint the SDK
         // advertises via the SSE `endpoint` event. SSEServerTransport.start()
         // does `new URL(endpoint).searchParams.set('sessionId', ...)`, which

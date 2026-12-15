@@ -43,7 +43,10 @@ export const SERVICES_CSS = `
 }
 .svc-panel[data-view="advanced"] { width: var(--svc-wide); }
 .svc-panel[data-open="false"] { opacity: 0; transform: translateY(-4px); visibility: hidden; pointer-events: none; transition: width var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
-.svc-panel button { font: inherit; color: inherit; margin: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+.svc-panel button { font: inherit; margin: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+/* The "..." keeps the colour styles.css gives it (muted at rest): this reset, at 0,1,1, would beat its .svc-dots at 0,1,0.
+   The exemption sits in :where() so it adds no weight: held at 0,1,1, the reset still loses to the 0,2,0 colours of .svc-seg and .svc-exp. */
+.svc-panel button:where(:not(.svc-dots)) { color: inherit; }
 .svc-panel .svc-a { width: var(--svc-a); }
 .svc-panel .svc-b { position: absolute; top: 12px; bottom: 12px; left: calc(var(--svc-w) - 2px); width: calc(var(--svc-wide) - var(--svc-w) - 12px); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transition: opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel[data-view="advanced"] .svc-b { opacity: 1; visibility: visible; transition: opacity var(--svc-motion) var(--svc-ease) 70ms, visibility 0s; }
@@ -64,9 +67,6 @@ export const SERVICES_CSS = `
 .svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
 .svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }
 .svc-panel .svc-note-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.svc-panel .svc-dots { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }
-.svc-panel .svc-dots svg { display: block; width: 14px; height: 14px; }
-.svc-panel .svc-dots:hover, .svc-panel .svc-dots[aria-expanded="true"] { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
 
 .svc-panel .svc-label { display: flex; align-items: baseline; gap: 6px; height: 16px; margin: 0 2px 6px; white-space: nowrap; }
 .svc-panel .svc-label-t { font-size: 10px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
@@ -201,14 +201,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tr > span[data-quiet] { color: var(--text-muted); }
 .svc-panel .svc-tr > span[data-hot] { color: var(--status-warning); }
 
-/* A menu: on an item's dots, or on a right click. It stands beside the
-   panel (over it), in the panel's own box, so it is never cut by its scroll. */
-.svc-menu { position: absolute; z-index: 70; min-width: 164px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--highlight-inset), 0 14px 28px -10px rgba(0,0,0,.7); font-size: 12px; line-height: 16px; color: var(--text-primary); text-align: left; user-select: none; }
-.svc-menu button { font: inherit; margin: 0; background: none; border: 0; cursor: pointer; text-align: inherit; }
-.svc-menu .svc-mi { display: flex; align-items: center; width: 100%; height: 26px; padding: 0 9px; border-radius: 6px; font-weight: 500; color: var(--text-primary); white-space: nowrap; transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1); }
-.svc-menu .svc-mi:hover, .svc-menu .svc-mi:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); outline: none; }
-.svc-menu .svc-mi[aria-disabled="true"], .svc-menu .svc-mi[aria-disabled="true"]:hover { color: var(--text-muted); background: none; cursor: not-allowed; }
-.svc-menu .svc-mi-why { padding: 0 9px 5px; font-size: 10px; line-height: 13px; color: var(--text-muted); }
+/* The menus (an item's dots, a right click) are the one menu part's
+   (ui/ItemMenu.tsx), drawn on the page: their rules are in styles.css. */
 
 /* v4: the sections scroll under the head when the window is short; the head
    and the second column stay. A fade while more is below. */
@@ -280,7 +274,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use-g { padding: 3px calc(var(--use-in) - 1px) 5px; border-radius: 9px; border-color: var(--card-line); background: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
 
 @media (prefers-reduced-motion: reduce) {
-  .svc-panel, .svc-panel *, .svc-panel *::before, .svc-panel *::after, .svc-menu * { transition-duration: 0s !important; transition-delay: 0s !important; }
+  .svc-panel, .svc-panel *, .svc-panel *::before, .svc-panel *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
 }
 @media (prefers-contrast: more) {
   .svc-panel, .svc-panel :is(.svc-card, .svc-tray, .svc-switch) { border-color: var(--border-strong); }

@@ -4,7 +4,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu'
+import { asks, MENU_WORDS } from './ui/menuWords'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
@@ -209,7 +210,7 @@ export function overWorst(states: readonly (CardState | undefined)[]): CardState
 }
 
 /** What the list of tabs out of sight says of one tab. */
-interface TabInfo { key: string; name: string; state?: CardState; color?: string; page?: ViewType; ask?: boolean }
+export interface TabInfo { key: string; name: string; state?: CardState; color?: string; page?: ViewType; ask?: boolean }
 
 /** A tab a tab's edge may stand past the strip's and still count as seen
  *  (mockup v7 overflow(): 10px). */
@@ -257,6 +258,34 @@ function OverRowMark({ state }: { state?: CardState }) {
   if (!state || !glyph) return null
   const say = CARD_STATE_SAY[state].charAt(0).toUpperCase() + CARD_STATE_SAY[state].slice(1)
   return <span className="tab-over-al" data-state={state} role="img" aria-label={say} title={say} data-testid="tab-over-alert"><CardGlyph name={glyph} /></span>
+}
+
+/** The More tabs menu (11): a row per tab out of sight, in the strip's
+ *  order, drawn as its tab (its dot or page icon, its name, its mark). */
+export function overTabsMenu(shown: readonly TabInfo[], open: (tab: TabInfo) => void): MenuEntry[] {
+  return shown.map((i) => ({
+    id: i.key,
+    label: i.name,
+    run: () => open(i),
+    testId: 'tab-over-item',
+    ...(i.state ? { attrs: { state: i.state } } : {}),
+    content: (
+      <span className="tab-over-row" style={i.color && !i.ask ? ({ ['--sc' as string]: rgbChannels(i.color) } as React.CSSProperties) : undefined}>
+        {i.page ? <span className="tab-ico">{PAGE_TAB_META[i.page]?.icon}</span> : <span className="tab-dot" aria-hidden />}
+        <span className="svc-mi-l tab-over-nm">{i.name}</span>
+        <OverRowMark state={i.state} />
+      </span>
+    ),
+  }))
+}
+
+/** A session tab's own menu (10), on its right-click: Rename… (the tab's
+ *  name, in place) and Close session. */
+export function tabMenu({ onRename, onClose }: { onRename: () => void; onClose: () => void }): MenuEntry[] {
+  return [
+    { id: 'rename', label: asks(MENU_WORDS.rename), run: onRename, testId: 'tab-menu-rename' },
+    { id: 'close', label: MENU_WORDS.closeSession, red: true, run: onClose, testId: 'tab-menu-close' },
+  ]
 }
 
 /**
@@ -357,17 +386,17 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   // Each tab's link while its session is not live (lane V1: its lamp's ring).
   const links = useTabLinkStore((s) => s.links)
 
-  // Right-click context menu (screen-positioned, one at a time).
-  const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null)
+  // A tab's own menu, on the one menu part, at the pointer (one at a time).
+  const [menu, setMenu] = React.useState<{ id: string; at: MenuAt } | null>(null)
   // planning #567 (mockup v7 .over): the tabs out of sight, the ends of the
   // strip with more behind them, and the list of them, open or not.
   const rowRef = React.useRef<HTMLDivElement>(null)
   const overRef = React.useRef<HTMLButtonElement>(null)
-  const overMenuRef = React.useRef<HTMLDivElement>(null)
   const [hiddenKeys, setHiddenKeys] = React.useState<readonly string[]>([])
   const [fade, setFade] = React.useState<{ left: boolean; right: boolean }>({ left: false, right: false })
-  const [overAt, setOverAt] = React.useState<{ top: number; right: number } | null>(null)
-  useMenuOccludesNativePanes(menu !== null || overAt !== null)
+  // The More tabs menu, on the one menu part (which steps the native panes
+  // aside for itself), from its button.
+  const [overAt, setOverAt] = React.useState<HTMLElement | null>(null)
 
   // Inject styles on first render
   React.useEffect(() => {
@@ -407,44 +436,8 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
     if (el) { revealTab(row, el); measure() }
   }, [openKey, sessions.length, openPageTabs.length, measure])
 
-  // The list of tabs out of sight: closed by a press outside it, Esc, a
-  // resize, the window losing focus, or Tab / focus moving off it (its own
-  // onBlur and onKeyDown); Esc gives the keys back to its button.
-  React.useEffect(() => {
-    if (!overAt) return
-    const close = () => setOverAt(null)
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOverAt(null); overRef.current?.focus() } }
-    window.addEventListener('mousedown', close)
-    window.addEventListener('resize', close)
-    window.addEventListener('blur', close)
-    window.addEventListener('keydown', onKey)
-    overMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('resize', close)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [overAt])
   // Nothing left out of sight: the list has nothing to say.
   React.useEffect(() => { if (hiddenKeys.length === 0) setOverAt(null) }, [hiddenKeys.length])
-
-  // Dismiss the context menu on any outside interaction / Esc.
-  React.useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
-    window.addEventListener('mousedown', close)
-    window.addEventListener('resize', close)
-    window.addEventListener('blur', close)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('resize', close)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [menu])
 
   if (sessions.length === 0 && openPageTabs.length === 0) return null
 
@@ -457,15 +450,9 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   // is drawn below).
   const infos: TabInfo[] = []
   const overOpen = overAt !== null
-  // Focus leaving the list and its button for anything else closes the list.
-  const overBlur = (e: React.FocusEvent) => {
-    const to = e.relatedTarget as Node | null
-    if (to && !overMenuRef.current?.contains(to) && !overRef.current?.contains(to)) setOverAt(null)
-  }
-  const toggleOver = () => {
-    if (overOpen) { setOverAt(null); return }
-    const r = overRef.current?.getBoundingClientRect()
-    if (r) setOverAt({ top: r.bottom + 4, right: Math.max(6, window.innerWidth - r.right) })
+  const toggleOver = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = e.currentTarget
+    setOverAt((x) => (x ? null : el))
   }
 
   const strip = (
@@ -545,7 +532,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                 onContextMenu={(e) => {
                   e.preventDefault()
                   onActivateSession(session.id)
-                  setMenu({ id: session.id, x: e.clientX, y: e.clientY })
+                  setMenu({ id: session.id, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
                 }}
                 aria-label={name}
                 aria-current={isActive ? 'true' : undefined}
@@ -562,7 +549,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                   <span className="tab-mk">
                     <ExtraArgsTabMark marks={argMarks} />
                     <TabCanvasQueueMark sessionId={session.id} />
-                    {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
+                    {/* 2.1.3-beta.31 (RC2): a canvas decision that
                         has not reached this session's agent. */}
                     <CanvasDecisionTabMark sessionId={session.id} />
                   </span>
@@ -639,7 +626,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   return (
     <div className="tab-strip" style={headerType}>
       {strip}
-      {/* planning #567 (mockup v7 .over): the tabs out of sight, counted; the
+      {/* Mockup v7 .over: the tabs out of sight, counted; the
           count carries the worst of them, and lists them. Gone while every
           tab is in view. */}
       <button
@@ -655,7 +642,6 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         title={overSay}
         tabIndex={shown.length === 0 ? -1 : undefined}
         onMouseDown={(e) => e.stopPropagation()}
-        onBlur={overBlur}
         onClick={toggleOver}
         data-testid="tab-over"
       >
@@ -666,80 +652,23 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         <svg className="tab-over-ch" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {overAt && (
-        <div
-          ref={overMenuRef}
-          className="tab-over-menu"
-          role="menu"
-          aria-label="More tabs"
-          style={{ top: overAt.top, right: overAt.right }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onBlur={overBlur}
-          onKeyDown={(e) => {
-            // Tab leaves a menu: it closes, and the keys go on from its button.
-            if (e.key === 'Tab') { setOverAt(null); overRef.current?.focus(); return }
-            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-            e.preventDefault()
-            const items = Array.from(overMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
-            const at = items.indexOf(document.activeElement as HTMLElement)
-            items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
-          }}
-          data-testid="tab-over-menu"
-        >
-          {shown.map((i) => (
-            <button
-              key={i.key}
-              type="button"
-              role="menuitem"
-              className="tab-over-mi"
-              data-state={i.state}
-              style={i.color && !i.ask ? ({ ['--sc' as string]: rgbChannels(i.color) } as React.CSSProperties) : undefined}
-              onClick={() => {
-                setOverAt(null)
-                if (i.page) onActivatePage(i.page)
-                else onActivateSession(i.key)
-              }}
-              data-testid="tab-over-item"
-            >
-              {i.page ? <span className="tab-ico">{PAGE_TAB_META[i.page]?.icon}</span> : <span className="tab-dot" aria-hidden />}
-              <span className="tab-over-nm">{i.name}</span>
-              <OverRowMark state={i.state} />
-            </button>
-          ))}
-        </div>
+        <ItemMenu
+          label="More tabs"
+          items={overTabsMenu(shown, (i) => { if (i.page) onActivatePage(i.page); else onActivateSession(i.key) })}
+          at={overAt}
+          onClose={() => setOverAt(null)}
+          testId="tab-over-menu"
+        />
       )}
 
-      {/* Right-click context menu. Fixed-positioned at the cursor; dismissed via
-          the window listeners above (mousedown/Esc/resize/blur). */}
       {menu && (
-        <div
-          className="fixed z-50 min-w-[140px] rounded-md py-1 shadow-xl text-xs"
-          style={{
-            left: menu.x,
-            top: menu.y,
-            background: 'var(--surface-raised)',
-            border: '1px solid var(--border-subtle)',
-          }}
-          // Keep clicks inside the menu from hitting the window mousedown-to-close.
-          onMouseDown={(e) => e.stopPropagation()}
-          role="menu"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="w-full text-left px-3 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-overlay)]"
-            onClick={() => { const id = menu.id; setMenu(null); beginRename(id) }}
-          >
-            Rename&hellip;
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="w-full text-left px-3 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-overlay)] hover:text-[var(--status-danger)]"
-            onClick={() => { const id = menu.id; setMenu(null); closeSession(id) }}
-          >
-            Close
-          </button>
-        </div>
+        <ItemMenu
+          label="Tab"
+          items={tabMenu({ onRename: () => beginRename(menu.id), onClose: () => closeSession(menu.id) })}
+          at={menu.at}
+          onClose={() => setMenu(null)}
+          testId="tab-menu"
+        />
       )}
     </div>
   )

@@ -86,7 +86,7 @@ describe('busy: nothing is lost', () => {
     expect(q.pendingCount(SID)).toBe(0)
   })
 
-  it('a tool call of the main agent opens the turn too — not only a user prompt; the same events from one of its agents do not (aicc_planning#409)', () => {
+  it('a tool call of the main agent opens the turn too — not only a user prompt; the same events from one of its agents do not', () => {
     for (const opener of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart']) {
       written = []
       timers = []
@@ -226,7 +226,7 @@ describe('a turn that never ends', () => {
 //
 // Mutation to prove these can fail: drop the re-arm from noteHookEvent
 // (canvas-marker-queue.ts), or let armFallback keep its early return there.
-describe('a long turn whose hooks keep firing (aicc_planning#81)', () => {
+describe('a long turn whose hooks keep firing', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -324,7 +324,7 @@ describe('a long turn whose hooks keep firing (aicc_planning#81)', () => {
     }
   })
 
-  it('the same hooks from an agent the main agent does not wait on buy no extra time (aicc_planning#409)', () => {
+  it('the same hooks from an agent the main agent does not wait on buy no extra time', () => {
     for (const opener of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart']) {
       written = []
       const q = realClockQueue()
@@ -352,7 +352,7 @@ describe('a long turn whose hooks keep firing (aicc_planning#81)', () => {
   })
 })
 
-describe('re-arming keeps the timer bookkeeping exact (aicc_planning#81)', () => {
+describe('re-arming keeps the timer bookkeeping exact', () => {
   it('leaves exactly one live timer however many hooks arrive', () => {
     const q = makeQueue()
     q.noteHookEvent(SID, 'UserPromptSubmit')
@@ -650,7 +650,7 @@ describe('holdAgain: a marker handed on comes back while a turn reads open', () 
 // Mutations to prove these can fail: drop the agent-id check in noteHookEvent
 // (canvas-marker-queue.ts); re-arm the fallback on an agent's event; ignore
 // the open Agent call (agentCallsOpen) and treat every agent event alike.
-describe('an agent\'s tool calls do not hold a decision after the main agent\'s Stop (aicc_planning#409)', () => {
+describe('an agent\'s tool calls do not hold a decision after the main agent\'s Stop', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.mocked(logInfo).mockClear()
@@ -975,7 +975,7 @@ describe('canvas-marker-delivery', () => {
     mod._resetCanvasMarkerQueueForTest()
   })
 
-  it('the hook stream passes each event\'s agent id and tool name to the queue (aicc_planning#409)', async () => {
+  it('the hook stream passes each event\'s agent id and tool name to the queue', async () => {
     const mod = await import('../../../src/main/canvas/canvas-marker-delivery')
     mod._resetCanvasMarkerQueueForTest()
     const out: string[] = []

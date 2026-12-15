@@ -64,6 +64,10 @@ const { _resetAskAppStateForTest, noteAskAppState } = await import('../../../src
 let port = 0
 beforeAll(async () => {
   port = 33000 + Math.floor(Math.random() * 1000)
+  // These sessions run on this computer (2.1.3-beta.38: the server reads a
+  // session it is told nothing of as remote, and app_state is not served to
+  // one; remote-tool-list.test.ts).
+  server.setToolSessionWhere(() => 'local')
   await server.startMcpServer(port, () => null)
 })
 afterAll(() => {

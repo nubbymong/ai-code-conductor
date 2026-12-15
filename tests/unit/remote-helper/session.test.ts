@@ -413,7 +413,7 @@ describe('remote session: the end', () => {
       expect(t.exit(), name).toBe(1)
       expect(t.out(), name).toContain(`could not start through the session helper on rocky.lan: ${why}.`)
       // The note's own next step says to press Check, and the sentence before it does not say it again.
-      expect(t.out(), name).toContain(`${why}. Press Check on the Machines page, or turn the remote sessions switch off in Settings for the usual SSH path.`)
+      expect(t.out(), name).toContain(`${why}. Press Check on the Machines page, then Restart.`)
       expect(t.out().match(/press Check/gi), name).toHaveLength(1)
       expect(ssh.scripts(), name).toEqual(['hold'])
     }

@@ -3,6 +3,8 @@
 Lane STALLDIAG (branch test/b37-start-stall-evidence, base 5fa4d0f86). Test and CI evidence
 only: no file under src/ changes, the app behaves the same, and there is no changelog line.
 
+Followed by beta.38 lane SD38 (CONTEXT.d/2026-12-13-b38-escape-stall.md): more readings, a 480-start stress run, one stall reproduced; cause still UNPROVEN.
+
 ### The two sightings
 
 1. CI run 49049037190 (13 Dec), job Remote helper e2e (windows-x64),
@@ -182,6 +184,44 @@ app's process states and log, whether it would have answered later, and so wheth
 same stall as sighting 1. If it is, the stall is not one of held starts only: this seed leaves
 agentSessionsThroughHelper off.
 
+### Sighting 4 (13 Dec 2026, read at the beta.38 aggregate's check of the sessions-outlive-the-app lane)
+
+CI run 49179581682 (13 Dec, workflow_dispatch, attempt 1), job 151289010911, Remote helper e2e
+(windows-x64), at 9d4898e5c, the beta.38 aggregate's tip. Test 13,
+tests/e2e/remote-app-machine.spec.ts:1890 (E4: kept through a quit), failed at :1924, the Resume
+click in the "Resume previous sessions" dialog after `relaunch('2')`: `TimeoutError:
+locator.click: Timeout 30000ms exceeded`. The dialog had drawn: the test's own
+`toBeVisible` (30 s) on the dialog passed at :1923. The call log shows the button resolved, "element
+is not stable" twice, then "element is visible, enabled and stable", "done scrolling" and
+"performing click action", and nothing after it. The leg then ended with 1 failed, 1 skipped,
+6 did not run and 19 passed; the no-retry step failed on the same test.
+
+- It matches sighting 3 closely: the same job, the same spec's own relaunch (relaunch('2') here,
+  relaunch('3') there), a mouse click into a freshly relaunched app whose page had drawn, cut off
+  at "performing click action". It is the same input-not-acknowledged class as sighting 1's
+  Escape press ("escape unanswered"), with the click bounded by Playwright's 30 s action limit.
+- No readings: the spec's relaunch (:724) has no launch-stall guard and no start record, so
+  nothing was taken of main, the renderer, the processes or the log for it.
+- The previous aggregate run (49166237932, at f0d1f3dc0) was green on this leg. The run was not
+  re-run, and it does not count as green: the next aggregate CI run decides the leg.
+- The merged lane's renderer path is inert for this tab. E4's tab is an SSH tab
+  (sessionType 'ssh', :634), so session-persistence.ts liveTabsAtStart drops it, finds no tab to
+  ask main about and returns at once with none kept and none stopped. The resume then runs the
+  saved-session restore with no order, which is unchanged when none is given. So the lane's
+  renderer path asked main nothing and changed nothing for this tab before the click. The lane's
+  main-side start code (loadOrHelperRecords on the saved-session load, and the session helper's
+  start) still ran at this relaunch and is not examined here.
+
+Verdict: not proven. It fits the class above. Not known: whether main or the renderer answered
+during the 30 s, the window's state, the app's processes and log, whether the click would have
+been acknowledged later, and so whether this is the same stall as sightings 1 and 3. A separate
+lane (test/b38-escape-stall) owns the stall harness; this entry changes neither it nor the spec.
+The sightings with readings that the open points below name are not numbered here.
+
+Sighting 5 (14 Dec 2026, read at the beta.38 merge of the S2.9 lane): CI run 49182963557, job 151299973261, Remote helper e2e (windows-x64), at db98eb38a, that lane's tip, a branch without the sessions outlive the app code: the same E4 failure (:1890, the Resume click at :1924 cut off at "performing click action"; 1 failed, 1 skipped, 6 did not run, 19 passed), no readings, not re-run, cause unproven.
+
+Sighting 6 (14 Dec 2026, read at the beta.38 merge of the Codex -c lane): CI run 49174318612, job 151272190360, Remote helper e2e (windows-x64), at 4cbf4cb5d, that lane's fix tip: remote-app-machine.spec.ts:3220 test 22 (a local Claude Code tab, held by the session helper), LaunchStallError "escape unanswered" (Escape 1 of 3, no answer in 10000 ms) at the app's own launch before any session; main answered in 14 ms (1 window, visible, not focused), the renderer in 12 ms (page visible), 8 processes with electron.exe responding, 43 app log lines read; readings file named in the log, the job's artifact 16702765263; 1 failed, 21 passed; a test that runs none of that lane's Codex launch code; not re-run; a sighting of the start-stall class, cause unproven.
+
 ### Open points
 
 - The cause stays unproven until a sighting with these readings.
@@ -198,3 +238,7 @@ agentSessionsThroughHelper off.
   same folder, relative to the same workspace, as the programs that do upload.
 - On Windows the `responding` reading asks the window (up to 5 s for one not yet marked hung);
   the 5 s bound holds, but then the whole process list reads as no answer.
+- Two more sightings with these readings (an Escape press unanswered; main and the renderer
+  answered) are recorded in CONTEXT.d/2026-12-13-b38-sessions-outlive-app.md: run 49162577795
+  (artifact 16697396725, crash keepers test 1) and run 49146752215 (artifact 16690606593,
+  hang-record test 5). The cause is still unproven.

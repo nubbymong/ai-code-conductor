@@ -107,7 +107,7 @@ function deps(launcher: string, launcherEnv: Record<string, string> = {}): Codex
   }
 }
 
-describe('discovery reads a Node launcher that replaces itself with its program (aicc_planning#347)', () => {
+describe('discovery reads a Node launcher that replaces itself with its program', () => {
   it('finds bin/codex.js and reads its version', async () => {
     const launcher = install('clean')
     const r = await discoverCodex(deps(launcher))

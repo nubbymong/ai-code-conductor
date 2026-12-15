@@ -149,7 +149,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
     expect(walk(CLAUDE_ONLY).bodies.get('Review what your agent builds')).toBe(CANVAS_BEFORE_NOTE)
   })
 
-  it('both on: every card word for word as before, the canvas and help cards apart (P4.1, P4.3), and the SSH kinds named by what a dropped link does (aicc_planning#88)', () => {
+  it('both on: every card word for word as before, the canvas and help cards apart (P4.1, P4.3), and the SSH kinds named by what a dropped link does', () => {
     const cards = walk(BOTH).bodies
     expect(cards.get('Saved configs live here')).toBe(`The left panel has two modes ${DASH} Saved is your launcher, Running is your live sessions. A saved config is a reusable launcher: project folder, model, account. Open the Saved tab, press "+ New" and pick Config to create one, then start a session from it whenever you want (Claude or Codex here; Claude on another machine over SSH, where a session ends if the link drops unless you choose SSH Persistent; Codex on another machine through the session helper, a preview).`)
     // 2.1.3-beta.30 (plan section 7, L9): was "Codex on a Linux machine through the session helper, a preview in the app on Windows".
@@ -158,7 +158,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
     // P4.3: with both on, Ask runs on the one chosen in Settings, so the card names neither.
     expect(cards.get('Help lives here')).toBe('The Feature Guide explains every feature in depth whenever you want it and can hand your question to Ask Conductor, a session that knows the app.')
     // Lane 1.2 of nubbymong/aicc_planning#499: Accounts is on the rail, after Machines.
-    expect(cards.get('Everything has a home')).toContain('Insights, Tokenomics, Machines, Accounts, Memory, Logs and the built-in tools (Conductor MCP) all live on this rail. Accounts holds every account, with its usage and its sign-ins.')
+    expect(cards.get('Everything has a home')).toContain('Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins.')
     expect(cards.get('Change anything, anytime')).toContain('Everything you just set up lives in Settings: your assistants under Accounts, GitHub, the status line and the built-in tools. Your accounts themselves are on the Accounts page.')
   })
 

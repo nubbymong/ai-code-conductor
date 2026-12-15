@@ -36,7 +36,7 @@ beforeEach(() => {
   })
 })
 
-describe('updateSession no-op guard (aicc_planning#304)', () => {
+describe('updateSession no-op guard', () => {
   it('a tick with equal bucket and extra values keeps the sessions array identity', () => {
     const { updateSession } = useSessionStore.getState()
     updateSession('s1', { usageBuckets: buckets(), rateLimitExtra: extra(), rateLimitCurrent: 41 } as never)
@@ -102,7 +102,7 @@ describe('sameStatusValue', () => {
   })
 })
 
-describe('RateLimitBar (aicc_planning#304)', () => {
+describe('RateLimitBar', () => {
   let container: HTMLDivElement
   let root: Root | null
   const unmount = () => { if (root) { const r = root; root = null; act(() => { r.unmount() }) } }

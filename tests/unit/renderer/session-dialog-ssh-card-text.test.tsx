@@ -42,7 +42,7 @@ const base = {
   provider: 'claude',
 }
 
-describe('SessionDialog - SSH connection card text (aicc_planning#88)', () => {
+describe('SessionDialog - SSH connection card text', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })

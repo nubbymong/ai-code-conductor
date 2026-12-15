@@ -85,7 +85,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     const newButton = container.querySelector('[data-testid="new-button"]')
     expect(newButton).toBeTruthy()
     expect(newButton!.textContent).toMatch(/new/i)
-    expect(container.querySelector('[data-testid="new-menu"]')).toBeNull()
+    expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
     // The old fly-out disclosure stays gone — the only expander is the New menu button.
     const disclosures = Array.from(container.querySelectorAll('button')).filter(b => b.getAttribute('aria-expanded') !== null)
     expect(disclosures).toEqual([newButton])
@@ -98,13 +98,13 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
 
     act(() => { newButton().click() })
     expect(newButton().getAttribute('aria-expanded')).toBe('true')
-    expect(container.querySelector('[data-testid="new-menu-config"]')).toBeTruthy()
-    expect(container.querySelector('[data-testid="new-menu-section"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="new-menu-config"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="new-menu-section"]')).toBeTruthy()
 
     // Section: menu closes, the inline section-name input appears and takes
     // focus (the focus hop rides a setTimeout(0) — flush it before asserting).
-    act(() => { (container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
-    expect(container.querySelector('[data-testid="new-menu"]')).toBeNull()
+    act(() => { (document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
     const sectionInput = container.querySelector('input[placeholder="Section name"]')
     expect(sectionInput).toBeTruthy()
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
@@ -112,8 +112,8 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
 
     // Config: menu closes, the New Config dialog opens.
     act(() => { newButton().click() })
-    act(() => { (container.querySelector('[data-testid="new-menu-config"]') as HTMLButtonElement).click() })
-    expect(container.querySelector('[data-testid="new-menu"]')).toBeNull()
+    act(() => { (document.querySelector('[data-testid="new-menu-config"]') as HTMLButtonElement).click() })
+    expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
     expect(container.querySelector('[data-testid="session-dialog"]')).toBeTruthy()
   })
 
@@ -121,7 +121,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     render()
     act(() => { tabs().saved!.click() })
     const newButton = () => container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
-    const menu = () => container.querySelector('[data-testid="new-menu"]')
+    const menu = () => document.querySelector('[data-testid="new-menu"]')
 
     // Outside mousedown (useClickOutside listens on mousedown, not click).
     act(() => { newButton().click() })
@@ -241,7 +241,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
   // on the test VM), the gap to its count and a two-digit count, in the
   // track's content box (its border and padding sit outside the container, as
   // the Accounts page v1 draws the track).
-  it('the icon gives way below the width the switch needs, by the stylesheet\'s own rule (#315, planning #567)', () => {
+  it('the icon gives way below the width the switch needs, by the stylesheet\'s own rule (#315)', () => {
     const fs = require('node:fs') as typeof import('node:fs')
     const path = require('node:path') as typeof import('node:path')
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
@@ -382,7 +382,7 @@ describe('Sidebar width (#461)', () => {
 // 'QUICK START' HEADER labels"); and every group and section header's name at
 // 10px on 16px (Accounts+Machines v3 a3: "reduce the group header fgont size
 // to be the sane as quick start").
-describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
+describe('the sidebar top, as mockup v7 draws it', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })
@@ -464,7 +464,7 @@ describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
   })
 })
 
-describe('group and section header names: 10px on 16px, as Quick Start\'s (planning #567)', () => {
+describe('group and section header names: 10px on 16px, as Quick Start\'s', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })

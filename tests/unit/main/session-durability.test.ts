@@ -132,7 +132,7 @@ describe('createSessionDurability load', () => {
 // last saved with, the session's CURRENT one only: the case
 // (restored on T1, /clear or /resume moves the bind to T2, then T2's head
 // cannot be read) must save T2 or nothing, never T1.
-describe('createSessionDurability keeps a session on its conversation (aicc_planning#104)', () => {
+describe('createSessionDurability keeps a session on its conversation', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--platform-v9/${t.uuid}.jsonl`
@@ -247,7 +247,7 @@ describe('createSessionDurability keeps a session on its conversation (aicc_plan
 // registerRun at a Restart). Every later save, and the exit flush, must save T2
 // or none, never the T1 the session left. beta.2 saved none at the renderer save
 // and T1 at a flush-only exit.
-describe('createSessionDurability with the transcript binder: a move no save saw, then the bind dropped (aicc_planning#104)', () => {
+describe('createSessionDurability with the transcript binder: a move no save saw, then the bind dropped', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const T3 = { uuid: '0b0b0b0b-3333-4333-8333-333333333333', cwd: 'F:/platform_v9' }
@@ -396,7 +396,7 @@ describe('createSessionDurability with the transcript binder: a move no save saw
 // tab stays open), then tab B opens X with /resume. Before the fix the
 // exited tab was saved from its kept last bind (X) and tab B from its live one
 // (X), so after a relaunch both tabs resumed X and wrote one transcript.
-describe('createSessionDurability with the transcript binder: one conversation, one tab (aicc_planning#235)', () => {
+describe('createSessionDurability with the transcript binder: one conversation, one tab', () => {
   const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'F:/repo' }
   const Y = { uuid: '6b6b6b6b-2222-4222-8222-222222222222', cwd: 'F:/repo' }
   const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--repo/${t.uuid}.jsonl`

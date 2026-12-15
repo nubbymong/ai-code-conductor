@@ -1,6 +1,7 @@
 import React from 'react'
 import type { TerminalConfig } from '../../stores/configStore'
 import { Cap, CapLogo } from '../ui/Cap'
+import { DotsButton } from '../ui/ItemMenu'
 import { CardGlyph, ContainerGlyph, harnessGlyph, harnessName, PERSISTENT_TITLE, containerBadgeTitle } from './Badges'
 import type { PersistentKeeper } from './transportBadge'
 import { runningCountLabel } from './sessionsPanelState'
@@ -77,6 +78,10 @@ interface EntryRowProps {
   onBlockedSelect?: (anchor: HTMLElement) => void
   onPromptHoverOut?: () => void
   onContextMenu: (e: React.MouseEvent) => void
+  /** Its "...": the row's menu, from that button. */
+  onMore?: (button: HTMLElement) => void
+  /** The row's menu is open now. */
+  menuOpen?: boolean
   draggable?: boolean
   onDragStart?: (e: React.DragEvent) => void
   onDragOver?: (e: React.DragEvent) => void
@@ -249,18 +254,7 @@ export default function EntryRow(p: EntryRowProps) {
         </span>
       )}
       <span className="q2-end">
-        <button
-          type="button"
-          className="q2-more"
-          tabIndex={-1}
-          aria-haspopup="menu"
-          aria-label="More"
-          title="More"
-          onClick={(e) => { e.stopPropagation(); e.preventDefault(); p.onContextMenu(e) }}
-          data-testid={ids.more}
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
-        </button>
+        <DotsButton label="More" className="q2-more" tabIndex={-1} expanded={!!p.menuOpen} onOpen={(el) => p.onMore?.(el)} testId={ids.more} />
         {p.machine && (
           <span className="q2-mach meta" title={p.machineTitle ?? p.machine} data-testid={`${ids.row}-machine`}>
             <span className="q2-mach-n">{p.machine}</span>

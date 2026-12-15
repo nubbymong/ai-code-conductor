@@ -24,7 +24,7 @@
 // probe P19: a stand-in model and a fresh Codex home folder), copied as
 // recorded, with the prompt glyph and the middle dot written as code points.
 import { describe, it, expect } from 'vitest'
-import { readCodexScreen, codexComposerState, codexPlanModeOnScreen, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readCodexScreen, codexComposerState, codexPlanModeOnScreen, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -69,7 +69,7 @@ describe("Codex 0.157.1's shortcuts hint under the footer (C5, #349)", () => {
   it('the four recorded ready screens read ready, the composer empty', () => {
     for (const [name, screen] of Object.entries(READY_0157)) {
       expect(readCodexScreen(screen), name).toEqual({ screen: 'ready', text: '' })
-      expect(readCodexScreen(screen, ['p19-probe']), name).toEqual({ screen: 'ready', text: '' })
+      expect(readCodexScreen(screen, codexFooterModels(['p19-probe'], { unlisted: false })), name).toEqual({ screen: 'ready', text: '' })
       expect(codexComposerState(screen), name).toBe('ready')
     }
   })

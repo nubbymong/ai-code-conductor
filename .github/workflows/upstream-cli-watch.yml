@@ -4,7 +4,7 @@ name: Upstream CLI watch
 # newer than the newest version the app was tested with (and not already checked
 # green), run the real-CLI conformance jobs of ci.yml against it, on beta, and
 # fail this run, with the CLI, the version and each failing check in the job
-# summary, when anything fails. aicc_planning#368.
+# summary, when anything fails.
 #
 # THE DEFAULT-BRANCH RULE. GitHub runs a schedule, and a dispatch of a workflow
 # file, only from the DEFAULT branch's copy of the file (main). So this file does

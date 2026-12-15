@@ -656,7 +656,7 @@ afterAll(async () => {
   }
 })
 
-describe('Restart Claude Code on its machine, keeping the conversation (planning #498)', () => {
+describe('Restart Claude Code on its machine, keeping the conversation', () => {
   it(WINDOWS ? '1. Add and Check: the card\'s versions recorded, and an SSH Persistent tab there is kept until it is ended' : '1. Add and Check: the card names the Codex version found there, and an SSH Persistent tab there is kept until it is ended', async () => {
     // On a Windows leg the config names its remote OS (plan C12): Add offers
     // a config only the helpers of the system it names (run 47619818077).
@@ -676,7 +676,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
       expect(view.codexVersion).toBe(CODEX_VERSION)
       expect(machineCliVersions(view)).toContain(`Codex ${CODEX_VERSION}`)
     }
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: target.user, remotePath: '~' }, shellOnly: false, machine, bundledSha256: () => machine.helper.sha256 })
+    const route = routeSshTab({ platform: 'win32', ssh: { host: target.host, port: target.port, username: target.user, remotePath: '~' }, shellOnly: false, machine, bundledSha256: () => machine.helper.sha256 })
     expect(route).toMatchObject({ via: 'helper', kind: 'until-ended' })
   }, 180_000)
 
@@ -873,7 +873,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
         let plan: ReturnType<typeof remoteLaunchOf>
         let kind: HolderKind
         try {
-          const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
+          const route = routeSshTab({ platform: 'win32', ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
           if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
           kind = route.kind
           // Its config's own options, as the other live files give a tab of
@@ -973,7 +973,7 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
           // The case it is for: a profile folder with a space or a letter outside ASCII.
           expect(rec.home, 'the profile folder holds a space or a letter outside ASCII').toMatch(/[^\x21-\x7e]/)
           const m: RemoteMachineRecord = { ...rec, codex: { path: codex, version: CODEX_VERSION }, check: { ...rec.check, at: Date.now(), ok: true } }
-          const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: target.host, port: target.port, username: a.user, remotePath: '~' }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
+          const route = routeSshTab({ platform: 'win32', ssh: { host: target.host, port: target.port, username: a.user, remotePath: '~' }, shellOnly: false, machine: m, bundledSha256: () => m.helper.sha256 })
           if (route.via !== 'helper') throw new Error(`the route keeps the Codex tab off the session helper: ${route.why}`)
           let plan: ReturnType<typeof remoteLaunchOf>
           try {

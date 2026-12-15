@@ -283,10 +283,11 @@ const gesture = async (term: any, init: MouseEventInit) => {
   await rightClick(term, init)
 }
 
-/** The open menu's item with this label, or null. */
+/** The open menu's item with this label, or null. The menu is the one menu
+ *  part (2.1.3-beta.38), drawn on the page itself: read from the document. */
 const menuItem = (label: string): HTMLButtonElement | null =>
-  Array.from(container.querySelectorAll('button')).find((b) => b.querySelector('span')?.textContent === label) ?? null
-const menuOpen = () => container.querySelector('[data-testid="terminal-ctx-repaint"]') !== null
+  Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find((b) => b.querySelector('.svc-mi-l')?.textContent === label) ?? null
+const menuOpen = () => document.querySelector('[data-testid="terminal-ctx-repaint"]') !== null
 /** A real click on a menu item (a disabled one fires nothing). */
 const click = async (button: HTMLButtonElement | null) => {
   expect(button).not.toBeNull()

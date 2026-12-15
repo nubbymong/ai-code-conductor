@@ -111,13 +111,18 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
 }
 
 /** Conductor MCP built-in tool toggles (onboarding p6 / Settings). Each key
- *  filters a tool group on the conductor MCP server's tool list. */
+ *  filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
+ *  hostTransfer (Host screenshots) has its switch on the Agent tools page's
+ *  Vision row alone, no longer in Settings or onboarding; main reads it, so an
+ *  off saved there before is kept. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
   codexReview: boolean
   /** Codex sessions may ask Claude for a review (claude_review). */
   claudeReview: boolean
+  /** Sessions may fetch an image from this computer's screenshots folder
+   *  (fetch_host_screenshot). */
   hostTransfer: boolean
   canvas: boolean
 }
@@ -384,6 +389,13 @@ export interface AppSettings {
   servicesView?: 'simple' | 'advanced'
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
+  /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time
+   *  guard. A saved agentSessionsThroughHelper false from before the local
+   *  default (the old baked default, or an opt-out under the preview) is
+   *  moved to on once (migrateAgentHelperDefaultOn); an off chosen after it
+   *  stays. Main reads the same pair (session-helper/app-wiring.ts
+   *  AGENT_DEFAULT_ON_GUARD). */
+  agentHelperDefaultOnMigrated?: boolean
   identityColorMigratedV2?: boolean      // one-time guard: saved-config colours migrated to identity keys
   colourMigrationNoticePending?: boolean // a colour migration changed records and the notice should show
   colourMigrationNoticeDismissed?: boolean
@@ -449,10 +461,12 @@ export interface AppSettings {
    *  (agentSessionsThroughHelper), and SSH sessions are not affected.
    *  Applies to terminals opened after the change. */
   plainTerminalsThroughHelper?: boolean
-  /** 2.1.3-beta.7 (preview): a local Claude Code or Codex session starts
-   *  inside the session helper, launched as before. OFF by default
-   *  (absent/false). After a crash it is ended and its tab resumes the
-   *  conversation. Applies to sessions started after the change. */
+  /** 2.1.3-beta.7: a local Claude Code or Codex session starts inside the
+   *  session helper, launched as before. 2.1.3-beta.38: ON by default (absent
+   *  reads on, here and in main); only a saved false the one-time move has
+   *  passed (agentHelperDefaultOnMigrated) is off. On Windows a held session
+   *  waits 30 minutes for the app after a crash or an update, and its tab
+   *  takes it back. Applies to sessions started after the change. */
   agentSessionsThroughHelper?: boolean
   /** 2.1.3-beta.32 (planning #556, Windows): a local Claude Code tab starts
    *  inside Windows PowerShell, which types its launch line and stays under
@@ -460,13 +474,9 @@ export interface AppSettings {
    *  claude.exe starts directly, with no PowerShell under the tab. Main reads
    *  it at each local Claude Code spawn (pty-manager.ts claudeStartWay). */
   startClaudeInPowerShell?: boolean
-  /** 2.1.3-beta.17 (preview, Windows): a Claude Code tab whose saved config
-   *  signs in by key, with no post-connect command and no container, to a
-   *  Linux machine added and checked on the Machines page, runs through the
-   *  session helper there; from 2.1.3-beta.19 an SSH Persistent one too, kept
-   *  there until it is ended (remote-helper/route.ts says when). OFF by
-   *  default (absent/false); main reads it at each SSH spawn (remote-helper/). */
-  remoteSessionsThroughHelper?: boolean
+  // 2.1.3-beta.38 (the remote cutover, ADR-046): remoteSessionsThroughHelper,
+  // the remote sessions switch, is gone; a value an earlier build saved is
+  // never read (shared/remote-machines.ts REMOTE_SESSIONS_SETTING).
   /** 2.1.3-beta.10 (#333): what a command bar prompt button does, in every
    *  session, on this computer and over SSH: 'send' types the prompt and sends
    *  it (the default, and anything not saved as exactly 'type'); 'type' types
@@ -565,9 +575,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   classicTerminalCopyPaste: true,
   clickableQuestions: false,
   plainTerminalsThroughHelper: false,
-  agentSessionsThroughHelper: false,
+  agentSessionsThroughHelper: true,
   startClaudeInPowerShell: false,
-  remoteSessionsThroughHelper: false,
   commandPromptButtons: 'send',
   sentinelEnabled: false,
   githubAiUsageEnabled: false,
@@ -611,6 +620,19 @@ export function migrateGpuDefaultOn(settings: AppSettings): { settings: AppSetti
   const terminal = { ...settings.terminal }
   if (terminal.gpuRendering === false) terminal.gpuRendering = true
   return { settings: { ...settings, terminal, gpuDefaultOnMigrated: true }, changed: true }
+}
+
+// 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38 by the owner's
+// 13 Dec decision: everyone moves to the helper): agent sessions through the
+// session helper flipped from opt-in to default-on. A saved false cannot be
+// told from the old baked default the hydrate merge persisted, so, as GPU
+// rendering did (#374), it is moved to on exactly ONCE, guarded by
+// agentHelperDefaultOnMigrated; an off chosen after that stays. Main reads the
+// same rule before this save lands (app-wiring.ts agentSessionsThroughHelperIn),
+// so the first start after the update is already on.
+export function migrateAgentHelperDefaultOn(settings: AppSettings): { settings: AppSettings; changed: boolean } {
+  if (settings.agentHelperDefaultOnMigrated === true) return { settings, changed: false }
+  return { settings: { ...settings, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, changed: true }
 }
 
 // Owner decision 2026-09-26: every user who updates chooses again whether they
@@ -731,8 +753,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const codex = migrateCodexAnswer(gpu.settings)
     const footer = migrateFooterHiddenBuckets(codex.settings)
     const views = migrateAccountViews(footer.settings)
-    const migrated = views.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed) {
+    const agents = migrateAgentHelperDefaultOn(views.settings)
+    const migrated = agents.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }
@@ -749,3 +772,12 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     return savePromise
   }
 }))
+
+/** One built-in tool's switch, written over the defaults from the store's
+ *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
+ *  Settings, General, Built-in Tools and the Agent tools page write each of
+ *  the five keys through this one call. */
+export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
+  const s = useSettingsStore.getState()
+  return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })
+}

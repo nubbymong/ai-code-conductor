@@ -51,8 +51,8 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 // (a NEW hiddenCoreTools object, as the real store does -- the bar memoises
 // on identity) so a re-render shows the tool gone and the bar menu lists it.
 const BAR = {
-  state: { collapsedSectionIds: [] as string[], barCollapsed: false, overflow: 'fold' as 'fold' | 'wrap2', hiddenCoreTools: emptyHidden() },
-  toggleSection: vi.fn(), setOverflow: vi.fn(), setBarCollapsed: vi.fn(),
+  state: { collapsedSectionIds: [] as string[], barCollapsed: false, hiddenCoreTools: emptyHidden() },
+  toggleSection: vi.fn(), setBarCollapsed: vi.fn(),
   hideCoreTool: vi.fn((tool: Tool, where: 'session' | 'everywhere', sid: string) => {
     const h = BAR.state.hiddenCoreTools
     const hiddenCoreTools: Hidden = where === 'everywhere'
@@ -90,7 +90,6 @@ vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: 
 vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => React.createElement('button', { 'data-testid': 'logs-mock' }, 'Logs') }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => React.createElement('button', { 'data-testid': 'browser-mock' }, 'Browser') }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
@@ -111,8 +110,9 @@ let root: Root
 const render = (props: Record<string, unknown> = {}) => {
   act(() => { root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1', configId: 'cfg', ...props } as never)) })
 }
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const must = (id: string, within: ParentNode = container): HTMLElement => {
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const must = (id: string, within: ParentNode = document): HTMLElement => {
   const el = byTestId(id, within)
   if (!el) throw new Error(`expected [data-testid="${id}"] on screen`)
   return el
@@ -134,7 +134,7 @@ const hideCalls = () => BAR.hideCoreTool.mock.calls
 beforeEach(() => {
   SESSIONS = [{ id: 's-1', label: 't', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet', configId: 'cfg' }]
   COMMANDS = []
-  BAR.state = { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: emptyHidden() }
+  BAR.state = { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: emptyHidden() }
   BAR.hideCoreTool.mockClear()
   BAR.showCoreTool.mockClear()
   EXCAL.bySessionId = {}
@@ -375,7 +375,7 @@ describe('Part A -- hiding a Core tool from the bar', () => {
 
 describe('Part B -- the real commandBarStore rules the bar leans on', () => {
   const store = realBar.useCommandBarStore
-  const fresh = () => ({ collapsedSectionIds: [], barCollapsed: false, overflow: 'fold' as const, hiddenCoreTools: emptyHidden(), upgradeReviewVersion: 0 })
+  const fresh = () => ({ collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: emptyHidden(), upgradeReviewVersion: 0 })
 
   beforeEach(() => {
     store.setState({ state: fresh(), isLoaded: false })

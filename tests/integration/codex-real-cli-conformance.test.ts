@@ -10,7 +10,8 @@
 // and sets CCC_CODEX_CONFORMANCE_BIN; without it every case is skipped. Never
 // on the owner's workstation. Every run gets a fresh, empty CODEX_HOME of its
 // own: nothing reads or writes a user's ~/.codex, no sign-in, no network
-// request is needed (help, `debug models --bundled`, `features list`). The job
+// request is needed (help, `debug models --bundled`, `features list`; CXF38:
+// `debug models` signed out answers with the list the CLI carries). The job
 // holds no secrets.
 //
 // What it checks, P3.1's no-sign-in checks run against the real CLI:
@@ -21,7 +22,7 @@
 //      subcommand's own (its Usage line names it);
 //   3. the model list (`codex debug models --bundled`) through the app's own
 //      reader, read whole (each model with its reasoning levels) and offered
-//      by the Codex picker as read (aicc_planning#362: the picker offers the
+//      by the Codex picker as read (the picker offers the
 //      installed Codex's own list, so no registry row per listed id is asked
 //      for), and equal to the recorded list for the minimum and pinned
 //      versions (its own case, two soft checks);
@@ -43,9 +44,9 @@
 //      pinned by the unit tests
 //      (tests/unit/providers/codex/analysis-features.test.ts). A review's
 //      settings load at every effort level a review may pass too
-//      (CODEX_REVIEW_EFFORTS; nubbymong/aicc_planning#446, ADR-031), each one
+//      (CODEX_REVIEW_EFFORTS; ADR-031), each one
 //      once, on each CLI the job installs (the minimum among them).
-//   7. (2.1.3-beta.31, aicc_planning#538) fact F6: Codex's composer with a
+//   7. (2.1.3-beta.31) fact F6: Codex's composer with a
 //      written message, and the app's own prompt door sending one, its line
 //      breaks kept, against probe P11's model stand-in on a loopback port
 //      (the block at the end of this file says how; the one part of this
@@ -64,6 +65,18 @@
 //   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
 //      by (its three screens; from 0.162.0 its MXC refusal) are found in the
 //      native program the npm launcher starts; asserted on Windows legs.
+//  10. (2.1.3-beta.38, lane PICKM38) the strip's Model and Effort lines on
+//      the real composer (in the F6 block, on its TUI): a level pick's
+//      "/model --reasoning=<level>" and a model pick's "/model <slug>
+//      --reasoning=<level>", built by the app's builder (codexModelLine),
+//      typed and Entered as the composer door does them; asserted from
+//      Codex 0.164.0 (CODEX_MODEL_LINE_MIN_VERSION): the composer shows
+//      exactly the line, no turn reaches the model stand-in, Codex says
+//      "Model changed to <model> <level>", and the app's door confirmed
+//      the line wherever the footer reads (the footer is recorded). The
+//      model picked is one this Codex lists. On an older version the same
+//      run is recorded and not asserted (the app opens Codex's own picker
+//      there). Prove-red: Codex is expected to name another level.
 //   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
 //      browser launch runs BROWSER in the app's form (a program with one
 //      switch, the sign-in link appended). In a fresh home, `codex login`
@@ -91,15 +104,16 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
-import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, CODEX_MODEL_LINE_MIN_VERSION, type ScreenLine } from '../../src/shared/codex-screen'
+import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { codexHookConfigArgs } from '../../src/main/providers/codex/hooks'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
-  parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
+  parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
@@ -108,6 +122,7 @@ import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
+  OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
@@ -203,7 +218,7 @@ const argvOf = (op: CodexCliOperation): string[] => {
 }
 
 /** The command lines the app runs, with no sign-in needed to read their help. */
-const OPERATIONS: readonly CodexCliOperation[] = ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'review', 'app-server', 'models', 'analysis']
+const OPERATIONS: readonly CodexCliOperation[] = ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'review', 'app-server', 'models', 'account-models', 'analysis']
 
 /** The background runs, whose settings check 6 loads. */
 const BACKGROUND: readonly CodexCliOperation[] = ['review', 'analysis', 'insights']
@@ -279,7 +294,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
 
   // Its own case, so a red detection never hides it and the prove-red run
   // names it: the picker's list and the recorded list are two soft checks,
-  // both reported in one run. aicc_planning#362: the Codex picker offers the
+  // both reported in one run. The Codex picker offers the
   // list this reader reads, so the check is that the list is read whole (each
   // model with its levels) and offered as read, not that the registry has a
   // row for each listed id: a Codex that adds a model passes here.
@@ -309,6 +324,32 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const recorded = recordedModelIds(VERSION)
     note(`recorded list: ${recorded ? (recorded.join(',') === cat.models.map((m) => m.id).join(',') ? 'equal' : 'differs') : `none recorded for ${VERSION}`}`)
     if (recorded) expect.soft(cat.models.map((m) => m.id), `model list, the recorded list for ${VERSION}${PROVE_RED ? `: ${WRONG}` : ''}`).toEqual(PROVE_RED ? [...recorded, 'gpt-wrong'] : recorded)
+  }, CASE_MS)
+
+  // CXF38 (2.1.3-beta.38, ADR-052): the account's own list is read with
+  // `debug models` and no --bundled, in a closed signed-in account's folder.
+  // Here, with no sign-in and a fresh empty home, the CLI answers with the
+  // list it carries and needs no network: the check is that it prints the
+  // JSON the app's strict reader takes (the same reader the bundled read
+  // uses), and whether that is the bundled list is noted.
+  it('the account list read (`codex debug models`, no --bundled) prints what the app\'s reader takes; signed out, the list the CLI carries', async () => {
+    // As the app runs it (auth-operations.ts readModels): the catalogue is
+    // about half a megabyte, so the read keeps up to the reader's own cap,
+    // not the runner's 64 KiB default.
+    const read = (op: CodexCliOperation, ms: number) => {
+      const cmd = cliCommandLine(BIN, argvOf(op), process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+      if ('refused' in cmd) throw new Error(`the app refuses to run ${op}: ${cmd.refused}`)
+      return withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
+    }
+    const live = await read('account-models', CODEX_ACCOUNT_MODELS_TIMEOUT_MS)
+    note(`account list read, signed out: exit ${live.exitCode}, ${live.stdout.length} characters${live.truncated ? ', cut' : ''}`)
+    expect(live.exitCode, `debug models: ${live.stderr.trim().slice(0, 300)}`).toBe(0)
+    expect(live.truncated, 'debug models without --bundled, within the reader\'s cap').toBe(false)
+    const models = parseCodexModelCatalogue(live.stdout)
+    note(`account list read, signed out: ${models ? models.map((m) => m.id).join(', ') : 'not read'}`)
+    expect(models, 'debug models without --bundled, through the app\'s reader').not.toBeNull()
+    const bundled = parseCodexModelCatalogue((await read('models', RUN_MS)).stdout)
+    note(`account list read, signed out, against the bundled read: ${JSON.stringify(models) === JSON.stringify(bundled) ? 'equal' : 'differs'}`)
   }, CASE_MS)
 
   it('every flag of the command lines the app runs is in the real help of the subcommand it names', async () => {
@@ -359,7 +400,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
   }, CASE_MS)
 
-  // nubbymong/aicc_planning#446 (ADR-031): a caller may choose the review's
+  // ADR-031: a caller may choose the review's
   // effort, so each level a review may pass is loaded once, in the review's
   // own settings, on this CLI (the check above loads only the default, medium).
   it("a review's settings load at every effort level a review may pass: `codex features list` with them exits 0", async () => {
@@ -403,6 +444,74 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       if (r.exitCode !== 0) problems.push(`${op} (Windows settings): exited ${r.exitCode}: ${r.stderr.trim().slice(0, 400)}`)
     }
     note(`Windows sandbox entries: ${problems.length === 0 ? `${words.join(', ')} each load; ${BACKGROUND.join(', ')} load with the non-admin entry` : problems.join('; ')}`)
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // 2.1.3-beta.38 (the -c lane): every key the app keeps on -c loads on this
+  // CLI. From 0.175.0 Codex takes a -c key only when its frozen list of
+  // legacy fields has it (an unknown key fails even without
+  // --strict-config); the read in tests/fixtures/cli-config-routes.json
+  // found each of the app's keys there, and this is the run that proves it,
+  // on the minimum, the pinned and the dispatched Codex alike. The entries are
+  // the builders' own: a session here (the tool server on loopback), a held
+  // session's or another machine's (the helper's relay in its place), and a
+  // background run's on Windows. Each set loads with `codex features list`;
+  // every key on the closed list that a launch gives is in a set that loaded.
+  // The permission profile keys (the MXC check and the deny profile no launch
+  // gives) are read by the two cases around this one. What Codex prints on
+  // stderr about -c is reported. The words are run as a launch runs them, the
+  // program itself or on Windows the install's launcher script by this Node:
+  // the app's runner takes only plain words, and a hook command is not one.
+  // The control (verify the verifier, in this run, not a separate one): a key
+  // on no version's legacy list, `-c ccc_not_a_legacy_field=1`, must be
+  // refused from 0.175.0 with the CLI's words for an unknown configuration
+  // field and taken before it, so a green run of the app's keys means the
+  // list was checked. Prove-red: a value of the wrong type, which every
+  // version refuses, and the control expecting the other class's behaviour.
+  it('every key the app keeps on -c loads: `codex features list` with each launch\'s entries exits 0', async () => {
+    const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
+    const sid = 'cf0123456789abcdef0123456789abcd'
+    const head = codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' })
+    const tools = codexConductorToolFlags('unrestricted', {})
+    const hooks = codexHookConfigArgs(process.platform === 'win32' ? '"C:\\Program Files\\nodejs\\node.exe" "C:\\aicc\\scripts\\ccc-codex-hook.js"' : "node '/opt/aicc/scripts/ccc-codex-hook.js'")
+    const withDaemonKey = (flags: string[]): string[] => [...flags, ...codexDaemonAutoStartOffArgs(flags, undefined)]
+    const helperPath = process.platform === 'win32' ? 'C:\\aicc\\helper\\aicc-helper.exe' : '/opt/aicc/helper/aicc-helper'
+    const background = codexCommandLine('C:\\ci\\codex.exe', 'analysis', 'win32', { SystemRoot: 'C:\\Windows' })
+    if ('refused' in background) throw new Error(background.refused)
+    const sets: Array<[string, string[]]> = [
+      ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, sid), ...tools.fixed, ...tools.presetKeys, ...hooks])],
+      ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid }), ...tools.fixed, ...tools.presetKeys, ...hooks])],
+      ['a background run on Windows', settingsOf(background.args)],
+    ]
+    if (PROVE_RED) sets[0][1].push('-c', 'mcp_servers.conductor.enabled=notabool')
+    const runSet = (args: string[]) => {
+      const file = process.platform === 'win32' ? process.execPath : BIN
+      const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
+      return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
+    }
+    const problems: string[] = []
+    const loaded: string[] = []
+    for (const [label, flags] of sets) {
+      const r = await runSet([...flags, 'features', 'list'])
+      const said = stderrSaid(r.stderr)
+      note(`-c entries of ${label}: exit ${r.exitCode}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
+      if (r.exitCode !== 0) { problems.push(`${label}: exited ${r.exitCode}: ${said}`); continue }
+      loaded.push(...flags.flatMap((a, i) => (flags[i - 1] === '-c' ? [a.slice(0, a.indexOf('='))] : [])))
+    }
+    const control = await runSet(['-c', `${OFF_LIST_KEY}=1`, 'features', 'list'])
+    const controlSaid = stderrSaid(control.stderr)
+    note(`-c ${OFF_LIST_KEY}=1 (on no legacy list): exit ${control.exitCode}${controlSaid ? `; stderr: ${controlSaid}` : '; nothing on stderr'}`)
+    const asVersion = PROVE_RED ? (codexVersionAtLeast(VERSION, LEGACY_LIST_FROM_VERSION) ? '0.0.1' : LEGACY_LIST_FROM_VERSION) : VERSION
+    const controlProblem = offListKeyProblem(asVersion, control)
+    if (controlProblem) problems.push(`the control: ${controlProblem}`)
+    const matches = (pattern: string, key: string) => {
+      const p = pattern.split('.')
+      const k = key.split('.')
+      return p.length === k.length && p.every((seg, i) => seg === '*' || seg === k[i])
+    }
+    const launched = routes.keys.filter((k) => k.route === '-c' && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
+    const unloaded = launched.filter((k) => !loaded.some((key) => matches(k.key, key))).map((k) => k.key)
+    if (problems.length === 0 && unloaded.length > 0) problems.push(`keys a launch gives that no set loaded: ${unloaded.join(', ')}`)
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
   }, CASE_MS)
 
@@ -553,7 +662,7 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
   it.skip('no CLI given (CCC_CODEX_CONFORMANCE_BIN): this suite runs only in the CI codex-conformance job', () => { /* skipped */ })
 })
 
-// ── Fact F6 (2.1.3-beta.31, aicc_planning#538 change 4; plan 3.5) ─────────
+// ── Fact F6 (2.1.3-beta.31, change 4; plan 3.5) ─────────
 // What Codex's composer does with a written message, and whether the app's
 // own prompt door (submitToCodexComposer with `paste`, the path an Announce
 // and every prompt button take) sends one as ONE prompt with its line breaks
@@ -937,6 +1046,85 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   it('reading (g): a bracketed paste (keys on Windows without framed paste), Enter at the first read that shows it', async () => {
     const text = `p11 probe ann-enter-paste-1 first line${LF}second line`
     await enterAtOnce('g: bracketed paste, Enter at once', 'ann-enter-paste-1', `${PASTE_START}${text}${PASTE_END}`, text)
+  }, F6_CASE_MS)
+
+  // Check 10 (2.1.3-beta.38, lane PICKM38; ADR-053): the strip's Model and
+  // Effort lines on the real composer, typed as the composer door types a
+  // command (lib/codexComposer.ts typeIntoCodexComposer): the line, then,
+  // 300 ms later and only while the composer shows exactly it, Enter. Last
+  // in this block: it changes the run's model.
+  //
+  // What is asserted is Codex's own answer, its history row "Model changed
+  // to <model> <level>" (recorded on rc 0.164.0 and 0.177.4: "for this
+  // session only"), and, where the footer reads after the line, that the
+  // app's own door (codexCommandTyped, which presses Enter in the app)
+  // confirmed the line it typed: the recordings of rc 0.164.0 and 0.177.4
+  // hold that on every leg whose footer reads (12 lines, 7 of them read). The
+  // footer and the door's reading are otherwise recorded, not asserted: by
+  // this point the run's footer carries the thread's name from an earlier case
+  // and wraps over two rows on the Windows and macOS legs, which the app's
+  // footer reader does not read (rc 0.177.4: footer null there, the change
+  // made), and on macOS the door then left the model line unsent (the known
+  // wrapped-footer gap of the app's footer reader; app-knowledge's known
+  // issues say it). The Enter here follows the door, else the composer row
+  // itself.
+  const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
+  const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
+  const changedRow = (want: { model: string; level: string }): RegExp =>
+    new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')
+  async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(line, 'the builder builds the line').not.toBeNull()
+    await clean()
+    const said = changedRow(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
+    const saidBefore = screen().some((l) => said.test(l.text))
+    const turnsBefore = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    write(line!)
+    await sleep(300)
+    await settled()
+    const typed = codexCommandTyped(screen(), line!, models, title)
+    const draft = codexComposerDraft(screen(), models)
+    const rowShows = screen().some((l) => l.text.trim() === `› ${line}`)
+    if (typed || rowShows) write('\r')
+    await sleep(2_500)
+    await settled()
+    const footer = codexFooterReading(screen(), models)
+    const saidAfter = screen().some((l) => said.test(l.text))
+    const turnsAfter = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerRow: rowShows, composerDraft: draft, footer, changedBefore: saidBefore, changed: saidAfter, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
+    if (MODEL_LINE_TAKEN) {
+      expect(typed || rowShows, 'the composer shows exactly the line').toBe(true)
+      if (footer) expect(typed, 'the app\'s door confirms the line it typed where the footer reads').toBe(true)
+      expect(turnsAfter, 'no turn reaches the model: the line is a command').toBe(turnsBefore)
+      expect(saidBefore, 'no such row before the line').toBe(false)
+      expect(saidAfter, PROVE_RED ? WRONG : `Codex says "Model changed to ${want.model} ${want.level}" after ${line}`).toBe(true)
+    }
+    await clean()
+  }
+
+  it('check 10: a level pick\'s line, /model --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
+    const line = codexModelLine(null, 'high', { slugs: ['gpt-5.5'], levels: ['low', 'medium', 'high', 'xhigh'] })
+    expect(line).toBe('/model --reasoning=high')
+    await modelLine('model line: a level pick', line, { model: 'gpt-5.5', level: 'high' })
+  }, F6_CASE_MS)
+
+  // The model picked is one this Codex lists, read as the app reads its list
+  // (the strip draws only those rows): a model it does not list, Codex
+  // refuses itself ("Model 'gpt-5.2' is unavailable", rc 0.177.4).
+  it('check 10: a model pick\'s line, /model <slug> --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
+    const pkg = createCodexPackage({})
+    const found = await pkg.setup!.discover()
+    expect(found, `discovery by PATH, for the model list: ${JSON.stringify(found)}`).toMatchObject({ state: 'found', version: VERSION })
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, `model list: ${JSON.stringify(cat).slice(0, 300)}`).toBe(true)
+    if (!cat.ok) return
+    const others = cat.models.filter((m) => m.id !== 'gpt-5.5' && (m.efforts ?? []).includes('low'))
+    const target = others.find((m) => !/\s/.test(m.label)) ?? others[0]
+    expect(target, 'a model this Codex lists, other than the run\'s, that runs low').toBeDefined()
+    const line = codexModelLine(target!.id, 'low', { slugs: cat.models.map((m) => m.id), levels: target!.efforts ?? [] })
+    expect(line).toBe(`/model ${target!.id} --reasoning=low`)
+    const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
+    await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
   }, F6_CASE_MS)
 })
 

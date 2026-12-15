@@ -88,7 +88,7 @@ function footerPill(): HTMLButtonElement | undefined {
   return [...footer.querySelectorAll('button')].find((b) => b.getAttribute('title') === 'Beta channel -- change in Settings')
 }
 
-describe('the update channel follows the build until the user picks one (aicc_planning#469)', () => {
+describe('the update channel follows the build until the user picks one', () => {
   it('a beta build with nothing saved shows the Beta chip and pill from the first screen', async () => {
     await startWith('2.1.3-beta.22', {})
     expect(useSettingsStore.getState().settings.updateChannel).toBe('beta')

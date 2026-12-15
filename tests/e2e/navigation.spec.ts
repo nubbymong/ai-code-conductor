@@ -39,7 +39,7 @@ test.describe('Sidebar Navigation', () => {
       return
     }
 
-    // Nav row: Cloud Agents, Insights, Tokenomics, Conductor MCP, Memory,
+    // Nav row: Cloud Agents, Insights, Tokenomics, Agent tools, Memory,
     // Logs, Settings + Feature Guide = 8 buttons.
     const navArea = sidebar.locator('.px-2.pt-2')
     const buttons = navArea.locator('button')

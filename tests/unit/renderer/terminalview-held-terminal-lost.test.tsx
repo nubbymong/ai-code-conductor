@@ -278,7 +278,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('a terminal view and a held terminal that could not be attached again (aicc_planning#473)', () => {
+describe('a terminal view and a held terminal that could not be attached again', () => {
   it('the view sets up the one listener; the notice, then the exit, starts the tab again once through its own Restart, with no exit line and the spawn tracker left for that Restart\'s kill', async () => {
     await mounted()
     expect(spawn).toHaveBeenCalledTimes(1)
@@ -313,7 +313,7 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(H.spawned.has('s-1')).toBe(false)
   })
 
-  it('the view of the terminal that started again says nothing: no toast, nothing in the terminal, no bar above it (lane L15, second review round; the owner\'s rule of planning #565)', async () => {
+  it('the view of the terminal that started again says nothing: no toast, nothing in the terminal, no bar above it (lane L15, second review round; the owner\'s rule)', async () => {
     await mounted()
     lostNotice('s-1')
     exitOf(-1)
@@ -345,7 +345,7 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(drawnToast()).toEqual({ text: 'CLI arguments left out', action: null, more: false })
   })
 
-  it('a Terminal only tab lost again within a minute (aicc_planning#479, planning #553): the tab\'s toast says Disconnected with Reconnect and the sentence as its hover, and the terminal\'s line says it was not restarted; nothing starts', async () => {
+  it('a Terminal only tab lost again within a minute: the tab\'s toast says Disconnected with Reconnect and the sentence as its hover, and the terminal\'s line says it was not restarted; nothing starts', async () => {
     await mounted()
     lostNotice('s-1')
     exitOf(-1)
@@ -400,7 +400,7 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(H.restartSessionNow).not.toHaveBeenCalled()
   })
 
-  it('a Claude Code session held by the helper lost again within a minute (aicc_planning#479): the toast says Disconnected with the sentence as its hover (it was not restarted; Restart), and the line in the terminal says the same words, naming the session too', async () => {
+  it('a Claude Code session held by the helper lost again within a minute: the toast says Disconnected with the sentence as its hover (it was not restarted; Restart), and the line in the terminal says the same words, naming the session too', async () => {
     H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude' }]
     const getResumeTarget = (globalThis as any).window.electronAPI.logsdb.getResumeTarget as ReturnType<typeof vi.fn>
     getResumeTarget.mockResolvedValueOnce({ uuid: '11111111-2222-4333-8444-555555555555', cwd: 'C:/proj' })

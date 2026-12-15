@@ -147,6 +147,18 @@ export function ToolGlyph({ tool }: { tool: MachineToolStamp['tool'] }) {
   )
 }
 
+/** A stamp's plate: a small surface raised by the marks' relief (its colour,
+ *  its light and its shade). The Agent tools page's machine chips stand on it
+ *  too (2.1.3-beta.38). */
+export const PLATE_STYLE: Readonly<React.CSSProperties> = {
+  color: 'var(--text-secondary)',
+  background: 'var(--mark-figure)',
+  boxShadow: '-1px -1px 0 var(--mark-light), 1px 1px 0 var(--mark-shade)',
+  ['--glyph-bg' as string]: 'var(--mark-figure)',
+}
+/** A plate's box: 24 px high, 7 px before its glyph and 9 px after its text. */
+export const PLATE_CLASS = 'inline-flex items-center gap-1.5 h-6 pl-[7px] pr-[9px] rounded-[6px] text-[12px] leading-4 whitespace-nowrap'
+
 /** A card's tool stamps: a small plate each, raised by the marks' relief.
  *  The row keeps its height while the reading is on its way, so the stamps
  *  land without moving anything; a reading that failed reads its line.
@@ -162,14 +174,8 @@ export function Stamps({ tools, failed, title, pending, down = false, testId }: 
       {tools?.filter((t) => t.installed).map((t) => (
         <span
           key={t.tool}
-          className={`inline-flex items-center gap-1.5 h-6 pl-[7px] pr-[9px] rounded-[6px] text-[12px] leading-4 whitespace-nowrap${pending ? ' pane-fade-in' : ''}`}
-          style={{
-            color: 'var(--text-secondary)',
-            background: 'var(--mark-figure)',
-            boxShadow: '-1px -1px 0 var(--mark-light), 1px 1px 0 var(--mark-shade)',
-            ['--glyph-bg' as string]: 'var(--mark-figure)',
-            transition: `color ${MOTION}`,
-          }}
+          className={`${PLATE_CLASS}${pending ? ' pane-fade-in' : ''}`}
+          style={{ ...PLATE_STYLE, transition: `color ${MOTION}` }}
           title={toolName(t)}
           data-off={toolOff(t) ? 'true' : 'false'}
           data-testid={testId ? `${testId}-${t.tool}` : undefined}

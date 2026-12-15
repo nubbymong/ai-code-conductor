@@ -692,6 +692,11 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Accounts & usage / Sign-in in a private window.': '2.1.3-beta.37',
     'Sessions / Drag a whole group.': '2.1.3-beta.37',
     'Sessions / A compact command bar.': '2.1.3-beta.37',
+    'Across the app / Agent tools.': '2.1.3-beta.38',
+    'Across the app / One menu.': '2.1.3-beta.38',
+    'Accounts & usage / Codex credits.': '2.1.3-beta.38',
+    'Sessions / Sessions through the helper.': '2.1.3-beta.38',
+    'Sessions / Model and Effort menus.': '2.1.3-beta.38',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
@@ -864,6 +869,35 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     for (const t of B37) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.37'), t).not.toContain(t)
     // None of them needs Claude Code.
     expect(titlesAt({ ...view, anchor: '2.1.3-beta.36', withClaude: false }, '2.1.3-beta.37')).toEqual(B37)
+  })
+
+  // 2.1.3-beta.38 (the release sweep before the cut): its headline features,
+  // Agent tools, the one menu, Codex credits, sessions through the helper and
+  // the Model and Effort menus, each told to an upgrader, and by no build
+  // before beta.38. The lines sit in the sets' own order.
+  it('beta.38 tells its headline features to someone coming from beta.37, and no build before it does', () => {
+    const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.37', currentVersion: '2.1.3-beta.38', releases: changelog })
+    expect(anchor).toBeDefined()
+    const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B38 = ['Agent tools.', 'One menu.', 'Codex credits.', 'Sessions through the helper.', 'Model and Effort menus.']
+    const at38 = titlesAt(view, '2.1.3-beta.38')
+    const at37 = titlesAt(view, '2.1.3-beta.37')
+    for (const t of B38) {
+      expect(at38, t).toContain(t)
+      expect(at37, t).not.toContain(t)
+    }
+    // Someone who has the beta.37 page already seen is told only these five.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.37' }, '2.1.3-beta.38')).toEqual(B38)
+    // A fresh install keeps its introduction: they are told against a before.
+    for (const t of B38) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.38'), t).not.toContain(t)
+    // None of them needs Claude Code: Codex credits and the rest show with it
+    // off, so a Codex-only user is told all five.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.37', withClaude: false }, '2.1.3-beta.38')).toEqual(B38)
+    const lines = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).filter((i) => i.since === '2.1.3-beta.38')
+    expect(lines.map((i) => i.title)).toEqual(B38)
+    for (const l of lines) expect(l.needsClaude, l.title).toBeUndefined()
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {

@@ -147,7 +147,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killPty, routeHookTranscriptPath } = pm
 const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
-const { releaseTabScope } = await import('../../../src/main/sessions/session-directory')
+const { markTabClosed } = await import('../../../src/main/sessions/session-directory')
 const pmExport = <F>(name: string): F => (pm as unknown as Record<string, F>)[name]
 const hookTranscript = pmExport<(sid: string, p: string) => boolean>(`note${W.Cap}HookTranscript`)
 const keptOf = pmExport<(sid: string) => { uuid: string; cwd: string } | undefined>(`getKept${W.Cap}Conversation`)
@@ -233,7 +233,7 @@ describe('the two bounded tab facts (the kept conversation, the context rollout)
     exitLast()
     expect([keptOf(sid)?.uuid, rolloutOf(sid)?.path]).toEqual([ID(1), '/res/realms/a/sessions/one.jsonl'])
     killPty(sid, { reason: 'close' })
-    releaseTabScope(sid)
+    markTabClosed(sid)
     expect([keptOf(sid)?.uuid, rolloutOf(sid)?.path]).toEqual([ID(1), '/res/realms/a/sessions/one.jsonl'])
     expect([facts(sid).keptConversations, facts(sid).contextRollouts]).toEqual([true, true])
   })

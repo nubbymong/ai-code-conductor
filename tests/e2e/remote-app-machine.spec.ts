@@ -43,9 +43,11 @@
  *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
  *      refused at the spawn's door (ipc/pty-handlers.ts): its tab shows the
  *      door's sentence, which names the character, and nothing is started.
- *   E9 (lane L7 part 2g, Windows) With the machine removed, a Terminal only
- *      tab takes the usual SSH path and signs in as the space-name account:
- *      its shell names that account.
+ *   E9 (lane L7 part 2g, Windows; 2.1.3-beta.38, the remote cutover,
+ *      ADR-046) With the machine removed, a Terminal only tab starts
+ *      nothing: no ssh runs, main's line says why (its machine is not
+ *      added), and the tab says Needs helper: Install. Until beta.38 it took
+ *      the usual SSH path and signed in as the space-name account.
  *   E13 (2.1.3-beta.31 plan step L10.6, planning #543; run after E5, while
  *      the machine E1 added is there) The path a user takes: a config made
  *      in the New Session dialog, which names no Remote OS. On Windows its
@@ -340,7 +342,7 @@ const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 /** E8 (lane L7 part 2g): a Terminal only config whose folder holds `&`, which the spawn's door refuses. */
 const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
-/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (the usual SSH path). */
+/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (from 2.1.3-beta.38 it starts nothing: Needs helper). */
 const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
 /** E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6): a Claude Code config whose extra CLI
  *  arguments are the owner's form, a development channel. */
@@ -447,8 +449,6 @@ const SAY = {
   secretOnMachine: (name: string): string => !IS_WIN ? `echo "MSECRET:\${${name}}:END"` : winShell === 'cmd' ? `echo MSECRET:%${name}%:END` : `Write-Output ('MSECRET:' + $env:${name} + ':END')`,
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
-  /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
-  usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
 /** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (a start's readings, launchWatch). */
@@ -625,8 +625,6 @@ function seed(dir: string): void {
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({
     ...settings,
-    // The Settings switch "Remote sessions through the session helper (preview)".
-    remoteSessionsThroughHelper: true,
     // The DOM renderer, so the terminal's rows can be read.
     terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
     gpuDefaultOnMigrated: true,
@@ -1099,7 +1097,8 @@ async function menuEvidence(page: Page, what: string, menu: { trigger: string; i
         atTrigger: over ? `${over.tagName.toLowerCase()}${over.getAttribute('data-testid') ? `[data-testid="${over.getAttribute('data-testid')}"]` : ''}` : null,
         menu: m !== null,
         menuBox: box(m),
-        item: i ? { disabled: i.disabled, why: one(`[data-testid="${trigger}-${item}-why"]`)?.textContent ?? null } : null,
+        // Refused by aria-disabled since the one menu part (2.1.3-beta.38).
+        item: i ? { disabled: i.disabled || i.getAttribute('aria-disabled') === 'true', why: one(`[data-testid="${trigger}-${item}-why"]`)?.textContent ?? null } : null,
         focused: active ? `${active.tagName.toLowerCase()}${active.getAttribute('data-testid') ? `[data-testid="${active.getAttribute('data-testid')}"]` : ''}` : null,
         window: { width: window.innerWidth, height: window.innerHeight, scrollY: window.scrollY },
       }
@@ -1139,7 +1138,7 @@ async function removeMachine(page: Page, did: string, what: string): Promise<voi
     // makes a click that never lands throw here while the app is still open (no action timeout is set).
     await trigger.click({ timeout: 20_000 })
     await expect(trigger, `${what}: the bar's menu did not open or closed itself`).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
-    // Remove is refused (greyed, its reason beside it) while a tab on the machine is open or the page is busy.
+    // Remove is refused (greyed, its reason under it) while a tab on the machine is open or the page is busy.
     await expect(remove, `${what}: Remove in the bar's open menu is missing or still refused (a tab open there, or the page busy)`).toBeEnabled({ timeout: 30_000 })
   } catch (e) {
     await menuEvidence(page, what, { trigger: 'machines-bar-menu', item: 'remove', did })
@@ -1302,7 +1301,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string; hereSecret?: boolean } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
+test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9, and the drive path rows E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
   test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries only: it needs their localhost sshd')
   test.describe.configure({ mode: 'serial' })
 
@@ -1558,10 +1557,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await atShotSizes(page, async (w) => {
       await atRest(page, '[data-testid="command-bar"]:visible')
       if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, `command-row-far-${w}.png`) })
-      // New button on this tab (its config saved: Session), on Command: the machine by its name ending in its connection
-      // mark, chosen, then This computer ending in this computer's mark; More closed.
+      // New button on this tab (its config saved, so Shows in is This config only), Command pressed (a new button opens on the kind
+      // picked last, Prompt the first time): the machine by its name ending in its connection mark, chosen, then This computer
+      // ending in this computer's mark; More closed.
       await page.locator('[data-testid="command-add-button"]').click()
       await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await page.locator('[data-testid="command-kind-shell"]').click()
       await expect(page.locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
       await page.locator('[data-testid="command-label"]').fill('Deploy')
       await page.locator('[data-testid="command-text"]').fill('make deploy')
@@ -1577,7 +1578,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       note(`E18-dialog-far-${w}`, { box, where: await page.locator('[data-testid="command-field-runs"]').innerText() })
       expect(box.width).toBe(440)
       if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-${w}.png`) })
-      // More open, Shows in Global: the machine's row notes it is the session's machine; with the machine chosen, Secret is
+      // More open, Shows in All configs: the machine's row notes it is the session's machine; with the machine chosen, Secret is
       // off and unavailable, this computer only.
       await page.locator('[data-testid="command-more"]').click()
       await page.locator('[data-testid="command-scope-global"]').click()
@@ -1842,7 +1843,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   })
 
   if (IS_WIN) {
-    test('E13: a config made in the New Session dialog for the machine added as Windows takes a drive path under a folder with a space and an apostrophe, and its tab starts there through the session helper (planning #543)', async () => {
+    test('E13: a config made in the New Session dialog for the machine added as Windows takes a drive path under a folder with a space and an apostrophe, and its tab starts there through the session helper', async () => {
       test.setTimeout(180_000)
       const page = pageOf()
       const { dialog, said, user, save } = await newSshConfigDialog(page, DIALOG_FOLDER)
@@ -1872,7 +1873,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await closeTab(page, DIALOG_LABEL, false)
     })
   } else {
-    test('E13: the control on a Linux or macOS app machine: a config made in the New Session dialog for the machine added there refuses a drive path in the spawn door\'s sentence, and Save is held (planning #543)', async () => {
+    test('E13: the control on a Linux or macOS app machine: a config made in the New Session dialog for the machine added there refuses a drive path in the spawn door\'s sentence, and Save is held', async () => {
       test.setTimeout(60_000)
       const page = pageOf()
       const folder = 'C:\\Users\\O\'Brien\\My Work'
@@ -2010,25 +2011,26 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   })
 
   if (IS_WIN) {
-    test('E9: with the machine removed, a Terminal only tab takes the usual SSH path and signs in as the space-name account (lane L7 part 2g)', async () => {
+    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)', async () => {
       test.setTimeout(180_000)
       const page = pageOf()
       const from = mainLines.length
       const id = await launchConfig(page, USUAL.label)
-      // The main process's own line: the usual SSH path, as the machine is not added (route.ts ROUTE_WHY.notAdded).
-      const usualLine = `[remote-helper] ${id}: the usual SSH path, because its machine is not added on the Machines page`
+      // The main process's own line: nothing started, as the machine is not
+      // added (route.ts ROUTE_WHY.notAdded); a config whose machine is not
+      // added makes no exec (ADR-046).
+      const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`
       const until = Date.now() + 60_000
-      while (Date.now() < until && !mainLines.slice(from).some((l) => l.includes(usualLine))) await sleep(250)
+      while (Date.now() < until && !mainLines.slice(from).some((l) => l.includes(nothingLine))) await sleep(250)
       note('E9-lines', mainLines.slice(from).filter((l) => l.includes(`${id}:`)).slice(-20))
-      expect(mainLines.slice(from).some((l) => l.includes(usualLine)), 'the tab did not take the usual SSH path').toBe(true)
-      // Its shell's prompt (cmd.exe's or a PowerShell's names a drive folder), then the account's name as the shell says it (the typed line names it not).
-      await shows(page, id, /[A-Za-z]:\\[^\n]*>\s*$/m, 'E9-prompt', 60_000)
-      await type(page, id, `${SAY.usual()}\r`)
-      await shows(page, id, new RegExp(`USUAL:${escape(hosts.user)}$`, 'mi'), 'E9-usual', 30_000)
+      expect(mainLines.slice(from).some((l) => l.includes(nothingLine)), 'the tab did not start nothing for a machine not added').toBe(true)
+      expect(mainLines.slice(from).some((l) => l.includes(`${id}: the usual SSH path`)), 'the tab took the usual SSH path').toBe(false)
+      // The tab's terminal: the state and its action (shared/remote-machines.ts routeStateLine).
+      await shows(page, id, /Needs helper: Install/, 'E9-state', 30_000)
       await closeTab(page, USUAL.label, false)
     })
 
-    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added, then the config\'s folder is changed to the drive path and its tab starts there through the session helper (planning #543)', async () => {
+    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added, then the config\'s folder is changed to the drive path and its tab starts there through the session helper', async () => {
       test.setTimeout(480_000)
       const page = pageOf()
       if (!dialogConfig()?.id) throw new Error('E14: the config E13 made in the New Session dialog is not saved')
@@ -2584,7 +2586,7 @@ function seedRc1(dir: string, folder: string): void {
 
 // Declared where the remote preview's describe above runs (its test.skip says where), so this file keeps that one skip.
 if (HOSTS) {
-  test.describe('the RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r): a Claude Code tab on this runner held by the session helper, restarted eight times inside two minutes, then a canvas decision and a picture paste', () => {
+  test.describe('the RC1 reproduction row (2.1.3-beta.31, lane L7r): a Claude Code tab on this runner held by the session helper, restarted eight times inside two minutes, then a canvas decision and a picture paste', () => {
     test.describe.configure({ mode: 'serial' })
 
     test.beforeAll(async () => {
@@ -3025,8 +3027,10 @@ function seedDirect(dir: string, folder: string, held: boolean): void {
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({
     ...settings,
-    // Held by the session helper or not (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING).
+    // Held by the session helper or not (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING);
+    // an off past the one-time move to the 2.1.3-beta.38 default (AGENT_DEFAULT_ON_GUARD) stays off.
     agentSessionsThroughHelper: held,
+    agentHelperDefaultOnMigrated: true,
     // The switch off, as a new install has it.
     startClaudeInPowerShell: false,
     // The DOM renderer, so the terminal's rows can be read.
@@ -3169,7 +3173,7 @@ async function directPhase(held: boolean): Promise<void> {
 
 // Declared where the remote preview's describe above runs (its test.skip says where), and on Windows only, so this file keeps that one skip.
 if (HOSTS && IS_WIN) {
-  test.describe('the direct start rows (2.1.3-beta.32, planning #556, lane L3): a local Claude Code tab on this runner whose Claude Code is a native claude.exe, not held and held by the session helper, five restarts each way', () => {
+  test.describe('the direct start rows (2.1.3-beta.32, lane L3): a local Claude Code tab on this runner whose Claude Code is a native claude.exe, not held and held by the session helper, five restarts each way', () => {
     test.describe.configure({ mode: 'serial' })
 
     test.beforeAll(async () => {

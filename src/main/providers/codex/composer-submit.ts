@@ -52,7 +52,7 @@
 // (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
-  codexPromptKeeps, codexPickerShown, type ScreenLine,
+  codexPromptKeeps, codexPickerShown, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitTextResult } from '../../../shared/types'
 
@@ -214,7 +214,7 @@ export interface ComposerSubmitDeps {
   /** Still the run the submission started in (the same process, not ended). */
   live: () => boolean
   /** The models the footer may name; none: any model with a Codex level. */
-  models?: readonly string[] | null
+  models?: CodexFooterModels | null
   now: () => number
   sleep: (ms: number) => Promise<void>
   log?: (msg: string) => void
@@ -281,13 +281,13 @@ interface Shot { lines: ScreenLine[] | null; title: string | null }
 /** For a first-ready-only text (ComposerSubmitOptions.firstReady): whether a
  *  read shows the user's typing in the composer or a turn running on screen,
  *  read without the window title (its spinner alone is Codex starting too). */
-function firstPromptTaken({ lines }: Shot, models: readonly string[] | null): boolean {
+function firstPromptTaken({ lines }: Shot, models: CodexFooterModels | null): boolean {
   if (!lines) return false
   const read = readCodexScreen(lines, models)
   return read.screen === 'busy' || ((read.screen === 'ready' || read.screen === 'unrecognised') && read.text !== '')
 }
 
-function readyState({ lines, title }: Shot, models: readonly string[] | null): Ready {
+function readyState({ lines, title }: Shot, models: CodexFooterModels | null): Ready {
   const read = readCodexScreen(lines, models, { title })
   // CXSB (2.1.3-beta.35): Codex's sandbox setup under way holds a prompt as
   // its questions do (its notice is that state, never "still working").

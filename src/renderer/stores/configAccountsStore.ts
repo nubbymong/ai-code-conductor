@@ -19,11 +19,9 @@ import type { ConfigAccountEntry } from '../../shared/account-types'
 import type { ProviderId } from '../../shared/providers/ids'
 import { configAccountsBridge } from '../components/accounts/accountsApi'
 import { lastAccountFields, type ConfigAccountContext, type ConfigForAccount } from '../utils/configAccount'
-import { tryGetRendererProvider } from '../providers/core'
 import { useAccountProfilesStore } from './accountProfilesStore'
 import { useHostAccountsStore } from './hostAccountsStore'
 import { useProviderAccountsStore } from './providerAccountsStore'
-import { useSettingsStore } from './settingsStore'
 
 interface ConfigAccountsState {
   /** Main's record; empty until it has answered. */
@@ -121,17 +119,7 @@ function contextNow(): ConfigAccountContext {
     machines: useHostAccountsStore.getState().machines ?? [],
     profiles: useAccountProfilesStore.getState().profiles ?? [],
     snapshot: useProviderAccountsStore.getState().snapshot ?? null,
-    viaHelper: viaHelperNow,
   }
-}
-
-/** Whether a fresh start of a config of `providerId` on a machine goes
- *  through the session helper now: the switch (Settings) is on, or its
- *  provider runs on other machines through the helper only (its renderer
- *  descriptor's remoteHelperOnly). The registry is asked, not a name. */
-function viaHelperNow(providerId: ProviderId): boolean {
-  if (useSettingsStore.getState().settings?.remoteSessionsThroughHelper === true) return true
-  try { return tryGetRendererProvider(providerId)?.remoteHelperOnly === true } catch { return false }
 }
 
 /** Ask main to let a config's record go (every provider's, or one's), and

@@ -1,0 +1,435 @@
+[
+  {
+    "id": "cfg-local-claude",
+    "label": "Local",
+    "workingDirectory": "C:\\work\\app",
+    "color": "#89b4fa",
+    "sessionType": "local",
+    "provider": "claude",
+    "claudeOptions": {}
+  },
+  {
+    "id": "cfg-local-term",
+    "label": "Local shell",
+    "workingDirectory": "C:\\work\\app",
+    "color": "#89b4fa",
+    "sessionType": "local",
+    "provider": "claude",
+    "claudeOptions": {},
+    "shellOnly": true
+  },
+  {
+    "id": "cfg-l1-key",
+    "label": "l1-key",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "profileId": "prof-a",
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false
+    }
+  },
+  {
+    "id": "cfg-l1-persistent",
+    "label": "l1-persistent",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work"
+    }
+  },
+  {
+    "id": "cfg-l1-persistent-chosen",
+    "label": "l1-persistent-chosen",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": true
+    }
+  },
+  {
+    "id": "cfg-l1-cd",
+    "label": "l1-cd",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "cd /srv/app && export APP_ENV=dev"
+    }
+  },
+  {
+    "id": "cfg-l1-sudo-named",
+    "label": "l1-sudo-named",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "sudo systemctl start app",
+      "hasSudoPassword": true
+    }
+  },
+  {
+    "id": "cfg-l1-sudo-script",
+    "label": "l1-sudo-script",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "./start.sh",
+      "hasSudoPassword": true
+    }
+  },
+  {
+    "id": "cfg-l1-opens",
+    "label": "l1-opens",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "su - app"
+    }
+  },
+  {
+    "id": "cfg-l1-runtime",
+    "label": "l1-runtime",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "runtime": {
+        "type": "container",
+        "container": "web"
+      }
+    }
+  },
+  {
+    "id": "cfg-l1-runtime-bad",
+    "label": "l1-runtime-bad",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "runtime": {
+        "type": "container",
+        "container": "web;rm -rf"
+      }
+    }
+  },
+  {
+    "id": "cfg-l1-docker",
+    "label": "l1-docker",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "docker exec -it ccc-test bash",
+      "dockerContainer": "ccc-test"
+    }
+  },
+  {
+    "id": "cfg-l1-docker-sudo",
+    "label": "l1-docker-sudo",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": true,
+      "postCommand": "sudo docker exec -it ccc-test bash",
+      "dockerContainer": "ccc-test",
+      "hasSudoPassword": true
+    }
+  },
+  {
+    "id": "cfg-l1-term",
+    "label": "l1-term",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "shellOnly": true,
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false
+    }
+  },
+  {
+    "id": "cfg-l1-docker-term",
+    "label": "l1-docker-term",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "shellOnly": true,
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "docker exec -it ccc-test bash",
+      "dockerContainer": "ccc-test"
+    }
+  },
+  {
+    "id": "cfg-mac-persistent",
+    "label": "mac-persistent",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "mac1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work"
+    }
+  },
+  {
+    "id": "cfg-win-cd",
+    "label": "win-cd",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "win1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "cd C:\\work"
+    }
+  },
+  {
+    "id": "cfg-win-sudo",
+    "label": "win-sudo",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "win1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "cd C:\\work",
+      "hasSudoPassword": true
+    }
+  },
+  {
+    "id": "cfg-win-rem",
+    "label": "win-rem",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "win1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "rem setup"
+    }
+  },
+  {
+    "id": "cfg-win-percent",
+    "label": "win-percent",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "win1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "set APP=%USERPROFILE%"
+    }
+  },
+  {
+    "id": "cfg-wos-key",
+    "label": "wos-key",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "win2.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "remoteOs": "windows"
+    }
+  },
+  {
+    "id": "cfg-skip-key",
+    "label": "skip-key",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux2.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false
+    }
+  },
+  {
+    "id": "cfg-gone-persistent",
+    "label": "gone-persistent",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux3.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work"
+    }
+  },
+  {
+    "id": "cfg-pw-password",
+    "label": "pw-password",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "providerAccountId": "prof-b",
+    "sshConfig": {
+      "host": "linux4.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "hasPassword": true
+    }
+  },
+  {
+    "id": "cfg-pwbad-password",
+    "label": "pwbad-password",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux5.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "hasPassword": true
+    }
+  },
+  {
+    "id": "cfg-bad-key",
+    "label": "bad-key",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "bad host.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false
+    }
+  }
+]

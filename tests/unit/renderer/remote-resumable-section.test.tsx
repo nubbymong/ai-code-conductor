@@ -536,7 +536,9 @@ describe('Remote Resumable — deleted saved config', () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     await mount()
     await rightClick(cards()[0])
-    expect((q('[data-testid="rr-ctx-resume"]') as HTMLButtonElement).disabled).toBe(true)
+    // Refused the one way an item is (the one menu part): aria-disabled, with its why.
+    expect(q('[data-testid="rr-ctx-resume"]')!.getAttribute('aria-disabled')).toBe('true')
+    expect(q('[data-testid="rr-ctx-resume-why"]')!.textContent).toBe('Config deleted')
     await click(q('[data-testid="rr-ctx-remove"]'))
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
   })
@@ -684,7 +686,8 @@ describe('Remote Resumable — retargeted saved config (#54)', () => {
     await mountThen({})
     await rightClick(cards()[0])
     const resume = q('[data-testid="rr-ctx-resume"]') as HTMLButtonElement
-    expect(resume.disabled).toBe(true)
+    expect(resume.getAttribute('aria-disabled')).toBe('true')
+    expect(q('[data-testid="rr-ctx-resume-why"]')!.textContent).toBe('Config changed')
     expect(resume.title).toMatch(/different destination/)
     await click(q('[data-testid="rr-ctx-remove"]'))
     expect(endRemote).not.toHaveBeenCalled()

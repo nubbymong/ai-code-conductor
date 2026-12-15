@@ -22,19 +22,22 @@ export type RunCall = { cmd: string; args: string[]; cwd: string | undefined }
 
 /**
  * A stand-in for spawnSync that records each call. A call whose first argument
- * is node-pty's post-install.js answers `post`; any other answers `rebuild`
- * (null is a process that did not exit normally).
+ * is node-pty's post-install.js answers `post`, one whose first argument is
+ * scripts/node-pty-close-on-exec.mjs answers `closeOnExec`, and any other
+ * answers `rebuild` (null is a process that did not exit normally).
  */
-export function recordingRunner(statuses: { rebuild?: number | null; post?: number | null } = {}) {
+export function recordingRunner(statuses: { rebuild?: number | null; post?: number | null; closeOnExec?: number | null } = {}) {
   const calls: RunCall[] = []
-  const status = (k: 'rebuild' | 'post'): number | null => (k in statuses ? (statuses[k] as number | null) : 0)
+  const status = (k: 'rebuild' | 'post' | 'closeOnExec'): number | null => (k in statuses ? (statuses[k] as number | null) : 0)
   const run = (cmd: string, args: string[], opts?: { cwd?: string }) => {
     calls.push({ cmd, args, cwd: opts?.cwd })
-    return { status: /post-install\.js$/.test(String(args[0])) ? status('post') : status('rebuild') }
+    const first = String(args[0])
+    return { status: /post-install\.js$/.test(first) ? status('post') : /node-pty-close-on-exec\.mjs$/.test(first) ? status('closeOnExec') : status('rebuild') }
   }
   return { run, calls }
 }
 
-/** Where main() finds node-pty's post-install step and @electron/rebuild's CLI under `root`. */
+/** Where main() finds node-pty's post-install step, @electron/rebuild's CLI and the close-on-exec script under `root`. */
 export const postInstallPath = (root: string) => path.join(root, 'node_modules', 'node-pty', 'scripts', 'post-install.js')
 export const rebuildCliPath = (root: string) => path.join(root, 'node_modules', '@electron', 'rebuild', 'lib', 'cli.js')
+export const closeOnExecPath = (root: string) => path.join(root, 'scripts', 'node-pty-close-on-exec.mjs')

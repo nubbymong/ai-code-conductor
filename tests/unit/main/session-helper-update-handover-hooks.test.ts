@@ -213,7 +213,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 })
 })
 
-describe('B1f: the hook events made after an update lets go of a kept Claude Code session reach the next start once (aicc_planning#423)', () => {
+describe('B1f: the hook events made after an update lets go of a kept Claude Code session reach the next start once', () => {
   it('measured (vm:B1e note 2): the two events of one tool call its holder sends after the let-go and before the old app exits reach the next start\'s take-over, once each, and the old run takes none', async () => {
     const { m1, claude, hc } = await runOne()
     expect(await update(m1, [claude])).toBe(1)
@@ -272,7 +272,7 @@ describe('B1f: the hook events made after an update lets go of a kept Claude Cod
     expect(hc.ended).toBe(false)
   })
 
-  it('aicc_planning#514: the update dialog\'s count names a session still kept for its restored tab not shown, as the update keeps it for its tab again; the agent sessions\' switch off, it is not named', async () => {
+  it('the update dialog\'s count names a session still kept for its restored tab not shown, as the update keeps it for its tab again; the agent sessions\' switch off, it is not named', async () => {
     const { m1, claude, hc } = await runOne()
     await update(m1, [claude])
     exit(m1)

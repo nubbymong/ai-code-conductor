@@ -17,7 +17,7 @@ import type {
 } from '../../../shared/service-health'
 import type { HelperState, MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
-import type { MachineKind } from '../../../shared/machine-kinds'
+import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
 import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../../shared/multi-spawn-rule'
@@ -127,16 +127,19 @@ function isHooksFallback(s: ServiceHealth): boolean {
   return s.id === SERVICE_ID.hooks && s.host === 'in-process-fallback'
 }
 
-type Counter = 'pid' | 'uptime' | 'inFlight' | 'restarts' | 'events' | 'trimmed' | 'throughput' | 'childStalls'
+type Counter = 'port' | 'pid' | 'uptime' | 'inFlight' | 'restarts' | 'events' | 'trimmed' | 'throughput' | 'childStalls'
 const EVERY_COUNTER: readonly Counter[] = ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'trimmed', 'throughput', 'childStalls']
 /** The counters each row keeps (unchanged from the panel before v3): a figure
- *  nobody counts is never shown as a real zero. */
+ *  nobody counts is never shown as a real zero. The MCP server's keeper
+ *  (2.1.3-beta.38) keeps the time of its last start and counts its
+ *  relaunches. The Session helper row is This computer's card, whose Up is
+ *  the one its holders report. */
 const COUNTERS_KEPT: Record<ServiceId, readonly Counter[]> = {
   hooks: EVERY_COUNTER,
   logging: ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'trimmed', 'throughput'],
   tokenomics: ['pid', 'uptime', 'inFlight', 'restarts', 'events'],
   watchdog: ['uptime', 'inFlight', 'events'],
-  mcp: [],
+  mcp: ['port', 'uptime', 'restarts'],
   helper: [],
 }
 
@@ -150,6 +153,7 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
   const own = s.host === 'in-process' || s.host === 'in-process-fallback' ? kept.filter((c) => c !== 'pid' && c !== 'childStalls') : kept
   const out: Figure[] = []
   if (own.length > 0) {
+    if (own.includes('port')) out.push({ k: 'Port', v: s.port != null && s.port > 0 ? String(s.port) : '-', title: 'Port' })
     if (own.includes('pid')) out.push({ k: 'PID', v: s.pid != null ? String(s.pid) : '-', title: 'Process' })
     if (own.includes('uptime')) out.push({ k: 'Up', v: s.startedAt ? spanText((now - s.startedAt) / 1000) : '-', title: 'Uptime' })
     if (own.includes('inFlight')) out.push({ k: 'Flight', v: String(s.inFlight), title: s.id === SERVICE_ID.watchdog ? 'Sessions waiting out a retry' : 'In flight' })
@@ -258,8 +262,6 @@ export const HELPER_ACTION: Readonly<Record<HelperAction, { label: string; done:
   reconnect: { label: 'Reconnect', done: 'Reconnected', failed: 'Not reconnected' },
 }
 
-/** The platform's kind, where This computer's system was not read. */
-const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 const KIND_NAME: Readonly<Record<MachineKind, string>> = {
   windows: 'Windows', macos: 'macOS', ubuntu: 'Ubuntu', rocky: 'Rocky Linux', debian: 'Debian', fedora: 'Fedora', pi: 'Raspberry Pi', linux: 'Linux', unknown: '',
 }
@@ -378,7 +380,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   // This computer.
   const local = byId.get(HELPER_HEALTH_THIS_COMPUTER)
   const status = input.status
-  const kind: MachineKind = status?.system?.kind ?? PLATFORM_KIND[input.platform ?? ''] ?? 'unknown'
+  const kind: MachineKind = thisComputerKind(status?.system, input.platform)
   const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
   const live = liveHelperState(input.helperRow, status)
   let localState: ItemState

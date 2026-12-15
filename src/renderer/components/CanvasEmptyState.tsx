@@ -361,10 +361,10 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
   return (
     <div className="canvas-landing relative flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)]">
       {chrome}
-      {/* 2.1.3-beta.31 (planning #536, RC2): a decision that has not reached
+      {/* 2.1.3-beta.31 (RC2): a decision that has not reached
           the agent, with why, Send again and Copy. */}
       <CanvasDecisionNotices sessionId={sessionId} />
-      {/* Fix round 1 (planning #536): a closed tab's decision on this
+      {/* Fix round 1: a closed tab's decision on this
           project's canvases, with Copy and Dismiss. */}
       <ClosedTabDecisionNotices sessionId={sessionId} />
 

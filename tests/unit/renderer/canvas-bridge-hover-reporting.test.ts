@@ -191,7 +191,7 @@ describe('the switch is reversible and fails live', () => {
 //
 // Mutation to prove these can fail: gate the click listener on `hoverReporting`
 // again (canvas/bridge/index.ts), or stop reading `clicks` from the request.
-describe('clicks are their own switch (aicc_planning#107)', () => {
+describe('clicks are their own switch', () => {
   async function setReporting(enabled: unknown, clicks: unknown): Promise<{ ok: boolean; result?: unknown }> {
     return bridgeRequest('hoverReporting', { enabled, clicks })
   }

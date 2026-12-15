@@ -6,8 +6,8 @@
 // still starting got executed by PowerShell instead of asked of Claude.
 //
 // Note the window that matters is AFTER spawn, not before it: spawnPty calls
-// killPty(sessionId) on entry, which drops any pre-spawn `pendingWrites`, so a
-// write buffered before the spawn is discarded rather than replayed.
+// killPty(sessionId) on entry, and a write before the spawn finds no run (main
+// holds writes only on a run, while its launch line is pending), so it is discarded rather than replayed.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { putFakeClaudeOnPath } from '../helpers/fake-claude-on-path'
 

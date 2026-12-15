@@ -97,6 +97,12 @@
  * note gives way first (while it keeps a width the context track is whole
  * and every last figure shown), the pills and buttons always whole, and it
  * goes to nothing within the sweep; with room the note is whole.
+ *
+ * 2.1.3-beta.38 (lane PICKM38; ADR-053): the controls every harness has now,
+ * Model and Effort (strip/ModelEffortControls.tsx, the same pill class), in
+ * place of the one Model pill: the probe's controls gain the Effort pill and
+ * the note follows it, and the last two cases hold the same rules with it.
+ * Run by CI's snap-e2e job (its strip layout step), which no job ran before.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -225,13 +231,15 @@ interface Parts { note: boolean; copilot: boolean }
 const HELPER_TAB: Parts = { note: true, copilot: false }
 const LOCAL_TAB: Parts = { note: false, copilot: false }
 
-/** The strip's controls as drawn markup (aicc_planning#538), in place of a box of a given width. */
+/** The strip's controls as drawn markup (change 8), in place of a box of a given width. */
 interface Controls { html: string }
-/** A session's controls with its Permissions and Model pills, and the Model pill's note when `note`. */
+/** A session's controls with its Permissions pill and its Model and Effort
+ *  controls (2.1.3-beta.38), and their note when `note`. */
 const pillControls = (note: boolean): Controls => ({
   html: `<div class="${STRIP_CONTROLS_CLASS}">` +
     `<select class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill><option>standard</option></select>` +
-    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill>gpt-6-astra low</button>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">GPT-6-Astra</button>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">Extra high</button>` +
     (note ? `<span class="${STRIP_PILL_NOTE_WRAP_CLASS}"><span class="${STRIP_PILL_NOTE_CLASS}" data-probe-pill-note>Restart session to apply</span></span>` : '') +
     `<button type="button" class="${STRIP_CONTROL_PILL_CLASS}" data-probe-pill>Compact</button>` +
     `<div class="w-px h-4 mx-0.5 shrink-0"></div>` +
@@ -361,11 +369,12 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     const meters = `<span class="${c.meters}">${shape === 'working' || shape === 'working-level'
       ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
       : waiting('5h') + waiting('Weekly')}</span>`
-    // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set.
+    // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set
+    // (CXF38, 2.1.3-beta.38: the chip reads GitHub Copilot, as AiUsageChip now draws it).
     const copilot = parts.copilot
       ? `<span class="w-px self-stretch my-1.5 mx-0.5 shrink-0" style="background:var(--border-subtle)"></span>` +
         `<span class="relative flex items-center shrink-0" data-probe-chip><button type="button" class="flex items-center gap-1 rounded px-1.5 py-0.5 tabular-nums" style="border:1px solid var(--border-subtle)">` +
-        `<span>Copilot 8.1k/20k</span><span class="inline-block rounded-sm overflow-hidden shrink-0" style="width:40px;height:6px"></span></button></span>`
+        `<span>GitHub Copilot 8.1k/20k</span><span class="inline-block rounded-sm overflow-hidden shrink-0" style="width:40px;height:6px"></span></button></span>`
       : ''
     const tail = c.tail === null ? copilot : `<span class="${c.tail}">${copilot}</span>`
     const telemetry = c.telemetry === null
@@ -604,7 +613,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
     expectSameRow(now, await measure(BEFORE_526, 'smoke', STRIP_WIDTH, controls), 'the release smoke row')
     const round1 = await measure(ROUND_1_525, 'smoke', STRIP_WIDTH, controls)
-    test.info().annotations.push({ type: 'planning #525: row cut', description: `release smoke row: ${now.rowScroll - now.rowClient} px, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1.rowScroll - round1.rowClient} px)` })
+    test.info().annotations.push({ type: 'level: row cut', description: `release smoke row: ${now.rowScroll - now.rowClient} px, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1.rowScroll - round1.rowClient} px)` })
   })
 
   test('with room to spare nothing gives way: the context track at 64 px, the note whole', async () => {
@@ -681,7 +690,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.zoneScrollOnFocus, 'the telemetry did not scroll to the focused chip').toBe(0)
   })
 
-  test('planning #525: a Fable 5.2 tab with an auto-compact level, "258k / 400k (1.0m)": the track gives way first, to its floor, then the window in brackets drops, and nothing in the row is cut', async () => {
+  test('a Fable 5.2 tab with an auto-compact level, "258k / 400k (1.0m)": the track gives way first, to its floor, then the window in brackets drops, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
@@ -720,7 +729,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
     expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
     expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
-    test.info().annotations.push({ type: 'planning #525: row cut', description: `level row: ${now.rowScroll - now.rowClient} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px)` })
+    test.info().annotations.push({ type: 'level: row cut', description: `level row: ${now.rowScroll - now.rowClient} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px)` })
 
     // The order: the window drops only once the track is at its floor. The
     // narrowest strip that still shows it (found to a quarter pixel) has the
@@ -742,7 +751,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expectNothingCut(first, 'the first width without the window')
   })
 
-  test('planning #526: a working session with an auto-compact level: the window drops, then the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
+  test('a working session with an auto-compact level: the window drops, then the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
@@ -785,10 +794,10 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     // The order, by a width sweep: the window, then the duration, the lines
     // changed and the cost.
     const order = await expectGiveWayOrder('working-level', controls)
-    test.info().annotations.push({ type: 'planning #526: row cut', description: `working row with a level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; round 1's: ${round1Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
+    test.info().annotations.push({ type: 'give way: row cut', description: `working row with a level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; round 1's: ${round1Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
   })
 
-  test('planning #526: a working session with no level: the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
+  test('a working session with no level: the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
@@ -825,11 +834,11 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
 
     const order = await expectGiveWayOrder('working', controls)
-    test.info().annotations.push({ type: 'planning #526: row cut', description: `working row, no level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; beta.28's: ${beta28Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
+    test.info().annotations.push({ type: 'give way: row cut', description: `working row, no level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; beta.28's: ${beta28Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
   })
 })
 
-test.describe("a session's Permissions and Model pills in the strip's controls (aicc_planning#538 change 8)", () => {
+test.describe("a session's Permissions pill and its Model and Effort controls in the strip's controls (change 8; 2.1.3-beta.38)", () => {
   test("a pill's note gives way first: while it keeps a width the telemetry gives nothing, and the pills and buttons stay whole", async () => {
     test.setTimeout(120_000)
     // A width sweep, a working session's row: wherever the note keeps 1 px or
@@ -850,7 +859,7 @@ test.describe("a session's Permissions and Model pills in the strip's controls (
     }
     expect(noteWent, 'the note gave way to nothing within the sweep').not.toBeNaN()
     const at = await measure(NOW, 'working', STRIP_WIDTH, pillControls(true), LOCAL_TAB)
-    test.info().annotations.push({ type: 'aicc_planning#538: pill note', description: `the note gone from ${noteWent} px down; at ${STRIP_WIDTH} px it keeps ${at.pillNote!.client} of ${at.pillNote!.scroll} px, the track ${at.trackWidth.toFixed(1)} px` })
+    test.info().annotations.push({ type: 'change 8: pill note', description: `the note gone from ${noteWent} px down; at ${STRIP_WIDTH} px it keeps ${at.pillNote!.client} of ${at.pillNote!.scroll} px, the track ${at.trackWidth.toFixed(1)} px` })
   })
 
   test('with room the note is whole, the pills too', async () => {

@@ -38,7 +38,8 @@ const runFrame = () => {
   for (const cb of due) cb(performance.now())
 }
 const snapButton = () => container.querySelector('[data-testid="snap-button"]') as HTMLButtonElement
-const rectangleItem = () => Array.from(container.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === 'Rectangle') as HTMLButtonElement | undefined
+// The menu is the one menu part, drawn on the page itself (a portal).
+const rectangleItem = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((b) => (b.textContent ?? '').trim() === 'Rectangle')
 const menuShown = () => rectangleItem() !== undefined
 const hide = () => {
   visibility = 'hidden'
@@ -75,7 +76,7 @@ afterEach(() => {
   delete (window as any).electronAPI
 })
 
-describe('Snap, Rectangle: the menu closes before the capture is asked (aicc_planning#406)', () => {
+describe('Snap, Rectangle: the menu closes before the capture is asked', () => {
   it('asks for the capture only once the menu is gone and two frames have passed', async () => {
     const menuAtCapture: boolean[] = []
     captureRectangle.mockImplementation(async () => { menuAtCapture.push(menuShown()); return null })

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
+import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel, writeConductorToolSwitch } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
@@ -37,7 +37,6 @@ import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, type SentinelProvider 
 import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayName } from '../stores/providerAccountsStore'
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
-import { REMOTE_SWITCH_TEXT } from '../../shared/remote-machines'
 import { SettingsRange } from './SettingsRange'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
@@ -585,7 +584,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B (or /bg) from detaching a session into a background agent and stranding your conversation. On by default. Turn off only if you deliberately use Claude Code background agents. Applies to newly-launched sessions.</span>
                   </span>
                 </label>
-                {/* 2.1.3-beta.32 (planning #556, D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
+                {/* 2.1.3-beta.32 (D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
                 {window.electronPlatform === 'win32' && (
                   <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-start-in-powershell">
                     <input
@@ -610,32 +609,20 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Terminal only tab and the partner terminal of a session on this computer start inside the session helper. On Windows they keep running if the app crashes, and come back with their tabs if you open it again within two minutes and resume your sessions. On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes. Claude Code and Codex sessions have their own switch below, and SSH sessions are not affected. Quitting normally ends them. Applies to terminals opened after the change. The Machines page shows the helper and what it holds.</span>
                   </span>
                 </label>
-                {/* 2.1.3-beta.7 (plan section A3): agent sessions through the session helper, a preview. */}
+                {/* 2.1.3-beta.7 (plan section A3): agent sessions through the session helper; on by default from 2.1.3-beta.38 (absent reads on, as main reads it). */}
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-agent-sessions-helper">
                   <input
                     type="checkbox"
-                    checked={settings.agentSessionsThroughHelper === true}
+                    checked={settings.agentSessionsThroughHelper !== false}
                     onChange={(e) => save({ agentSessionsThroughHelper: e.target.checked })}
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
                     Claude Code and Codex sessions through the session helper
-                    <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Claude Code or Codex session on this computer starts inside the session helper, launched exactly as before. It does not survive a crash yet: when you open the app again, the session is ended and its tab resumes the conversation as before. Quitting normally ends it. On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes), and each tab shows the same session again, however long those pages stay open. On Windows, ending a session also ends every program it started, even one it opened in a window of its own. SSH sessions are not affected. Applies to sessions started after the change. The Machines page lists them. Insights' Claude Code report runs this way too.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">On by default. On Windows: kept 30 minutes after a crash or an update. Quitting ends them.</span>
                   </span>
                 </label>
-                {/* 2.1.3-beta.17 (plan section A2): remote sessions through the session helper, a preview; on every system from 2.1.3-beta.30 (planning #491, screen S1). */}
-                <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-remote-sessions-helper">
-                  <input
-                    type="checkbox"
-                    checked={settings.remoteSessionsThroughHelper === true}
-                    onChange={(e) => save({ remoteSessionsThroughHelper: e.target.checked })}
-                    className="mt-0.5 rounded border-surface1"
-                  />
-                  <span>
-                    Remote sessions through the session helper (preview)
-                    <span className="block text-[10px] text-[var(--text-muted)] whitespace-pre-line" data-testid="remote-switch-text">{REMOTE_SWITCH_TEXT}</span>
-                  </span>
-                </label>
+                {/* 2.1.3-beta.38 (the remote cutover, ADR-046): the remote sessions switch that stood here is gone; every remote tab runs through the session helper. */}
                 <p className="text-[11px] text-[var(--text-muted)] mt-2 leading-relaxed">
                   Terminal settings apply to new terminals. Restart sessions for changes to take effect.
                 </p>
@@ -1604,22 +1591,13 @@ export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
       >
         {([
           ['vision', 'Vision: see & drive a browser'],
-          ['hostTransfer', 'Host screenshots (incl. over SSH)'],
           ['canvas', 'Agent Canvas: read the rendered page'],
         ] as const).map(([key, label]) => (
           <label key={key} className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
             <input
               type="checkbox"
               checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS)[key] !== false}
-              onChange={(e) =>
-                save({
-                  conductorTools: {
-                    ...DEFAULT_CONDUCTOR_TOOLS,
-                    ...(settings.conductorTools || {}),
-                    [key]: e.target.checked,
-                  },
-                })
-              }
+              onChange={(e) => { void writeConductorToolSwitch(key, e.target.checked) }}
               className="rounded border-surface1"
             />
             {label}

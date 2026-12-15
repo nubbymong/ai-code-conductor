@@ -221,7 +221,7 @@ the comparison and the app's shared one to identical verdicts.
 ## Discord announcements
 
 The last step of `release.yml`'s `release` job announces a published release on
-Discord (`scripts/release-discord-notify.mjs`, aicc_planning#575), after the
+Discord (`scripts/release-discord-notify.mjs`), after the
 manifest gate passed and the release is published. Two repository Actions
 secrets hold the webhooks: `DISCORD_STABLE_WEBHOOK_URL` for `channel=stable` and
 `DISCORD_BETA_WEBHOOK_URL` for `channel=beta` (which is how `-beta.N` and `-rc.N`

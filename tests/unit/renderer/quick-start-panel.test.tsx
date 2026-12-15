@@ -177,7 +177,10 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
   it('a pin\'s SSH-Persistent chip names what keeps its sessions, as its Saved row does (2.1.3-beta.19 section 1.2)', () => {
     const chip = () => container.querySelector('[data-testid="ssh-persistent-badge"]')!.getAttribute('title')
     render({ configs: [sshPin('a', {})] })
-    expect(chip()).toBe(PERSISTENT_TITLE.tmux)
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): with no remote sessions
+    // switch (its off branch named tmux here), a pin with no session open or
+    // left running has nothing deciding it yet: its next start's route does.
+    expect(chip()).toBe(PERSISTENT_TITLE.either)
     useDetachedRemotesStore.setState({ entries: [{ sessionId: 'left', configId: 'a', host: 'h', username: 'u', remotePath: '~', port: 22, mux: 'helper', did: '0123456789abcdef0123456789abcdef', label: 'a', detachedAt: 1 } as any] })
     render({ configs: [sshPin('a', {})] })
     expect(chip()).toBe(PERSISTENT_TITLE.helper)
@@ -223,7 +226,7 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
 // smaller"), and every approved file since draws it at 10px (v7's R2b, the
 // Accounts and Machines v3 the owner sized the group names to, the Accounts
 // page v1). Review finding 2.
-describe('Quick Start, as mockup v7 and the Accounts page v1 draw it (planning #567)', () => {
+describe('Quick Start, as mockup v7 and the Accounts page v1 draw it', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); SETTINGS.settings.quickStartCollapsed = false; SETTINGS.settings.codexEnabled = true })
   afterEach(() => { act(() => root.unmount()); container.remove() })

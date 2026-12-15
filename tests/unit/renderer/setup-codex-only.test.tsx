@@ -253,7 +253,7 @@ describe('App wiring (setup-handoff.ts)', () => {
     expect(await cliSetupAtStart({ hasExistingConfig: false, settings: { claudeEnabled: true }, isCliReady })).toBe('stamp')
   })
 
-  it('a start-up that runs inside first-run setup\'s config load does not ask for the CLI step again (aicc_planning#456)', async () => {
+  it('a start-up that runs inside first-run setup\'s config load does not ask for the CLI step again', async () => {
     // A fresh install, Claude Code signed out: no config, the CLI not ready.
     const isCliReady = vi.fn(async () => false)
     let startUp: Promise<'stamp' | 'ask'> | undefined
@@ -304,7 +304,7 @@ describe('App wiring (setup-handoff.ts)', () => {
 // as App has them (the source check at the end holds App to them), and run
 // with React's own scheduling, not act(): the second screen came from the
 // order React runs App's start-up in, and act() would run it in its own.
-describe('the Claude CLI step is offered once (aicc_planning#456)', () => {
+describe('the Claude CLI step is offered once', () => {
   const VERSION = '9.9.9'
   let events: string[]
   let screens: string[]

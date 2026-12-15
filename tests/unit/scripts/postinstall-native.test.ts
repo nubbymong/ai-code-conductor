@@ -4,7 +4,10 @@
  * release build do (neither ever rebuilds them there), so a machine without
  * Visual Studio's Spectre-mitigated libraries installs cleanly; a module with
  * no prebuild for the machine is still rebuilt from source. macOS and Linux
- * rebuild both, as CI and the release build do there. node-pty's own
+ * rebuild both, as CI and the release build do there, after
+ * scripts/node-pty-close-on-exec.mjs has put its line into node-pty's Linux
+ * source (never on Windows; the guard in node-pty-close-on-exec.test.ts holds
+ * every build path to it). node-pty's own
  * post-install step runs after any rebuild, a step that fails fails the
  * install, and npm starting the script runs it from a linked checkout too.
  * Local packaging takes the installed binaries as they are, as release.yml
@@ -16,7 +19,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve, relative, sep } from 'path'
 import { modulesToRebuild, prebuildFiles, NATIVE_MODULES, main, isThisScript } from '../../../scripts/postinstall-native.mjs'
-import { fakeNativeTree, recordingRunner, postInstallPath, rebuildCliPath } from '../../helpers/postinstall-native-tree'
+import { fakeNativeTree, recordingRunner, postInstallPath, rebuildCliPath, closeOnExecPath } from '../../helpers/postinstall-native-tree'
 
 const spawned = vi.hoisted(() => ({
   spawnSync: vi.fn((_cmd: string, args: string[]) => ({ status: /post-install\.js$/.test(String(args?.[0])) ? 3 : 0 })),
@@ -105,12 +108,22 @@ describe('main() on a fake package tree', () => {
     }
   })
 
-  it('macOS and Linux: both are rebuilt, then node-pty\'s post-install runs', () => {
+  it('macOS and Linux: node-pty\'s close-on-exec line goes in, both are rebuilt, then node-pty\'s post-install runs', () => {
     for (const platform of ['darwin', 'linux'] as const) {
       const root = fakeNativeTree([])
       const { run, calls } = recordingRunner()
       expect(main({ platform, arch: 'arm64', root, run }), platform).toBe(0)
-      expect(calls.map((c) => c.args), platform).toEqual([[rebuildCliPath(root), '--only=node-pty,better-sqlite3'], [postInstallPath(root)]])
+      expect(calls.map((c) => c.args), platform).toEqual([[closeOnExecPath(root)], [rebuildCliPath(root), '--only=node-pty,better-sqlite3'], [postInstallPath(root)]])
+      expect(calls.map((c) => [c.cmd, c.cwd]), platform).toEqual(calls.map(() => [process.execPath, root]))
+    }
+  })
+
+  it('a close-on-exec change that is refused, or does not exit normally, fails the install with its status, and nothing is rebuilt', () => {
+    for (const [status, code] of [[1, 1], [null, 1]] as const) {
+      const root = fakeNativeTree([])
+      const { run, calls } = recordingRunner({ closeOnExec: status })
+      expect(main({ platform: 'linux', arch: 'x64', root, run }), String(status)).toBe(code)
+      expect(calls.map((c) => c.args[0]), String(status)).toEqual([closeOnExecPath(root)])
     }
   })
 
@@ -119,7 +132,7 @@ describe('main() on a fake package tree', () => {
       const root = fakeNativeTree([])
       const { run, calls } = recordingRunner({ rebuild: status })
       expect(main({ platform: 'linux', arch: 'x64', root, run }), String(status)).toBe(code)
-      expect(calls.map((c) => c.args[0]), String(status)).toEqual([rebuildCliPath(root)])
+      expect(calls.map((c) => c.args[0]), String(status)).toEqual([closeOnExecPath(root), rebuildCliPath(root)])
     }
   })
 

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, looksLikeSecretArg, describeReviewReason, REVIEW_WORDS,
+  assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, looksLikeSecretArg, describeReviewReason, REVIEW_WORDS, planSecretMove,
 } from '../../../src/renderer/lib/command-upgrade'
 import { bandMembers, type CustomCommand, type CommandSection } from '../../../src/renderer/stores/commandStore'
 
@@ -230,6 +230,15 @@ describe('reviewCommandsForUpgrade -- tagged, never changed', () => {
     expect(words).toContain('This computer')
     expect(words).not.toMatch(/this PC/i)
   })
+  // 2.1.3-beta.38: where a button shows is said All configs or This config
+  // only; the one "Global" left is the user's own section name, quoted.
+  it('the reasons say All configs, never Global, but for a section the user named "Global"', () => {
+    expect(describeReviewReason('prompt-inert-on-shell-configs')).toContain('All configs')
+    expect(describeReviewReason('prompt-inert-on-shell-configs')).not.toMatch(/Global|Session/)
+    const dissolved = describeReviewReason('section-dissolved')
+    expect(dissolved).toContain('All configs')
+    expect(dissolved.replace('"Global"', '')).not.toMatch(/Global|Session/)
+  })
   it('every reason has words for the user', () => {
     for (const r of ['secret-like-arg', 'prompt-inert-on-shell-configs', 'section-dissolved', 'ssh-partner-is-local'] as const)
       expect(describeReviewReason(r).length).toBeGreaterThan(20)
@@ -242,5 +251,45 @@ describe('reviewCommandsForUpgrade -- tagged, never changed', () => {
       expect(n, r).toBeGreaterThanOrEqual(1)
       expect(n, r).toBeLessThanOrEqual(3)
     }
+  })
+})
+
+describe('Selected configs (2.1.3-beta.38): an old record pass leaves a list button as it is', () => {
+  const listed = cmd({ id: 'l1', scope: 'config', configId: 'A', configIds: ['A', 'B'], kind: 'shell', target: 'partner', order: 0 })
+  it('assignCommandOrder: a list button with its order, among ordered bands, is not renumbered', () => {
+    const before = [listed, cmd({ id: 'a1', scope: 'config', configId: 'A', order: 1 }), cmd({ id: 'b1', scope: 'config', configId: 'B', order: 1 })]
+    expect(assignCommandOrder(before)).toBe(before)
+  })
+  it('reviewCommandsForUpgrade: a list button is tagged by the same rules, and its list is kept', () => {
+    const configs = [{ id: 'A', sessionType: 'local' as const }, { id: 'B', sessionType: 'local' as const }]
+    const before = [listed]
+    expect(reviewCommandsForUpgrade(before, { configs, dissolvedCommandIds: new Set() })).toBe(before)
+  })
+})
+
+describe('named secrets (2.1.3-beta.38): {secret:NAME} is a token, never a value to move', () => {
+  const configs = [{ id: 'termCfg', shellOnly: true, sessionType: 'local' as const }]
+  const none = new Set<string>()
+
+  it('an argument holding a named token is not flagged, any more than one holding {secret}', () => {
+    for (const a of ['-Token {secret:API}', '--token={secret:API}', '/Token:{secret:DB}', '--api-key {secret:KEY_2}'])
+      expect(looksLikeSecretArg(a), a).toBe(false)
+    // A name that is not a token's (it breaks the name rule) is no token, and is judged as before.
+    expect(looksLikeSecretArg('--token={secret:9X}')).toBe(true)
+  })
+
+  it('Make secret never moves a named token to the keychain', () => {
+    expect(planSecretMove(['--token={secret:API}'])).toBeNull()
+    expect(planSecretMove(['-Token', '{secret:API}'])).toBeNull()
+    // Beside a real plain-text value, that one is the one moved.
+    expect(planSecretMove(['--token={secret:API}', '--password=hunter2'])).toEqual({ index: 1, value: 'hunter2', args: ['--token={secret:API}', '--password={secret}'] })
+  })
+
+  it('a button holding named secrets is not tagged for its tokens, in its arguments or its command line', () => {
+    const before = [
+      cmd({ id: 'n1', kind: 'shell', target: 'partner', defaultArgs: ['--token={secret:API}'], secrets: [{ id: 'bb22', name: 'API' }] }),
+      cmd({ id: 'n2', kind: 'shell', target: 'partner', prompt: 'deploy --token={secret:API}', secrets: [{ id: 'bb22', name: 'API' }] }),
+    ]
+    expect(reviewCommandsForUpgrade(before, { configs, dissolvedCommandIds: none })).toBe(before)
   })
 })

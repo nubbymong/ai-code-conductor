@@ -134,7 +134,8 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
     act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
   }
   const more = (id: string) => act(() => { (container.querySelector(`[data-config-id="${id}"] [data-testid="config-row-more"]`) as HTMLElement).click() })
-  const items = () => [...container.querySelectorAll('[data-testid^="ctx-"]')].map((b) => b.getAttribute('data-testid'))
+  // The menu is drawn on the page itself (the one menu part); a refusal's why line is not an item.
+  const items = () => [...document.querySelectorAll('[role^="menuitem"][data-testid^="ctx-"]')].map((b) => b.getAttribute('data-testid'))
 
   it('a ready Saved row: Start, then Pin, Edit, Duplicate, Delete; Select is Quick Start\'s and the control row\'s', () => {
     useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
@@ -150,7 +151,7 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
     more('a')
     expect(items().slice(0, 3)).toEqual(['ctx-open', 'ctx-start-another', 'ctx-pin'])
     const before = useSessionStore.getState().sessions.length
-    act(() => { (container.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
+    act(() => { (document.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
     expect(container.querySelector('[data-testid="multi-spawn-popover"]')).not.toBeNull()
     expect(useSessionStore.getState().sessions.length).toBe(before)
   })
@@ -160,7 +161,7 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
     render()
     act(() => { (container.querySelector('[data-testid="panel-tab-running"]') as HTMLButtonElement).click() })
     act(() => { (container.querySelector('[data-config-id="b"] [data-testid="quick-start-more"]') as HTMLElement).click() })
-    act(() => { (container.querySelector('[data-testid="ctx-select"]') as HTMLElement).click() })
+    act(() => { (document.querySelector('[data-testid="ctx-select"]') as HTMLElement).click() })
     const sel = container.querySelector('[data-testid="config-select-toggle"]') as HTMLElement
     expect(sel.getAttribute('aria-pressed')).toBe('true')
     expect(sel.getAttribute('data-n')).toBe('1')
@@ -258,10 +259,16 @@ describe('the session card names its model from the first draw (finding 23)', ()
     expect(pill.getAttribute('aria-label') ?? pill.getAttribute('title') ?? '').not.toMatch(/\bfable\b/)
   })
 
-  it('only a Claude Code session\'s model is named from the registry: the other harness\'s reading is drawn as it came', async () => {
+  // CXF38 (2.1.3-beta.38): the other harness's model is named from the registry
+  // too, by the rule the strip's Model pill reads (shared/model-registry.ts);
+  // a name no registry row is is drawn as it came, and Claude's own model
+  // field is not that harness's.
+  it('the other harness\'s model is named from the registry by its own rule; a name the registry lacks is drawn as it came', async () => {
     const { PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
     const other = PROVIDER_IDS.find((id) => id !== 'claude')!
-    expect((await draw({ provider: other, model: 'gpt-5.5-mini', modelName: undefined })).model).toBe('gpt-5.5-mini')
+    expect((await draw({ provider: other, model: 'opus', modelName: 'gpt-5.5-mini' })).model).toBe('gpt-5.5-mini')
+    expect((await draw({ provider: other, model: 'opus', modelName: 'gpt-6.3-astra' })).model).toBe('GPT-6.3-Astra')
+    expect((await draw({ provider: other, model: 'opus', modelName: undefined })).model).toBeNull()
   })
 
   it('the status line\'s own name passes through; "default" names no model and the pill is the logo alone', async () => {

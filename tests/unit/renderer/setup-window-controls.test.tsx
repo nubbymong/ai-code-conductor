@@ -173,7 +173,7 @@ const SCREENS: { name: string; marker: string; own: string; open: () => Promise<
   },
 ]
 
-describe('the first setup screens have the window controls and a drag bar (aicc_planning #211)', () => {
+describe('the first setup screens have the window controls and a drag bar', () => {
   for (const screen of SCREENS) {
     describe(`the ${screen.name} screen`, () => {
       for (const platform of ['win32', 'linux']) {

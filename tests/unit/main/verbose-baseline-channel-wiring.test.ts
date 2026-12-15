@@ -24,7 +24,7 @@ function code(rel: string): string {
 
 const index = code('src/main/index.ts')
 
-describe('the verbose logging baseline at start (aicc_planning#469)', () => {
+describe('the verbose logging baseline at start', () => {
   it('is turned on when the update channel in effect is beta', () => {
     const at = index.indexOf('setVerboseBaseline(true)')
     expect(at, 'setVerboseBaseline(true) is called').toBeGreaterThanOrEqual(0)

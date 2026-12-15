@@ -67,6 +67,8 @@ const h = vi.hoisted(() => ({
   codexRoots: [] as Array<[string, string, string | null]>,
   revoked: [] as string[],
   warns: [] as string[],
+  /** The beta.38 merge's follow-up: each info line logged (the take-over's own line among them). */
+  infos: [] as string[],
   rewriteFails: false,
   /** Planning #579 review round 4 (NIT 1): what the take-over did with the set of token files its start set aside, in order. */
   tokenSet: [] as string[],
@@ -186,7 +188,7 @@ vi.mock('../../../src/main/canvas/codex-canvas-roots', async (importOriginal) =>
 })
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
-  return { ...real, logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')); real.logWarn(...a) } }
+  return { ...real, logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')); real.logWarn(...a) }, logInfo: (...a: unknown[]) => { h.infos.push(a.map(String).join(' ')); real.logInfo(...a) } }
 })
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks') } }))
 // Planning #579 review round 4 (NIT 1): the set of token files a start set
@@ -289,7 +291,7 @@ let kept: KeptPty | null
 /** Each take-over the stand-in helper was asked for. */
 let asked: Array<{ sessionId: string; provider: string; size: { cols: number; rows: number }; account?: string | null }>
 
-function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: { account?: string | null; hookFolder?: string | null; at?: number; hooks?: 'holder' } = {}): void {
+function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: { account?: string | null; hookFolder?: string | null; at?: number; hooks?: 'holder'; afterCrash?: true } = {}): void {
   setKeptTakeOver((sid, provider, size, account) => {
     asked.push({ sessionId: sid, provider, size, account })
     if (sid !== sessionId) return null
@@ -304,7 +306,7 @@ function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: 
       write: (d: string) => { p.writes.push(d) },
       resize: () => {}, clear: () => {}, pause: () => {}, resume: () => {}, kill: () => { p.kills++ },
     }
-    return { pty: pty as never, kept: { conversation: CONV, account: rec.account ?? null, hookFolder: rec.hookFolder ?? null, folder, at: rec.at ?? 0, ...(rec.hooks ? { hooks: rec.hooks } : {}) } }
+    return { pty: pty as never, kept: { conversation: CONV, account: rec.account ?? null, hookFolder: rec.hookFolder ?? null, folder, at: rec.at ?? 0, ...(rec.hooks ? { hooks: rec.hooks } : {}) }, ...(rec.afterCrash ? { afterCrash: rec.afterCrash } : {}) }
   })
 }
 
@@ -341,6 +343,7 @@ beforeEach(() => {
   h.codexRoots.length = 0
   h.revoked.length = 0
   h.warns.length = 0
+  h.infos.length = 0
   h.rewriteFails = false
   h.tokenSet.length = 0
   resetIndexingGapsForTests()
@@ -383,6 +386,25 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.tokenSet.filter((t) => t.startsWith('forget')), 'the session\'s mark of a start without its files is kept').toEqual([])
     expect(h.journal.indexOf('giveBackSessionTokenFiles'), 'after its status line\'s address was written').toBeGreaterThan(h.journal.indexOf('noteKeptLaunchStatusLine'))
     expect(h.journal.indexOf('giveBackSessionTokenFiles'), 'and after its bindings').toBeGreaterThan(h.journal.indexOf('captureClaudeAccount:default'))
+  })
+
+  // The beta.38 merge's follow-up (crash recovery phase 3): the take-over's own log line names the keep it took over,
+  // by the kept entry's afterCrash flag, as the session helper's own line does (session-helper/manager.ts takeOverKept).
+  // Mutant: one wording for every take-over: the crash case is red.
+  it('its log line after an update says the last update kept the session running', () => {
+    keepFor(CLAUDE_SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    const line = `[pty] ${CLAUDE_SID}: took over the session the last update kept running, with no launch (conversation ${CONV})`
+    expect(h.infos).toContain(line)
+    expect(h.infos.filter((l) => l.includes('took over the session'))).toEqual([line])
+  })
+
+  it('its log line after a crash says the last run held the session when it did not quit, not that an update kept it', () => {
+    keepFor(CLAUDE_SID, LAUNCH_FOLDER, { afterCrash: true })
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    const line = `[pty] ${CLAUDE_SID}: took over the session the last run held when it did not quit, with no launch (conversation ${CONV})`
+    expect(h.infos).toContain(line)
+    expect(h.infos.filter((l) => l.includes('took over the session'))).toEqual([line])
   })
 
   it('a take-over that is refused (the kept session runs on another account) gives nothing back: its start goes on as a fresh launch that writes the rest', () => {
@@ -501,7 +523,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.urlWrites).toEqual([[CLAUDE_SID, `http://127.0.0.1:19333/status?cccSessionId=${CLAUDE_SID}&token=new-run`]])
   })
 
-  it('aicc_planning#423: held for its tab at the start, its status line address file (the last run\'s address and credential, which this run refuses) is emptied, and kept, so the take-over still writes this run\'s address into it', () => {
+  it('held for its tab at the start, its status line address file (the last run\'s address and credential, which this run refuses) is emptied, and kept, so the take-over still writes this run\'s address into it', () => {
     fs.writeFileSync(path.join(h.urlDir, `ccc-status-${CLAUDE_SID}.url`), 'http://127.0.0.1:19333/status?cccSessionId=x&token=last-run')
     holdKeptLaunch({ sessionId: CLAUDE_SID, provider: 'claude', hookFolder: null })
     expect(h.urlWrites).toEqual([[CLAUDE_SID, '']])
@@ -513,7 +535,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.urlWrites).toEqual([[CLAUDE_SID, `http://127.0.0.1:19333/status?cccSessionId=${CLAUDE_SID}&token=new-run`]])
   })
 
-  it('aicc_planning#423: the status line reads an emptied address file as no address, so it sends no request (it writes its status file); the last run\'s address it would send as it is', async () => {
+  it('the status line reads an emptied address file as no address, so it sends no request (it writes its status file); the last run\'s address it would send as it is', async () => {
     const { SHIM_STATUS_URL_JS } = await import('../../../src/main/providers/claude/statusline-gather')
     const file = path.join(h.urlDir, `ccc-status-${CLAUDE_SID}.url`)
     const addressRead = (): string => new Function('fs', 'process', `${SHIM_STATUS_URL_JS}\nreturn statusUrl;`)(fs, { argv: ['node', 'bridge.js', CLAUDE_SID, file], env: {} }) as string
@@ -523,7 +545,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(addressRead()).toBe('')
   })
 
-  it('aicc_planning#423: held for its tab, a session whose launch wrote no status line address file: nothing written', () => {
+  it('held for its tab, a session whose launch wrote no status line address file: nothing written', () => {
     holdKeptLaunch({ sessionId: CODEX_SID, provider: 'codex', hookFolder: null })
     expect(h.urlWrites).toEqual([])
     expect(h.removedFiles).toEqual([])
@@ -657,7 +679,7 @@ describe('one provider, named three ways: the run\'s agent, the record\'s launch
  * longer is unbound (unserveKeptLaunchUnseen), unless a launch of its tab has
  * cleared that already. The manager's half: session-helper-take-over.test.ts.
  */
-describe('B1d: a session kept for a restored tab not shown, served its Conductor tools (aicc_planning#423)', () => {
+describe('B1d: a session kept for a restored tab not shown, served its Conductor tools', () => {
   const SECRET = '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60'
   const hookFolder = path.join(os.tmpdir(), 'codex-hooks', 'ccc-codex-hook-unseen1')
   const claudeKept = (): Unseen => ({ sessionId: CLAUDE_SID, provider: 'claude', hookFolder: null, folder: LAUNCH_FOLDER })
@@ -787,7 +809,7 @@ describe('B1d: a session kept for a restored tab not shown, served its Conductor
  * before a launch in its place mints its own. The manager's half:
  * session-helper-take-over.test.ts.
  */
-describe('B1e: what a session kept for its tab says before its take-over (aicc_planning#423)', () => {
+describe('B1e: what a session kept for its tab says before its take-over', () => {
   const hookFolder = path.join(os.tmpdir(), 'codex-hooks', 'ccc-codex-hook-unseen2')
   const codexKept = (): Unseen => ({ sessionId: CODEX_SID, provider: 'codex', hookFolder, folder: LAUNCH_FOLDER })
   const codexSpawn = { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' } }

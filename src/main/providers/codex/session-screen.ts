@@ -57,7 +57,7 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
@@ -109,7 +109,7 @@ interface RunScreen {
   source: ScreenSource
   /** A run on another machine (2.1.3-beta.25 plan phase 3): the models its
    *  footer must name, where known; absent: any model (the local rule). */
-  models?: () => readonly string[] | null
+  models?: () => CodexFooterModels | null
   /** CXSB: the run's sandbox screen watch (watchSandbox), and where its
    *  states go (onCodexSandboxScreen; RemoteScreen.sandbox). */
   sandbox?: SandboxWatch
@@ -264,7 +264,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
  *  models its footer must name, where known (null or empty: none known). */
 export interface RemoteScreen {
   read: HeldScreenRead
-  models: () => readonly string[] | null
+  models: () => CodexFooterModels | null
   /** CXSB (2.1.3-beta.35): where the run's sandbox states go (the tab's
    *  window, through its opener); absent: nowhere, and no watch. Told the
    *  state only: never Codex's words. */
@@ -273,11 +273,13 @@ export interface RemoteScreen {
 
 /** The models a run's footer must name: a run on another machine's, where
  *  known; null (any model) for every other run, or when none is known. */
-function footerModelsOf(run: RunScreen): readonly string[] | null {
+function footerModelsOf(run: RunScreen): CodexFooterModels | null {
   if (!run.models) return null
-  let models: readonly string[] | null = null
+  let models: CodexFooterModels | null = null
   try { models = run.models() } catch { models = null }
-  return Array.isArray(models) && models.length > 0 ? models : null
+  // CXF38: the one footer models type (shared/codex-screen.ts); a value of
+  // another shape, or one that names no model, is none known (any model).
+  return models !== null && typeof models === 'object' && Array.isArray(models.listed) && models.listed.length > 0 ? models : null
 }
 
 /** B2: a held run's first byte. The holder's read when its terminal is on a
