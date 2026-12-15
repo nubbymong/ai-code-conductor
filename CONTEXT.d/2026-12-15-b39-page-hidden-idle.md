@@ -235,7 +235,7 @@ came from.
 
 Ten pages, each in `PageHost`: settings, logs, insights, cloud agents,
 tokenomics, machines, agent tools (`vision`), memory, accounts, feature guide
-(`help`). `page-hidden-idle.test.tsx` mounts twelve cases of them (Settings on
+(`help`). `page-hidden-idle.test.tsx` mounts thirteen cases of them (Settings on
 four tabs; Logs with a transcript open) in a jsdom with a recording bridge and
 fake timers, and asserts for each: no listener left live at the hide, no call
 into the bridge, no timer, interval, frame, resize observer or canvas context,
@@ -265,7 +265,7 @@ One shared page tab anchored right, pins, the page menu, the strip changes, and
 `active` props and the `useSurfaceOnScreen` gates named above (they cost nothing
 beside the host and are in files other lanes change in this beta).
 
-### ADR-009 note
+### ADR-009 note (betas skip the pass; for the pre-stable round)
 
 No ADR-009 path is touched: nothing in `src/main/`, `src/preload/`, the IPC
 channel list, the Conductor MCP server, PTY argv, credentials, the updater or
@@ -275,6 +275,14 @@ a sign-in left running while a page is hidden is the same sign-in the user
 started, with the same limits main already puts on it. Betas skip the pass
 (owner rule); none was run. A new pass is owed before stable if this is read
 as touching a credential flow.
+
+Listed for the pre-stable round, the two touches a reader could take as a
+credential flow:
+
+- `OAuthDeviceFlow.tsx`: the GitHub device sign-in's cancel now runs at the
+  page's real close (`usePageCloseEffect`), no longer at every hide.
+- `AddProviderAccountDialog.tsx`: `useSignInRun`, the account sign-in's undo,
+  runs at the real close of the page too.
 
 ### Proof
 
