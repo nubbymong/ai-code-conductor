@@ -1,3 +1,4 @@
+// HOST QUARANTINE: plants a folder link and a file link in a temp folder. [CI] [VM] only -- never run on the owner's machine.
 /**
  * TK1 (2.1.3-beta.39): the usage worker watches only when it is told to.
  *
