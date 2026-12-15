@@ -343,7 +343,8 @@ describe('sudo and containers through the session helper', () => {
     await until('the helper\'s folder to be removed from the container', () => /NO-AICC-FOLDER/.test(sudoRun(`docker exec ${box} sh -c 'test ! -e "$HOME/.aicc" && echo NO-AICC-FOLDER'`).out), 60_000)
     // The folder is gone a moment before the app's own line about it is written: wait for the line.
     await until('the app to say it removed the helper\'s folder', () => logs.some((l) => l.includes(`removed the session helper's folder from container ${box}`)), 60_000)
-    expect(logs.some((l) => l.includes('sudo in its post-connect command'))).toBe(false)
+    // The other tabs of this file asked in their own post-connect commands; this tab's own line is the one that must be absent.
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: `) && l.includes('sudo in its post-connect command'))).toBe(false)
   })
 
   // An ask the app declines is asked in the
