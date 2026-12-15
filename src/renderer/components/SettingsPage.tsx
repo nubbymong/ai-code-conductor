@@ -1604,7 +1604,7 @@ export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
         />
         <span>
           Give sessions the built-in tools (conductor MCP)
-          <span className="block text-[10px] text-[var(--text-muted)]">A local helper registered per session (Claude, Codex, local and SSH). Applies to new sessions.</span>
+          <span className="block text-[10px] text-[var(--text-muted)]">A local helper registered per session (Claude, Codex, local and SSH). Applies to new sessions; turning it off also stops Vision's browser.</span>
         </span>
       </label>
       <div
