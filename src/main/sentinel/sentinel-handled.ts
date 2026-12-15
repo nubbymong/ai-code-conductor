@@ -73,6 +73,8 @@ export function handledLogLine(did: 'not raised' | 'closed', ids: readonly strin
 /** A trailing author's mention (a space, @ and a name, at the very end) of a
  *  release note's change list. */
 const TRAILING_MENTION = /\s+@[A-Za-z0-9][A-Za-z0-9-]*$/
+/** The list mark a quote may start with (the lines of the list have none). */
+const LEADING_MARK = /^(?:[-+]|#{1,6})\s+/
 
 /** The entry a finding is of, or null. Only an analysis finding of the
  *  entry's assistant is matched, and only by its EVIDENCE (never its title),
@@ -83,6 +85,6 @@ const TRAILING_MENTION = /\s+@[A-Za-z0-9][A-Za-z0-9-]*$/
 export function handledBy(f: Pick<SentinelFinding, 'id' | 'evidence' | 'provider'>): HandledUpstream | null {
   if (!f || analysisFindingKey({ id: f.id, evidence: f.evidence }) === null) return null
   const harness = findingHarness(f)
-  const evidence = f.evidence.trim().replace(TRAILING_MENTION, '')
+  const evidence = f.evidence.trim().replace(TRAILING_MENTION, '').replace(LEADING_MARK, '')
   return HANDLED_UPSTREAM.find((e) => e.harness === harness && e.lines.some((line) => evidenceIsQuoted(evidence, line))) ?? null
 }
