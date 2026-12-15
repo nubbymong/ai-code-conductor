@@ -4934,3 +4934,20 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     expect(lines[0].description).toContain('Pick a conversation is now a choice in the Restart warning')
   })
 })
+
+// 2.1.3-beta.39 (lane LEG39, PR 1, recheck finding): the known issue for a tab attached to
+// its session under tmux says only what that tab lacks. The helper's holder arms the
+// Watchdog at the first attach, and its screen detectors read the tab's output, so the
+// Watchdog is not lost; what is lost is what the hook events feed (attention, and the
+// Watchdog's StopFailure trigger).
+describe('the known issue for a tab attached to its session under tmux (LEG39 PR 1)', () => {
+  const flatten = (s: string) => s.replace(/\s+/g, ' ')
+  const issue = (start: string) => flatten(APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split('\n\n').find((p) => p.startsWith(start)) ?? '')
+
+  it('says the hook-fed signals are missing and that the Watchdog still sees the screen, not that the Watchdog is lost', () => {
+    const p = issue('Remote sessions through the session helper (preview): a tab attached to its session under tmux')
+    expect(p).not.toBe('')
+    expect(p).not.toContain('(attention and the Watchdog)')
+    expect(p).toContain('no needs-you signal on the tab (no attention signal, and the Watchdog sees only the screen)')
+  })
+})
