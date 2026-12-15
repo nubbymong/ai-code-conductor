@@ -30,6 +30,16 @@ three things do and how an off switch looks; the page itself is not redrawn
    refused with the same words in Restart's `{id, label, why}` shape
    (`servicesMenus.ts:24`, read in `ConductorServicesPanel.tsx`). The
    `startBrowserAtBoot` comment now says the switch is decided by its caller.
+   Review round 1 added: `vision:start` (the other door: it starts the manager
+   whose first failed heartbeat relaunches the browser) is held by the same
+   rule; the reason names the switch that is off (`visionBrowserOffReason` in
+   `src/shared/agent-tools.ts`: Agent tools are off when the master is, else
+   Vision is off), in main's two refusals and on the Services menu; and a vision
+   tool called after its switch went off (a session started while Vision was on
+   keeps its tools) says which switch is off and where to turn it on, or names
+   Start browser in the MCP server row's menu only when that is not refused
+   (`visionUnavailable`, which reads the saved switches on that failure path
+   alone).
 3. **The in-use read has a row for each review tool.** `AGENT_TOOL_ROW_KEYS`
    (`src/shared/agent-tools.ts:17`) is `vision`, `canvas` and one key for each
    review tool; `AGENT_TOOL_ROWS` (`src/main/conductor-tools-groups.ts:39`) splits
@@ -40,12 +50,15 @@ three things do and how an off switch looks; the page itself is not redrawn
 4. **The off ring.** `ToggleSwitch`'s off track carries `switch-off-ring`
    (`styles.css:522`): `box-shadow: inset 0 0 0 1px var(--switch-off-ring)`, so
    the focus ring (an outline) is untouched and the 34 by 19 track does not
-   move. One token, `#76818f` dark and `#566170` light (`styles.css:89`, `:273`):
-   3.9:1 or more against `--surface-panel` and `--surface-raised` in both themes
-   (3:1 is the floor, pinned in `token-contrast.test.ts` beside the focus ring;
-   the message of `cde77a289` says 4.2, which is the panel's figure in dark and
-   is wrong for the card).
-   On and mixed draw no ring.
+   move. One token, `#808b99` dark and `#566170` light (`styles.css:89`, `:273`),
+   3:1 being the floor, pinned in `token-contrast.test.ts` beside the focus ring.
+   Measured, dark: tray (`--surface-panel`) 5.20, card (`--surface-raised`) 4.52,
+   menu (`--surface-overlay`) 4.08, a tray row hovered or holding focus 3.24, the
+   off track itself 4.15; light: 4.38, 5.60, 5.91, 5.03. Review round 1 lightened
+   the dark token from `#76818f`, which read 2.83 on a hovered or focused tray
+   row (the moment a user is about to press an off switch); the message of
+   `cde77a289` (4.2) is the first token's figure on the tray only, and its figure
+   on the card was 3.95. On and mixed draw no ring.
 
 ### A deviation, and why
 
@@ -54,7 +67,11 @@ The shared file and the page may not name the second provider (the legacy gate
 in `tests/wp1/` matches any mention in a file with no ledger row), so the keys
 are built from the provider list: `claudeReview` then the second provider's key,
 in the list's order. The answer, the table and the saved switches use the same
-names as before.
+names as before. The coupling is written down where the keys are built
+(`src/shared/agent-tools.ts`): a provider added to the list adds a review row
+key, and the compiler then finds each place that must answer for it
+(`AGENT_TOOL_ROWS`, the page's rows). `AGENT_TOOL_ROW_KEYS` now builds the
+empty in-use answer, so it is read.
 
 ### Which tests changed behaviour
 
@@ -76,27 +93,46 @@ behaviour changed:
   while Vision is off.
 - `code-review-tools.test.tsx`, `onboarding-review-tools.test.tsx`,
   `claude-off-onboarding.test.tsx`: no Agent Canvas checkbox or card, and the
-  recap says "of 3".
+  recap names the Agent Canvas, always on, in its count (round 1: "of 4").
 - `settings-footer-bars.test.tsx`, the statusline banner test for the second provider: the mocked
   settings drop `canvas`.
 - the canvas launch wiring test, and the spawn-canvas test file under
   `tests/unit/providers`: a canvas off saved by an earlier build still offers the
   canvas tools; the launch and approval-preset cases moved into that existing file
   so the new files name no second provider.
-- `app-knowledge.test.ts` (the pages body): the Agent Canvas has no switch.
-- `toggle-switch.test.tsx`, `token-contrast.test.ts`: the ring.
+- `app-knowledge.test.ts` (the pages body): the Agent Canvas has no switch; the
+  services and tools cards say the browser follows Vision.
+- `toggle-switch.test.tsx`, `token-contrast.test.ts`: the ring (round 1: also a
+  menu and a hovered or focused tray row).
+- Round 1, new: `vision-switch-wiring.test.ts`, `agent-tools-switches-surfaces.test.ts`;
+  changed: `vision-follows-switch.test.ts` (the reason by cause, `vision:start`,
+  the unavailable answer), `conductor-services-panel.test.tsx` (the reason with the
+  master off), `settings-canvas-always-on.test.ts` (a stable-shaped file),
+  `agent-tools-page.test.tsx` (the state word's style), `code-review-tools.test.tsx`
+  (the master's note). No WP1-ledger-cited title changed.
 
 The legacy gate was red at `5d6f1a927` to `80b7a1c17` (the new test files named
 the second provider) and green from `11ddf1104` on.
 
 ### The surfaces this PR touched
 
-A minimal truthfulness patch, because a user reading them would be told a switch
-exists that does not: the Agent tools card and the pages body in
-`src/shared/app-knowledge.ts`, the Vision tip in `src/renderer/tips-library.ts`,
-and the two Agent tools captions in `src/renderer/training-steps.ts`. The
-changelog has the three lines. The full surface sweep, the Feature Guide card, the
-README and the tour are PR 2's. `CHANGELOG.md` was regenerated.
+A truthfulness sweep for what PR 1 changes, so PR 1 stands alone if PR 2 rolls
+later: the Agent Canvas has no switch (always on while Agent tools are on), and
+Vision on runs its browser and off stops it (Agent tools off stops it too), with
+Start browser saying which switch is off. Touched: the tools, services and pages
+cards in `src/shared/app-knowledge.ts` (what Ask Conductor answers from), the
+Vision tip, the training step's two summaries, the README's Agent tools row, the
+user guide's MCP server row, Settings' master note (`Applies to new sessions;
+turning it off also stops Vision's browser`), and the two What's New lines that
+named a canvas switch (the 2.0.0 Built-in Tools line and the beta.38 Agent tools
+line: the brief listed them as history, but someone upgrading reads them today).
+No known issue is added: nothing ships with a workaround. The changelog has the
+three lines (the Vision one says Vision or Agent tools; the ring one is scoped to
+where the shared switch is drawn: the Agent tools page, Settings and the GitHub
+panel; four other switch parts are not changed). `CHANGELOG.md` was
+regenerated. The page's own redraw, the Feature Guide cards for it, the tour and
+the screenshots are PR 2's. Pinned in `agent-tools-switches-surfaces.test.ts`
+and `app-knowledge.test.ts`.
 
 ### ADR-009 note
 
@@ -105,15 +141,21 @@ Security-sensitive paths touched, by name:
 
 - The Conductor MCP server's tool registration: the nine canvas tools are now
   registered under the master alone (a saved canvas off no longer withholds them).
-  By design: the canvas tools were on by default and are reachable only with the
-  session's own credential, as before.
+  By design: the canvas serves only the session's project folder and its worktree,
+  to the app's own pane, charges no account and starts no process, so its switch
+  guarded nothing private; a session with it off was told to use tools it did not
+  have.
 - A second provider's launch: its offered-tools list and its PTY argv approval
   entries now include the canvas tools for a launch whose saved canvas was off.
   The six tools that need approval stay approval-listed; the three pre-allowed
   ones stay pre-allowed.
-- The Vision browser: `vision:launch` is refused while Vision is off, and the
-  boot start and the settings-save hook read the switch through the checked read
-  (an unreadable file reads as off, so a read failure never starts a browser).
+- The Vision browser: `vision:launch` and `vision:start` are both refused while
+  the browser is not wanted (the master off, Vision off, or settings that cannot
+  be read), and the boot start and the settings-save hook read the switch through
+  the checked read (an unreadable file reads as off, so a read failure never
+  starts a browser). The refusal's answer is a fixed reason, never settings text.
+  A vision tool called while the browser is not there reads the saved switches
+  (the checked read) to choose its error words; it returns nothing of them.
 - A settings migration that deletes a saved key.
 - `agentTools:inUse` answers four keys instead of three: session ids only, no new
   channel, and no preload change.
@@ -128,12 +170,57 @@ The page as the mockup draws it (the head row, one row for each review tool, sta
 words, "In use on" chips without a count, no 10 s poll), the review row's reason
 field, Settings' Built-in Tools section removal, the onboarding wording, the e2e
 (D13 and the page spec), the full surface sweep, and the Fable UX review.
-The ring's before and after screenshot pairs for the other ToggleSwitch users
-come with PR 2's e2e run: `AccountPanel.tsx`, `AppWideFeatures.tsx`,
-`CodeReviewTools.tsx`, `ProvidersCard.tsx`, and two the brief did not name,
-`AgentToolsPage.tsx` (redrawn in PR 2) and `MultiSpawnStartupPage.tsx`.
+Two things the review of PR 1 moved here, on purpose:
+
+- The ring's before and after screenshot pairs for the other users of the shared
+  switch (`AccountPanel.tsx` and `AppWideFeatures.tsx` in the GitHub panel,
+  `CodeReviewTools.tsx` in Settings, General, `ProvidersCard.tsx` in Settings,
+  Accounts, and `AgentToolsPage.tsx`) come with PR 2's e2e run. PR 1 cannot make
+  them: they need a new built-app spec and a step in the CI workflow, neither in
+  this lane's files, and PR 2 owns the e2e (D13 and the page spec) and removes
+  `CodeReviewTools`' Settings switches, so a pair of them would show a surface
+  that goes. PR 1 carries the measured evidence instead: the ring against the tray,
+  the card, the menu and a hovered or focused tray row, in both themes, pinned in
+  `token-contrast.test.ts`.
+- A Vision turned on when the browser cannot start (no Chrome or Edge, the debug
+  port held) logs the failure and shows nothing, and no screen has the browser's
+  state. PR 2's Vision row has the word for it: its state reads Not started (the
+  words Services already uses) with the reason as its hover title.
+
+Decided, not changed: Stop browser stays live while Vision is off. It is the one
+manual way to end a browser the switch's own stop failed to end (that step logs
+and does not throw), so refusing it while Vision is off could leave a browser
+nobody can stop.
 
 ### Owner-question defaults taken
 
 Host screenshots row is built as the mockup draws it (PR 2); Vision off stops the
 browser at once; nothing in Settings, General after Built-in Tools goes (PR 2).
+
+### Review round 1 (an independent review of the first cut, `c04c52a68`)
+
+One round, new commits on top, a red commit before each green one. What it
+changed:
+
+- The surfaces the Vision change made false (the tip, the Feature Guide's
+  services and tools cards, the README, the user guide, the training summaries,
+  Settings' master note) and two What's New lines that named a canvas switch.
+- The reason Start browser gives names the switch that is off (Agent tools, when
+  the master is), in main and on the Services menu; `vision:start` is held by
+  the rule too; a vision tool called after its switch went off says which and
+  where to turn it on.
+- Main start-up's two call sites (the boot start, the settings-saved hook) are
+  pinned by their text in `vision-switch-wiring.test.ts`.
+- The dark ring is lighter (`#808b99`) so it clears 3:1 on a hovered or focused
+  tray row; the pin reads that row's recipe out of `TrayRow` and also covers the
+  menu surface.
+- The onboarding recap names the Agent Canvas among the tools that reach a
+  session (always on), so it never reads "0 of 3" while the canvas tools are
+  there; the Agent Canvas state word is the app's (12 px, regular, secondary).
+- A stable-shaped file (no guard flags) is hydrated in the migration test.
+- `AGENT_TOOL_ROW_KEYS` is read (it builds the empty in-use answer).
+
+Not done in this PR, and why: the approved page itself (the head row, a row for
+each tool with its On or Off word, In use on, the Settings section's removal) is
+PR 2, as the brief says; the ring's screenshot pairs and a state for a Vision that
+cannot start are PR 2's (above); Stop browser stays live (above).
