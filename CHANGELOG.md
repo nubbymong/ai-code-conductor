@@ -11,13 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.39] - 2026-12-15
 
-> A machine now keeps the containers you run sessions in. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine. Nothing is run in a container to do it, and every container tab starts as it did.
+### Warnings
+- A tab whose config runs in a container now ends when the container's shell ends, instead of carrying on at the machine's shell under a line saying you are back on the machine. Start it again from the sidebar; the partner terminal beside a container tab stays on the machine.
+
+> A machine now keeps the containers you run sessions in, and a tab in a container runs through the session helper. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine; nothing is run in a container to do it. On a Linux machine or a Mac, a tab in a Linux container now starts through the session helper, which the app places in the container for the tab and removes when its last tab ends.
 
 ### Added
 - A machine keeps its containers. The update writes each container your saved SSH configs name onto the machine they reach: its name, engine, mode, sudo and shell, never a password, a folder or a container id. Where two configs name one container with other settings, its entry keeps sudo, start and sh if either has them, and the first config's engine. The update page lists them under each machine, one line each. No config is changed, and nothing is run on a machine or in a container to do it.
+- A tab in a container runs through the session helper. A config that runs in a container (its Runtime, a container saved under its machine, or a docker or podman exec line in its After connecting, run command) now starts through the session helper on a Linux machine or a Mac with a Linux container, for Claude Code, Codex and Terminal only tabs alike. The app places the helper in the container for the tab and removes it, with its folder, when the last tab in that container ends, so nothing of the app stays in a container between sessions; a container that is stopped and not one the config starts says Stopped, with Retry, one that is not there says Not found, a Windows container says Not supported, and an engine the machine cannot run says No engine, with Check. A config in a container on a Windows machine keeps the usual SSH path.
 
 ### Changed
-- In a config's Runtime section, a container its machine keeps shows the machine's engine, mode, sudo and shell, and a change to them is saved on the machine and on the config, so the tab starts as you set it. Saving a config that names a container its added machine does not keep yet adds the container to the machine. A container tab starts as it did.
+- In a config's Runtime section, a container its machine keeps shows the machine's engine, mode, sudo and shell, and a change to them is saved on the machine and on the config, so the tab starts as you set it. Saving a config that names a container its added machine does not keep yet adds the container to the machine.
+- A saved sudo password is the container engine's alone: the machine's sudo reads it to run the engine, and it is never passed into the container. A docker or podman exec line in After connecting, run is read as the way into the container and is not run as a command, and a sign-in tab for a config that runs in a container signs in on the machine itself. A tab in a container runs on the container's own sign-in and has no account of its own to pick yet.
 
 ## [2.1.3-beta.38] - 2026-12-13
 

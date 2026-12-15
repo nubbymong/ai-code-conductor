@@ -217,7 +217,7 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
     expect(m).toContain('Remote sessions through the session helper are a preview with no setting, in the app on Windows, macOS and Linux alike')
     expect(m).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
-    expect(m).toContain('Not through the helper yet are Claude Code sessions in a container')
+    expect(m).toContain('Not through the helper yet is a config in a container on a Windows machine')
     expect(m).not.toContain(', and Windows hosts.')
     expect(knowledge).not.toMatch(/a preview on Windows|from the Windows app|in the app on Windows only|on Windows, Other machines|Windows machines are not taken|a Windows machine is not taken/)
   })

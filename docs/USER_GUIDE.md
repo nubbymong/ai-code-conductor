@@ -66,8 +66,8 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a Claude
-  Code config in a container, a post-connect command on a login shell outside
+  the whole reason. A few saved shapes the helper cannot run yet (a config in a
+  container on a Windows machine, a post-connect command on a login shell outside
   the sh family or one that opens a shell of its own, some Windows commands, a
   password sign-in the app cannot answer here, and a session already under
   tmux) start on the usual SSH path as before, and say *Usual SSH path* every
@@ -86,11 +86,16 @@ instance of it. You can run many sessions from the same config.
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
   yash) keeps the usual SSH path, which types the command at the first prompt.
-  A Terminal only config whose *Runtime* is a container enters that container
-  as a step after its command, through the helper too; when you leave the
-  container, a line says you are back on the machine, and you are at your
-  shell there. A Claude Code config in a container keeps the usual SSH path,
-  and a Codex config in a container does not start. A config whose container
+  A config whose *Runtime* is a container (a Terminal only, Claude Code or
+  Codex tab) goes through the helper too, on a Linux machine or a Mac: the app
+  places the session helper in the container for the tab and removes it when
+  the last tab there ends, so nothing of the app stays in the container. A
+  Terminal only tab is the container's login shell, and it ends when that
+  shell ends. A container that is not running says *Stopped*, with *Retry*; one
+  that is not there says *Not found*, with *Edit config*; a Windows container
+  says *Not supported*, and an engine the machine cannot run says *No engine*,
+  with *Check*. A config in a container on a Windows machine keeps the usual
+  SSH path, and a Codex config there does not start. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
   valid*, with *Edit config*.
 - **A second partner on This computer.** Every SSH tab has two partner
@@ -154,7 +159,8 @@ instance of it. You can run many sessions from the same config.
   such a button, and names them when you point at it.
 - **Sudo in a post-connect command on another machine.** Through the
   session helper, a `sudo` in an *After connecting, run* command (and the
-  container engine's own sudo, *The container engine needs sudo* in Runtime)
+  container engine's own sudo, *The container engine needs sudo* in Runtime,
+  which the machine's sudo runs and never the container)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
   calls `sudo` by that name: the app gives it once each time the tab starts,
@@ -186,8 +192,7 @@ instance of it. You can run many sessions from the same config.
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
   A login shell outside the sh family keeps the usual SSH path, and says so,
-  as for a Terminal only tab, and so does a config whose Runtime is a container (the
-  assistant would run inside it, where the helper is not), and a command that
+  as for a Terminal only tab, and so does a config whose Runtime is a container on a Windows machine, and a command that
   opens a shell or a session of its own (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
   `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
