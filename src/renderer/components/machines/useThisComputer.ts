@@ -9,6 +9,7 @@ import { MACHINES_NO_ANSWER, type HeldSession, type MachineStatus, type SelfTest
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import { showHeldTerminalTab } from '../../utils/heldTerminalTab'
+import { usePageCloseEffect } from '../../stores/paneOcclusionStore'
 
 /** What an action on This computer said: its done word, or its reason. */
 export interface LocalResult { ok: boolean; code?: MachineReasonCode; data?: string }
@@ -53,10 +54,11 @@ export function useThisComputer(active: boolean): ThisComputer {
   const readSeq = useRef(0)
   const toolsSeq = useRef(0)
 
-  useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
-  }, [])
+  // False only when the page goes for good: an action the user started goes on
+  // while its page is hidden (PageHost), and its answer ends its busy state when
+  // it comes, not when the page is shown again.
+  useEffect(() => { mounted.current = true }, [])
+  usePageCloseEffect(() => { mounted.current = false })
 
   const refresh = useCallback(async () => {
     const seq = ++readSeq.current
