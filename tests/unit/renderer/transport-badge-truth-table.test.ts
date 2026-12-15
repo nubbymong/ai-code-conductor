@@ -45,6 +45,7 @@ describe('resolveTransportBadge — the three-way truth table', () => {
     { name: 'containerRef + persistent', ssh: ssh({ containerRef: 'maps-dev' }), persistent: true, expect: 'container' },
     { name: 'containerRef + not persistent', ssh: ssh({ containerRef: 'maps-dev' }), persistent: false, expect: 'container' },
     { name: 'empty containerRef is not a container', ssh: ssh({ containerRef: '  ' }), persistent: false, expect: 'ssh' },
+    { name: 'a padded containerRef does not read, as the route reads it: not a container', ssh: ssh({ containerRef: ' maps-dev ' }), persistent: false, expect: 'ssh' },
     { name: 'a containerRef that is not text is not a container', ssh: ssh({ containerRef: 5 as unknown as string }), persistent: true, expect: 'persistent' },
     { name: 'non-container postCommand is not a container', ssh: ssh({ postCommand: 'cd /srv && ls' }), persistent: true, expect: 'persistent' },
   ]
@@ -54,8 +55,10 @@ describe('resolveTransportBadge — the three-way truth table', () => {
     })
   }
 
-  it('a containerRef names the container for the tooltip, and the runtime\'s name wins where both are set', () => {
-    expect(containerNameOf(ssh({ containerRef: ' maps-dev ' }))).toBe('maps-dev')
+  it('a containerRef names the container for the tooltip as the route reads it (one reader, nothing trimmed), and the runtime\'s name wins where both are set', () => {
+    expect(containerNameOf(ssh({ containerRef: 'maps-dev' }))).toBe('maps-dev')
+    expect(containerNameOf(ssh({ containerRef: ' maps-dev ' }))).toBeUndefined()
+    expect(containerNameOf(ssh({ containerRef: 'a'.repeat(256) }))).toBeUndefined()
     expect(containerNameOf(ssh({ containerRef: 'maps-dev', runtime: { type: 'container', container: 'other' } }))).toBe('other')
     expect(containerNameOf(ssh({ containerRef: '' }))).toBeUndefined()
   })

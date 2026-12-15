@@ -13,7 +13,7 @@
  *    reaches a machine.
  */
 import { describe, it, expect } from 'vitest'
-import { CONTAINER_ENTRIES_MAX, readContainerEntries, readContainerEntry, type ContainerEntry } from '../../../src/shared/container-entries'
+import { CONTAINER_ENTRIES_MAX, CONTAINER_NAME_MAX, readContainerEntries, readContainerEntry, readContainerRef, type ContainerEntry } from '../../../src/shared/container-entries'
 import { containerMap } from '../../../src/shared/upgrade/container-map'
 import { readOldData, type OldConfig } from '../../../src/shared/upgrade/old-data'
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
@@ -34,6 +34,7 @@ describe('the entry reader keeps a good entry and drops one that does not read',
   it.each([
     ['a name outside the name rule', { name: 'maps dev' }],
     ['a name that starts with a dot', { name: '.maps' }],
+    ['a name over the longest the app keeps', { name: 'a'.repeat(CONTAINER_NAME_MAX + 1) }],
     ['a name with a shell character', { name: 'maps;rm' }],
     ['no name', { name: undefined }],
     ['an engine that is neither docker nor podman', { engine: 'lxc' }],
@@ -52,6 +53,11 @@ describe('the entry reader keeps a good entry and drops one that does not read',
   ])('drops an entry with %s', (_why, over) => {
     const r = readContainerEntry(good(over))
     expect(r.ok).toBe(false)
+  })
+
+  it('keeps a name of exactly the longest length, and the longest is a bound a record file can hold', () => {
+    expect(CONTAINER_NAME_MAX).toBe(255)
+    expect(readContainerEntry(good({ name: 'a'.repeat(CONTAINER_NAME_MAX) })).ok).toBe(true)
   })
 
   it('drops what is not an object', () => {
@@ -142,6 +148,29 @@ describe('the machine record reads its entries with the strict reader', () => {
   })
 })
 
+describe('a config\'s containerRef is read by one rule: the name as written, or none', () => {
+  it('reads a name that is exactly a name', () => {
+    expect(readContainerRef('maps-dev')).toBe('maps-dev')
+    expect(readContainerRef('a'.repeat(CONTAINER_NAME_MAX))).toBe('a'.repeat(CONTAINER_NAME_MAX))
+  })
+  it.each([
+    ['a padded name (nothing is trimmed)', ' maps-dev'],
+    ['a name with a trailing space', 'maps-dev '],
+    ['an empty text', ''],
+    ['a name with a space in it', 'bad name'],
+    ['a name with a shell character', 'a;b'],
+    ['a name that starts with a dash', '-x'],
+    ['a name over the longest', 'a'.repeat(CONTAINER_NAME_MAX + 1)],
+    ['a number', 5],
+    ['null', null],
+    ['an object', {}],
+    ['a list', ['maps-dev']],
+    ['nothing', undefined],
+  ])('reads none for %s', (_w, v) => {
+    expect(readContainerRef(v)).toBeNull()
+  })
+})
+
 // ── The field map ───────────────────────────────────────────────────────
 
 /** The stable 2.1.2 seed's configs, as the old-data reader reads them. */
@@ -159,6 +188,17 @@ describe('the field map, over every 2.1.2 shape of the seeds', () => {
   it('the structured runtime: its name, engine, sudo, mode and shell become the entry (absent engine reads docker, absent mode join)', () => {
     const map = containerMap(stableConfigs(), 5)
     expect(entryOf(map, L1, 'web')).toEqual({ name: 'web', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 5 })
+  })
+
+  it('a name over the longest the app keeps is refused, with no entry, whether the runtime or a 2.1.2 docker line names it', () => {
+    const long = 'a'.repeat(CONTAINER_NAME_MAX + 1)
+    const map = containerMap(configsOf(
+      ssh('a', { runtime: { type: 'container', container: long } }),
+      ssh('b', { postCommand: `docker exec -it ${long} bash`, dockerContainer: long }),
+      ssh('c', { runtime: { type: 'container', container: 'a'.repeat(CONTAINER_NAME_MAX) } }),
+    ), 1)
+    expect(map.refused.sort()).toEqual(['a', 'b'])
+    expect(map.machines.flatMap((m) => m.entries.map((e) => e.name))).toEqual(['a'.repeat(CONTAINER_NAME_MAX)])
   })
 
   it('a runtime whose name does not read is refused, with no entry (the config keeps its reason, Runtime not valid)', () => {

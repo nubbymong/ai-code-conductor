@@ -32,7 +32,7 @@ describe('route: a config that names a container under its machine', () => {
   })
 
   it.each([['a CLI tab', false], ['a Terminal only tab', true]])('%s: a name that does not read starts nothing, saying Runtime not valid', (_k, shellOnly) => {
-    for (const bad of ['bad name', 'a;b', '.hidden', '', '-x', 5, null, {}, ['a']]) {
+    for (const bad of ['bad name', 'a;b', '.hidden', '', '-x', ' maps-dev', 'maps-dev ', 'a'.repeat(256), 5, null, {}, ['a']]) {
       expect(tab(withRef(bad), shellOnly), JSON.stringify(bad)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
     }
   })

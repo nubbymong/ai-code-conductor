@@ -35,6 +35,7 @@ describe('the request reader takes exactly the id, the name and the four setting
     ['no name', { name: undefined }],
     ['a name outside the name rule', { name: 'maps dev' }],
     ['a name with a shell character', { name: 'a;b' }],
+    ['a name over 255 characters', { name: 'a'.repeat(256) }],
     ['an engine that is neither docker nor podman', { engine: 'lxc' }],
     ['a mode that is neither join nor start', { mode: 'exec' }],
     ['a sudo that is not a boolean', { sudo: 'true' }],
