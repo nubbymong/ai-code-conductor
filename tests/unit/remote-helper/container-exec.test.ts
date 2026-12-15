@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { CONTAINER_ID_RE, containerExecCommand, hostScriptCommand, SUDO_STDIN_HEAD, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
-import { SCRIPT_NAMES, scriptCommand, scriptText, scriptTextProblem } from '../../../src/main/remote-helper/scripts'
+import { ENGINE_PATH_WORDS, SCRIPT_NAMES, scriptCommand, scriptText, scriptTextProblem } from '../../../src/main/remote-helper/scripts'
 import { openScriptStream, runScript, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { scriptHostOf } from '../../../src/main/remote-helper/kept'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -154,8 +154,8 @@ describe('the machine-side `container` script', () => {
     expect(text).not.toMatch(/echo "?\$pw|set -x|set -v|printf[^;]*\$pw[^;]*>&2/)
     // It reads the line only when the policy says so, and only the first one, whole: a blank at either end of the password is part of it.
     expect(text).toContain('if [ "$P" = stdin ]; then IFS= read -r pw || pw=; fi')
-    // It runs on the machine: no device folder, home or install check.
-    expect(text).not.toContain('$HOME')
+    // It runs on the machine: no device folder, home or install check. (Its one `$HOME` is the engine's usual folders, appended to PATH: container-engine-folders.test.ts.)
+    expect(text.replace(ENGINE_PATH_WORDS, '')).not.toContain('$HOME')
     expect(text).not.toContain('CHECKS')
   })
 

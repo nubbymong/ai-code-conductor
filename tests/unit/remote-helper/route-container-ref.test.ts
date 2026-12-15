@@ -169,9 +169,9 @@ describe('route: the rest of a container tab\'s route', () => {
       expect(r).toMatchObject({ via: 'helper', kind: 'away', container: { entry: ENTRY, from: 'ref', folder: '~/work' } })
       expect(r).not.toHaveProperty('reason')
     }
-    // A Windows machine whose last Check failed, or that carries no helper build, still says so first.
-    expect(tab(withRef('maps-dev'), false, { machine: { ...WINDOWS, check: { at: 1, ok: false } } })).toMatchObject({ via: 'today', reason: 'notChecked' })
-    expect(tab(withRef('maps-dev'), false, { machine: WINDOWS, bundledSha256: () => null })).toMatchObject({ via: 'today', reason: 'noHelper' })
+    // A Windows machine whose last Check failed, or that carries no helper build, still says so first (its engine's exec is the machine's own helper-less ssh, but the machine is checked as any is).
+    expect(tab(withRef('maps-dev'), false, { machine: { ...WINDOWS, check: { at: 1, ok: false } } })).toMatchObject({ via: 'nothing', reason: 'notChecked' })
+    expect(tab(withRef('maps-dev'), false, { machine: WINDOWS, bundledSha256: () => null })).toMatchObject({ via: 'nothing', reason: 'noHelper' })
   })
 
   it('a config kept under tmux (SSH Persistent) takes the container route and is never re-attached', () => {

@@ -18,6 +18,7 @@
  *   input is the script's own;
  * - nothing of a sudo password is asked for or sent: a Windows machine has no sudo, whatever the entry says.
  */
+import { createHash } from 'crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { containerDidOf, openContainer, resetContainers, sweepContainers, type ContainerDeps } from '../../../src/main/remote-helper/container'
 import { hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
@@ -193,6 +194,12 @@ describe('a container exec run from a Windows machine', () => {
     expect(text).toContain(`'${WINDOWS_CONTAINER_FRAME}'`)
     expect(WINDOWS_CONTAINER_FRAME).toBe('IFS= read -r t; eval "$t"')
     expect(WINDOWS_CONTAINER_FRAME).not.toMatch(/['\\]/)
+  })
+
+  it('the exec\'s text is the one reviewed: its hash is pinned (any change to it is read again)', () => {
+    const text = windowsContainerExecText(windowsContainerExecValues('docker', ID, 'hold', SAMPLES.hold))
+    expect(createHash('sha256').update(text, 'utf8').digest('hex')).toBe('d26f7fe0b0d6307c4eabe3f30ae56772382170f9d964a852af92ac85e5efa145')
+    expect(text.split('\n').slice(7, 8)[0]).toMatch(/^\$N = '[0-9a-f]{32}'; \$D = /)
   })
 
   it('every script a container tab runs fits the budget, with its longest values, and holds nothing the table forbids', () => {

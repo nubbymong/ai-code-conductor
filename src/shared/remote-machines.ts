@@ -130,7 +130,6 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   containerNoEngine: { class: 'machine' },
   // A container that needs sudo, with no saved sudo password or one the machine's sudo refused: the config is what mends it.
   containerSudo: { class: 'machine' },
-  windowsContainer: { class: 'notYet', lift: 'CON39: PR 4 lifts a container on a Windows machine, with Docker Desktop' },
   // A container config with a command of its own (2.1.2 ran it on the machine, then the container step): a helper placed in a container has no machine session to run it in.
   containerPostCommand: { class: 'notYet', lift: 'CON39: PR 3 (the Add container page) runs a container config\'s own command on the machine before the container step (owner question 4); a containerRef config gets the same rule' },
   postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
@@ -245,7 +244,6 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   containerNotSupported: { state: 'Not supported', action: null },
   containerNoEngine: { state: 'No engine', action: 'check' },
   containerSudo: { state: 'Needs sudo password', action: 'editConfig' },
-  windowsContainer: { state: REMOTE_USUAL_PATH_STATE, action: null },
   containerPostCommand: { state: REMOTE_USUAL_PATH_STATE, action: null },
   postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
   windowsPostCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
