@@ -109,7 +109,10 @@ describe('the page is asked once', () => {
     if (!q.ok) throw new Error(q.message)
     expect((await c.m.add(q.token)).ok).toBe(true)
     expect(c.start().plan().due).toBe(false)
-    expect((JSON.parse(c.mark.text!) as MoveRecord).asked).toBe(false)
+    const rec = JSON.parse(c.mark.text!) as MoveRecord
+    expect(rec.asked).toBe(false)
+    // The machine is on the list, so the silent mark says added, as the page's own mark does (it said skipped).
+    expect(rec.targets).toEqual({ 'dev@linux1.example:22': 'added' })
   })
 
   it('a mark that could not be written: asked again at the next start, and the log says so', () => {
