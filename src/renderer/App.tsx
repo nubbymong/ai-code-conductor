@@ -118,7 +118,7 @@ import { reportCrashRestore } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
-import { saveConfigPassword } from './utils/passwordSaved'
+import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
 
@@ -1860,14 +1860,13 @@ export default function App() {
               const { generateId } = await import('./utils/id')
               const config = { ...data, id: generateId() }
               useConfigStore.getState().addConfig(config)
-              if (password) await saveConfigPassword(config.id, password)
-              if (sudoPassword) await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-              if (argSecret) await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
+              const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
               useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
               trackUsage('sessions.create-config')
               setShowGuidedConfig(false)
               setGuidedConfigProvider(undefined)
-              const sessionId = launchConfig(config)
+              const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
+              if (notSaved.length) tellSecretsNotSaved(sessionId)
               // The editor's ticked "confirm sign-in" covers exactly this
               // launch, never a later one.
               if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)

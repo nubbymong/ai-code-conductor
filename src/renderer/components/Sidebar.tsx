@@ -62,7 +62,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
-import { saveConfigPassword } from '../utils/passwordSaved'
+import { saveConfigSecrets, secretFlagsOf, tellSecretsNotSaved } from '../utils/configSecrets'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
@@ -543,17 +543,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
     trackUsage('sessions.create-config')
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
-    if (password) {
-      await saveConfigPassword(config.id, password)
-    }
-    if (sudoPassword) {
-      await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-    }
-    if (argSecret) {
-      await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
-    }
+    // after the config, by the one helper: a value the keychain did not take puts its flag back and is told.
+    const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
     setShowNewDialog(false)
-    const sessionId = launchFromConfig(config)
+    const sessionId = launchFromConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
+    if (notSaved.length) tellSecretsNotSaved(sessionId)
     // The editor's ticked "confirm sign-in"
     // covers exactly this launch, never a later one (launchAckStore).
     if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
@@ -561,6 +555,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleEditConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string) => {
     if (!editingConfig) return
+    const had = secretFlagsOf(editingConfig)
     updateConfig(editingConfig.id, data)
     sessions.forEach((s) => {
       if (s.configId === editingConfig.id) {
@@ -568,15 +563,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       }
     })
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
-    if (password) {
-      await saveConfigPassword(editingConfig.id, password)
-    }
-    if (sudoPassword) {
-      await window.electronAPI.credentials.save(editingConfig.id + '_sudo', sudoPassword)
-    }
-    if (argSecret) {
-      await window.electronAPI.credentials.save(editingConfig.id + '_argsecret', argSecret)
-    }
+    const notSaved = await saveConfigSecrets(editingConfig.id, { password, sudoPassword, argSecret }, had)
+    if (notSaved.length) tellSecretsNotSaved(useSessionStore.getState().activeSessionId)
     setEditingConfig(null)
   }
 
