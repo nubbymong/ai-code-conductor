@@ -158,11 +158,13 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
 }
 
 /** One of the footer's buttons, the mockup's .btn: plain (Cancel), the action
- *  in the brand colour (`go`), or the action in red (`danger`). Its word
- *  fades in when it changes. */
-export function NdButton({ go = false, danger = false, testId, className = '', children, ref, ...rest }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+ *  in the brand colour (`go`), the action in red (`danger`), or
+ *  quiet (the config editor's Delete: muted, no fill). Its word fades in when
+ *  it changes. */
+export function NdButton({ go = false, danger = false, quiet = false, testId, className = '', children, ref, ...rest }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   go?: boolean
   danger?: boolean
+  quiet?: boolean
   testId?: string
   children: string
   ref?: React.Ref<HTMLButtonElement>
@@ -171,7 +173,7 @@ export function NdButton({ go = false, danger = false, testId, className = '', c
     <button
       ref={ref}
       type="button"
-      className={`kr-btn ${go ? 'kr-btn--go' : ''} inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed ${className}`}
+      className={`kr-btn ${go ? 'kr-btn--go' : ''} ${quiet ? 'kr-btn--quiet' : ''} inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed ${className}`}
       data-danger={danger ? '' : undefined}
       data-testid={testId}
       {...rest}

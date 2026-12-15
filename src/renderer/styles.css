@@ -2667,6 +2667,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .kr-btn:hover { background-color: color-mix(in srgb, var(--text-primary) 12%, var(--surface-raised)); }
 .kr-btn--go { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 46%, var(--surface-raised)); background-color: color-mix(in srgb, var(--brand) 16%, var(--surface-raised)); }
 .kr-btn--go:hover { background-color: color-mix(in srgb, var(--brand) 26%, var(--surface-raised)); }
+/* The quiet look (the config editor's Delete; the approved mockup's .kr-btn--quiet). */
+.kr-btn--quiet { color: var(--text-muted); border-color: var(--card-line); background-color: transparent; box-shadow: none; }
+.kr-btn--quiet:hover { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 5%, var(--surface-raised)); }
 .kr-btn[data-danger] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--surface-raised)); background-color: color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised)); }
 .kr-btn[data-danger]:hover { background-color: color-mix(in srgb, var(--status-danger) 23%, var(--surface-raised)); }
 

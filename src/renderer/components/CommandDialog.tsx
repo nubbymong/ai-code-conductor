@@ -14,6 +14,7 @@ import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
+import { AddButton, ArgChip, Caret, ColourDots, InlineAdd, KindSwitch, MoreRow, MoreSection, REMOVE_X, Switch } from './ui/DialogFormParts'
 import { broadcastBlocker, BROADCAST_WHY, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/command-secret-save'
@@ -247,9 +248,6 @@ const swatchName = (hex: string): string => {
   return at === -1 ? 'Kept colour' : SWATCH_NAMES[at]
 }
 
-/** A list row's remove mark, as an argument chip's. */
-const REMOVE_X = <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" /></svg>
-
 /** The short words of a refusal the dialog itself makes. */
 const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http(s) only' } as const
 /** The Secret row's states (2.1.3-beta.38): why it is off on a Prompt or a
@@ -298,43 +296,6 @@ export function moreHolds(held: { section: boolean; args: boolean; secret: boole
 export { BROADCAST_WHY }
 
 const noop = () => {}
-
-/** A row of More: its name, then what it holds; `under`, a control too wide
- *  to sit beside the name, on the row's line under it. */
-function MoreRow({ name, uxId, testId, disabled, children, under, after }: { name: string; uxId: string; testId?: string; disabled?: boolean; children: React.ReactNode; under?: React.ReactNode; after?: React.ReactNode }) {
-  return (
-    <>
-      <div className={under ? 'cb-mrow cb-mrow--under' : 'cb-mrow'} aria-disabled={disabled || undefined} data-ux-id={uxId} data-testid={testId}>
-        <span className="cb-mrow-n">{name}</span>
-        <span className="cb-mrow-e">{children}</span>
-        {under && <span className="cb-mrow-u">{under}</span>}
-      </div>
-      {after}
-    </>
-  )
-}
-
-/** An on/off switch: a checkbox drawn as the app's switch (styles.css .cb-sw). */
-function Switch({ label, checked, disabled, onChange, testId, uxId }: { label: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string; uxId?: string }) {
-  return (
-    <input
-      type="checkbox"
-      role="switch"
-      className="cb-sw"
-      aria-label={label}
-      aria-checked={checked}
-      checked={checked}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-      data-testid={testId}
-      data-ux-id={uxId}
-    />
-  )
-}
-
-const Caret = () => (
-  <svg className="cb-caret" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-)
 
 const NO_CONFIGS: readonly SavedConfigRef[] = []
 
@@ -790,16 +751,6 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onScreen])
 
-  const onKindKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    e.preventDefault()
-    const open = KINDS.filter((k) => k !== 'prompt' || caps.agent)
-    const at = Math.max(0, open.indexOf(kind))
-    const next = open[(at + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length]
-    pickKind(next)
-    e.currentTarget.querySelector<HTMLElement>(`[data-kind="${next}"]`)?.focus()
-  }
-
   const choices: Array<NdChoice<WhereKey>> = rows.map((r) => ({
     key: r.key,
     name: r.name,
@@ -864,31 +815,25 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               </div>
             )}
 
-            <div className="cb-kind" role="radiogroup" aria-label="What it does" data-kind={kind} onKeyDown={onKindKey} data-testid="command-field-kind" data-ux-id="cb-dialog-kind">
-              {KINDS.map((k) => {
+            <KindSwitch
+              label="What it does"
+              items={KINDS.map((k) => {
                 const off = k === 'prompt' && !caps.agent
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    role="radio"
-                    aria-checked={kind === k}
-                    aria-disabled={off || undefined}
-                    disabled={off}
-                    tabIndex={kind === k ? 0 : -1}
-                    title={off ? 'No agent' : undefined}
-                    className="cb-seg focus-ring"
-                    onClick={() => pickKind(k)}
-                    data-kind={k}
-                    data-testid={`command-kind-${k}`}
-                    data-ux-id={`cb-dialog-kind-${k === 'shell' ? 'command' : k}`}
-                  >
-                    <CommandIcon icon={KIND_FACE[k].seg} color="currentColor" label={KIND_FACE[k].word} size={12} />
-                    <span>{KIND_FACE[k].word}</span>
-                  </button>
-                )
+                return {
+                  key: k,
+                  word: KIND_FACE[k].word,
+                  glyph: <CommandIcon icon={KIND_FACE[k].seg} color="currentColor" label={KIND_FACE[k].word} size={12} />,
+                  disabled: off,
+                  title: off ? 'No agent' : undefined,
+                  testId: `command-kind-${k}`,
+                  uxId: `cb-dialog-kind-${k === 'shell' ? 'command' : k}`,
+                }
               })}
-            </div>
+              value={kind}
+              onPick={(k) => pickKind(k as CommandKind)}
+              testId="command-field-kind"
+              uxId="cb-dialog-kind"
+            />
 
             {storedAny && kind !== 'shell' && (
               <p className="cb-why-line" data-testid="command-secret-dropped">Saving drops secret</p>
@@ -958,18 +903,18 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               </div>
             )}
 
-            <button type="button" className="cb-more-line focus-ring" aria-expanded={moreOpen} aria-controls={moreId} onClick={() => setMoreOpen((o) => !o)} data-testid="command-more" data-ux-id="cb-dialog-more">
-              <span className="cb-lab">More</span>
-              <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
-              {!moreOpen && held.length > 0 && (
-                <span className="cb-holds" data-testid="command-more-holds" data-ux-id="cb-dialog-more-holds">
-                  {held.map((name) => <span key={name}>{name}</span>)}
-                </span>
-              )}
-            </button>
-            <div className="cb-fold" id={moreId} data-open={moreOpen ? '' : undefined} data-testid="command-more-fold">
-              <div>
-                <div className="cb-tray" data-ux-id="cb-more-rows">
+            <MoreSection
+              id={moreId}
+              open={moreOpen}
+              onToggle={() => setMoreOpen((o) => !o)}
+              held={held}
+              testId="command-more"
+              uxId="cb-dialog-more"
+              holdsTestId="command-more-holds"
+              holdsUxId="cb-dialog-more-holds"
+              foldTestId="command-more-fold"
+              trayUxId="cb-more-rows"
+            >
                   <MoreRow
                     name="Icon"
                     uxId="cb-more-icon"
@@ -987,27 +932,15 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                   </MoreRow>
 
                   <MoreRow name="Colour" uxId="cb-more-colour" testId="command-field-colour">
-                    <span className="cb-dots" role="radiogroup" aria-label="Colour" data-testid="command-colours" data-ux-id="cb-more-colour-dots">
-                      {swatches.map((c) => {
-                        const on = c.toUpperCase() === color.toUpperCase()
+                    <ColourDots
+                      items={swatches.map((c) => {
                         const name = swatchName(c)
-                        return (
-                          <button
-                            key={c}
-                            type="button"
-                            role="radio"
-                            aria-checked={on}
-                            aria-label={name}
-                            title={name}
-                            className="cb-dot focus-ring"
-                            style={{ ['--c' as string]: c }}
-                            onClick={() => { setColor(c); setFaceTouched(true) }}
-                            data-colour={c}
-                            data-ux-id={`cb-more-colour-${name.toLowerCase().replace(/\s+/g, '-')}`}
-                          />
-                        )
+                        return { key: c, colour: c, name, on: c.toUpperCase() === color.toUpperCase(), dataColour: c, uxId: `cb-more-colour-${name.toLowerCase().replace(/\s+/g, '-')}` }
                       })}
-                    </span>
+                      onPick={(c) => { setColor(c); setFaceTouched(true) }}
+                      testId="command-colours"
+                      uxId="cb-more-colour-dots"
+                    />
                   </MoreRow>
 
                   <MoreRow
@@ -1015,20 +948,17 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     uxId="cb-more-section"
                     testId="command-field-section"
                     after={showNewSection ? (
-                      <div className="cb-mrow cb-mrow--in">
-                        <input
-                          type="text"
-                          value={newSectionName}
-                          onChange={(e) => setNewSectionName(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCreateSection() } }}
-                          className="cb-input"
-                          placeholder="Name"
-                          autoFocus
-                          aria-label="New section"
-                          data-testid="command-new-section-name"
-                        />
-                        <button type="button" onClick={handleCreateSection} disabled={!newSectionName.trim()} className="cb-pick" data-testid="command-new-section-create">Create</button>
-                      </div>
+                      <InlineAdd
+                        value={newSectionName}
+                        onChange={setNewSectionName}
+                        onAdd={handleCreateSection}
+                        placeholder="Name"
+                        ariaLabel="New section"
+                        mono={false}
+                        addLabel="Create"
+                        inputTestId="command-new-section-name"
+                        addTestId="command-new-section-create"
+                      />
                     ) : undefined}
                   >
                     <span className="cb-select-at">
@@ -1088,36 +1018,23 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       uxId="cb-more-arguments"
                       testId="command-field-args"
                       after={argOpen ? (
-                        <div className="cb-mrow cb-mrow--in">
-                          <input
-                            type="text"
-                            value={argInput}
-                            onChange={(e) => setArgInput(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddArg() } }}
-                            className="cb-input cb-input--mono"
-                            placeholder={kind === 'shell' ? '--watch' : '--verbose'}
-                            autoFocus
-                            aria-label="Argument"
-                            data-testid="command-arg-input"
-                          />
-                          <button type="button" onClick={handleAddArg} disabled={!argInput.trim()} className="cb-pick" data-testid="command-arg-confirm">Add</button>
-                        </div>
+                        <InlineAdd
+                          value={argInput}
+                          onChange={setArgInput}
+                          onAdd={handleAddArg}
+                          placeholder={kind === 'shell' ? '--watch' : '--verbose'}
+                          ariaLabel="Argument"
+                          inputTestId="command-arg-input"
+                          addTestId="command-arg-confirm"
+                        />
                       ) : undefined}
                     >
                       {defaultArgs.some((a) => /\s/.test(a)) && <span className="cb-why" data-testid="command-args-not-quoted" data-ux-id="cb-more-arguments-not-quoted">{MORE_WORDS.notQuoted}</span>}
                       {defaultArgs.length > 0 && <kbd className="cb-key" title={MORE_WORDS.forOneRun} data-testid="command-args-key" data-ux-id="cb-more-arguments-key">{MORE_WORDS.ctrlClick}</kbd>}
                       {defaultArgs.map((arg, idx) => (
-                        <span key={`${idx}-${arg}`} className="cb-arg">
-                          {arg}
-                          <button type="button" onClick={() => handleRemoveArg(idx)} aria-label={`Remove argument ${arg}`}>
-                            <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" /></svg>
-                          </button>
-                        </span>
+                        <ArgChip key={`${idx}-${arg}`} text={arg} onRemove={() => handleRemoveArg(idx)} removeLabel={`Remove argument ${arg}`} />
                       ))}
-                      <button type="button" className="cb-pick" aria-expanded={argOpen} onClick={() => { setArgOpen((o) => !o); setArgInput('') }} data-testid="command-arg-add" data-ux-id="cb-more-arguments-add">
-                        <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-                        <span>Add</span>
-                      </button>
+                      <AddButton expanded={argOpen} onClick={() => { setArgOpen((o) => !o); setArgInput('') }} testId="command-arg-add" uxId="cb-more-arguments-add" />
                     </MoreRow>
                   )}
 
@@ -1188,10 +1105,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                           )
                         })}
                         {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
-                        <button type="button" className="cb-pick" disabled={!secretAllowed || (liveNamed.length >= NAMED_SECRETS_MAX && !ownTokenFree)} onClick={addSecret} data-testid="command-secret-add" data-ux-id="cb-more-secret-add">
-                          <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-                          <span>Add</span>
-                        </button>
+                        <AddButton disabled={!secretAllowed || (liveNamed.length >= NAMED_SECRETS_MAX && !ownTokenFree)} onClick={addSecret} testId="command-secret-add" uxId="cb-more-secret-add" />
                       </div>
                     ) : undefined}
                   >
@@ -1232,9 +1146,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       <Switch label="Page watch" checked={webViewEnabled} onChange={setWebViewEnabled} testId="command-watch-toggle" uxId="cb-more-page-watch-switch" />
                     </MoreRow>
                   )}
-                </div>
-              </div>
-            </div>
+            </MoreSection>
           </div>
 
           <NdFooter>
