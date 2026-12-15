@@ -21,14 +21,13 @@ import { hostFlavour, type HostFlavour, type WindowsOuterShell } from './host-fl
  * fixed scripts are the same ones, unchanged: only the way in differs. `id` is the container's id, 64
  * lower-case hex, which the machine's own engine gave at this start (container.ts); never a name, so no
  * text of a config or an entry is ever part of the command. `sudo` is how the machine runs its engine:
- * `plain` (the user may), `n` (`sudo -n`: no password asked), or `stdin` (the engine's password is the FIRST
- * line on the exec's standard input, which the machine's own shell reads (`read`) before anything else runs,
- * whatever sudo then does: it gives the line to `sudo -S -v`, an authentication that starts no engine, and the
- * exec itself runs under `sudo -n`, which never reads standard input for a password. A sudo that asks nothing
- * (a rule that needs no password for this command, a ticket still valid) therefore never leaves the line in
- * the stream for the container to read: it is gone either way. See SUDO_STDIN_HEAD). The password is the
- * config's saved sudo password, read through at the start and held only by a closure (`sudoLine`): it is never
- * a field of a machine record and never part of a command or a log line.
+ * `plain` (the user may), `n` (`sudo -n`: no password asked), or `stdin` (the config's saved sudo password is
+ * the FIRST line on the exec's standard input: the machine's own shell reads that line before anything else
+ * runs, gives it to `sudo -S -v`, an authentication that starts no engine, and runs the exec itself under
+ * `sudo -n`, which finds the ticket that step made; the line is gone from the stream whatever sudo asks, and
+ * the container reads only what follows it. See SUDO_STDIN_HEAD). The password is the config's saved sudo
+ * password: held by a closure (`sudoLine`) on the tab's derived in-memory record, never saved, serialised or
+ * sent over IPC, and never part of a command or a log line.
  */
 export interface ScriptContainer {
   readonly engine: 'docker' | 'podman'
@@ -51,13 +50,18 @@ export interface ScriptHost {
 }
 
 /**
- * The words before a container exec under the `stdin` way: a `/bin/sh -c` whose script reads the password's line,
- * hands it to `sudo -S -v` (the auth-only step, no engine) and runs the rest of its arguments (the engine's own
- * words) under `sudo -n`, as the shell's own child, so the ticket the step made is the one `sudo -n` finds. The
- * variable that held the line is unset before the engine runs, and the line is never an argument of any command
- * (printf is the shell's own). No backslash and no single quote inside the script, as the fixed scripts have none.
+ * The words before a container exec under the `stdin` way: a `/bin/sh -c` whose script reads the password's line
+ * (`IFS= read -r`: blanks at either end are the password's), hands it to `sudo -S -v` (the auth-only step, no
+ * engine) and runs the rest of its arguments (the engine's own words) under `sudo -n`. The ticket `sudo -S -v`
+ * makes is keyed on the process that asked: with no terminal (ssh runs `-T`) that is its parent, which is this
+ * shell, so `sudo -n` finds it only while it is also this shell's child. A script whose last command is the
+ * `sudo -n` is run in place of the shell by dash and by bash 5.1 and later, under another parent; the script
+ * therefore ends `; exit $?`, which keeps the shell as the parent of both and carries the engine's own status.
+ * The variable that held the line is unset before the engine runs, and the line is never an argument of any
+ * command (printf is the shell's own). No backslash and no single quote inside the script, as the fixed scripts
+ * have none. Run on each real shell: tests/unit/remote-helper/container-exec-head-sh.test.ts.
  */
-export const SUDO_STDIN_HEAD = `/bin/sh -c 'IFS= read -r p; { printf "%s" "$p"; echo; } | sudo -S -v -p "" || exit 1; unset p; sudo -n "$@"' aicc `
+export const SUDO_STDIN_HEAD = `/bin/sh -c 'IFS= read -r p; { printf "%s" "$p"; echo; } | sudo -S -v -p "" || exit 1; unset p; sudo -n "$@"; exit $?' aicc `
 
 /** The words before a container exec by how the machine runs its engine. */
 const SUDO_WORDS: Readonly<Record<ScriptContainer['sudo'], string>> = { plain: '', n: 'sudo -n ', stdin: SUDO_STDIN_HEAD }

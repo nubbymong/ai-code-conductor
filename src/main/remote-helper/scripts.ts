@@ -902,11 +902,19 @@ const SPECS = {
    * state and the platform are read by that id (a container made again under the name between two reads never
    * gives facts of two containers), and `start` starts it by that id. Runs on the MACHINE, never in a
    * container, so it takes no home, device folder or install check; it writes nothing but the container's own
-   * state. With policy `stdin` the engine's password is the FIRST line of standard input, read once and handed
-   * to sudo only (`-S -k` for each call; `-S -v` once to find the way, checked by a `sudo -n` of the same
-   * shell, which is how the exec runs, host-scripts.ts SUDO_STDIN_HEAD); it is never an argument of any command
-   * and never printed. The name is checked here again, after the pattern the app checked, and is only ever an
-   * argument of the engine.
+   * state. With policy `stdin` the engine's password is the FIRST line of standard input, read once (blanks at
+   * either end kept) and handed to sudo only: `-S -v` once to find the way, checked by a `sudo -n` of the same
+   * shell (a ticket is keyed on the process that asked: the way the exec runs, host-scripts.ts SUDO_STDIN_HEAD),
+   * and `-S -k` for each later call; it is never an argument of any command and never printed, and sudo is given
+   * it once. The name is checked here again, after the pattern the app checked, and is only ever an argument of
+   * the engine.
+   *
+   * What it answers when no way finds the container (`miss`): `no-engine` where the engine (or, for an entry that
+   * says sudo, sudo) is not installed, where the entry says no sudo and its user cannot run the engine, and where
+   * the engine's daemon is down; `no-container` where a way that works does not hold the container; `no-sudo`
+   * where the entry says sudo and the machine's sudo took no password (none saved, or the saved one refused);
+   * `no-ticket` where it took the saved password and a `sudo -n` of the same shell then finds no ticket (a machine
+   * whose timestamp_timeout is 0).
    */
   container: {
     values: [
@@ -916,19 +924,19 @@ const SPECS = {
       { name: 'container name', re: CONTAINER_SCRIPT_NAME_RE },
     ],
     text: join([
-      'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain',
+      'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
       'r() { echo "AICC-RESULT $N $*"; }',
       'no() { r end refused "$1"; exit 0; }',
       'qn() { sudo -n "$E" "$@"; }',
       'au() { { printf "%s" "$pw"; echo; } | sudo -S -v -p ""; }',
       'q() { case "$M" in plain) "$E" "$@";; n) qn "$@";; stdin) { printf "%s" "$pw"; echo; } | sudo -S -k -p "" "$E" "$@";; esac; }',
       'fits() { [ "$E" != podman ] || [ "$P" = plain ] || [ "$1" != plain ]; }',
-      'try() { M=$1; fits "$1" || return 1; if [ "$1" = stdin ]; then au >/dev/null 2>&1 && qn inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; else q inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; fi; }',
+      'try() { M=$1; fits "$1" || return 1; if [ "$1" = stdin ]; then au >/dev/null 2>&1 || { A=bad; return 1; }; A=ok; qn inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; else q inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; fi; }',
       'alive() { M=$1; fits "$1" || return 1; q ps -q >/dev/null 2>&1; }',
-      'miss() { alive plain || { [ "$P" != plain ] && alive n; } || { [ "$P" = stdin ] && alive stdin; } || no no-engine; no no-container; }',
+      'miss() { command -v "$E" >/dev/null 2>&1 || no no-engine; [ "$P" = plain ] || command -v sudo >/dev/null 2>&1 || no no-engine; alive plain && no no-container; [ "$P" = plain ] && no no-engine; [ "$A" = bad ] && no no-sudo; qn --version >/dev/null 2>&1 || { [ "$A" = ok ] && no no-ticket; no no-sudo; }; alive n && no no-container; no no-engine; }',
       `case "$C" in -*|.*|"") no bad-name;; *${NOT_NAME}*) no bad-name;; esac`,
       'case "$O" in inspect|start) ;; *) no bad-operation;; esac',
-      'if [ "$P" = stdin ]; then read -r pw || pw=; fi',
+      'if [ "$P" = stdin ]; then IFS= read -r pw || pw=; fi',
       'try plain || { [ "$P" != plain ] && try n; } || { [ "$P" = stdin ] && try stdin; } || miss',
       'f=$(q inspect --type container --format "{{.Id}}" "$C" 2>/dev/null) || no no-container',
       'id=$f',
