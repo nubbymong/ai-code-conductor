@@ -13,10 +13,13 @@
  *  4. Settings' Default Working Directory was saved and read by nothing: a new
  *     config's Folder starts with it.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, BUILD_BOX, type Mounted, type Bridge } from '../../helpers/config-editor'
+import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
+
+vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 
 composeRendererProviders()
 let m: Mounted | null = null
@@ -51,5 +54,34 @@ describe('FIX: a config moved off a Terminal config on This computer keeps no se
     n.press(`machine-${BUILD_BOX.did}`)
     await n.save()
     expect(n.onConfirm.mock.calls[0][0].terminalOptions).toMatchObject({ command: 'make' })
+  })
+})
+
+describe('FIX: Duplicate starts with no stored password, sudo password or secret argument', () => {
+  const stored = savedConfig({
+    sessionType: 'ssh',
+    sshConfig: { host: BUILD_BOX.host, port: 22, username: BUILD_BOX.user, remotePath: '~', hasPassword: true, hasSudoPassword: true },
+    terminalOptions: { command: 'make', hasSecretArg: true },
+  } as never) as never
+  const copy = () => {
+    useConfigStore.setState({ configs: [stored] } as never)
+    return useConfigStore.getState().duplicateConfig('cfg-1')!
+  }
+
+  it('the copy holds none of the three flags, and its id is its own', () => {
+    const c = copy()
+    expect(c.id).not.toBe('cfg-1')
+    expect(c.sshConfig?.hasPassword).toBeFalsy()
+    expect(c.sshConfig?.hasSudoPassword).toBeFalsy()
+    expect(c.terminalOptions?.hasSecretArg).toBeFalsy()
+  })
+
+  it('the rest of the record is copied as it was, and the original keeps its flags', () => {
+    const c = copy()
+    expect(c.sshConfig).toMatchObject({ host: BUILD_BOX.host, username: BUILD_BOX.user })
+    expect(c.terminalOptions?.command).toBe('make')
+    const original = useConfigStore.getState().configs.find((x) => x.id === 'cfg-1')!
+    expect(original.sshConfig?.hasPassword).toBe(true)
+    expect(original.terminalOptions?.hasSecretArg).toBe(true)
   })
 })
