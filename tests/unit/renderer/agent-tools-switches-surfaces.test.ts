@@ -15,6 +15,7 @@ import { resolve } from 'node:path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
+import { changelog } from '../../../src/renderer/changelog'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -81,6 +82,34 @@ describe('the Agent Canvas has no switch: what every surface says', () => {
     const lines = [...step.highlights, ...(step.bullets ?? []), ...(step.withoutClaude?.highlights ?? []), ...(step.withoutClaude?.bullets ?? [])]
     for (const line of lines) {
       if (/each tool, the machines using it, its switch/.test(line)) expect(line, line).toContain('(Agent Canvas is always on)')
+    }
+  })
+})
+
+// The ring is drawn by the shared ToggleSwitch alone. Most of Settings' switches
+// are SettingsPage's own Toggle, which draws none, so a What's New line that says
+// "in Settings" for the ring is false for a user who opens Settings, General.
+describe('the off ring line in What\'s New names only surfaces that draw the ring', () => {
+  const line = changelog.find((e) => e.version === '2.1.3-beta.39')!.changes.find((c) => c.description.includes('thin ring'))!.description
+
+  it('names the Agent tools page, the Providers card in Settings, Accounts, and the GitHub panel', () => {
+    expect(line).toContain('on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel')
+  })
+
+  it('does not name Settings as a whole: SettingsPage\'s own Toggle draws no ring', () => {
+    expect(line).not.toMatch(/\bin Settings\b(?!, Accounts)/)
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('switch-off-ring')
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toMatch(/import ToggleSwitch/)
+  })
+
+  it('each surface it names draws the shared ToggleSwitch', () => {
+    for (const file of [
+      'src/renderer/components/AgentToolsPage.tsx',
+      'src/renderer/components/settings/accounts/ProvidersCard.tsx',
+      'src/renderer/components/github/config/AccountPanel.tsx',
+      'src/renderer/components/github/config/AppWideFeatures.tsx',
+    ]) {
+      expect(read(file), file).toMatch(/import ToggleSwitch from '[^']*ToggleSwitch'/)
     }
   })
 })
