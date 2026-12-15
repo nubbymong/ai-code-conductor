@@ -1524,17 +1524,21 @@ is the next-to-last two.
   the container asks in the terminal. A podman entry is keyed by its name alone,
   so two configs that name one container in the user's store and in root's
   share one entry.
-- **From a Windows machine (PR 4).** Two pieces, both on the closed script
-  list. The machine-side `container` script has a Windows row (the same
+- **From a Windows machine (PR 4).** Two pieces. The machine-side `container`
+  script is on the closed script list and has a Windows row (the same
   operations and refusals, `scripts-windows.ts`): it finds the engine by name
   (`docker.exe` or `podman.exe`) in the absolute drive folders of the account's
-  `Path` and in Docker Desktop's own folder under the account's program files,
+  `Path` and in Docker Desktop's own folder under the machine's Program Files,
   never the current folder, runs it with no shell, and prints the id, state,
-  system and `sudo plain`; its policy value is `plain` alone, because a Windows
-  machine has no sudo, so a saved sudo password is not read, not sent and not
-  logged. The exec is one fixed PowerShell wrapper (the same encoded form as
-  every Windows exec, always form 2 so the frame's double quotes survive
-  Windows PowerShell 5.1) that starts `<engine>.exe exec -i <id> /bin/sh -c
+  system and `sudo plain`; a state the engine cannot read is `no-container`, as
+  on the sh table. Its policy value is `plain` alone, because a Windows
+  machine has no sudo, so a saved sudo password is not used, not sent and not
+  logged (it still arrives with the start's options; this path puts it in no
+  command, no input and no log). The exec is a fixed exec wrapper around the
+  closed list's scripts, a fixed spec of its own beside the list (as the POSIX
+  exec's engine words are), in the same encoded form as every Windows exec,
+  always form 2 so the frame's double quotes survive Windows PowerShell 5.1,
+  that starts `<engine>.exe exec -i <id> /bin/sh -c
   'IFS= read -r t; eval "$t"' aicc <values>`. The sh script's text does not
   fit a Windows command (2900 characters) and is never in it: the app writes it
   as the first line of the exec's input, in the place the sudo password's line
@@ -1551,10 +1555,15 @@ is the next-to-last two.
   `PATH`, so the `container` script appends a fixed list (`ENGINE_FOLDERS`) to
   it first: `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/podman/bin`,
   `$HOME/.docker/bin` and Docker Desktop's own resources folder, after the
-  machine's own `PATH`. The container exec of a Mac says the same words before
-  the engine's. No text of a config, an entry or the machine goes into either.
-  A sudo that resets `PATH` may hide the engine from `sudo -n`; that is named,
-  not shown.
+  machine's own `PATH`, and only where the machine's `uname -s` says Darwin (the
+  script is one text for every POSIX machine, and a Linux machine's execs carry
+  no folders, so a Linux machine's facts must not find an engine its execs
+  could not run). The container exec of a Mac says the same list before the
+  engine's, as `env "PATH=$PATH:..."`: `env` is a program, so the account's login
+  shell takes it, csh, tcsh and an older fish included, where a leading
+  `PATH=... docker` is sh's own form. No text of a config, an entry or the
+  machine goes into either. A sudo that resets `PATH` may hide the engine from
+  `sudo -n`; that is named, not shown.
 - **Not built.** The shared-mount inspection (the mount list of the entry's
   container, and threat model 3.4's shared list applied to it), the
   container's own consent, and probe P5 (the removal run in every configured

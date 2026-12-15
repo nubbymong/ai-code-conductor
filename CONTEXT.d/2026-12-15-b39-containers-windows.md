@@ -45,11 +45,16 @@ the closed script list:
 - The Mac lookup: a Mac's non-login `sh -c` does not hold `/usr/local/bin` or
   `~/.docker/bin`, so the engine was read as No engine. `ENGINE_FOLDERS`
   (`scripts.ts` :101, five fixed folders) are appended after the machine's own
-  `PATH` (:106 `ENGINE_PATH_WORDS`), as the first two statements of the
-  `container` script, and before the engine in the container exec of a Mac only
-  (`containerExecCommand` :79; `engineFolders`), so a Linux machine's lines are
-  byte for byte what they were. No text of a config, an entry or the machine is
-  in either.
+  `PATH` (:106 `ENGINE_PATH_WORDS`), as the first statement of the
+  `container` script, behind a test that `uname -s` says Darwin
+  (`ENGINE_FOLDERS_STEP`: the script is one text for every POSIX machine, and a
+  Linux machine's execs carry no folders, so its facts must not find an engine
+  its execs could not run), and before the engine in the container exec of a Mac
+  only (`containerExecCommand`; `engineFolders`), as `env "PATH=..."`
+  (`ENGINE_ENV_WORDS`: a program, so any login shell takes it, where a leading
+  `PATH=... docker` is sh's own form). A Linux machine's facts and execs are
+  both what they were. No text of a config, an entry or the machine is in
+  either.
 
 ### Scope as shown (the matrix)
 
@@ -79,7 +84,8 @@ the closed script list:
 1. Add container built from approved parts only: PR 3, not this PR.
 2. The engine's sudo: `sudo -n` first, then the saved sudo password read
    through, then the dialog. On a Windows machine there is no sudo at all: the
-   policy is `plain` and no password is read, held, sent or logged.
+   policy is `plain`, and the saved password (which still arrives with the
+   start's options) is used, sent and logged nowhere.
 3. Nothing stays in a container between sessions: unchanged (PR 2's removal).
 4. A container config's own command runs on the machine before the container
    step: PR 3 lifts `containerPostCommand`; until then a config with a command
@@ -107,7 +113,11 @@ machine and are first run on the runners.
   config's own command on the machine before the container step); the sudo
   dialog step; the editor's second write of the Runtime beside the entry
   (`mirrorRuntime`) goes with that lift, because a config with a command of its
-  own still starts from its own runtime on the usual path.
+  own still starts from its own runtime on the usual path. The list script of
+  Add container is built in both tables, as the `container` script is: the sh
+  table's and a Windows row in `scripts-windows.ts` (the engine found and run as
+  the Windows `container` row does, no sudo on Windows, at most 500 rows); this
+  PR adds none, because PR 3 runs after it.
 - A real Docker Desktop on Windows and on a Mac: not shown by any job. A sudo
   that resets `PATH` may hide a Mac's engine from `sudo -n`: named, not shown.
 
@@ -124,13 +134,53 @@ the code does:
   it is data. The image, the container's name and any config text are in no exec
   line.
 - Credential code: a Windows machine has no sudo, so a saved sudo password is
-  not read, not sent and not logged there (the policy is `plain`, `sudoLine` is
-  never made, and the exec guard throws on any other policy). Elsewhere nothing
-  changed.
+  not used, not sent and not logged there (it still arrives with the start's
+  options; the policy is `plain`, `sudoLine` is never made, and the exec guard
+  throws on any other policy). Elsewhere nothing changed.
 - New helper runs: the facts script and the exec wrapper run the engine through
   .NET's process start with no shell; the engine is found by name in absolute
   drive folders only.
 - The Mac's folder list is appended after the machine's own `PATH` and holds no
-  user text.
+  user text (the facts script adds it only where `uname -s` says Darwin; the
+  exec carries it as `env "PATH=..."` on a Mac alone). It also feeds sudo's own
+  lookup of the engine, on a machine whose sudo keeps the caller's `PATH`
+  (macOS's default sudoers sets no `secure_path`): where the machine's own
+  `PATH` holds no engine, a program named like it in `/opt/homebrew/bin` (often
+  owned by another admin account), `/opt/podman/bin` or `~/.docker/bin` would run
+  as root under an entry that says sudo. Owed to the pre-stable round: resolve
+  the engine to an absolute path before a sudo call and refuse one that root
+  does not own (threat model 3.4).
 
 Betas skip the adversarial pass (ADR-009): none was run.
+
+### The independent review of this PR, and what was done
+
+Ten points, all fixed in a round of new commits (tests red first, then the code):
+
+- The `container` facts script found an engine in the Mac's folders on a Linux
+  machine too, while a Linux machine's execs carry no folders (a start would
+  fail with a 127 and a generic error, where the facts should have said No
+  engine). The folders are now put on PATH only where `uname -s` says Darwin
+  (`ENGINE_FOLDERS_STEP`); a machine with no uname on its PATH is not read as a
+  Mac. Run on a real `sh` with a stand-in uname (CI-only case).
+- The Mac's exec starts with `env "PATH=..."` (a program), not a `PATH=...`
+  prefix that csh, tcsh and an older fish do not take.
+- The sudo lookup of the engine through the same folder list is named in the
+  ADR-009 note above and in threat model 3.4, for the pre-stable round.
+- The budget and ASCII checks now cover every script a container tab runs
+  (files, standin, wlsock, unsession, reads, field, tools, memory, cliread
+  besides the twelve before), and a script added later must be named in the
+  samples or in the machine's own list. All fit: files is the longest, about
+  2.8 thousand of the 2900 characters.
+- A state the engine cannot read is `no-container` on a Windows machine, as on
+  the sh table (it read as Stopped before).
+- No engine on a Windows machine no longer blames its sudo (the policy asked,
+  not the entry's tick, picks the words); the Windows machine's table is read
+  from the machine's one definition (`scriptHostOf`).
+- The user-facing wording: the saved sudo password is "never used or sent" on a
+  Windows machine (it still arrives with the start's options, so "never read"
+  overstated it); the sudo tip no longer says the command runs in the
+  container's shell (it keeps the usual SSH path for now, as the route says);
+  Docker Desktop's folder is the machine's Program Files; the exec wrapper is a
+  fixed wrapper around the closed list's scripts, not on the list; the error
+  for a container asked of the Windows table says what is wrong.

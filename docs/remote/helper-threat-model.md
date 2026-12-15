@@ -458,17 +458,28 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   frame, and the sh script's values; the sh script's text, which is one of the
   fixed scripts and the only thing the container's shell runs, is the first
   line of the exec's input, and what follows it is data to that script. No
-  sudo exists there, so no password is read, held, sent or passed on, and
+  sudo exists there, so the saved sudo password is not used, not sent and not
+  passed on (it still arrives with the start's options and is held for the tab
+  by its caller; this path puts it in no command, no input and no log), and
   `container.sudoLine` is never made. The engine is found by its own two names
   in absolute drive folders of the account's `Path` and Docker Desktop's own
   folder, never the current folder, so a program of that name in a folder the
   attacker controls but the account does not have on its `Path` is not run;
   one on the account's own `Path` is the engine, as it is for the account's
   own shell. On a Mac, the fixed folder list put after the machine's `PATH`
-  is a lookup only: a program of the engine's name in a folder the account can
-  write is run as the account would run it by hand, no wider than the account's
-  own `PATH`, and a folder earlier on the machine's own `PATH` still wins. A
-  Windows container (Docker Desktop in Windows mode) is refused, never joined.
+  (by the facts script only where `uname -s` says Darwin, and by the exec as
+  `env "PATH=..."` on a Mac alone) is a lookup only: a program of the engine's
+  name in a folder the account can write is run as the account would run it by
+  hand, no wider than the account's own `PATH`, and a folder earlier on the
+  machine's own `PATH` still wins. The same folder list also feeds sudo's own
+  lookup of the engine, on a machine whose sudo keeps the caller's PATH (macOS's
+  default sudoers sets no `secure_path`): where the machine's own `PATH` holds
+  no engine, a program named like it in `/opt/homebrew/bin` (often owned by
+  another admin account), `/opt/podman/bin` or `~/.docker/bin` would run as root
+  under an entry that says sudo. Owed to the pre-stable round: resolve the
+  engine to an absolute path before a sudo call and refuse one that root does
+  not own. A Windows container (Docker Desktop in Windows mode) is refused,
+  never joined.
 - **Machines sharing a home.** Each spec names its machine identity (machine
   id, host name, node id) and boot (protocol 1). The app never ends or removes
   a session on another or an unknown machine; the removal script refuses while
