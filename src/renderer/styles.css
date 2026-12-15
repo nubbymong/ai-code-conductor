@@ -83,6 +83,10 @@
 
   --border-subtle: #1f2731;
   --border-strong: #33404f;
+  /* An off switch's ring (ToggleSwitch): its track, --color-surface1, is 1.25:1
+     against the tray, so it reads by this thin ring: 3:1 or more against
+     --surface-panel and --surface-raised (token-contrast.test.ts). */
+  --switch-off-ring: #76818f;
 
   --text-primary: #eef2f7;
   --text-secondary: #a8b2c0;
@@ -266,6 +270,7 @@
 
   --border-subtle: #c2cad6;
   --border-strong: #a7b2c2;
+  --switch-off-ring: #566170;
 
   --text-primary: #11161f;
   --text-secondary: #404c5b;
@@ -510,6 +515,12 @@ input[type="range"] {
 .focus-ring-strong-outset:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 6px;
+}
+/* An off switch's thin ring (ToggleSwitch, 2.1.3-beta.39): a box-shadow, so the
+   focus ring above (an outline) is untouched and nothing moves. On and mixed
+   draw none. */
+.switch-off-ring {
+  box-shadow: inset 0 0 0 1px var(--switch-off-ring);
 }
 /* Active rail icon glow (eased). */
 .rail-active {
