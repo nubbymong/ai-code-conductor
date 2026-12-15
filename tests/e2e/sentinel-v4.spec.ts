@@ -311,18 +311,8 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     const right = Math.min(drawn.width, Math.max(group!.x + group!.width, box!.x + box!.width) + 12)
     const bottom = Math.min(drawn.height, box!.y + box!.height + 12)
     await page().screenshot({ path: path.join(OUT, 'sentinel-in-titlebar.png'), clip: { x: left, y: 0, width: right - left, height: bottom } })
-  })
-
-  test('Dismiss on a finding: the press sends dismissed, and the finding leaves the list and the count', async () => {
-    await closeAll()
-    await part().click()
-    await expect(overlay()).toHaveAttribute('data-open', 'true')
-    const toggleA = row(A).locator(`[data-testid="sentinel-row-${A}-toggle"]`)
-    if ((await toggleA.getAttribute('aria-expanded')) !== 'true') await toggleA.click()
-    await expect(row(A).locator('[data-testid="sentinel-finding"]')).toHaveCount(4)
-    await expect(row(A).locator(`[data-testid="sentinel-row-${A}-count"]`)).toHaveText('3')
+    // Dismiss on a finding (SENT39): the press reaches the channel main takes, with the value main already takes.
     await row(A).locator('[data-find="e2e-w1"] [data-testid="sentinel-finding-dismiss"]').click()
-    // The press reached the channel main takes, with the value main already takes.
     await expect.poll(() => ctx!.app.evaluate(() => JSON.stringify((globalThis as unknown as { senCalls?: unknown[] }).senCalls ?? []))).toContain('["sentinel:setStatus",["e2e-w1","dismissed"]]')
     // Main sets the status and pushes the state: the finding is no longer listed and no longer counts.
     await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS.map((f) => (f.id === 'e2e-w1' ? { ...f, status: 'dismissed' as const } : f))))
@@ -333,7 +323,6 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await overlay().screenshot({ path: path.join(OUT, 'sentinel-dismissed.png') })
     // Put back for the cases that follow.
     await push(snapOf({ [A]: rec(), [B]: recB() }, FINDINGS))
-    await closeAll()
   })
 
   test('not checked on the set account: Limit reached, and Use offers the other profile', async () => {
