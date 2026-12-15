@@ -78,8 +78,13 @@ describe('from the latest beta: the seed, the page, every config after it', () =
   })
 
   it('the counts line names the switch the beta saved, and no host or user', () => {
-    expect(logs).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch saved on; page due`])
-    expect(logs.join('\n')).not.toMatch(/example|dev@/)
+    // The machine the beta added gets its entries at this start (the containers pass), by counts only.
+    expect(logs.filter((l) => !l.startsWith('[upgrade] containers'))).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch saved on; page due`])
+    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual([
+      '[upgrade] containers: a config names a container with other settings than the entry its machine keeps for it; it reads that entry',
+      '[upgrade] containers: entries written 2, machines 1',
+    ])
+    expect(logs.join('\n')).not.toMatch(/example|dev@|ccc-test|web/)
   })
 
   it('Install of the saved password\'s machine adds it; the page is passed; the mark keeps each answer', async () => {

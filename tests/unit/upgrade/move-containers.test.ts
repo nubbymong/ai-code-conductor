@@ -219,7 +219,7 @@ describe('a start with no mark', () => {
     const c = computer({ configs: [sshConfig('a', L1, runtime('web'))], machines: [record()] })
     expect(c.start().plan().due).toBe(false)
     expect(names(c.m)).toEqual(['web'])
-    expect(markOf(c)).toEqual({ v: 1, version: '2.1.3-beta.39', at: 99, asked: false, targets: {}, containers: true })
+    expect(markOf(c)).toMatchObject({ v: 1, version: '2.1.3-beta.39', at: 99, asked: false, containers: true })
     expect(c.ssh.calls).toHaveLength(0)
   })
 

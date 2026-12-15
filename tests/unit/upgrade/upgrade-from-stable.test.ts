@@ -76,7 +76,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     const plan = engine.plan()
     expect(plan.due).toBe(true)
     expect(plan.rows).toEqual([
-      { target: 'dev@linux1.example:22', name: 'dev@linux1.example', configs: configsOn('l1'), state: 'needsHelper', installConfig: 'cfg-l1-key' },
+      { target: 'dev@linux1.example:22', name: 'dev@linux1.example', configs: configsOn('l1'), state: 'needsHelper', installConfig: 'cfg-l1-key', containers: ['ccc-test', 'web'] },
       { target: 'dev@mac1.example:22', name: 'dev@mac1.example', configs: configsOn('mac'), state: 'needsHelper', installConfig: 'cfg-mac-persistent' },
       { target: 'dev@win1.example:22', name: 'dev@win1.example', configs: configsOn('win'), state: 'needsHelper', installConfig: 'cfg-win-cd' },
       { target: 'dev@win2.example:22', name: 'dev@win2.example', configs: configsOn('wos'), state: 'needsHelper', installConfig: 'cfg-wos-key' },
@@ -95,8 +95,10 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
   })
 
   it('the one counts line: counts only, never a host or a user', () => {
-    expect(logs).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch never saved; page due`])
-    expect(logs.join('\n')).not.toMatch(/example|dev@/)
+    // The containers pass logs a line of its own when two configs name one container with other settings (none names it).
+    expect(logs.filter((l) => !l.startsWith('[upgrade] containers'))).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch never saved; page due`])
+    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual(['[upgrade] containers: a config names a container with other settings than the entry its machine keeps for it; it reads that entry'])
+    expect(logs.join('\n')).not.toMatch(/example|dev@|ccc-test|web/)
   })
 
   it('each Install reaches only its own machine, after its press; Skip and an unanswered row reach none', async () => {
@@ -144,7 +146,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     expect(engine.pass(['dev@linux3.example:22'])).toBe(true)
     const rec = JSON.parse(mark.text!) as MoveRecord
     expect(rec).toEqual({
-      v: 1, version: '2.1.3-beta.38', at: 1_765_000_000_000, asked: true,
+      v: 1, version: '2.1.3-beta.38', at: 1_765_000_000_000, asked: true, containers: true,
       targets: {
         'dev@linux1.example:22': 'added', 'dev@mac1.example:22': 'added', 'dev@win1.example:22': 'skipped', 'dev@win2.example:22': 'added',
         'dev@linux2.example:22': 'skipped', 'dev@linux3.example:22': 'notReached', 'dev@linux4.example:22': 'added',

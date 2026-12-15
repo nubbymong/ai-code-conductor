@@ -15,7 +15,7 @@
  * owns the machines list and its ssh runner.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { existsSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { IPC } from '../../shared/ipc-channels'
 import { reasonDataText } from '../../shared/machine-reason-words'
@@ -57,6 +57,11 @@ export function storeFiles(): MoveFiles {
   }
 }
 
+/** The mark's text; null when it cannot be read (it is then left as it is). */
+function readMark(file: string): string | null {
+  try { return readFileSync(file, 'utf8') } catch { return null }
+}
+
 /** Written whole or not at all (a new file, then a rename over the old). */
 function writeWhole(file: string, text: string): boolean {
   try {
@@ -76,7 +81,7 @@ export function registerUpgradeMoveHandlers(deps: UpgradeMoveDeps): void {
   const engine = moveEngine({
     files: deps.files ?? storeFiles,
     machines: deps.machines,
-    mark: { present: () => existsSync(markFile), write: (text) => writeWhole(markFile, text) },
+    mark: { present: () => existsSync(markFile), read: () => readMark(markFile), write: (text) => writeWhole(markFile, text) },
     version: deps.version,
     now: () => Date.now(),
     log: deps.log,

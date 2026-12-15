@@ -29,9 +29,9 @@ const LISTS: Record<string, readonly string[]> = {
   'src/shared/container-entries.ts': ['./container-command'],
   'src/shared/upgrade/container-map.ts': ['../container-entries', './old-data'],
   // THE ENGINE and THE ENDER: the session helper path's ssh runner, shared modules, each other.
-  'src/main/upgrade/move-plan.ts': ['../../shared/machine-reason-words', '../../shared/remote-machines', '../../shared/detached-destination', '../../shared/types', '../../shared/upgrade/old-data'],
+  'src/main/upgrade/move-plan.ts': ['../../shared/machine-reason-words', '../../shared/remote-machines', '../../shared/detached-destination', '../../shared/types', '../../shared/upgrade/container-map', '../../shared/upgrade/old-data'],
   'src/main/upgrade/move-record.ts': ['./move-plan'],
-  'src/main/upgrade/move-engine.ts': ['../../shared/upgrade/old-data', './move-plan', './move-record'],
+  'src/main/upgrade/move-engine.ts': ['../../shared/container-entries', '../../shared/upgrade/container-map', '../../shared/upgrade/old-data', './move-plan', './move-record'],
   'src/main/upgrade/end-left-tmux.ts': ['../../shared/container-command', '../../shared/shell-quote', '../../shared/types', '../../shared/upgrade/old-data', '../remote-helper/ssh-exec', './move-plan'],
 }
 

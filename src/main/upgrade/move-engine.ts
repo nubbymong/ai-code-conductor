@@ -12,10 +12,23 @@
  * - `pass(notReached)`: the page was passed (Continue, or its last page's
  *   Next): the mark, each row's answer as the machines list reads now.
  * - `leftRow(sessionId)`: a session the plan offers to end, and its config.
+ *
+ * 2.1.3-beta.39 (containers under machines): the containers pass. The
+ * containers the old configs name (shared/upgrade/container-map.ts) are
+ * written onto the records of the machines ALREADY added, as entries: at the
+ * first start with no mark, and once at the next start of a computer whose
+ * mark is beta.38's (it has no `containers` flag; the pass writes it). A
+ * machine added through the page or later gets its entries as its record is
+ * made (machines.ts). The pass writes the machines' own records and nothing
+ * else: no ssh, no exec, nothing placed or started in a container, and a
+ * running session is left as it is. An entry a record has is never written
+ * over.
  */
-import { readOldData, type OldConfig } from '../../shared/upgrade/old-data'
+import type { ContainerEntry } from '../../shared/container-entries'
+import { containerMap } from '../../shared/upgrade/container-map'
+import { readOldData, type OldConfig, type OldData } from '../../shared/upgrade/old-data'
 import { movePlan, type MoveLeftRow, type MoveMachines, type MovePlan, type MoveRow } from './move-plan'
-import { moveCountsLine, moveRecordOf, moveRecordText, moveStartOf, type MoveStart } from './move-record'
+import { moveCountsLine, moveRecordOf, moveRecordRead, moveRecordText, moveStartOf, type MoveStart } from './move-record'
 
 /** The files as main reads them: each value as parsed; `read` false when configs.json did not read. */
 export interface MoveFiles {
@@ -28,8 +41,12 @@ export interface MoveFiles {
 export interface MoveEngineDeps {
   files(): MoveFiles
   /** The machines list; null when this run has none. */
-  machines(): (MoveMachines & { findByTarget(t: { host: string; port: number; username: string }): unknown }) | null
-  mark: { present(): boolean; write(text: string): boolean }
+  machines(): (MoveMachines & {
+    findByTarget(t: { host: string; port: number; username: string }): { did: string } | undefined
+    /** Entries added to a machine's record, those whose names it lacks; how many were added. */
+    addContainers(did: string, entries: readonly ContainerEntry[]): number
+  }) | null
+  mark: { present(): boolean; read(): string | null; write(text: string): boolean }
   version: () => string
   now(): number
   log(line: string): void
@@ -57,17 +74,53 @@ function targetOf(target: string): { host: string; port: number; username: strin
 
 export function moveEngine(deps: MoveEngineDeps): MoveEngine {
   let logged = false
-  const read = (): { start: MoveStart; plan: MovePlan | null; files: MoveFiles } => {
+  let mapLogged = false
+  /**
+   * The containers pass over `old`: each entry the configs name, onto the
+   * record of its machine where that machine is added (findByTarget). Records
+   * only: nothing reaches a machine. One counts line (never a name, a host or
+   * an id) when it wrote any; the map's own lines once a run.
+   */
+  type Machines = NonNullable<ReturnType<MoveEngineDeps['machines']>>
+  const containersPass = (old: OldData, machines: Machines): void => {
+    const map = containerMap(old.configs, deps.now())
+    if (!mapLogged) { mapLogged = true; for (const line of map.log) deps.log(line) }
+    let written = 0
+    let touched = 0
+    for (const m of map.machines) {
+      const t = targetOf(m.target)
+      const rec = t ? machines.findByTarget(t) : undefined
+      if (!rec) continue
+      const n = machines.addContainers(rec.did, m.entries)
+      if (n > 0) { written += n; touched++ }
+    }
+    if (written > 0) deps.log(`[upgrade] containers: entries written ${written}, machines ${touched}`)
+  }
+  const read = (): { start: MoveStart; plan: MovePlan | null; files: MoveFiles; old: OldData | null; machines: Machines | null } => {
     const files = deps.files()
     const machines = deps.machines()
     const present = deps.mark.present()
-    const plan = files.read && machines ? movePlan(files.configs, readOldData(files), machines) : null
-    return { start: moveStartOf(present, files.read, plan), plan, files }
+    const old = files.read && machines ? readOldData(files) : null
+    const plan = old && machines ? movePlan(files.configs, old, machines) : null
+    return { start: moveStartOf(present, files.read, plan), plan, files, old, machines }
   }
   return {
     plan() {
-      if (deps.mark.present()) return NOT_DUE
-      const { start, plan } = read()
+      if (deps.mark.present()) {
+        // A mark of beta.38 has no containers flag: the pass runs once, silently, and the flag is written
+        // into that mark. A mark that does not read is left as it is; the pass is no harm run again.
+        const rec = moveRecordRead(deps.mark.read())
+        if (rec?.containers === true) return NOT_DUE
+        const files = deps.files()
+        const machines = deps.machines()
+        if (!files.read || !machines) return NOT_DUE
+        containersPass(readOldData(files), machines)
+        if (rec && !deps.mark.write(moveRecordText({ ...rec, containers: true }))) deps.log('[upgrade] the mark could not be written; the containers pass runs again at the next start')
+        return NOT_DUE
+      }
+      const { start, plan, old, machines } = read()
+      // Nothing is asked of a machine already added, and its containers are written now.
+      if (plan && old && machines) containersPass(old, machines)
       if (!logged) {
         logged = true
         deps.log(plan ? moveCountsLine(plan.counts, start) : '[upgrade] old configs: not read; nothing done')
@@ -80,10 +133,10 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
     },
     pass(notReached) {
       if (deps.mark.present()) return true
-      const { plan, files } = read()
-      const machines = deps.machines()
-      if (!plan || !files.read || !machines) return false
+      const { plan, files, old, machines } = read()
+      if (!plan || !old || !files.read || !machines) return false
       const added = (target: string) => { const t = targetOf(target); return t !== null && machines.findByTarget(t) !== undefined }
+      containersPass(old, machines)
       const ok = deps.mark.write(moveRecordText(moveRecordOf(plan, added, notReached, deps.version(), deps.now(), true)))
       if (!ok) deps.log('[upgrade] the mark could not be written; asked again at the next start')
       return ok
