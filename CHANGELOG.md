@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.3-beta.39] - 2026-12-15
 
 ### Changed
-- A finding from Sentinel's analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, and the arrow beside it shows what was found.
+- A finding from Sentinel's analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, which removes it for good (Re-run does not bring it back; Mute can be undone), and the arrow beside it shows what was found.
 
 ### Fixed
 - Sentinel no longer calls Codex's change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app's tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.

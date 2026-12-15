@@ -47,7 +47,7 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-15',
     changes: [
       { type: 'fix', description: 'Sentinel no longer calls Codex\'s change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app\'s tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.' },
-      { type: 'improvement', description: 'A finding from Sentinel\'s analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, and the arrow beside it shows what was found.' },
+      { type: 'improvement', description: 'A finding from Sentinel\'s analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, which removes it for good (Re-run does not bring it back; Mute can be undone), and the arrow beside it shows what was found.' },
     ],
   },
   {
