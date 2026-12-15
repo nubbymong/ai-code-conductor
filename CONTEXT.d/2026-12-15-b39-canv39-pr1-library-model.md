@@ -377,10 +377,11 @@ numbers line is byte for byte the one above.
 ### ADR-009 note
 
 PR 1 touches no IPC channel, no preload, no Conductor MCP tool, no PTY argument,
-no credential code, no updater path and no `webPreferences`. It moves pure
-predicates (`sameWorkspace`, `sameProjectDir`, `sameProjectDirExactCase`,
-`isSettled`) that sit behind the destructive cross-session guards (Resume,
-Dismiss, completion) into `canvas-rules.ts` with no behaviour change, and the
+no credential code, no updater path and no `webPreferences`. It moves seven pure
+predicates (`sameFsPath`, `isLiveOrUnknown`, `isSettled`, `isResumeCandidate`,
+`sameProjectDir`, `sameProjectDirExactCase`, `sameWorkspace`) that sit behind the
+destructive cross-session guards (Resume, Dismiss, completion) into
+`canvas-rules.ts` with no behaviour change, and the
 review round made `getReviewCountsForCanvas` (the completion guard's input) take
 its four debt counts from `reviewDebtOfSnapshot` (same numbers; the round should
 read that one call and the transitions test's absolute debt numbers), shown by the
