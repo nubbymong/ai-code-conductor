@@ -15,6 +15,7 @@ import type {
   SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
+import type { SentinelFinding } from '../../../shared/sentinel-types'
 import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
@@ -161,6 +162,12 @@ export interface ProviderSetupOperations {
    *  `maximumTested` absent: the package states no newest tested version, and
    *  Sentinel's Version check goes by the highest version it has checked. */
   readonly supportedVersions?: { minimum: string; maximumTested?: string }
+  /** Sentinel's deterministic backstop for the installed version (the sentinel
+   *  item of the harness checklist; HDEF39 PR 2): what the version alone says,
+   *  with no AI. Sentinel asks the registry for it and calls no function of its
+   *  own. Absent: the package states no floor of its own, and nothing is raised
+   *  from the version alone. */
+  readonly versionCheck?: ProviderVersionCheck
   /** Present when the CLI can list the models its own picker offers without
    *  a sign-in or the network (P3.9; the Codex model
    *  picker's list, and Sentinel's). It runs only the executable discovery
@@ -171,6 +178,16 @@ export interface ProviderSetupOperations {
    *  waiting. Absent: the CLI installs its own update, and a restart applies
    *  it with no install step (Claude Code). */
   readonly update?: ProviderLocalUpdate
+}
+
+/** What a package's backstop says of an installed version. Pure: it reads
+ *  nothing and sends nothing. */
+export interface ProviderVersionCheck {
+  /** The findings `installed` raises. */
+  raised(installed: string): SentinelFinding[]
+  /** The ids among `stored` (findings it raised before) whose cause `installed`
+   *  has put right: the caller closes the open ones. */
+  retired(stored: readonly SentinelFinding[], installed: string): string[]
 }
 
 /** 2.1.3-beta.34 (Restart session v2, D4 and D7): a CLI's update on this
@@ -582,8 +599,8 @@ export interface ProviderInsightsOperations {
  *  budget or a monthly allowance, a budget with its `budget` (the weeklyUsage
  *  item of the harness checklist; ProviderUsageAllowance). A harness with no
  *  allowance gives a reading with no window, and a key paid per use is the
- *  accounts view's per-token status, not a reading. The app does not read the
- *  kind yet. */
+ *  accounts view's per-token status, not a reading. The accounts service
+ *  carries the kind to the view; a view draws only the kinds it knows. */
 export type UsageReading = {
   buckets: UsageBucket[]
   /** Epoch ms of the report; null when unknown. */

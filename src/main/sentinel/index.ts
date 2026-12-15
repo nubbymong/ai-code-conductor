@@ -23,7 +23,7 @@ import * as path from 'path'
 import { ownerOnlyThroughHandle, sweepStaleFolders } from '../stale-folder-sweep'
 import { SentinelState } from './sentinel-state'
 import { makeObserver, type Observation } from './sentinel-observe'
-import { parseClaudeVersion, minVersionFindings, staleMinVersionFindingIds, type ManifestEntry } from './sentinel-version'
+import { parseClaudeVersion } from './sentinel-version'
 import { fetchChangelog, sliceChangelog } from './sentinel-changelog'
 import { fetchCodexReleaseNotes } from './sentinel-codex-changelog'
 import { runAnalysis, CLAUDE_ANALYSIS_ENV, createClaudeRetryWatch, claudeAnalysisOutcome, claudeSettingsTransportEnv, type HeadlessRunner } from './sentinel-analysis'
@@ -35,7 +35,7 @@ import {
   registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID,
 } from './sentinel-models'
 import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds } from './sentinel-codex'
-import { supportedVersionsOf, testedVersionOf } from './supported-range'
+import { supportedVersionsOf, testedVersionOf, versionCheckOf } from './supported-range'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
 import { readInstalledCodexModels, codexPickerListOf } from '../installed-codex-models'
@@ -47,10 +47,8 @@ import { isAccountFailure, versionStateOf } from '../../shared/sentinel-result'
 import { judgedShare, sentinelAutoOrder, type SentinelPickCandidate } from '../../shared/sentinel-account-pick'
 import { isAccountActive } from '../../shared/account-types'
 import { sentinelCodexAccountOffered, type ProviderInstallationView } from '../../shared/providers'
-import manifestJson from '../../../resources/sentinel-assumption-manifest.json'
 import { logInfo } from '../debug-logger'
 
-const manifest = manifestJson as unknown as ManifestEntry[]
 let state: SentinelState | null = null
 let observer: ((obs: Observation) => void) | null = null
 // The in-flight AI analysis, so a new run or a disable can abort it (kill tree).
@@ -407,6 +405,9 @@ function modelFigures(r: ReturnType<typeof evaluateModelCoverage>): Pick<Sentine
 
 /** Said when the installed Codex could not be checked on a Re-run. */
 export const CODEX_NOT_CHECKED = 'The installed Codex could not be checked, so its update was not analysed. Check it in Settings, Accounts, then use Re-run.'
+
+/** Claude Code's id, as the accounts service names its provider (the registry door for its version backstop). */
+const CLAUDE_ID: SentinelProvider = 'claude'
 
 /** Codex's id, as the accounts service names its provider. */
 const CODEX_ID: SentinelProvider = 'codex'
@@ -1213,9 +1214,11 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
       await endCheck('claude', null, 'failed', choiceAccount(choice))
       return { update: null, run: begun }
     }
-    for (const f of minVersionFindings(version, manifest)) state.upsertFinding(f)
+    // The package's own backstop (HDEF39 PR 2: `setup.versionCheck`), asked of the registry.
+    const backstop = versionCheckOf(CLAUDE_ID)
+    for (const f of backstop?.raised(version) ?? []) state.upsertFinding(f)
     // 2.1.3-beta.37 (SENTVER): a minimum finding closes once Claude Code is past it.
-    state.retireOpen(staleMinVersionFindingIds(state.snapshot().findings, version, manifest))
+    state.retireOpen(backstop?.retired(state.snapshot().findings, version) ?? [])
     const update = updateAtStart(state, 'claude', version)
     // 2.1.3-beta.36 (lane SVS): its record, unless its analysis follows.
     if (!update) await endCheck('claude', version, null, choiceAccount(choice))

@@ -1,18 +1,8 @@
 // sentinel-version.ts — Deterministic half of Trigger B (spec §5).
-// Version parse/compare + minCcVersion checks. No AI here.
-import type { SentinelFinding } from '../../shared/sentinel-types'
-
-export interface ManifestEntry {
-  id: string
-  area: string
-  contract: string
-  files: string[]
-  failureMode: string
-  severity: 'info' | 'warn' | 'high'
-  configFixable: boolean
-  affectedFeature?: string
-  minCcVersion?: string
-}
+// Version parse and compare. No AI here. The floors check itself (the
+// manifest's minCcVersion guards) is Claude Code's package's
+// (providers/claude/version-check.ts, `setup.versionCheck`), reached through
+// the registry (supported-range.ts versionCheckOf).
 
 /**
  * Extract the first semver string from a raw `claude --version` line.
@@ -40,41 +30,4 @@ export function compareSemver(a: string, b: string): number {
     if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0)
   }
   return 0
-}
-
-/**
- * Deterministic backstop (severe-breaking-only): the BREAKING subset of the
- * manifest's minCcVersion guards -- entries marked severity 'high' whose
- * minCcVersion exceeds the installed Claude Code version. So a known-breaking
- * version floor still alerts even when the AI pass is unavailable. Non-breaking
- * (info/warn) guards no longer surface.
- */
-export function minVersionFindings(ccVersion: string, manifest: ManifestEntry[]): SentinelFinding[] {
-  return manifest
-    .filter((e) => e.severity === 'high' && e.minCcVersion && compareSemver(ccVersion, e.minCcVersion) < 0)
-    .map((e) => ({
-      id: `minver:${e.id}`,
-      kind: 'compat' as const,
-      severity: e.severity,
-      title: `Claude Code ${ccVersion} is older than AI Code Conductor requires for: ${e.area}`,
-      evidence: `${e.contract} (needs CC >= ${e.minCcVersion})`,
-      affectedFeature: e.affectedFeature,
-      badgeText: `Needs Claude Code ${e.minCcVersion}+ — currently ${ccVersion}`,
-      status: 'open' as const,
-      createdAt: Date.now(),
-    }))
-}
-
-/**
- * 2.1.3-beta.37 (SENTVER, review round): the stored minimum findings whose
- * cause is gone. Their id names the manifest entry, not the version, so
- * nothing replaced one once Claude Code was updated past the minimum and it
- * stayed open until dismissed by hand. Those among `findings` that
- * minVersionFindings would not raise now for `ccVersion`; the caller (which
- * has read the version) hands them to SentinelState.retireOpen, which drops
- * the open ones and keeps a muted or dismissed one as the user left it.
- */
-export function staleMinVersionFindingIds(findings: readonly SentinelFinding[], ccVersion: string, manifest: ManifestEntry[]): string[] {
-  const now = new Set(minVersionFindings(ccVersion, manifest).map((f) => f.id))
-  return findings.filter((f) => typeof f?.id === 'string' && f.id.startsWith('minver:') && !now.has(f.id)).map((f) => f.id)
 }
