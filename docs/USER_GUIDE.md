@@ -75,7 +75,8 @@ instance of it. You can run many sessions from the same config.
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
-  whose tmux session is gone starts again by itself, as a new tab does, kept.
+  whose tmux session is gone starts again by itself, as a new tab of its config
+  does, kept (a tab in a container is not kept yet).
 - **Plain terminals on another machine.** Through the session helper (a
   preview, in the app on every system),
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
