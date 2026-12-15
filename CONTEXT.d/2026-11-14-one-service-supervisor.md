@@ -1,4 +1,4 @@
-## 2026-11-14 -- One service supervisor (planning #307, point 8; bugs B8 and B9)
+## 2026-11-14 -- One service supervisor (point 8; bugs B8 and B9)
 
 **Problem.** The hooks gateway, session logging and the usage index each ran their forked child under their own copy of the same lifecycle: fork, notice the exit, back off, count restarts, give up after five, manual restart, shutdown. None of the copies knew whether the service was wanted. Two bugs came from that.
 

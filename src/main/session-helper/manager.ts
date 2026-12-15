@@ -75,7 +75,7 @@
  * host still has the session's record. A stream served on a connection that
  * attached again has one log line.
  *
- * 2.1.3-beta.14 (plan section A1, S16 step 4, aicc_planning#387 with #359):
+ * 2.1.3-beta.14 (plan section A1, S16 step 4):
  * an app update on Windows, with the agent sessions' setting on, lets go of
  * a held agent session of a saved tab too, with its CLI running, when its
  * tool calls (and a Claude Code session's hook events) go through its holder,
@@ -86,7 +86,7 @@
  * nothing a user saw changed. An update that does not start ends it at once
  * (reclaim).
  *
- * 2.1.3-beta.17 (plan section B1, S16 steps 5 and 6, aicc_planning#412): the
+ * 2.1.3-beta.17 (plan section B1, S16 steps 5 and 6): the
  * next start keeps each such session for its restored tab (keptAtStart) when
  * the mark says the last run ended for an update, the agent sessions'
  * setting is on, its provider's take-over is wired (deps.takeOver), its
@@ -98,8 +98,8 @@
  * connection is served with `notifications/tools/list_changed` for a provider
  * whose CLI lists its tools again on it (a tools entry's listsAgain: Claude
  * Code's, probe P20). One no tab takes over within KEPT_TAKE_OVER_WAIT_MS,
- * and one whose tab starts a new CLI instead, is ended. B1c
- * (aicc_planning#423): a restored tab not on screen starts, and takes its
+ * and one whose tab starts a new CLI instead, is ended. B1c:
+ * a restored tab not on screen starts, and takes its
  * session over, only once it is shown, so the limit stops from Resume
  * (restoredTabs) until its tab is shown (tabShown); a closed tab ends its
  * session at once (tabClosed). B1d: such a session's Conductor tool calls are
@@ -109,23 +109,23 @@
  * B1e: from then its hook events reach the tab at once too (that keeper acks
  * `hooks`); the take-over goes on from the last one it took.
  *
- * 2.1.3-beta.14 (plan section B2, aicc_planning#388): an agent session of a
+ * 2.1.3-beta.14 (plan section B2): an agent session of a
  * provider in deps.screens (app-wiring.ts gives Codex's) asks on its
  * connections for the holder's screen reads with the screen's title, and its
  * terminal hands out the read (HelperPty.screenRead): its composer rule reads
  * the holder's screen, and main opens no pane of its own for it.
  *
- * 2.1.3-beta.15 (plan section B1, aicc_planning#397): a start with both
+ * 2.1.3-beta.15 (plan section B1): a start with both
  * settings off, no running mark and no agent record makes no manager; it
  * removes the old helper copies instead (removeOldCopiesWithHelperOff): the
  * installed helper lists the holders once, and every version or staging
  * folder no listed holder's version needs goes. A manager made later in that
  * run copies only once that has ended (deps.copyAfter). 2.1.3-beta.19 (plan
- * section 6.5, aicc_planning#440): with no holder listed, the empty kept
+ * section 6.5): with no holder listed, the empty kept
  * folder and the store holding nothing, or only its lock, that a run with a
  * setting on left go too, then the helper's folder if it is then empty.
  *
- * 2.1.3-beta.18 (plan section 5, ADR-030 S12, aicc_planning#433): a held
+ * 2.1.3-beta.18 (plan section 5, ADR-030 S12): a held
  * Codex session's hook events go through its holder too (hookRoute, by its
  * launch: deps.hooks' byLaunch). Its hook command stays the same for every
  * session, so the launch its holder runs is given the hook mode's variables
@@ -271,8 +271,8 @@ export interface SessionHelperDeps {
    *  route, and its connections ask for no `mcp`. */
   tools?: Partial<Record<ProviderId, HelperToolDeps>>
   /** Agent sessions whose connections ask for the holder's screen reads with
-   *  the screen's title, by provider (2.1.3-beta.14, plan section B2,
-   *  aicc_planning#388). app-wiring.ts gives Codex's: its composer rule
+   *  the screen's title, by provider (2.1.3-beta.14, plan section B2).
+   *  app-wiring.ts gives Codex's: its composer rule
    *  reads a held session's screen from the holder (HelperPty.screenRead). A
    *  provider with none asks for neither, as before. */
   screens?: Partial<Record<ProviderId, true>>
@@ -298,7 +298,7 @@ export interface SessionHelperDeps {
    *  served its Conductor tool calls (UNSEEN_SERVE_AFTER_MS; tests shorten it). */
   unseenServeAfterMs?: number
   /** The start-up clean-up of old helper copies a start with both settings
-   *  off began (2.1.3-beta.15, plan section B1, aicc_planning#397;
+   *  off began (2.1.3-beta.15, plan section B1;
    *  app-wiring.ts, removeOldCopiesWithHelperOff): the copy is made only once
    *  it has ended, so it never removes the copy made now. */
   copyAfter?: Promise<unknown>
@@ -420,7 +420,7 @@ export interface HelperHookDeps {
   event(appPtyId: string, e: HookEventFrame): void
   /** The tab's session through the helper is over: its hook events with it. */
   ended(appPtyId: string): void
-  /** 2.1.3-beta.31 (planning #536): the session's canvas decisions through
+  /** 2.1.3-beta.31: the session's canvas decisions through
    *  its holder, for a provider whose CLI reads a hook's reply
    *  (canvas/decision-inbox.ts readsHookReply). Its connections ask
    *  for `inbox`, its launch asks its holder to keep them, and each
@@ -429,7 +429,7 @@ export interface HelperHookDeps {
   inbox?: HelperInboxDeps
 }
 
-/** 2.1.3-beta.31 (planning #536): what a held session's canvas decisions
+/** 2.1.3-beta.31: what a held session's canvas decisions
  *  through its holder need of the app (canvas/decision-inbox.ts). */
 export interface HelperInboxDeps {
   /** A connection that acked `inbox` is attached for the tab. */
@@ -443,7 +443,7 @@ export interface HelperInboxDeps {
   noReply(appPtyId: string, why: NoReplyWhy | null): void
 }
 
-/** 2.1.3-beta.31 (planning #536, fact F12): the hook feed's log for one
+/** 2.1.3-beta.31 (fact F12): the hook feed's log for one
  *  session, numbers only. A gap in `seq` is split into the events the app
  *  dropped on its own side while the tab's hook route was off, the holder's
  *  `lost`, and the rest; at most once a minute the largest `spent` and `held`
@@ -518,7 +518,7 @@ interface HookRoute {
   kinds?: readonly string[]
   event(e: HookEventFrame): void
   ended(): void
-  /** 2.1.3-beta.31 (planning #536): its connections ask for `inbox`
+  /** 2.1.3-beta.31: its connections ask for `inbox`
    *  (HelperHookDeps.inbox), its launch asks its holder to keep the
    *  session's canvas decisions (launchInbox), and (fix round 1, review
    *  BLOCKER 1) each of its connections that acked `inbox` is attached to the
@@ -668,7 +668,7 @@ function runName(label: string): string | null {
   return first !== undefined && Object.prototype.hasOwnProperty.call(RUN_NAMES, first) ? RUN_NAMES[first] : null
 }
 
-/** Planning #518: the Machines page's `tabId` for the tab that shows a held
+/** The Machines page's `tabId` for the tab that shows a held
  *  terminal, only in the shape of the app's own session ids (what Go to tab
  *  can name); nothing for any other string. */
 function shownIn(tabId: string): { tabId?: string } {
@@ -676,7 +676,7 @@ function shownIn(tabId: string): { tabId?: string } {
 }
 
 /** This process's id for a launch's or an attach's `appPid` on `conn`
- *  (2.1.3-beta.24, aicc_planning#473): only to a holder whose hello offers
+ *  (2.1.3-beta.24): only to a holder whose hello offers
  *  `app` (an older one refuses the field). Every holder this manager reaches
  *  is on this computer, so it can see this process. */
 function appPidFor(conn: HolderConnection): number | undefined {
@@ -742,12 +742,12 @@ const STORE_TOLD = '.told'
  *  from the start until Resume restores its tab (the resume prompt left open,
  *  or answered Don't open; after an update the user chose Save sessions for,
  *  until the renderer names the tabs coming back at its startup load, before
- *  the release notes, aicc_planning#515: tabsComingBack), and from the moment its tab is first
+ *  the release notes: tabsComingBack), and from the moment its tab is first
  *  shown (its launch may wait at its account picker: Settings, Accounts,
  *  'Ask each time'). Then it is ended. A restored tab not on screen mounts
  *  its terminal only when it is shown (App.tsx renders it with display:
  *  none, and TerminalView starts it once its pane has a size), so between the
- *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
+ *  two its session is kept with no limit (restoredTabs):
  *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
 /** 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): how
@@ -773,7 +773,7 @@ const HOLDER_ENDED = 'its holder\'s record is not in the store (its holder ended
 /** 2.1.3-beta.34 (lane UH): the longest handoverOutcomes waits for this
  *  start's listing and keepers to settle before it answers. */
 const HANDOVER_SETTLE_MS = 4_000
-/** aicc_planning#423 (B1d): how long after Resume restored its tab a session
+/** B1d: how long after Resume restored its tab a session
  *  kept for a tab not shown yet waits before its Conductor tool calls are
  *  served (restoredTabs): a tab shown within it (the one on screen at Resume)
  *  is taken over, which serves them, without being served and cut first. */
@@ -790,7 +790,7 @@ const UNSEEN_SERVE_AFTER_MS = 3_000
  * 2.1.3-beta.17 (S16 step 5): the folder its CLI was launched in, and
  * whether it runs on node-pty's bundled ConPTY, for its take-over; a record
  * an earlier version wrote has no folder (null) and reads as not bundled.
- * `pick` (aicc_planning#419): a launch through the resume list's pick file,
+ * `pick`: a launch through the resume list's pick file,
  * its folder as made and the decision read last, for the take-over's watcher.
  * `hooks` (2.1.3-beta.18, ADR-030 S12): 'holder' when its hook events went
  * through its holder, so its take-over takes them there and (a Codex
@@ -841,7 +841,7 @@ function launchFolder(x: unknown, os: HelperOs): string | null {
   return typeof x === 'string' && x.length <= FOLDER_MAX && isAbsoluteFor(x, os) && !/[\x00-\x1f\x7f]/.test(x) ? x : null
 }
 
-/** A kept record's pick (aicc_planning#419): an absolute file named
+/** A kept record's pick: an absolute file named
  *  pick.json and its folder's identity (device and file id, real path), with
  *  the decision read last when it reads; null when it does not read. */
 function keptPickOf(x: unknown): ResumePick | null {
@@ -982,7 +982,7 @@ export function execHelper(file: string, args: string[], timeoutMs: number): Pro
 
 /** node-pty's spawn, the one place this module starts a terminal the usual
  *  way: on the ConPTY built into Windows its console host is ended once its
- *  program has ended (aicc_planning #363, console-host-end.ts). */
+ *  program has ended (console-host-end.ts). */
 function spawnWithNodePty(file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   return spawnEndingConsoleHost(opts, () => pty.spawn(file, args, opts))
 }
@@ -1048,7 +1048,7 @@ interface KeptForTab {
   record: HolderRecord
   timer: ReturnType<typeof setTimeout> | null
   shown?: true
-  /** aicc_planning#515: the startup load after an update named its tab as
+  /** The startup load after an update named its tab as
    *  coming back (tabsComingBack), which took its time limit off. Its tab is
    *  not in the renderer's store yet, so nothing is served for it until the
    *  restore's own word (restoredTabs), which arms `serve` and clears this. */
@@ -1081,7 +1081,7 @@ export class SessionHelperManager implements MachinesSource {
    *  (handoverOutcomes' `atStart`) is answered nothing kept, so only a start
    *  after a crash brings its tabs back at once. */
   private afterUpdateMark = false
-  /** 2.1.3-beta.35 (planning #580): the running mark this run last wrote
+  /** 2.1.3-beta.35: the running mark this run last wrote
    *  has a reason ("update" or "kept", markRunning). */
   private markKeeps = false
   /** 2.1.3-beta.38 (RECP3 PR 3): this run has written its own running mark
@@ -1107,7 +1107,7 @@ export class SessionHelperManager implements MachinesSource {
   /** Agent sessions the last run's update kept running that this start keeps
    *  for their restored tabs to take over (S16 step 5), by session id: what
    *  the release recorded, the holder's record, and the time limit (null
-   *  while its tab is restored and not yet shown, aicc_planning#423).
+   *  while its tab is restored and not yet shown).
    *  `shown`: its tab was shown. `serve` (B1d): the wait before its tool
    *  calls are served while its tab is not shown (restoredTabs). */
   private readonly keptForTabs = new Map<string, KeptForTab>()
@@ -1180,7 +1180,7 @@ export class SessionHelperManager implements MachinesSource {
   private readonly bindings = new Map<string, string>()
   /** The tabs the app last saved, by id, with their names. */
   private readonly savedTabs = new Map<string, string>()
-  /** Planning #518: the accounts those tabs run on, by tab id, each in its
+  /** The accounts those tabs run on, by tab id, each in its
    *  id's own shape (a profile id, a registry account id) or not kept. */
   private readonly savedTabAccounts = new Map<string, { profileId?: string; providerAccountId?: string }>()
   private listing: HolderRecord[] = []
@@ -1361,7 +1361,7 @@ export class SessionHelperManager implements MachinesSource {
     this.state = 'starting'
     let crashed = false
     let updated = false
-    // 2.1.3-beta.35 (planning #580): the last run ended (a crash, a start
+    // 2.1.3-beta.35: the last run ended (a crash, a start
     // killed) while a session an update kept still waited for its tab.
     let keptWaiting = false
     try {
@@ -1372,7 +1372,7 @@ export class SessionHelperManager implements MachinesSource {
       const reason = crashed ? markReason(marker) : null
       updated = reason === 'update'
       keptWaiting = reason === 'kept'
-      // 2.1.3-beta.35 (planning #580): an update's mark, or the mark of a run
+      // 2.1.3-beta.35: an update's mark, or the mark of a run
       // whose kept sessions still waited, is left as it is here, with its
       // reason, until this start has kept them (below). A start that does
       // not get that far (killed while it held, as a start of beta.34 was,
@@ -1910,7 +1910,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * 2.1.3-beta.17 (plan section B1, S16 step 5, aicc_planning#412): the
+   * 2.1.3-beta.17 (plan section B1, S16 step 5): the
    * restored tab of an agent session the last run's update kept running takes
    * that session over, with no launch: nothing is held, launched or typed. Its
    * holder's terminal is shown in the tab again, its replay first, as a plain
@@ -1978,7 +1978,7 @@ export class SessionHelperManager implements MachinesSource {
    * writeLocalSessionSettings and injectHooks), so always before its holder
    * is reached. Just before the holder's launch (2.1.3-beta.34: helper-pty.ts
    * beforeLaunch; before, once the holder had launched it, which a direct
-   * start's CLI, planning #556, can outrun: it reads the file as the holder
+   * start's CLI, can outrun: it reads the file as the holder
    * starts it, with no launch line typed), that file is switched to the
    * helper's hook mode for every injected event, PreToolUse included
    * (2.1.3-beta.14, S16 step 2), if the gateway is taking hook events then;
@@ -1998,7 +1998,7 @@ export class SessionHelperManager implements MachinesSource {
    * app took them come first. The signals module takes them while the
    * gateway is on and listening, as for any session through the helper.
    *
-   * `unseen` (aicc_planning#423, B1e): the same, before the take-over, for a
+   * `unseen` (B1e): the same, before the take-over, for a
    * session kept for its restored tab while that tab is not shown: its
    * keeper's (serveUnseen), so the tab's attention mark and hook record have
    * its events at once, and none is lost to the holder's queue limit. No
@@ -2038,7 +2038,7 @@ export class SessionHelperManager implements MachinesSource {
     let lastSeq = after?.lastSeq() ?? 0
     const stays = (why: string): void => this.deps.log(`[session-helper] ${appId}: its hooks stay on the hooks gateway, because ${why}`)
     const feed = new HookFeedLog(appId, (m) => this.deps.log(m), () => this.deps.now())
-    // 2.1.3-beta.31 (planning #536): the session's canvas decisions through
+    // 2.1.3-beta.31: the session's canvas decisions through
     // its holder. Its launch asked for them (`asked`), or a take-over's may
     // have (its holder's list then says: a session that did not ask refuses it).
     const inboxDeps = deps.inbox
@@ -2259,7 +2259,7 @@ export class SessionHelperManager implements MachinesSource {
    * on being told (listsAgain): the ones kept while no app took them, since
    * this run's tool list may not be the one that CLI read, and any the CLI
    * opens on that connection later, which lists from this run anyway.
-   * `unseen` (aicc_planning#423, B1d): the same, before the take-over, for a
+   * `unseen` (B1d): the same, before the take-over, for a
    * session kept for its restored tab while that tab is not shown: its
    * first connection is its keeper's (restoredTabs, keep).
    */
@@ -2502,12 +2502,12 @@ export class SessionHelperManager implements MachinesSource {
       ...(atLaunch ? { launched: atLaunch } : {}),
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
-      // 2.1.3-beta.31 (planning #536): a launch that asks its holder to keep
+      // 2.1.3-beta.31: a launch that asks its holder to keep
       // the session's canvas decisions, on a connection that acked `inbox`;
       // and (fix round 1) the connection each answered attach is on, which
       // alone may send the inbox frames.
       ...(hooks?.inbox ? { launchInbox: hooks.inbox.launchInbox, attachedOn: hooks.inbox.attached } : {}),
-      // 2.1.3-beta.24 (aicc_planning#473): every holder here is on this
+      // 2.1.3-beta.24: every holder here is on this
       // computer, so a launch and every attach name this process to a holder
       // that takes it: it does not end by its away clock while the app runs,
       // a stalled app included.
@@ -2635,7 +2635,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /** Keep a held terminal alive (attached, output dropped) until a tab takes it.
-   *  `tools` (aicc_planning#423, B1d): an agent session kept for its restored
+   *  `tools` (B1d): an agent session kept for its restored
    *  tab, served its tool calls while that tab is not shown (restoredTabs):
    *  this keeper acks `mcp`, so its holder gives it the kept tool streams, and
    *  replaces the one holding it once that one is up (a tab's attach waits
@@ -2665,7 +2665,7 @@ export class SessionHelperManager implements MachinesSource {
         })
         conn.on('notice', (code: string) => { if (code === 'replaced') conn.close() })
         conn.on('exit', () => this.keptCliEnded(sid, record))
-        // This process keeps the holder from here (aicc_planning#473): a
+        // This process keeps the holder from here: a
         // terminal kept through a crash or an update outlives a stall of
         // this app as one it launched does.
         const appPid = appPidFor(conn)
@@ -2743,7 +2743,7 @@ export class SessionHelperManager implements MachinesSource {
    * holder that runs until it is ended (`away` null) has no away clock and
    * never ends itself by time: for one this waits AGENT_CLEAR_AWAY_CAP_MS and
    * AGENT_CLEAR_GRACE_MS, then gives up. True once it ended or is gone.
-   * From 2.1.3-beta.24 (aicc_planning#473) a clock holder kept by this app's
+   * From 2.1.3-beta.24 a clock holder kept by this app's
    * process (`appPid`) does not end by its away clock while this process
    * runs: one that cannot be reached but runs on is not gone within that
    * wait either, so this gives up the same way and its tab's start is
@@ -2914,7 +2914,7 @@ export class SessionHelperManager implements MachinesSource {
    * those files, and ends the session as before. Any other agent session (one
    * on the loopback route, a run of the app's own) is left to the kill.
    *
-   * Hook events (aicc_planning#423, B1f): a connection that takes them (a
+   * Hook events (B1f): a connection that takes them (a
    * Claude Code session's, and a keeper's of a session kept for its tab not
    * shown) lets go by a detach, which the update waits for (endsForUpdate):
    * its holder sends no event after its answer, so a later one waits there
@@ -3000,7 +3000,7 @@ export class SessionHelperManager implements MachinesSource {
   /**
    * Every session an app update with Save sessions leaves running, each with
    * the tab it is shown under: releaseForUpdate goes by it, and so does the
-   * update dialog's count (tabsKeptThroughUpdate, aicc_planning#514), so the
+   * update dialog's count (tabsKeptThroughUpdate), so the
    * two cannot part. On Windows and not quitting; a tab (a partner's is its
    * session's) counts as saved when `saved` says so. Three kinds:
    *
@@ -3060,7 +3060,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * aicc_planning#514: the tabs, of `tabs`, whose own session (not a partner
+   * The tabs, of `tabs`, whose own session (not a partner
    * terminal beside it) an app update now would keep running for the next
    * version to show in that tab: the update dialog's count. Each of `tabs` is
    * taken as saved, as Save sessions saves it before the install, and the
@@ -3432,7 +3432,7 @@ export class SessionHelperManager implements MachinesSource {
       if (why !== null || !record) {
         ended.add(sid)
         this.deps.log(`[session-helper] ${sid}: ${what}; it is ended, and its tab resumes the conversation as before, because ${why ?? 'its holder is not known'}`)
-        // 2.1.3-beta.34 (lane UH; planning #532 frame c): its holder ended
+        // 2.1.3-beta.34 (lane UH): its holder ended
         // while the app was closed, so the restore notice reads it as stopped
         // during the update. Any other reason was this start's own rule:
         // 2.1.3-beta.38 (fix round 2) said stopped too, as notKept, so its
@@ -3449,7 +3449,7 @@ export class SessionHelperManager implements MachinesSource {
       // its tab; after a crash it has none until its tab is shown.
       this.keptForTabs.set(sid, mark === 'update' ? { kept, record, timer: this.keptWait(sid, record, '') } : { kept, record, timer: null, comingBack: true, afterCrash: true })
       this.keep(record)
-      // aicc_planning#423: its status line's address file names the last
+      // Its status line's address file names the last
       // run's address and credential, which this run refuses; emptied, its
       // status line writes its status file until the take-over writes it again.
       holdKeptLaunch({ sessionId: kept.label, provider: kept.provider, hookFolder: kept.hookFolder })
@@ -3476,7 +3476,7 @@ export class SessionHelperManager implements MachinesSource {
     }, waitMs)
   }
 
-  /** aicc_planning#423 (B1d): the CLI of a session kept for its tab ended
+  /** B1d: the CLI of a session kept for its tab ended
    *  before the tab took it over (its keeper read the exit, or attached to a
    *  program that was over). It is ended with its record and what it left on
    *  disk, so the tab, shown, resumes its conversation in a new CLI. */
@@ -3485,13 +3485,13 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * aicc_planning#423: Resume restored these tabs (the renderer says so as it
+   * Resume restored these tabs (the renderer says so as it
    * restores them, session-persistence.ts). A session kept for one of them
    * waits for it with no time limit from now: a restored tab not on screen
    * mounts its terminal, and asks for the take-over, only once it is shown.
    * The limit runs again from when the tab is shown (tabShown); a closed tab
    * ends it at once (tabClosed). One kept for a tab not among them keeps its
-   * limit. aicc_planning#515: after an update the user chose Save sessions
+   * limit. After an update the user chose Save sessions
    * for, the renderer named its tabs at its startup load (tabsComingBack),
    * which took the limit off and served nothing; the restore's call is the
    * one that arms the serving for those, as for any other.
@@ -3518,7 +3518,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * aicc_planning#515: the start after an update the user chose Save sessions
+   * The start after an update the user chose Save sessions
    * for restores its tabs only once the pages it opens with (the release
    * notes) are closed, and the renderer names them at its startup load, before
    * those pages. A session kept for one of them waits for it with no time
@@ -3541,7 +3541,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * aicc_planning#423 (B1d): a session kept for its restored tab, whose tab is
+   * B1d: a session kept for its restored tab, whose tab is
    * still not shown: its CLI's Conductor tool calls are served now, as its
    * take-over would serve them, rather than held by its relay and answered
    * that the app is updating. The launch bindings make the tool host's record
@@ -3575,7 +3575,7 @@ export class SessionHelperManager implements MachinesSource {
     this.keep(record, e.tools, e.hooks)
   }
 
-  /** aicc_planning#423: this tab is shown and starts now (TerminalView's first
+  /** This tab is shown and starts now (TerminalView's first
    *  start; its launch may wait at its account picker first). A session kept
    *  for it with no time limit gets its limit again, from now. */
   tabShown(appPtyId: string): void {
@@ -3588,7 +3588,7 @@ export class SessionHelperManager implements MachinesSource {
     }
   }
 
-  /** aicc_planning#423: this tab was closed. A session kept for it is ended
+  /** This tab was closed. A session kept for it is ended
    *  now, with its record and what it left on disk. */
   tabClosed(appPtyId: string): void {
     for (const [sid, e] of [...this.keptForTabs]) {
@@ -3625,7 +3625,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
+   * 2.1.3-beta.34 (lane UH): what came of these
    * restored tabs' sessions through the app update this start follows, for
    * the restore notice, by tab id. `kept`: it ran on in its holder through
    * the update, and its tab takes it over when shown, or took it over
@@ -3676,7 +3676,7 @@ export class SessionHelperManager implements MachinesSource {
     return out
   }
 
-  /** aicc_planning#423 (B1e): whether a session is kept for this tab now, not
+  /** B1e: whether a session is kept for this tab now, not
    *  yet taken over (kept-launches.ts keptForItsTab). */
   waitsForTakeOver(appPtyId: string): boolean {
     for (const e of this.keptForTabs.values()) if (e.kept.label === appPtyId) return true
@@ -3791,7 +3791,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
-   * 2.1.3-beta.35 (planning #580): the running mark as this run's state says
+   * 2.1.3-beta.35: the running mark as this run's state says
    * it: "update" while an update lets go of the sessions (releaseForUpdate);
    * "kept" while a session the last update kept still waits for its tab to
    * take it over (keptForTabs); the usual mark otherwise. A run that ends
@@ -3878,7 +3878,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /** The app saved its tabs: which ones are open, what they are called, and
-   *  (planning #518) the account each runs on, for the Machines page's rows. */
+   *  the account each runs on, for the Machines page's rows. */
   noteSavedTabs(tabs: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }>): void {
     this.savedTabs.clear()
     this.savedTabAccounts.clear()
@@ -3934,7 +3934,7 @@ export class SessionHelperManager implements MachinesSource {
       // started for. A holder a crash or a quit left is being ended, never
       // shown again, even while its tab waits for that end under the same id
       // to start a new one: no tab shows it. One an update kept running for
-      // its tab to take over (aicc_planning#423) waits for that tab, which may
+      // its tab to take over waits for that tab, which may
       // be restored and not yet shown: it reads as a tab's, not as being ended.
       const w = this.live.get(r.session)
       const own = w && w.heldRecord?.pid === r.pid ? w : undefined
@@ -3944,7 +3944,7 @@ export class SessionHelperManager implements MachinesSource {
       // marked as one, so the page asks about the report, not a tab.
       const run = runName(r.label)
       const tabOpen = !!own || forTab
-      // Planning #518: the tab that shows it is its label (the tab's app id),
+      // The tab that shows it is its label (the tab's app id),
       // and its account the one the app's save names for that tab: its
       // registry account when it names one (only a registry provider's
       // launch takes one), else its profile. No provider name is compared
@@ -3979,7 +3979,7 @@ export class SessionHelperManager implements MachinesSource {
       startedAt: r.started,
       attached: !!w && w.isAttached,
       tabOpen,
-      // Planning #518: its tab (a partner terminal's, the tab beside it).
+      // Its tab (a partner terminal's, the tab beside it).
       ...(tabOpen ? shownIn(base) : {}),
     }
   }
@@ -4063,7 +4063,7 @@ export class SessionHelperManager implements MachinesSource {
     }
     // Standard error is never the result, but a note there is kept in the log:
     // on Windows the self-test writes one there when it ran without its job,
-    // so its terminal's host could outlive it (aicc_planning#317).
+    // so its terminal's host could outlive it.
     const note = firstLine(r.stderr).slice(0, SELF_TEST_NOTE_CHARS)
     this.deps.log(`[session-helper] self-test: ${result.ok ? 'passed' : 'failed'}: ${result.detail}${note ? ` Its note: ${note}` : ''}`)
     if (!result.ok) this.lastError = { message: result.detail ?? 'The self-test failed.', ts: result.at }
@@ -4180,8 +4180,8 @@ setKeptLaunchCheck((appPtyId) => current?.keepsLaunchOf(appPtyId) === true)
 // And a restored tab's launch asks it for the session it keeps for the tab
 // to take over (S16 step 5), the same way.
 setKeptTakeOver((appPtyId, provider, size, account) => current?.takeOverKept({ sessionId: appPtyId, kind: provider }, size, account) ?? null)
-// And what the renderer says of its restored tabs (aicc_planning#423: the
-// tabs Resume restored, one shown, one closed; aicc_planning#515: the tabs an
+// And what the renderer says of its restored tabs (the
+// tabs Resume restored, one shown, one closed; the tabs an
 // after-update restore brings back, named at the startup load) reaches it the
 // same way.
 setKeptTabSignals({
@@ -4248,7 +4248,7 @@ export function crashMarkIn(root: string): boolean {
 }
 
 /**
- * 2.1.3-beta.15 (plan section B1, aicc_planning#397): a start with both
+ * 2.1.3-beta.15 (plan section B1): a start with both
  * settings off, no running mark and no agent record makes no manager, so the
  * manager's clean-up of old version folders (bringUp) never runs and every
  * update would leave its copy behind. This one runs instead (app-wiring.ts),
@@ -4264,7 +4264,7 @@ export function crashMarkIn(root: string): boolean {
  * copies, deps.copyAfter). One log line names what went. Answers the names
  * removed from the helper's folder.
  *
- * 2.1.3-beta.19 (plan section 6.5, aicc_planning#440): a run with a setting
+ * 2.1.3-beta.19 (plan section 6.5): a run with a setting
  * on leaves an empty kept folder and a store holding only its lock (beta.18's
  * post-publish check), so the start also runs for those (leftoversIn). After
  * the version folders, and only when the listing named no holder and `stop()`
@@ -4385,7 +4385,7 @@ function removeLeftovers(root: string): { removed: string[]; rootGone: boolean }
 }
 
 /** Why the running mark was left: "update" when an app update let go of the
- *  held terminals (releaseForUpdate); "kept" (2.1.3-beta.35, planning #580)
+ *  held terminals (releaseForUpdate); "kept" (2.1.3-beta.35)
  *  when the run ended while a session an update kept still waited for its
  *  tab, which the next start keeps for it again, as a crash's start; null for
  *  a crash, or a mark that does not read. */
@@ -4413,7 +4413,7 @@ export function agentRecordsIn(root: string, platform?: NodeJS.Platform): boolea
 
 /**
  * The tabs whose agent sessions the helper keeps for the next run (S16 step
- * 4, aicc_planning#359): the app ids its records of sessions an update kept
+ * 4): the app ids its records of sessions an update kept
  * running name. The start-up sweeps of per-session files pass these by
  * (index.ts). The start that reads the records runs before the sweeps: it
  * keeps a record, and the session's files, only for a session it keeps for

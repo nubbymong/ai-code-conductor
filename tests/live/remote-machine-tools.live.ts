@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 lane L5 (plan D34, D38, D39, D55, F12; planning #535, #551):
+ * 2.1.3-beta.32 lane L5 (plan D34, D38, D39, D55, F12):
  * a machine added by its address alone, on each host leg's own system.
  *
  * Through the app's own remote-helper code under Node, real ssh and the leg's

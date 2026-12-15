@@ -1,6 +1,6 @@
 /**
  * ssh:checkDetachedLive for a session the session helper keeps (plan
- * 2.1.3-beta.19 section 1.2; aicc_planning#437): a left-running 'helper'
+ * 2.1.3-beta.19 section 1.2): a left-running 'helper'
  * entry's liveness is list mode's answer on its machine (one exec), never a
  * tmux probe; a query that mixes both kinds is verified only when both halves
  * answer (fail-open: nothing is pruned on a half that did not).

@@ -94,14 +94,14 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('r
     expect(r).toEqual({ path: h.copies[0][1] })
     expect(h.copies[0][1].startsWith(SHOTS)).toBe(true)
     expect(h.copies[0][1].endsWith('.png')).toBe(true)
-    // 2.1.3-beta.32 (planning #554, plan D21, D22): the copy is a fetch file
+    // 2.1.3-beta.32 (plan D21, D22): the copy is a fetch file
     // of this build, under the mark the sweep reads, and dated now (a copy
     // keeps its source's date otherwise).
     expect(h.copies[0][1]).toMatch(/[\\/]clipboard-\d+-[0-9a-f]{8}-temp\.png$/)
     expect(h.touched).toEqual([h.copies[0][1]])
   })
 
-  // 2.1.3-beta.32 (planning #554, plan D21): the copy is a fetch file in the
+  // 2.1.3-beta.32 (plan D21): the copy is a fetch file in the
   // shared folder for up to 10 minutes. Exclusive, so a file already there is
   // never replaced; readable by this user only, since a copy keeps its
   // source's permission bits (a 0644 picture on macOS would be readable by

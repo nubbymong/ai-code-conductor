@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L8 part 2: accounts, sign-out, image paste and Snap on a Windows machine through the session helper
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas with every section 13 default standing; no screen change for S3 or S4. Lane L8 part 2
 carries step L8.1 (the account scripts), step L8.3 (image paste and Snap) with the helper steps
 they need (L4.6 and L4.11, the helper being L4's), two Machines page fixes (E, F) and part 1's

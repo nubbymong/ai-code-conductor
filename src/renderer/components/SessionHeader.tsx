@@ -323,7 +323,7 @@ function SshGroup({ session }: { session: Session }) {
         ? PERSISTENT_TITLE.helper
         : 'This remote session runs inside tmux — a dropped connection stays alive and reconnecting resumes it in place.'
       : throughHelper
-        // planning #489's review: held by a connection kept open for it, or not kept.
+        // Held by a connection kept open for it, or not kept.
         ? throughHelperTitle({ anchored: session.remoteAnchored === true, notKept: session.remoteNotKept === true })
         : 'Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.'
   const address = `${ssh.username}@${ssh.host}`
@@ -727,7 +727,7 @@ function AccountGroups({ session }: { session: Session }) {
   const claudeOffNow = useClaudeOff()
   // A tab through the session helper on its machine (the remote sessions
   // preview): its account comes from the field its start reads on that
-  // machine (2.1.3-beta.19 section 3, aicc_planning#434), or main says why
+  // machine (2.1.3-beta.19 section 3), or main says why
   // there is none.
   const throughHelper = useThroughHelper(session.id, isSshClaude)
   // The account part opens the Switch Account dialog where the session can
@@ -769,7 +769,7 @@ function AccountGroups({ session }: { session: Session }) {
   // alone (the mockup v8's Unmapped state).
   if (isSshClaude) {
     // A tab through the session helper names its account from the field its
-    // start read on its machine (2.1.3-beta.19 section 3, aicc_planning#434).
+    // start read on its machine (2.1.3-beta.19 section 3).
     // When that start named none, main says why and this part says so at once,
     // never a loading bar that waits for nothing (2.1.3-beta.18 release smoke).
     if (!remoteEmail && !sshProfileId && throughHelper && session.remoteAccountNotShown && REMOTE_ACCOUNT_NOT_SHOWN_TITLE[session.remoteAccountNotShown]) {

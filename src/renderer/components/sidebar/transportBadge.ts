@@ -95,7 +95,7 @@ export function configIsPersistent(ssh?: SshBadgeInput): boolean {
 
 /** What keeps a persistent SSH session, for its chip's title: tmux (the usual
  *  path), the session helper on its machine, or, for a saved config whose path
- *  nothing has decided yet, either one. planning #489's review: 'notKept',
+ *  nothing has decided yet, either one. 'notKept',
  *  nothing: its sessions go through the helper on a machine that does not
  *  keep them (no re-attach; the Machines page's card says why). */
 export type PersistentKeeper = 'tmux' | 'helper' | 'either' | 'notKept'
@@ -106,7 +106,7 @@ export type PersistentKeeper = 'tmux' | 'helper' | 'either' | 'notKept'
  * header pill read for a live one (remoteVia 'helper'), lifted to the config:
  * - 'helper' when a session of it is kept by the session helper: an open tab
  *   marked so, or one left running there (a registry entry with mux 'helper');
- * - 'notKept' (planning #489's review) when, with none kept, an open tab of
+ * - 'notKept' when, with none kept, an open tab of
  *   it goes through the helper not kept (its mark 'notKept': the session's
  *   remoteNotKept), on a machine that does not keep it;
  * - 'tmux' when it is on the usual path: a session of it runs on that path

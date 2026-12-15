@@ -1,4 +1,4 @@
-## 2026-12-03 -- beta.26: the review round of planning #489 (SSH Persistent where logind ends processes at logout)
+## 2026-12-03 -- beta.26: the review round (SSH Persistent where logind ends processes at logout)
 
 The review of `fix/b26-remote-shapes` at e33dcea5e found three MAJOR, three MINOR and one NIT. Its
 three "fix first" items were already on the branch (383b8286c: the sudo step unsets the askpass
@@ -44,7 +44,7 @@ Persistent tab has already returned before the line it widened). F2 a to c, F3 a
 a to i, F5 a and b, F6 a, b, d to m red. Not run: the forget of `heldAs` at a close (memory only:
 the catch-up reads it only for a tab still started).
 
-ADR-009 (deferred to pre-stable, planning #320), this round's files on its list: route.ts,
+ADR-009 (deferred to pre-stable), this round's files on its list: route.ts,
 index.ts, session.ts and machines.ts (src/main/remote-helper), the Claude package's
 remote-launch.ts (a conversation id on the CLI's argv, shape-checked), providers/types.ts,
 session-resume-enrich.ts and app-session-durability.ts (a saved target from the host's hook

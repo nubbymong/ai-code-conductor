@@ -1,6 +1,6 @@
 ## 2026-11-25 -- remote: a helper tab gets its status line, hook events and the Conductor's tools (3.2a, 3.2b)
 
-2.1.3-beta.18 section 3.2 (aicc_planning#431), on section 2's group. Built in
+2.1.3-beta.18 section 3.2, on section 2's group. Built in
 two steps: 3.2a against section 3.1's helper contract, with a fake holder in
 the unit tests; 3.2b merged 3.1's reviewed head (19331daf) and runs the real
 helper in remote-helper-e2e (below).

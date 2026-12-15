@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The no-sentence rule (planning #565; 2.1.3-beta.32 plan section 5) on the
- * surfaces lane L16 redrew (planning #567): the session card in every state
+ * The no-sentence rule (2.1.3-beta.32 plan section 5) on the
+ * surfaces lane L16 redrew: the session card in every state
  * it draws, the tab headers and Quick Start say their state and their
  * actions in a word or a few, never a sentence. The helper is
  * tests/helpers/no-sentence.ts; its own cases come first, so a helper that

@@ -1,4 +1,4 @@
-// Add a machine, in the right bar (2.1.3-beta.32, lane L6; planning #551 and
+// Add a machine, in the right bar (2.1.3-beta.32, lane L6;
 // the approved mockup v3's Add panel): the machine itself, never a saved
 // config. Its address, user, port and how it signs in, then its name. "Fill
 // from config" only fills the form in, from any saved SSH config, an

@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): Claude Code's lifecycle
+// 2.1.3-beta.19 section 2: Claude Code's lifecycle
 // object (SessionProvider.lifecycle): what the app makes around a local
 // Claude Code session and drops when it ends. Claude Code's shell launch stays
 // in pty-manager.ts until the local cutover; its lifecycle half moved here.
@@ -73,7 +73,7 @@ function endAccountWatch(sessionId: string): void {
 
 /**
  * A Claude Code launch's registrations (bindClaudeLaunch; and
- * aicc_planning#423, B1d, a session kept for a restored tab not shown yet):
+ * B1d, a session kept for a restored tab not shown yet):
  * the codex_review registration, the Agent Canvas serving root, and the
  * designated worktree.
  */

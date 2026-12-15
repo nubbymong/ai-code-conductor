@@ -1,6 +1,6 @@
 ## 2026-11-29 -- A codex_review no longer pastes its findings a second time into the asking session
 
-Plan 2.1.3-beta.22 (aicc_planning#453). Base: origin/beta at 34417bb1 (2.1.3-beta.21).
+Plan 2.1.3-beta.22. Base: origin/beta at 34417bb1 (2.1.3-beta.21).
 
 - **What users saw.** After every successful `codex_review`, local or on a remote machine, a
   block `Codex review found N issues on #undefined:` plus the findings was typed (not sent)

@@ -96,20 +96,20 @@ export interface RendererProviderDescriptor {
   readonly copy: ProviderCopy
   readonly setupSteps: readonly SetupStepDescriptor[]
   readonly authMethods: readonly AuthMethodDescriptor[]
-  /** nubbymong/aicc_planning#458: an account signs in on this computer in a
+  /** An account signs in on this computer in a
    *  tab main starts the CLI in, so the add-account and re-auth tabs ask main
    *  to (pty:spawn's localAccountSignIn) and the user then only signs in,
    *  when the CLI asks or with its own sign-in command (signInBanner.ts
    *  signInTabStartsClaude). Main asks its own registry the same
    *  (SessionProvider.localSignInTab). Absent: such a tab is a plain shell. */
   readonly localSignInTab?: true
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a session of this provider
+  /** 2.1.3-beta.25 phase 2: a session of this provider
    *  on another machine runs through the session helper there only, never on
    *  the usual SSH path, so never under tmux (session-persistence.ts asks
    *  this at restore). Main asks its own registry the same
    *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
   readonly remoteHelperOnly?: true
-  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): its accounts sign in on
+  /** 2.1.3-beta.25 plan phase 4: its accounts sign in on
    *  other machines as registry accounts, and a tab names its account by
    *  `providerAccountId` (main's package says the same:
    *  RemoteAccounts.accountOption). Absent: the accounts machines sign in
@@ -119,7 +119,7 @@ export interface RendererProviderDescriptor {
    *  of its accounts on another machine (shared/host-accounts.ts). Absent:
    *  Claude Code's words (utils/hostAccounts.ts DEFAULT_HOST_SIGN_IN_WORDS). */
   readonly remoteSignInWords?: HostSignInWords
-  /** planning #498: the harness's rule for its own notice that it installed
+  /** The harness's rule for its own notice that it installed
    *  an update which applies once it is started again, read from the tab's
    *  live screen (Claude Code's footer "Update installed ... restart to
    *  apply": shared/claude-screen.ts claudeUpdateInstalled). While it reads

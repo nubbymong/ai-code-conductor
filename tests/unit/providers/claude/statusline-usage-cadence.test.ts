@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: the status line script's own usage read (the
+// The status line script's own usage read (the
 // shared gather, statusline-gather.ts SHIM_GATHER_JS, embedded by the local
 // bridge and both SSH shims) is made at most once per 5 minutes per account,
 // and not at all while the app's rate limit pause holds: main writes the

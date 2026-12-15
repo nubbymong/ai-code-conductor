@@ -1,4 +1,4 @@
-// planning #556 (2.1.3-beta.32, lane L3, plan decisions D25, D26, D27): what
+// 2.1.3-beta.32, lane L3, plan decisions D25, D26, D27: what
 // the user's Windows PowerShell profile changes in the environment.
 //
 // A local Claude Code tab on Windows ran inside a Windows PowerShell 5.1 host

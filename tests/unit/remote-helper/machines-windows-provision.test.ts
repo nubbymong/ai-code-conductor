@@ -1,6 +1,6 @@
 /**
  * 2.1.3-beta.30 (plan lane L5, part 2: steps L5.3, L5.4 and L5.6; plan
- * sections 4.3 C1, C4, C8, C11 and C12, screens S3 to S5; planning #492):
+ * sections 4.3 C1, C4, C8, C11 and C12, screens S3 to S5):
  * adding and checking a Windows machine, through a fake ssh that answers
  * each exec as its script would.
  *
@@ -197,7 +197,7 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     switch (c.script) {
       case 'probe': return {
         stdout: result(n, {
-          // 2.1.3-beta.32 (planning #551): the machine's own name, its ComputerName.
+          // 2.1.3-beta.32: the machine's own name, its ComputerName.
           'host-name': hex('render-box'),
           os: 'Windows', arch: hex(w.arch), 'arch-machine': hex(w.archMachine), ProductName: hex('Windows 10 Pro'), CurrentBuildNumber: hex(w.build), DisplayVersion: hex('24H2'), InstallationType: hex('Client'),
           account: hex(w.account), home: hex(w.home), local: hex(w.local ?? `${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),

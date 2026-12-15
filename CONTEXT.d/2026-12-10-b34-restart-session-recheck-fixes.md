@@ -73,7 +73,7 @@ job.
   `launched` (session-helper/manager.ts:1677, the comment at :1678), which
   helper-pty.ts runs after the holder answered term.launch
   (helper-pty.ts:738 to :781). The design said the file is switched "before
-  the launch line is typed". Since the beta.32 direct start (planning #556,
+  the launch line is typed". Since the beta.32 direct start (
   lane L3) the held tab's term.launch argv IS the CLI, with no shell and no
   typed line, so the CLI exists, and can read its settings, before the
   switch. A real Claude Code takes far longer to read them; the fake CLI
@@ -95,7 +95,7 @@ job.
   is done. The row should stay as it is.
 
 ### Security-sensitive touches (ADR-009; betas skip the pass, for the
-### pre-stable round, planning #320)
+### pre-stable round)
 
 1. main/program-update.ts: the existing taskkill start (system folder, full
    path, fixed arguments, no shell, 5 s bound) now reports its failure to

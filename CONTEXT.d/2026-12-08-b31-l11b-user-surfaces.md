@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.31 lane L11b: the user-facing text for extra CLI arguments, and the lanes merged after L11 (planning #544 part 2)
+## 2026-12-08 -- beta.31 lane L11b: the user-facing text for extra CLI arguments, and the lanes merged after L11
 
 Premise: plan step L16.5 handed lane L16's user-facing text to the surfaces
 lane, and L11 ran before L16 merged, so the Feature Guide on the beta.31

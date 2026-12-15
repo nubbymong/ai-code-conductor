@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532): credentialReader answers many keys
+ * 2.1.3-beta.34 (lane UH): credentialReader answers many keys
  * from ONE read of ssh-credentials.json, each key as loadCredential does, so
  * the restore notice's handler reads the file once for a whole list of SSH
  * tabs and not once for each key (src/main/credential-store.ts).

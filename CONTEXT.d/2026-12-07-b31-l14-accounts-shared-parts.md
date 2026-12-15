@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L14: the Accounts dashboard's shared parts (planning #534)
+## 2026-12-07 -- beta.31 lane L14: the Accounts dashboard's shared parts
 
 Premise: the owner approved the v3 Accounts mockup on 2026-12-06 and the beta.31 scope on
 2026-12-07; plan v4 (approved on the canvas the same day) splits the dashboard into three lanes,

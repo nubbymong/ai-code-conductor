@@ -1,4 +1,4 @@
-## 2026-11-29 -- 2.1.3-beta.22: the typed-path image paste route deleted (aicc_planning#459)
+## 2026-11-29 -- 2.1.3-beta.22: the typed-path image paste route deleted
 
 ADR-032 kept the 2.1.3-beta.20 path route for one beta behind a test switch
 (an unpackaged run with CCC_E2E_PATH_ROUTE=1) so the beta.21 gate could run
@@ -57,4 +57,4 @@ one-line `sendFetchRequest` wrapper is folded into `sendFetchRequestFor`,
 which now carries the history in one doc.
 
 Security-sensitive paths touched (IPC handlers, preload): the ADR-009 pass is
-deferred for betas and owed on aicc_planning#320.
+deferred for betas.

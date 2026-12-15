@@ -1,6 +1,6 @@
 ## 2026-12-07 -- beta.31 lane L7: the canvas gate, the tools by canvas id, and the visible failure (#536)
 
-Premise: aicc_planning#536. Four canvas decisions filed on 6 Dec never reached the agent. Lane
+Four canvas decisions filed on 6 Dec never reached the agent. Lane
 L6 built the app's decision record; this lane is the rest of the app side of plan section 3.4:
 why the screen reading held a decision (RC1), saying so to the user with a way out (RC2), and
 tools that answer for a completed canvas (RC3). The owner approved the beta.31 scope on

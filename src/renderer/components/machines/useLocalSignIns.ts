@@ -1,5 +1,5 @@
 // This computer's sign-ins on the Machines page (2.1.3-beta.32, lane L6;
-// planning #540, the owner's 8 Dec direction that a machine shows only the
+// the owner's 8 Dec direction that a machine shows only the
 // accounts signed in or in use there). A Claude Code profile's sign-in is
 // read as the Accounts page reads it (accountProfiles.authInfo, quiet, so
 // the read logs nothing twice): on open, each time the page comes back to

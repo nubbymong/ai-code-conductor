@@ -8,10 +8,10 @@ import {
 } from './servicesModel'
 import { UsageBlock, UsageChevron } from './UsageBlock'
 
-// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the parts of
+// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2): the parts of
 // the Services overlay (ConductorServicesPanel.tsx), as the approved Services
-// v3 draws them. Words: a state is one word, an action one to three
-// (planning #565); a reason line is data and is marked `data-reason`.
+// v3 draws them. Words: a state is one word, an action one to three;
+// a reason line is data and is marked `data-reason`.
 
 /** A state: a dot and its word, in its colour. The dot and word stand in
  *  their own wrapper, the word in its own span (2.1.3-beta.36, v4's pixel

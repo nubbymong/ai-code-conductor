@@ -65,7 +65,7 @@ function helperSwitchRoute(session: Session, nextId: string | undefined): 'none'
   return 'switch'
 }
 
-/** planning #533 (L5.1): whether a Switch Account of helper tab `session` to
+/** L5.1: whether a Switch Account of helper tab `session` to
  *  `nextId` asks first whether to carry the conversation, with no side
  *  effect: when it goes straight to the restart on that account, and when it
  *  goes to the not-signed-in notice, whose ways on (a sign-in there, another
@@ -82,7 +82,7 @@ export function helperSwitchAsks(session: Session, nextId: string | undefined): 
  * Restart (useRestartSession). `carry` (default on): the next start
  * continues the tab's conversation; off for a new tab whose first launch
  * started nothing (the notice's other account), which starts a new one.
- * `newConversation` (planning #533, a Switch Account's "Start a new
+ * `newConversation` (a Switch Account's "Start a new
  * conversation", with `carry` off): the tab started, so its next start would
  * reconnect to its conversation there; the restart lets go of that and asks
  * for a new conversation outright (`freshConversation`). When the account is
@@ -119,7 +119,7 @@ export function switchHelperTabAccount(
       ...(there.state === 'someone-else' && there.facts?.identity ? { identity: there.facts.identity } : {}),
       signedInThere: acc.accounts.filter((a) => hostLaunchable(a.state) && a.profileId !== nextId && a.profileId !== sessionHostAccountId(session)).map((a) => a.profileId),
       carry: opts.carry !== false && opts.newConversation !== true,
-      // planning #533: its ways on switch as the question was answered.
+      // Its ways on switch as the question was answered.
       ...(opts.newConversation === true ? { newConversation: true } : {}),
       ...(hostElsewhere(acc, nextId) ? { elsewhere: true } : {}),
       // Round 2 (R2-1): it may be this computer's own: the notice offers Adopt.
@@ -166,7 +166,7 @@ export function switchHelperTabAccount(
       if (registry) await persistSessionProviderAccount(sessionId, nextId)
       else void persistLastUsedAccount(sessionId, nextId)
       const pin = registry ? { providerAccountId: nextId } : { profileId: nextId }
-      // planning #533: a new conversation is not a reconnect either (as the
+      // A new conversation is not a reconnect either (as the
       // SSH "Start new" does): the latch a run that reached its CLI set is
       // let go, and the restart asks for a new conversation outright.
       if (opts.newConversation === true) restart({ ...pin, sshReachedClaudeRunning: false }, { freshConversation: true })

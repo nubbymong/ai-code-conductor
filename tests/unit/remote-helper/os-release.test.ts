@@ -1,5 +1,5 @@
 /**
- * A machine's system as its probe reads it (2.1.3-beta.23, aicc_planning#464;
+ * A machine's system as its probe reads it (2.1.3-beta.23;
  * os-release.ts): os-release and the device tree's model arrive as hex, and
  * are read as untrusted text. Only ID, VERSION_ID, NAME and PRETTY_NAME are
  * kept, each bounded and checked against its own alphabet; a value that is

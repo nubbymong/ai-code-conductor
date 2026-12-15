@@ -1,5 +1,5 @@
 /**
- * os-release as each system ships it (2.1.3-beta.23, aicc_planning#464), for
+ * os-release as each system ships it (2.1.3-beta.23), for
  * the tests of what a probe reads of a machine's system.
  */
 /** Each file's text, as the system writes it. */

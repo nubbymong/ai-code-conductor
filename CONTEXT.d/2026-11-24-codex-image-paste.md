@@ -1,4 +1,4 @@
-## 2026-11-24 -- A pasted or snapped image goes into a Codex session as Codex's own paste (plan 2.1.3-beta.17 C6, aicc_planning#415)
+## 2026-11-24 -- A pasted or snapped image goes into a Codex session as Codex's own paste (plan 2.1.3-beta.17 C6)
 
 What changed: main's image door (session-input `submitImage`) takes a Codex
 session on this computer too. Since beta.16 X1 it pasted an image into a local

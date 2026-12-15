@@ -1,6 +1,6 @@
 ## 2026-11-20 -- CI: a daily watch checks each new Codex and Claude Code release against the conformance jobs
 
-Ticket aicc_planning #368 (premise reviewed when filed; one gap found since and designed around, below).
+Premise reviewed when filed; one gap found since and designed around, below.
 
 - What it does. Once a day (cron 41 05 UTC) the new workflow
   .github/workflows/upstream-cli-watch.yml looks up the newest published Codex
@@ -52,9 +52,9 @@ Ticket aicc_planning #368 (premise reviewed when filed; one gap found since and 
   One failed read while waiting is tried again (five in a row give up, and the summary
   then links the ci.yml run). A run that does not finish in time is red and still names
   each leg that failed or is still running.
-- Ticketing into aicc_planning is optional and dormant. The default token cannot
-  write to that private repository and no secret exists. If a secret named
-  AICC_PLANNING_ISSUES_TOKEN is set, the last job opens or updates ONE issue per
+- Ticketing into the private planning repository is optional and dormant. The default token cannot
+  write to that private repository and no secret exists. If its token secret
+  is set, the last job opens or updates ONE issue per
   failing CLI version (found by its exact title first); without it, one line says it
   was skipped.
 - Safety. Least privilege per job (plan: contents and actions read; check: actions

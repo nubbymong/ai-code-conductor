@@ -77,5 +77,5 @@ Claude sessions to it, behind the agent-sessions switch.
 - The busy reply sent when no thread can carry an attach's output now stops
   hook delivery first, as every other last word does.
 
-**Owed.** ADR-009 pass before stable (aicc_planning #320 list): a new message
+**Owed.** ADR-009 pass before stable: a new message
 type into the holder, and a new mode that reads untrusted standard input.

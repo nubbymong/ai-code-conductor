@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L15: the review round on the helper's own update (planning #566)
+## 2026-12-08 -- beta.32 lane L15: the review round on the helper's own update
 
 The independent review of lane L15 (the session helper updates itself; see the lane's first
 fragment, 2026-12-08-b32-l15-helper-update.md) found one blocker. This round fixes it and the

@@ -73,8 +73,8 @@ async function refreshClaudeProfiles(snapshot: AccountsSnapshot | null, identity
 }
 
 /** What the editor's name, colour and group do, as the hover of its heading
- *  and of the Group and links button that opens it: not drawn text (planning
- *  #565, owner 2026-12-08: no explanatory sentences). */
+ *  and of the Group and links button that opens it: not drawn text
+ *  (owner 2026-12-08: no explanatory sentences). */
 export const IDENTITY_SHARED_TITLE = 'Name, colour and group show on every linked account.'
 
 export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, testId }: {

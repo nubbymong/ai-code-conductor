@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.31 lane L5rmn: the recheck's two NITs on lane L5r (planning #533, #303)
+## 2026-12-08 -- beta.31 lane L5rmn: the recheck's two NITs on lane L5r
 
 Premise: the independent recheck of lane L5r (branch tip 0b162d92d) found two NITs, both about
 what a later change elsewhere could do silently. Authority as for lane L5r: the owner approved

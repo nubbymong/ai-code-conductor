@@ -3,8 +3,8 @@ import { judgeReport } from '../../../scripts/ci/playwright-no-retry.mjs'
 import { readGroups, readBmpHeader, readCaptureLine, verdict, decodeText, cmdFileText, systemTools, RUNAS_FORMS, BMP_HEADER_BYTES } from '../../../scripts/ci/snap-basic-user.mjs'
 
 /**
- * The two scripts of ci.yml's snap-e2e job (plan 2.1.3-beta.16, section A1;
- * aicc_planning#401): the check that fails a Playwright run that was retried
+ * The two scripts of ci.yml's snap-e2e job (plan 2.1.3-beta.16, section A1):
+ * the check that fails a Playwright run that was retried
  * or reported flaky (rule 27), and the reader of the basic-user capture.
  *
  * Not checked here: runas itself and the runner's token (the dispatch reads

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (plan step L10.2, planning #543): the chain from the machine
+ * 2.1.3-beta.31 (plan step L10.2): the chain from the machine
  * Add recorded as Windows to what is typed on that machine, for a config
  * made in the New Session dialog (it names no Remote OS).
  *

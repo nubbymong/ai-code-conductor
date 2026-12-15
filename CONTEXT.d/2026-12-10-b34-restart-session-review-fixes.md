@@ -55,7 +55,7 @@ resolved, in main only (its path never reaches the renderer). No account,
 usage or adoption code changed.
 
 ### Security-sensitive touches (ADR-009; betas skip the pass, for the
-### pre-stable round, planning #320)
+### pre-stable round)
 
 1. The tmux end before a restart is the existing ssh:endRemote, now awaited
    and its result read through the existing readSshEndRemoteResult. No

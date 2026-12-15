@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the Session Watchdog of a
+// 2.1.3-beta.25 plan phase 3: the Session Watchdog of a
 // Codex session through the session helper on another machine. The remote
 // helper module arms it at the tab's first attach (remote-helper/index.ts),
 // through watchdog/remote-helper-tab.ts, as an SSH tab through the helper;
@@ -74,7 +74,7 @@ describe('a Codex tab through the session helper on another machine', () => {
     expect(mgr.isActive('remote')).toBe(true)
   })
 
-  // 2.1.3-beta.32 D52 (aicc_planning #562): the background task rows under a
+  // 2.1.3-beta.32 D52: the background task rows under a
   // prompt are Claude Code's; the Watchdog's sub-flow flag reads them for a
   // Claude Code tab only, as the monitors footer is read.
   it('carries no sub-flow flag whatever rows its pane draws, where the same pane on a Claude Code tab is flagged', () => {

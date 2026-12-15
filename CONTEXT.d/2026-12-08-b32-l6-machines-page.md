@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L6: the Machines page (planning #540, #535, #551)
+## 2026-12-08 -- beta.32 lane L6: the Machines page
 
 Plan v3.3 (section 3.4 and its two words tables, D4, D41, D54, D57; section 5's L6 tests).
 Base 9270336e6 (lane L5 merged). The owner approved the mockup "Accounts and Machines" v3

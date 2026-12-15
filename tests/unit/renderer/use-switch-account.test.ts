@@ -222,7 +222,7 @@ describe('useSwitchAccount', () => {
     expect(killSessionPtyMock).toHaveBeenCalledWith('sess-1', { restart: true })
   })
 
-  // nubbymong/aicc_planning#509: the switch asks main for no usage. The
+  // The switch asks main for no usage. The
   // respawned session reads the picked account live on its status line, and
   // the usage channel only returns what main holds, so the read #447 made here
   // was unused.

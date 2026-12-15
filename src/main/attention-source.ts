@@ -22,7 +22,7 @@ export { clearCodexIdleAttention }
 // raises the sidebar attention pulse (#274) -- and the events that clear it.
 // Both are built from the ONE list in ssh-attention.ts (what each type means is
 // written there), which the remote SSH hook is built from too, so a local and a
-// remote session act on exactly the same types and events (aicc_planning#93).
+// remote session act on exactly the same types and events.
 // Add a new type THERE, not here. An unknown type is ignored rather than
 // spuriously pulsing. Exported for the test that pins the two together.
 export const ATTENTION_NOTIFICATIONS: ReadonlySet<string> = new Set(REMOTE_ATTENTION_NOTIFICATIONS)
@@ -236,7 +236,7 @@ let started = false
 export function startAttentionSource(opts: AttentionSourceOptions = {}): void {
   if (started) return
   started = true
-  // aicc_planning#93: an SSH session's attention events come over its own
+  // An SSH session's attention events come over its own
   // terminal, not through the gateway (ssh-attention.ts), and are routed
   // exactly as the gateway's are. Registered whether or not a gateway exists.
   setRemoteAttentionSink((e) => routeAttentionEvent(e, opts))

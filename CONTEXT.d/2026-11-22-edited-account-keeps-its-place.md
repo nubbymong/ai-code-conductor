@@ -1,6 +1,6 @@
-## 2026-11-22 -- An edited Claude account keeps its place in the saved list (aicc_planning#383)
+## 2026-11-22 -- An edited Claude account keeps its place in the saved list
 
-Found by aicc_planning#381 (a steady order in Settings, Accounts), which fixed
+Found by the change that steadied the order in Settings, Accounts, which fixed
 the Settings list in the window and left the cause in main.
 
 **Before.** `withProfile` in src/main/account-profiles.ts took the edited record
@@ -28,5 +28,5 @@ edit of the last account and a new account going last). Two assertions in
 tests/unit/main/account-profiles-strict-writers.test.ts pinned the old order
 and now expect the steady one.
 
-**Owed.** ADR-009 pass before stable (aicc_planning #320 list), by path
+**Owed.** ADR-009 pass before stable, by path
 (src/main/account-profiles.ts): a profile record replaced in place.

@@ -1,4 +1,4 @@
-// aicc_planning#93: the attention signal of a remote SSH Claude session.
+// The attention signal of a remote SSH Claude session.
 //
 // The remote hook prints `ESC ]9999;CMATTN=<json> BEL` into the session's
 // terminal; pty-manager lifts the JSON out of the stream and asks

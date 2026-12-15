@@ -1,6 +1,5 @@
 //! The fields that name a Codex sign-in, for the field mode (`field.rs`), from
-//! 2.1.3-beta.25 (plan phase 4, Codex accounts sign in on a machine,
-//! aicc_planning#482).
+//! 2.1.3-beta.25 (plan phase 4, Codex accounts sign in on a machine).
 //!
 //! Codex keeps a sign-in in `auth.json` in its home folder (`CODEX_HOME`).
 //! The account it is signed in as, its plan and its expiry are claims of the

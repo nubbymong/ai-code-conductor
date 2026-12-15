@@ -1,12 +1,12 @@
 /**
- * ADR-032 decision 9 (aicc_planning#459): the old SSH path's tool route in the
+ * ADR-032 decision 9: the old SSH path's tool route in the
  * renderer. Main saves the picture and answers `fetch` with the saved file's
  * name; sendFetchRequestFor types the request naming that file for the host
  * fetch tool (never its path), and its Enter, as ONE write, at once, as
  * 2.1.3-beta.20 sent it. The tab's flow is not asked.
  *
  * History. This file began as 2.1.3-beta.18's fix round, item 1 (section
- * 3.2's host line, aicc_planning#431): in a Claude Code tab through the
+ * 3.2's host line): in a Claude Code tab through the
  * session helper the request was typed and not sent (2 of 2). The measured
  * cause: Claude Code (2.1.332, its input tokenizer as read from its own
  * binary) makes a control character a key of its own only when the whole read

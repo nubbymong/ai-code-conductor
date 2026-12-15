@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#473, the wiring the review asked to pin: a terminal view sets
+ * The wiring the review asked to pin: a terminal view sets
  * up the one listener for held terminals that could not be attached again
  * (utils/heldTerminalLost.ts), so main's notice, then the terminal's exit,
  * starts the tab again through its own Restart; the exit is then quiet (no
@@ -10,13 +10,13 @@
  * outside its buffer, once its start had started a process (VM finding V1:
  * on Windows a new PTY's first frame clears a line written in the
  * terminal). Lost again within a minute, nothing starts, and that note said
- * so in place of the one that said it was started again (aicc_planning#479),
+ * so in place of the one that said it was started again,
  * for a Terminal only tab and for a Claude Code session alike. Since
- * 2.1.3-beta.32 (planning #553, lane L19) it says so in the tab's toast, out
+ * 2.1.3-beta.32 (lane L19) it says so in the tab's toast, out
  * of the status line: Disconnected, with Reconnect (the tab's own Restart of
  * that terminal); the terminal's last line keeps the words, and the toast's
  * hover (lane L15, second review round: a state and one word of action, the
- * owner's rule of planning #565) is the same sentence. A terminal that
+ * owner's rule) is the same sentence. A terminal that
  * started again and worked says nothing at all.
  *
  * The harness is terminalview-replay-at-holder-size.test.tsx's: a mock
@@ -196,7 +196,7 @@ const { _resetLostTerminalsForTest, LOST_AGAIN_NOTES } = await import('../../../
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { TabToast } = await import('../../../src/renderer/components/TabToast')
-/** The tab's toast notice (planning #553). */
+/** The tab's toast notice. */
 const toast = () => usePasteHintStore.getState().notices['s-1']
 /** The tab's toast as it draws the notice: its words, its action, and
  *  whether it has a More menu (review MINOR, fix round 1: the approved

@@ -26,7 +26,7 @@
 // failure text when is_error), `errors` (on the error subtypes) and `usage`
 // (input, cache creation, cache read and output tokens). When the result
 // carries `modelUsage` (by model name), its names are what the review's
-// footer says answered (nubbymong/aicc_planning#446); without it the footer
+// footer says answered; without it the footer
 // says the model is not confirmed.
 import type { ProviderReviewOperations, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmRef } from '../core'
 import { reviewerEnv, finishReview, redactFailure, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
@@ -34,7 +34,7 @@ import { reviewerEnv, finishReview, redactFailure, redactHead, clip, WINDOW, MAR
 /** The reviewer's argv with nothing chosen: a constant, so no request text
  *  reaches a command line. Each switch is verified against the pinned CLI's
  *  --help. A review's argv is this constant plus two allow-listed values
- *  (ADR-031, nubbymong/aicc_planning#446; claudeReviewArgs). */
+ *  (ADR-031; claudeReviewArgs). */
 export const CLAUDE_REVIEW_ARGS: readonly string[] = Object.freeze([
   '-p',
   '--restricted',
@@ -129,7 +129,7 @@ export interface ClaudeResultOutcome {
   text: string | null
   usage?: ReviewUsage
   error?: string
-  /** nubbymong/aicc_planning#446: the models the result names as having
+  /** The models the result names as having
    *  answered (the keys of its `modelUsage`), each a plain model name;
    *  absent when it names none this app can show. */
   models?: string[]

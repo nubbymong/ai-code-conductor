@@ -1,5 +1,5 @@
 // The usage of every Claude Code account profile, as the Account usage page
-// and a helper tab's strip show it (nubbymong/aicc_planning#509):
+// and a helper tab's strip show it:
 //  - The page shows what main holds (accountUsageNow): for an account a
 //    session uses, that session's own status line figure, live
 //    (inSessionUsage); for an idle account, its newest reading, its last
@@ -22,7 +22,7 @@
 // so we can read that account's access token and call the same usage endpoint
 // the live statusline uses — no PTY, no fake session.
 //
-// The app never renews a sign-in (nubbymong/aicc_planning#509). Only Claude
+// The app never renews a sign-in. Only Claude
 // Code writes the credentials file: it renews an account's sign-in itself,
 // under its own lock, when a session opens on that account. A refresh token
 // works once, so a renewal by the app whose new pair never reached the file
@@ -34,7 +34,7 @@
 // opens on it. The card asks the user to sign
 // in again ("Sign in again", needs-login) only when that is the one way back:
 // no sign-in at all, or a profile signed in to the same account as another,
-// or to a different account than its label (nubbymong/aicc_planning#444).
+// or to a different account than its label.
 // Anything else that kept a fresh figure from loading is tried again at a
 // later background check, after a back-off (usage-checker.ts), never in a loop.
 import * as fs from 'fs'
@@ -180,7 +180,7 @@ export async function readUsageThroughPause(read: () => Promise<RawResult>): Pro
   return res
 }
 
-/** The newest reading per profile, whatever brought it (nubbymong/aicc_planning#509):
+/** The newest reading per profile, whatever brought it:
  *  a background check, a session's status line, a tab through the session
  *  helper, or a status line cache file adopted at start. When a later read
  *  can't complete but the account is still signed in (lapsed token, 429,
@@ -221,7 +221,7 @@ function creditsAt(s: UsageSnapshot): number {
 }
 
 /**
- * A newer reading over an older one (nubbymong/aicc_planning#509): the newer
+ * A newer reading over an older one: the newer
  * one's windows, then each window the newer does not report taken from the
  * older with that window's own time (`readingAt`), so a session's 5-hour and
  * weekly windows do not drop the weekly limits by model an earlier full
@@ -246,7 +246,7 @@ export function mergeReadings(newer: UsageSnapshot, older: UsageSnapshot | undef
 }
 
 /**
- * File one reading of a profile as its newest (nubbymong/aicc_planning#509).
+ * File one reading of a profile as its newest.
  * `whole`: a background check's answer, every window the account has (it
  * replaces the held figure, credits and all); else a session's reading, only
  * the windows its status line carries (merged over the held figure). A reading
@@ -289,7 +289,7 @@ export function statusLineCacheKey(email: string): string {
 }
 
 /**
- * At start (nubbymong/aicc_planning#509): each active profile's status line
+ * At start: each active profile's status line
  * cache file (`<its Claude Code folder>/ccc-usage-cache-<key>.json`, the
  * usage answer the status line script last read for that account, written
  * when it read it) is adopted as the profile's reading when it is newer than
@@ -383,7 +383,7 @@ function readPauseFile(dir: string, now: number): number | null {
 }
 
 /**
- * At start (nubbymong/aicc_planning#509): the pause files outlive the app and
+ * At start: the pause files outlive the app and
  * the pause in memory does not, so a restart in the middle of a long
  * Retry-After would send the next background check into the limit again while
  * the status line scripts still held off. The latest end the files name is
@@ -405,7 +405,7 @@ function adoptPauseFiles(now: number = Date.now()): void {
   else writeUsagePauseFiles(null)
 }
 
-// -- An account a session uses reads live from that session (plan P2; aicc_planning#378, #509) --
+// -- An account a session uses reads live from that session (plan P2) --
 //
 // An account with a session open already has its usage on screen: that
 // session's status line carries the rate limits Claude Code reports on each
@@ -493,7 +493,7 @@ function profileForReportedEmail(sessionId: string, email: string): string | und
  *  Bounded like the maps above; cleared when full. */
 const remoteNotFiledLogged = new Set<string>()
 
-/** nubbymong/aicc_planning#516: say once per session why a report from a
+/** Say once per session why a report from a
  *  session with no local profile was not filed, so the drop leaves a line in
  *  the log. Neither the email nor any path is written. */
 function noteRemoteNotFiled(sessionId: string, why: string): void {
@@ -505,7 +505,7 @@ function noteRemoteNotFiled(sessionId: string, why: string): void {
 
 /** File a reading a session delivered, under the profile it runs on: the
  *  session's own, and the profile's newest reading, kept in the snapshots
- *  (nubbymong/aicc_planning#509: every reading the app sees is kept, so an
+ *  (every reading the app sees is kept, so an
  *  idle account's card and the next start show the newest one). The
  *  session's entry is set again, not updated in place, so the map keeps the
  *  order of the last report and the bound drops the session that reported
@@ -531,7 +531,7 @@ function fileLiveReading(sessionId: string, profileId: string, buckets: UsageBuc
  *    reports (`accountEmail`), when this computer holds one; that session
  *    then counts as open on the profile (noteRemoteSessionProfile). Its
  *    report carries no transcript path (the SSH shim sends none), so none is
- *    asked for (nubbymong/aicc_planning#516). A tab through the session
+ *    asked for. A tab through the session
  *    helper never reaches here: its frames' bars are this computer's own
  *    reading, which the fan-out keeps from the sink (session-signals/status.ts
  *    usageIsThisComputers); its own windows come in by recordHelperTabUsage.
@@ -713,7 +713,7 @@ function withLastCredits(profileId: string, f: LiveUsageEntry): ShownFigure {
   return shown
 }
 
-/** The newest figure the page has for a profile (nubbymong/aicc_planning#509):
+/** The newest figure the page has for a profile:
  *  the newest reading main holds, whatever brought it (a session's status
  *  line, a background check, a cache file adopted at start), or undefined
  *  for none. Its credits carry their own time when that is not the
@@ -794,8 +794,8 @@ export function resolveUsageOutcome(
       : fallback
 
   // Signed in, with no fresh figure: Claude Code renews the sign-in when a
-  // session next opens on the account (the app never does,
-  // nubbymong/aicc_planning#509). This is the check's own record only: the
+  // session next opens on the account (the app never does).
+  // This is the check's own record only: the
   // page shows an idle account's last reading, or that it has none yet.
   const refreshHint: AccountUsage = { ...base, status: 'error', detail: USAGE_DETAIL_RENEWING }
 
@@ -877,7 +877,7 @@ const readFailuresLogged = new Set<string>()
 
 /** One log line the first time a usage read fails in a way (an HTTP status,
  *  or no answer) in this run, and none after it: never a line per account per
- *  try, and never an account id, an email or a token (nubbymong/aicc_planning#509). */
+ *  try, and never an account id, an email or a token. */
 function noteReadFailed(httpStatus: number | null): void {
   const kind = httpStatus === null ? 'no answer' : `HTTP ${httpStatus}`
   if (readFailuresLogged.has(kind)) return
@@ -904,8 +904,8 @@ function credentialFilesOf(profileId: string, isPrimary: boolean): string[] {
 const storedExpiry = new Map<string, { stamp: string; token: boolean; expiresAt: number }>()
 
 /**
- * Whether the profile's stored access token is still valid now
- * (nubbymong/aicc_planning#509): the first of its credentials files there is,
+ * Whether the profile's stored access token is still valid now:
+ * the first of its credentials files there is,
  * read for whether it holds an access token and when it expires, nothing
  * more, and only again once the file changes. False with no file, one that
  * cannot be read, or a token that has lapsed (the 60 s guard of
@@ -969,7 +969,7 @@ export function knownUsageLabels(): string[] {
 
 /**
  * Each active profile's newest figure, as the Account usage page draws its
- * cards at once before their fresh reads land (nubbymong/aicc_planning#445):
+ * cards at once before their fresh reads land:
  * its newest reading (newestFigure), marked stale and with its own time. Read-only: no credential file, no request, and only the profile list's own names (no home is read). With
  * Claude Code switched off (D5) nothing is read and the answer is none; a
  * parked profile is never read, so it has none here either.
@@ -1002,7 +1002,7 @@ export function lastKnownUsage(): AccountUsage[] {
 
 /**
  * One background check of one profile (usage-checker.ts is its one caller in
- * the app; nubbymong/aicc_planning#509): signed-out, duplicate or
+ * the app): signed-out, duplicate or
  * wrong-account -> needs-login; signed-in but not readable -> last-known
  * (stale) or the signed-in hint; success -> fresh.
  * A usage read only, with the access token the credentials file holds, and
@@ -1053,7 +1053,7 @@ async function readAccountUsage(profileId: string): Promise<AccountRead> {
   // readProfileToken/fetch so none of that runs.
   if (!active) return done({ ...base, status: 'inactive' })
 
-  // An account a running session uses (plan P2; aicc_planning#378): its usage
+  // An account a running session uses (plan P2): its usage
   // is that session's own status line figure, so it is never fetched, the
   // primary as any other, whatever the figure's age, its credits or whether
   // one has arrived yet (inSessionUsage).
@@ -1167,7 +1167,7 @@ export function forgetAccountUsage(profileId: string): void {
 /** When the profile's sign-in was last written (epoch ms), or null when no
  *  credentials file of it can be read: its own file, and, for the primary,
  *  the user's own ~/.claude one too, whichever was written later (a sign-in
- *  outside the app is the primary's sign-in too; nubbymong/aicc_planning#509).
+ *  outside the app is the primary's sign-in too).
  *  Stat only: nothing in them is read. */
 function signInWrittenAt(profileId: string): number | null {
   let isPrimary = false
@@ -1297,7 +1297,7 @@ export async function streamAccountsUsageNow(
 
 // -- The background checker (#509) --
 
-/** The profiles the checker may read now (nubbymong/aicc_planning#509):
+/** The profiles the checker may read now:
  *  Claude Code on, active, no session open on them, and a stored access
  *  token that is still valid (storedTokenValid). An account whose token has
  *  lapsed is never queued: nothing renews it but Claude Code, when a session

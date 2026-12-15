@@ -1,10 +1,10 @@
-## 2026-12-02 -- beta.26: sudo and a Terminal only tab's container through the remote session helper (ADR-030 parity row Containers and sudo; planning #488)
+## 2026-12-02 -- beta.26: sudo and a Terminal only tab's container through the remote session helper (ADR-030 parity row Containers and sudo)
 
 Premise checked at bd10fd16 (the b26 remote track, after #485, #486 and #487): OPEN. `routeSshTab`
 kept every tab with a container on the usual path (`today('container')`), and every tab whose
 config saves a sudo password for its post-connect command (`today('sudo')`, "which the session
 helper does not type in this preview"); the user-facing copy listed both as not through the helper.
-No helper capability carried a sudo prompt to the app. The planning #487 recheck item C1 was fixed
+No helper capability carried a sudo prompt to the app. The recheck item C1 was fixed
 first, in its own commit.
 
 - **The asker (`helper/src/sudo.rs`, `main.rs`).** The session helper program is sudo's
@@ -44,7 +44,7 @@ first, in its own commit.
   (`timestamp_timeout=0`) fails, a known issue with the workaround (one `sudo sh -c`). Only a sudo
   the command calls by that name is answered (not one inside a script, `/usr/bin/sudo`, `su`,
   `doas`, or one typed later). The threat model of the token and the asker is left for the
-  pre-stable ADR-009 pass (planning #320), with the files named in the report. The Rust was not
+  pre-stable ADR-009 pass, with the files named in the report. The Rust was not
   compiled on the authoring machine (no cargo there): CI's Helper job is its first compile.
 - **Tests.** `remote-sudo.test.ts` (launch variables, token, specs, the answer window, once, wrong
   token, a hook event and a status line closing it), `session-helper-connection-sudo.test.ts` (ack,

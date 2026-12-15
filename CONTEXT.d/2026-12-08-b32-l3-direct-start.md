@@ -1,6 +1,6 @@
 ## 2026-12-08 -- beta.32 lane L3: a native Claude Code tab starts with no PowerShell under it
 
-Planning #556, plan v3.3 section 3.3 (D23 to D30). Base c13fb10ef. The owner approved the
+Plan v3.3 section 3.3 (D23 to D30). Base c13fb10ef. The owner approved the
 beta.32 scope on 2026-12-08 and said "Dont worry just get on with it i trust your
 judgement" to the build. Claude Code only (D23); macOS and Linux unchanged (D29).
 

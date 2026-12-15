@@ -1,4 +1,4 @@
-## 2026-12-02 -- beta.26: Terminal only SSH tabs, partner terminals and the attach shape (D20) through the remote session helper (planning #485)
+## 2026-12-02 -- beta.26: Terminal only SSH tabs, partner terminals and the attach shape (D20) through the remote session helper
 
 Premise re-checked at e2da7bc3 (2.1.3-beta.25): `routeSshTab` still sent every plain terminal the
 usual way (`today('shellOnly')`), so a Terminal only SSH tab and every SSH partner terminal used the
@@ -15,7 +15,7 @@ old SSH branch whatever the switch said, and a Codex config's plain terminals st
   the command's sudo prompt, and the helper types nothing) and `ROUTE_WHY.postCommandShell` (the
   machine's login shell is not of the sh family, where the wrapper below cannot run). A container
   keeps the usual path, said in a plain terminal's words (`PLAIN_WHY.container`). A Claude Code
-  tab's route is unchanged (its post-connect command is D8, planning #486).
+  tab's route is unchanged (its post-connect command is D8).
 - **Launch (`remotePlainLaunchSpec`, `session.ts`).** The machine's login shell, `-il` (sh family)
   or `-l`, in the home folder for a Terminal only tab (as the usual path opens it) and in the
   config's remote folder for a partner (no typed `cd` line), with the account's own variables and
@@ -43,7 +43,7 @@ old SSH branch whatever the switch said, and a Codex config's plain terminals st
   session alive after the tab closed). Not reachable there: a non-sh login shell, a sudo-saved
   command (stays usual by route), password and passphrase sign-in (#487), containers (#488).
 - **ADR-009.** PTY argv and remote exec construction changed (route.ts, session.ts, index.ts); the
-  pass is deferred to pre-stable under the owner's beta rule and the files go on planning #320.
+  pass is deferred to pre-stable under the owner's beta rule.
 
 ### Review fix round (same day)
 

@@ -37,17 +37,17 @@ export interface DurabilityDeps {
    *  restored session respawns. Handed null when nothing was saved. A throw
    *  never fails the load. */
   readBack?: (state: SessionState | null) => void
-  /** aicc_planning#104: told the ids of the sessions each save holds, so the
+  /** Told the ids of the sessions each save holds, so the
    *  last exact bind main keeps for a session no save holds any more (it was
    *  closed) is dropped (the transcript binder's retainLastExact). A throw
    *  never fails the save. */
   retainSessions?: (open: ReadonlySet<string>) => void
-  /** aicc_planning#466: the `session:load` step's second half, handed the
+  /** The `session:load` step's second half, handed the
    *  loaded state before any restored tab spawns: each Claude tab takes its
    *  durable conversation record when the saved file is behind it
    *  (session-restore-newest.ts has the rules). Absent: the state as loaded. */
   preferNewer?: (state: SessionState) => Promise<SessionState | null>
-  /** aicc_planning#466: main's clock, for the state's resumeTargetsAt (the
+  /** main's clock, for the state's resumeTargetsAt (the
    *  conversation records' times come from the same clock). Default Date.now. */
   now?: () => number
   log?: (msg: string) => void
@@ -57,7 +57,7 @@ export interface SessionDurability {
   /** Enrich (from the binder) + cache + persist. The single `session:save` path.
    *  Like every write main makes (the save on a move, the exit flush), it
    *  stamps the state's resumeTargetsAt with main's time just before the
-   *  binder is read (aicc_planning#466). */
+   *  binder is read. */
   saveEnriched: (state: SessionState) => boolean
   /** 2.1.3-beta.34 (freeze tracking, stall fix): saveEnriched for the
    *  renderer's session:save, its disk flush off the main thread (deps
@@ -73,13 +73,13 @@ export interface SessionDurability {
    *  first, and if the set is still there the load answers as the clear would
    *  have: null, the file unread. */
   load: () => SessionState | null
-  /** aicc_planning#466: the `session:load` IPC. load(), then each Claude
+  /** The `session:load` IPC. load(), then each Claude
    *  tab's newer conversation record taken (deps.preferNewer), before any
    *  restored tab spawns, so the first spawn resumes it and its resume bind
    *  cannot write the older conversation over the record. Never rejects: when
    *  that step fails, load()'s state as it is. */
   loadNewest: () => Promise<SessionState | null>
-  /** aicc_planning#466: an exact bind moved a tab to another conversation
+  /** An exact bind moved a tab to another conversation
    *  (/clear, /resume, or its first bind). Re-stamps the cached state from the
    *  binder, as the exit flush does, and writes it when any tab's conversation
    *  in it changed, so a hard stop after the move restores the tab on it.
@@ -163,10 +163,10 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
   /** Enrich, stamp and cache a state about to be saved. */
   function enrichForSave(state: SessionState): SessionState {
     cleared = false
-    // aicc_planning#466: taken before the binder is read, so every bind this
+    // Taken before the binder is read, so every bind this
     // write reflects was committed at or before it (resumeTargetsAt).
     const at = now()
-    // aicc_planning#104: a session whose lookup gives no target carries the one
+    // A session whose lookup gives no target carries the one
     // it had in the state saved before (never after a clear: `last` is null
     // then), and only while it names the conversation the session's live or
     // last exact bind does (session-resume-enrich.ts).
@@ -205,7 +205,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
       // The exit flush's re-stamp, from the binder as it is now.
       enrichSessionStateWithResumeTargets(state, deps.enrichDeps, state)
       if (conversationsOf(state) === before) return false
-      // aicc_planning#466: the file's targets now reflect every bind up to
+      // The file's targets now reflect every bind up to
       // `at`, this move's included, so at the next start an earlier record
       // of the tab (one whose later move's record was lost) does not count
       // as newer than the file. A write that fails leaves the file and the
@@ -225,7 +225,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     }
   }
 
-  /** aicc_planning#104: every renderer save holds the whole open set (less
+  /** Every renderer save holds the whole open set (less
    *  transient tabs, which are never saved), so a session it leaves out was
    *  closed and its kept last exact bind goes. Never throws. */
   function retainOpenSessions(state: SessionState): void {

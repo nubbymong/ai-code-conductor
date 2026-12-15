@@ -20,7 +20,7 @@ import { isConfigLaunchBlocked } from '../hooks/useLaunchConfig'
  * are the link: `lead`, then `link` (a button where one can be drawn), then
  * `tail`. Where no link can be drawn (the terminal) it reads as one sentence
  * (`noticeText`), so "Open Accounts" never reads twice. The link opens the
- * Accounts page, where each account is (nubbymong/aicc_planning#499); one
+ * Accounts page, where each account is; one
  * about the provider itself (`settings`) opens Settings, Accounts, where
  * the Providers card sets it up and checks it.
  */
@@ -168,7 +168,7 @@ export function accountFieldState(snapshot: AccountsSnapshot | null, providerId:
 }
 
 /**
- * Plan phase 4 fix round 2 (aicc_planning#482): a registry account (Codex)
+ * Plan phase 4 fix round 2: a registry account (Codex)
  * that a tab on another machine is saved on, judged as a launch here judges
  * it (describeLaunchFailure): NEEDS_ATTENTION while it starts no session now
  * (made inactive or archived, or blocked until its sign-in here is
@@ -196,7 +196,7 @@ export function machineAccountLaunchRefusal(snapshot: AccountsSnapshot | null, p
 }
 
 /**
- * Plan phase 4 follow-up round (aicc_planning#482): whether a tab on another
+ * Plan phase 4 follow-up round: whether a tab on another
  * machine may be a start that attaches to a session the helper keeps for it
  * until it is ended. That is an SSH Persistent tab (`detachable` is opt-out,
  * as main's route.ts counts it, and a restored or re-attached tab is one). An

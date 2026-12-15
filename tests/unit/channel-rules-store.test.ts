@@ -31,7 +31,7 @@ describe('channel-rules-store', () => {
   })
 })
 
-// nubbymong/aicc_planning#460: the built-in Codex Routing rule sent a Codex
+// The built-in Codex Routing rule sent a Codex
 // review of a pull request to the session that wrote it. Nothing in the app
 // ever made such a review, so it could never fire, and it was removed. A user
 // who had it kept its saved copy in the rules file, under `overrides`.

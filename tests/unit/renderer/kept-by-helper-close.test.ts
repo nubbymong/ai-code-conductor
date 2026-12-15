@@ -1,6 +1,6 @@
 /**
  * A tab whose session the session helper keeps until it is ended (plan
- * 2.1.3-beta.19 section 1.2; aicc_planning#437), in the renderer:
+ * 2.1.3-beta.19 section 1.2), in the renderer:
  *
  * - main's flow state marks it (`kept`) and the saved set is written at once,
  *   so a crash keeps the mark; buildSessionState saves the mark for it and

@@ -1,5 +1,5 @@
 /**
- * planning #553 (2.1.3-beta.32, lane L19): a tab's notice is its toast, a lip
+ * 2.1.3-beta.32, lane L19: a tab's notice is its toast, a lip
  * out of the top-left corner of its status line, and it takes no room. The
  * owner, 8 Dec 2026: "I dont like the way you have done these notifications
  * moving the statusline up - notifications are good but the way you show

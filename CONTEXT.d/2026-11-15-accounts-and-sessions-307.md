@@ -1,4 +1,4 @@
-## 2026-11-15 -- Account and session fixes for 2.1.3-beta.5 (planning #307: B2, B3, B4, B13, B14, B16)
+## 2026-11-15 -- Account and session fixes for 2.1.3-beta.5 (B2, B3, B4, B13, B14, B16)
 
 One branch, six small fixes from the #307 lead list. None is in the SSH launch path, so no live SSH matrix is owed.
 

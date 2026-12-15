@@ -7,8 +7,8 @@
 // model and effort controls type through. Only the ready, empty prompt reads
 // ready; the line and its Enter are typed in one write, once: a marker already
 // typed reads as typed again and is never typed twice. A request that says
-// enterApart (a tab through the session helper, 2.1.3-beta.19 section 6.1,
-// aicc_planning#440) has the line typed alone: main types its Enter.
+// enterApart (a tab through the session helper, 2.1.3-beta.19 section 6.1)
+// has the line typed alone: main types its Enter.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'

@@ -102,12 +102,12 @@ export const PERSISTENT_TITLE: Record<PersistentKeeper, string> = {
   helper: 'Persistent SSH session, kept by the session helper on its machine until you end it; a dropped connection or a quit reattaches',
   tmux: 'Persistent SSH session — kept alive in tmux; a dropped connection reattaches',
   either: 'Persistent SSH session, kept on its machine by the session helper or in tmux, as its machine on the Machines page decides at its start; a dropped connection reattaches',
-  // planning #489's review: its sessions go through the helper on a machine that does not keep them.
+  // Its sessions go through the helper on a machine that does not keep them.
   notKept: 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a session ends when you close its tab or quit, and its next start carries on with its conversation',
 }
 
 /**
- * planning #489's review (MINOR): the header pill's title for a tab through
+ * The header pill's title for a tab through
  * the session helper that is not kept until it is ended, by how the helper
  * holds it (the flow state at its start: utils/keptByHelper.ts
  * noteHelperHold). `anchored`: from a connection kept open for it, on a
@@ -269,7 +269,7 @@ export function ClaudeGlyph({ size = 10 }: { size?: number }) {
  * Accounts and anything else that names a provider use this, so a provider
  * looks the same wherever it appears. `mono` draws the glyph alone, larger,
  * in the muted text colour and with no tinted tile: the Accounts page's
- * small, calm mark beside an account's name (nubbymong/aicc_planning#499).
+ * small, calm mark beside an account's name.
  */
 export function ProviderMark({ providerId, size = 16, title, mono = false }: { providerId: 'claude' | 'codex'; size?: number; title?: string; mono?: boolean }) {
   const glyph = Math.round(size * (mono ? 0.85 : 0.625))

@@ -22,7 +22,7 @@
 // `PostToolUse` / `Stop` events per session, so the turn is observed, not
 // inferred.
 //
-// WHOSE TURN (aicc_planning#409). The session's subagents and workflow agents
+// WHOSE TURN. The session's subagents and workflow agents
 // send their hook events to the same session, and they can keep calling tools
 // after the main agent's turn has ended (a background agent, a Workflow's
 // agents). Read as turn activity, each of their tool calls opened the turn
@@ -62,8 +62,7 @@ import { logInfo, logWarn } from '../debug-logger'
 
 /** How long the hook stream may stay silent while a marker is held, before it
  *  is flushed without a `Stop` (one that may never come). Counted from the
- *  later of the first held marker and the last turn-opening hook since then
- *  (aicc_planning#81).
+ *  later of the first held marker and the last turn-opening hook since then.
  *
  *  Silence is all it can see. Only a turn-opening hook re-arms it (a prompt
  *  sent, a tool starting or finishing, a subagent starting), of the main
@@ -100,7 +99,7 @@ export interface MarkerQueueDeps {
    *  was filed on when the caller named one. Never told for a marker
    *  written. */
   forgotten?: (sessionId: string, line: string, canvasId?: string) => void
-  /** 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): told once for
+  /** 2.1.3-beta.31 fix round 1: told once for
    *  each marker the MARKER_QUEUE_MAX cap drops, the oldest first, with the
    *  canvas it was filed on, so its decision is kept and goes again later
    *  (canvas-marker-delivery.ts). */
@@ -297,7 +296,7 @@ export class CanvasMarkerQueue {
    * the main turn's only while one of the main agent's own Agent, Task,
    * Workflow or Skill calls is open: the main agent is waiting on that call,
    * so its agent's tool calls show the main turn alive. Otherwise it neither
-   * opens the turn nor restarts the fallback (aicc_planning#409): after the
+   * opens the turn nor restarts the fallback: after the
    * main agent's Stop, a background agent's or a Workflow agent's tool calls
    * do not hold a decision until the user prompts the agent.
    */
@@ -346,8 +345,8 @@ export class CanvasMarkerQueue {
         logInfo(`[canvas-marker] the agent turn for ${sessionId} reads open again after a Stop, on ${event} (${fromAgent ? 'with' : 'no'} agent id)`)
       }
     }
-    // The turn just showed it is alive, so the fallback starts again from now
-    // (aicc_planning#81). It is there for a turn whose hook stream has gone
+    // The turn just showed it is alive, so the fallback starts again from now.
+    // It is there for a turn whose hook stream has gone
     // SILENT, and armed once at queue time it measured the marker's age
     // instead: a long turn still firing tool hooks had its marker typed into
     // it after 120 s, where the TUI swallowed it. Only while something is
@@ -402,7 +401,7 @@ export class CanvasMarkerQueue {
     return this.sessions.get(sessionId)?.turnOpen ?? false
   }
 
-  /** beta.34 S2.1.2 (planning #307 phase 3): whether the queue keeps a record
+  /** beta.34 S2.1.2: whether the queue keeps a record
    *  of `sessionId` at all, for the teardown ledger only. Reads; never writes. */
   holdsForTest(sessionId: string): boolean {
     return this.sessions.has(sessionId)
@@ -424,7 +423,7 @@ export class CanvasMarkerQueue {
     const cancel = this.setTimer(() => {
       const live = this.sessions.get(sessionId)
       // Only the timer that is still the session's own may flush. A superseded
-      // one (re-armed by a later hook, aicc_planning#81) or one from a forgotten
+      // one (re-armed by a later hook) or one from a forgotten
       // session is stale even if the runtime fires it anyway, and must not
       // clear the canceller of the timer that replaced it.
       if (!live || live.cancelFallback !== cancel) return
@@ -438,7 +437,7 @@ export class CanvasMarkerQueue {
       // a crashed/killed turn, and holding for a boundary that will never
       // arrive is the loss this whole module exists to prevent.
       live.turnOpen = false
-      // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4, RC5): the open
+      // 2.1.3-beta.31 (plan section 3.4, RC5): the open
       // agent calls go with it. A lost PostToolUse would otherwise keep a
       // later agent's events counting as the main turn's with no end.
       live.agentCallsOpen = 0

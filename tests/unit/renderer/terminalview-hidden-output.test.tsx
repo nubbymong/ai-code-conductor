@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#303: a terminal that is not on screen takes its PTY output in
+ * A terminal that is not on screen takes its PTY output in
  * batches, one write per HIDDEN_OUTPUT_FLUSH_MS; the one on screen writes
  * every chunk at once. hidden-output-queue.test.ts pins the queue; this file
  * mounts the REAL TerminalView (xterm and IPC mocked, after
@@ -473,7 +473,7 @@ describe('a restart under the same id, and an SSH session', () => {
   it('an SSH session (the same output handler) is batched while hidden, and the output parse still reads each chunk as it arrives', async () => {
     const sshConfig = { host: 'build-box', port: 22, username: 'dev', remotePath: '/srv/app' }
     // A terminal-only SSH session: the only kind whose text the parse still
-    // reads (planning #508: an agent session's context share, cost and 5h/7d
+    // reads (an agent session's context share, cost and 5h/7d
     // come from its status line alone), so its cost reading shows the parse ran.
     await mount({ isActive: false, props: { ssh: sshConfig, shellOnly: true }, session: claudeSession({ sessionType: 'ssh', sshConfig, shellOnly: true }) })
     send('12% context left $0.50')

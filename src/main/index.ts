@@ -176,7 +176,7 @@ import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
 
-// aicc_planning#473: each IPC call the main process begins is noted by its
+// Each IPC call the main process begins is noted by its
 // channel's name, before any handler or window exists, so the [jank] line of
 // a stall over 5 s names the last one (jank-detector.ts).
 trackIpcCalls(ipcMain)
@@ -289,7 +289,7 @@ function runningBuild(): string {
   return app.getVersion()
 }
 
-// rc.14 review F3 (aicc_planning#47): everything in here registers a
+// rc.14 review F3: everything in here registers a
 // PROCESS-GLOBAL ipcMain listener. On macOS the app outlives its last window
 // and the dock click calls createWindow() again; a second ipcMain.handle() for
 // a channel THROWS (Electron rejects duplicate handlers), which left the
@@ -371,7 +371,7 @@ function registerMainWindowIpc(): void {
     return sessionDurability.saveEnrichedDurable(state)
   })
 
-  // aicc_planning#466: before any restored tab spawns, a Claude tab whose
+  // Before any restored tab spawns, a Claude tab whose
   // conversation record the saved file is behind resumes that record's
   // conversation (session-restore-newest.ts has the rules).
   //
@@ -557,7 +557,7 @@ if (!gotTheLock) {
       return
     }
 
-    // aicc_planning#452: the CONFIG folder follows the resources folder, and
+    // The CONFIG folder follows the resources folder, and
     // this comes FIRST, before anything reads or writes CONFIG. Once: a first
     // session an earlier build wrote to the default folder after the user
     // chose another is copied into the chosen one (only what it lacks). Then,
@@ -722,7 +722,7 @@ if (!gotTheLock) {
       accountsWork,
       discover: discoverProvidersAtStart,
     })
-    // planning #556: on Windows, what the user's PowerShell profile changes in
+    // On Windows, what the user's PowerShell profile changes in
     // the environment, read once in the background for a direct Claude Code
     // start (login-env.ts); with no profile file nothing runs. Elsewhere nothing.
     // Only where a start would use it (beta.36, lane SNAPD1,
@@ -730,15 +730,15 @@ if (!gotTheLock) {
     // PowerShell" on, leaves the read for the first start that asks.
     startClaudeProfileRead(() => app.getPath('documents'), claudeCliProbeAllowed, profileReadWantedAfterStartLookup)
     // From here a local Claude Code start on Windows makes its folders
-    // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
-    // aicc_planning#451), rather than in the spawn, on it. Armed before the
+    // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts),
+    // rather than in the spawn, on it. Armed before the
     // window and the pty handlers (below), so no start is asked for earlier.
     armSpawnFoldersAhead()
     // Usage track MP3, D5: the Account usage page reads nothing of Claude Code
     // (no credential or request) while it is switched off, by the
     // same rule. Set here, before the usage handlers are registered below.
     setClaudeAccountDataAllowed(() => providerProbeRefusal('claude') === null)
-    // nubbymong/aicc_planning#444: the page asks a duplicate (an active,
+    // The page asks a duplicate (an active,
     // signed-in twin on the same account) or wrong-account profile to sign in
     // again, from the cross-check the page's banners read. The usage path
     // renews no sign-in (#509): Claude Code does, when a session opens.
@@ -922,7 +922,7 @@ if (!gotTheLock) {
     registerSetupHandlers()
     // getConfigDir, asked at each use: a read that ends after a Resources
     // folder is chosen at first-run setup keeps its copy in the chosen
-    // folder's CONFIG (aicc_planning#452).
+    // folder's CONFIG.
     registerRegistryHandlers(getResourcesDirectory(), getConfigDir)
     // Model definitions are data (2.1.3-beta.1): the model file is read once,
     // in the background (5 s at most), so a new model needs no release.
@@ -930,7 +930,7 @@ if (!gotTheLock) {
     // else the bundled file, and a good read is pushed as a registry reload.
     void refreshModelRegistry().then((changed) => { if (changed) sentinelModelDataChanged() })
     // Sentinel (spec 2026-06-11): optional service; OFF = no init, dot hidden, zero impact.
-    // Its state channel is registered either way and answers null while off (aicc_planning#480).
+    // Its state channel is registered either way and answers null while off.
     // readConfig('settings') is available here (getUpdateChannel reads the same file for the beta-channel check below).
     startSentinel(isSentinelEnabled(readConfig<{ sentinelEnabled?: boolean }>('settings')?.sentinelEnabled), getResourcesDirectory())
     registerConfigHandlers({
@@ -969,7 +969,7 @@ if (!gotTheLock) {
         try { forgetConfigsNotIn(configs) } catch (err) { logError('[main] config accounts record not updated:', err) }
       },
     })
-    // 2.1.3-beta.30 (plan step L10.5, planning #530): the one Windows installer
+    // 2.1.3-beta.30 (plan step L10.5): the one Windows installer
     // carries an x64 app and an arm64 app, so the app says which build it is
     // and the architecture it runs as. The release install job reads this
     // line from app.log on the Windows on Arm runner, and a field log shows it.
@@ -980,7 +980,7 @@ if (!gotTheLock) {
     // per-PTY debug capture (debugMode) -- so it's perf-neutral. Sticky baseline:
     // toggling debug mode off later won't silence it on beta. The channel is the
     // one the updater uses (getUpdateChannel), so a beta build with no saved
-    // choice logs verbosely from its first run (aicc_planning#469). Unreadable
+    // choice logs verbosely from its first run. Unreadable
     // settings are not a skip: getUpdateChannel then answers with the build's
     // own channel. The try only keeps start-up going if something else throws.
     try {
@@ -1051,7 +1051,7 @@ if (!gotTheLock) {
     // state piggybacks on the existing session-state persistence helpers.
     registerGitHubHandlers({
       // The getter, not its value: CONFIG moves when first-run setup chooses
-      // the resources folder after this has run (aicc_planning#452).
+      // the resources folder after this has run.
       resourcesDir: getConfigDir,
       getWindow,
       // PR 4: the sidebar's reads are pure reads (peekSessionState): they never
@@ -1188,7 +1188,7 @@ if (!gotTheLock) {
         attribute: attributeTranscript,
         bind: (sid, p) => {
           getTranscriptBinder()?.notifyTranscriptPath(sid, p)
-          // aicc_planning#570: a switched session's new id carries its workflow journals over.
+          // A switched session's new id carries its workflow journals over.
           noteLocalClaudeTranscript(sid, p)
         },
       })
@@ -1224,7 +1224,7 @@ if (!gotTheLock) {
     // kept whether or not logging is on this run.
     try { initIndexingGaps(join(getDataDirectory(), 'logging-gaps.json')) } catch (err) { logError('[logs] indexing gaps failed:', err) }
     try {
-      // aicc_planning#466: a tab moved to another conversation is saved at once.
+      // A tab moved to another conversation is saved at once.
       const onConversationMoved = (sessionId: string) => { sessionDurability.persistOnMove(sessionId) }
       initLogging({ emit: emitWithMerge, dbPath: join(getDataDirectory(), 'transcripts.db'), onConversationMoved })
     } catch (err) {
@@ -1249,7 +1249,7 @@ if (!gotTheLock) {
     try { initTokenomics({ emit: emitWithMerge }) } catch (err) { logError(`[tokenomics] init failed: ${(err as Error)?.message ?? err}`) }
     registerTokenomics2Handlers(getWindow)
     startEffortTracker()
-    // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4): the app's record of
+    // 2.1.3-beta.31 (plan section 3.4): the app's record of
     // each tab's canvas decisions and its one door (canvas/decision-inbox.ts),
     // kept beside the canvas records so it outlives a restart. The route of a
     // tab with no holder routed for it: nowhere for a usual-path SSH tab (its
@@ -1336,7 +1336,7 @@ if (!gotTheLock) {
         const w = getWindow()
         if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, u)
       },
-      // aicc_planning#409: with the agent that fired it and the tool it is
+      // With the agent that fired it and the tool it is
       // about, so a background agent's tool calls after the main agent's
       // Stop do not hold a decision.
       subscribe: (cb) => {
@@ -1347,14 +1347,14 @@ if (!gotTheLock) {
       live: (sessionId) => isSessionWritable(sessionId),
     })
     // P3.10 (row 47): Codex sessions' own hook events map to attention too;
-    // aicc_planning#423 (B1d): so do those of a session holding a Codex
+    // B1d: so do those of a session holding a Codex
     // token with no PTY here yet (one kept for a restored tab not shown).
     startAttentionSource({ isCodexSession: (id) => isCodexPtySession(id) || holdsCodexGatewayToken(id) })
     // P3.10 round 1 (B4): a conversation a Codex session's own Codex started
     // (its SessionStart hook) proves another session's inferred claim of it
     // wrong; the gateway hands the transcript path over before the event.
     onHookEvent((e) => { try { noteCodexHookEvent(e) } catch { /* a claim never breaks the feed */ } })
-    // aicc_planning#570 (beta.33 lane V5): the carry of a switched session's
+    // beta.33 lane V5: the carry of a switched session's
     // workflow journals hears the hooks' prompts (a session that stayed on the
     // conversation it carried takes no copy at a later id).
     startLocalJournalCarries()
@@ -1472,14 +1472,14 @@ if (!gotTheLock) {
     // 2.1.3-beta.17 (plan section A2): Linux machines for remote sessions
     // through the session helper, and their routing for the PTY manager.
     registerRemoteMachinesHandlers(getWindow)
-    // 2.1.3-beta.14 (S16 step 4, aicc_planning#359): both sweeps leave the
+    // 2.1.3-beta.14 (S16 step 4): both sweeps leave the
     // files of the agent sessions the session helper keeps for this run.
     if (hooksEnabled) {
       cleanupStaleHookEntries(sessionHelperKeptIds())   // supervisor.start() already fired proxy.start()
     }
     // U4: sweep leaked per-session mcp-<sid>.json and ccc-status-<sid>.url sidecars
     // (removed on normal dispose; a crash leaves them), and a settings-<sid>.json a
-    // local launch of this install left (aicc_planning#385). Independent of hooks.
+    // local launch of this install left. Independent of hooks.
     cleanupStaleMcpConfigs(sessionHelperKeptIds())
     // The pick folders a killed run's resume lists left in
     // the temp folder, a day old or more (never a running session's), swept by
@@ -1563,11 +1563,11 @@ if (!gotTheLock) {
     setTranscriptPathSink(routeTranscriptPath)
     // Plan P2: harvest each live session's delivered usage so the account-usage
     // page can reuse an OPEN account's figure rather than making a redundant call.
-    // nubbymong/aicc_planning#509: the email a status line reports goes too, so
+    // The email a status line reports goes too, so
     // an SSH tab's figure (no local profile) is filed under the profile with
     // that email.
     setStatuslineUsageSink((sid, buckets, hasCredits, transcriptPath, accountEmail) => recordLiveUsageForSession(sid, buckets, hasCredits, transcriptPath, Date.now(), accountEmail))
-    // aicc_planning#378: a session launched without the app's status line
+    // A session launched without the app's status line
     // reports no figure, so the page fetches its account as before.
     setLiveUsageSessionReports((sid) => !sessionLaunchedWithoutAppStatusLine(sid))
     // #509: the one reader of idle accounts' usage, Claude Code's from
@@ -1641,7 +1641,7 @@ if (!gotTheLock) {
     } catch { /* dialog unavailable (very early failure) */ }
   })
 
-  // rc.14 review F2 (aicc_planning#46): on macOS, Cmd+Q emits before-quit
+  // rc.14 review F2: on macOS, Cmd+Q emits before-quit
   // BEFORE any window close, so this body used to run -- every PTY, MCP,
   // logging, the watchdog -- and only then did the close dialog appear; Cancel
   // restored nothing. The coordinator now holds the first before-quit while a

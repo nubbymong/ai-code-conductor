@@ -231,7 +231,7 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
   // ux MAJOR 2 (2026-10-10): a command whose shell never ends (an error
   // that abandons the typed line, Ctrl+C) must not leave the screen without a
   // way on. Check again works while it runs: it checks without stopping it.
-  // F4 (aicc_planning#194): when that check finds Claude Code, the
+  // F4: when that check finds Claude Code, the
   // install is NOT stopped (Anthropic's installer can still be finishing);
   // the page says so and setup goes on when the terminal ends.
   it('Check again works while the command runs: it checks and leaves it running; found, it still leaves it running and says the install is finishing', async () => {
@@ -317,7 +317,7 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
     expect(setup.spawnCliSetup).toHaveBeenCalledTimes(1)
   })
 
-  // F4 (aicc_planning#198 n3): two checks can overlap (a Check again still
+  // F4: two checks can overlap (a Check again still
   // out when the command ends and setup checks by itself; Back during a
   // check). Only the latest may change the button or the found state. This
   // test pins the install screen's side (the check the command's end started
@@ -473,7 +473,7 @@ describe("first-run setup: Claude Code installed in Anthropic's folder, off PATH
     expect(setup.spawnCliSetup).not.toHaveBeenCalled()
   })
 
-  // F4 (aicc_planning#194): with a PATH hint showing, a Check again that still
+  // F4: with a PATH hint showing, a Check again that still
   // finds nothing used to change nothing on screen.
   it('with a PATH hint showing, Check again says it checked again just now', async () => {
     setup.probeCli.mockResolvedValue({ installed: false, probe: 'PATH walk', pathHint: ADD_HINT })
@@ -496,7 +496,7 @@ describe("first-run setup: Claude Code installed in Anthropic's folder, off PATH
     expect(byTest('setup-path-add')).toBeNull()
   })
 
-  // aicc_planning#190: a restart main
+  // A restart main
   // says MAY help, though it did not see Claude Code (a Windows PATH entry
   // added since the app started names a variable it does not have), is a
   // note. It used to replace the not-installed title and words, and after a

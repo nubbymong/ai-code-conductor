@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L10: the Windows on Arm installer (steps L10.1 to L10.7)
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas, every section 13 default standing (Q7: L10 ships in this beta; Q9: an installer of about
 twice the size is accepted). Lane L10 is the installer half of #530 (plan choice C13): one Windows
 installer that carries an x64 app and an arm64 app and installs the one that matches the PC. Out

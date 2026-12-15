@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 2.1.3-beta.30 (plan step L10.2, choice C13, fact F23, planning #530): put
+// 2.1.3-beta.30 (plan step L10.2, choice C13, fact F23): put
 // into node_modules the npm packages another architecture of the app needs
 // and this machine's install skipped, each exactly as package-lock.json pins
 // it.

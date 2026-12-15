@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Getting from an account to the machine it is signed in on (2.1.3-beta.32,
-// lane L6 and L7, follow-up round F2n; planning #540). The Accounts bar's
+// lane L6 and L7, follow-up round F2n). The Accounts bar's
 // Machines row names each machine with Open (onOpenMachine; null is This
 // computer). The app root turns that press into a request for the Machines
 // page (useMachineFocus: one request per press, a new seq each time), and the

@@ -1,6 +1,6 @@
 ## 2026-11-29 -- the CONFIG folder follows a Resources folder chosen at first run, and a first session left in the default folder is recovered once (2.1.3-beta.22)
 
-aicc_planning#452, from smoke row U4 of the beta.21 post-publish check.
+From smoke row U4 of the beta.21 post-publish check.
 
 - **The bug.** `getConfigDir()` kept its first answer for the life of the
   process. On a first run that answer is the default folder

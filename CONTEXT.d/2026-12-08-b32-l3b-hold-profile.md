@@ -1,6 +1,6 @@
 ## 2026-12-08 -- beta.32 lane L3b: a restored tab waits for the profile's first reading; the installer probe's stand-in wait; the line cap
 
-Planning #556, the follow-ups of lane L3's review and recheck (finding 1 and recheck NITs 1
+The follow-ups of lane L3's review and recheck (finding 1 and recheck NITs 1
 and 2, review NIT 7, the integrator's cap item). Base 615248a8e (the beta.32 integration
 branch with L3 and L11c merged). The owner's standing rule for bugs already there (fix them,
 do not leave them as issues) covers the installer test.

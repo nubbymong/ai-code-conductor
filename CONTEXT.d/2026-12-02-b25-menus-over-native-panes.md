@@ -1,6 +1,6 @@
 ## 2026-12-02 -- Menus and popovers draw over the browser and artifacts panes
 
-aicc_planning#501, planned for 2.1.3-beta.25. Owner's report: with the artifacts pane open, the
+Planned for 2.1.3-beta.25. Owner's report: with the artifacts pane open, the
 sidebar's session menu (Switch Account, Open artifacts, Close Session) was cut off at the pane's
 edge. Both panes are native views that main paints above all HTML; the occlusion store only knew
 about page tabs and dialogs, so a menu never asked the pane to step aside.
@@ -130,7 +130,7 @@ about page tabs and dialogs, so a menu never asked the pane to step aside.
   instruction (this change may not touch the Agent Canvas): the canvas pane's Escape and ArrowUp,
   the evidence recall's arrow keys and the history menu's Escape still act from a canvas in a
   hidden session; they are listed in the guard as such and are a follow-up for a canvas change.
-  (No longer open: aicc_planning#505 gates all three, and the canvas zoom chord, on
+  (No longer open: a later change gates all three, and the canvas zoom chord, on
   `useSurfaceOnScreen()` and takes them off the guard's list; see
   `2026-12-02-b26-small-bugs.md`.)
 - **Three older faults in the GitHub sign-in dialogs, fixed where they start.** They were there

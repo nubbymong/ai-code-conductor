@@ -1,4 +1,4 @@
-// aicc_planning#466 (fix direction 3): the durable session -> conversation
+// Fix direction 3: the durable session -> conversation
 // record (session_conversation) is committed with synchronous=FULL, so it
 // survives an OS crash or power loss right after the bind that wrote it. The
 // rest of the database stays on WAL with synchronous=NORMAL.

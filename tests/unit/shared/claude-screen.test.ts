@@ -74,7 +74,7 @@ describe("Claude Code's ready prompt", () => {
     expect(readClaudeScreen(S.TYPED_FROM_SECOND_ROW)).toEqual({ screen: 'ready', text: 'then fix the parser' })
   })
 
-  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, review recheck):
+  // 2.1.3-beta.31 (lane L16):
   // Claude Code 2.1.332 started with --agent draws the agent's name at the
   // right end of the prompt box's top border (the fixture is the screen the
   // remote helper e2e job's linux-x64 leg read, row for row). It read as no

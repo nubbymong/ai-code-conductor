@@ -1,5 +1,5 @@
 /**
- * A sign-in tab on this computer (nubbymong/aicc_planning#458) is a Claude
+ * A sign-in tab on this computer is a Claude
  * launch: the app starts Claude Code in it. So it counts as Claude Code in
  * use while it waits and while it runs, and switching Claude Code off is
  * refused all that time. While pty:spawn holds it as a prepared spawn (here,

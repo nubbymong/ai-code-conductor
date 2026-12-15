@@ -77,20 +77,20 @@ head, the machine left on the published signed beta.14):
   cures #394's lost lines, so A1 fixed it in the renderer; the 80x24 first size
   is reached by clicking through new tabs quickly (B2); four direct Codex quits
   took 0.39 to 1.20 s, so B3's timing was then measured on its own build.
-- B4 (aicc_planning#395, #396, #384): on macOS a connection that has ended
+- B4: on macOS a connection that has ended
   both ways refuses to set any socket option, and the transport now counts
   that refusal as set when a read would not wait (#396). The holder's title
   follows xterm.js 6.0.0 on the first C1 control and on long kinds (#384 cases
   2 and 3). Cases 1 and 4, and the rows after a C1 control in a string, are
   limits of vte 0.15.0. #395 was measured in the code with no production
   change. Helper job green on all three systems (run 45093569291).
-- B5 (aicc_planning#391): ci.yml gains a dispatch-only Probe P21 job (input
+- B5: ci.yml gains a dispatch-only Probe P21 job (input
   `probe_p21`, windows-2025); `p21-capture.cjs` gains `verdict --ssh-not-run`
   and a session line from `measure` and `console`. The runner's console
   reading is CAPTURES at 100% on one 1024x768 display, 3 of 3 runs in 50 to
   62 ms, session 2 elevated (CI run 45091643024). A second scale, mixed
   scaling and a session that is not elevated are not measured.
-- C7 (aicc_planning#377, run by the orchestrator once the owner powered the
+- C7 (run by the orchestrator once the owner powered the
   host on): Rocky Linux 10.2, "P3 HOLDS - alive at 60 s in 3 of 3 runs of each
   form" and "P6 SAME" (exec, `-l` and `-il` alike); KillUserProcesses no,
   Linger yes, so a host with logind cleanup on is still not measured; left as

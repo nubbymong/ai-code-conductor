@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): Codex's lifecycle object
+// 2.1.3-beta.19 section 2: Codex's lifecycle object
 // (SessionProvider.lifecycle): what the app makes around a local Codex
 // session and drops when it ends. The bodies of bindCodexLaunch,
 // registerCodexLaunchTools, codexTakeOver and rewriteKeptCodexHooks are
@@ -224,8 +224,8 @@ export function codexSandboxSink(win: Pick<BrowserWindow, 'isDestroyed' | 'webCo
 }
 
 /**
- * A Codex launch's registrations (bindCodexLaunch; and aicc_planning#423,
- * B1d, a session kept for a restored tab not shown yet): the claude_review
+ * A Codex launch's registrations (bindCodexLaunch; and
+ * B1d: a session kept for a restored tab not shown yet): the claude_review
  * registration, and the Agent Canvas roots and guidance.
  */
 function registerCodexLaunchTools(binding: Pick<CodexLaunchBinding, 'sessionId' | 'resolvedCwd' | 'codexCanvas'>): void {
@@ -269,7 +269,7 @@ function registerCodexLaunchTools(binding: Pick<CodexLaunchBinding, 'sessionId' 
  * the session helper takes the replay's queries out); the Ask mark; and its
  * telemetry, review registration and Agent Canvas roots (bindCodexLaunch), the
  * telemetry claiming the saved conversation by its id, or for a launch through
- * the resume list through its kept pick file (aicc_planning#419).
+ * the resume list through its kept pick file.
  */
 function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sessionsDir: string }, proc: pty.IPty, kept: LifecycleKeptSession, launchCwd: string, core: LifecycleCore): void {
   const { codexRunWriters, settleServedToken, bindCodexLease, bindCodexPane } = core
@@ -324,7 +324,7 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   if (part) part.ask = b.isAsk === true
   bindCodexLaunch({
     win, sessionId, provider, launch, codexCwd: launchCwd, codexSpawnTimestamp: Date.now(),
-    // A launch through the resume list (aicc_planning#419): its kept pick file
+    // A launch through the resume list: its kept pick file
     // and folder, as the launch bound them, so the list's next decision is
     // read; the conversation it is on (else the decision read last) first.
     built: kept.pick

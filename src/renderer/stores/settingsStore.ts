@@ -278,8 +278,8 @@ export interface AppSettings {
    *  onboarding Review page, or Settings -> General). A real choice, kept
    *  either way. Without it the channel follows the build: a saved 'beta'
    *  stays beta, otherwise the running build's own channel
-   *  (effectiveUpdateChannel, applied in hydrate and by main's updater;
-   *  aicc_planning#469). */
+   *  (effectiveUpdateChannel, applied in hydrate and by main's updater).
+   */
   updateChannelChosen?: boolean
   showTips: boolean
   /** Ask Conductor's entry point in the sidebar dock. Hidden from the dock's own
@@ -359,7 +359,7 @@ export interface AppSettings {
   hooksPort: number
   theme: ThemeMode
   tokenomicsAccountFilter?: string  // 'all' | '__mixed__' | '__unknown__' | <email>
-  /** 2.1.3-beta.20 (nubbymong/aicc_planning#445): the Account usage page's
+  /** 2.1.3-beta.20: the Account usage page's
    *  sort, '5h' | 'weekly' | 'name' | 'reset' (Resets soonest), kept per user
    *  like the other page choices here. Absent = 5h left. Read through resolveUsageSort
    *  (utils/accountUsageGrid.ts), never directly.
@@ -468,7 +468,7 @@ export interface AppSettings {
    *  waits 30 minutes for the app after a crash or an update, and its tab
    *  takes it back. Applies to sessions started after the change. */
   agentSessionsThroughHelper?: boolean
-  /** 2.1.3-beta.32 (planning #556, Windows): a local Claude Code tab starts
+  /** 2.1.3-beta.32 (Windows): a local Claude Code tab starts
    *  inside Windows PowerShell, which types its launch line and stays under
    *  it, as before beta.32. OFF by default (absent/false): a native
    *  claude.exe starts directly, with no PowerShell under the tab. Main reads
@@ -670,7 +670,7 @@ export function migrateFooterHiddenBuckets(settings: AppSettings): { settings: A
 }
 
 /**
- * 2.1.3-beta.31 (nubbymong/aicc_planning#534; plan section 3.1): the Accounts
+ * 2.1.3-beta.31 (plan section 3.1): the Accounts
  * page's saved views and context (`accountViews`, `accountContext`) replace
  * its sort and provider filter (`accountUsageSort`, `accountUsageProvider`).
  * The two old keys are dropped. The old sort has nothing like it in the new
@@ -725,7 +725,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...settings,
-      // aicc_planning#469: the channel main's updater uses (the saved choice, or
+      // The channel main's updater uses (the saved choice, or
       // else this build's own channel), so the title bar chip, the footer pill,
       // Settings and the Review page show it from the first screen. It never
       // sets updateChannelChosen: only the user's own pick does.

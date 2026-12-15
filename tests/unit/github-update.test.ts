@@ -621,13 +621,13 @@ describe('github-update', () => {
     })
   })
 
-  // aicc_planning#469: a beta build asked the stable channel until the
+  // A beta build asked the stable channel until the
   // first-run Review page saved beta, and kept asking it on an install that
   // never shows that page (a beta installed over a finished stable install).
   // The channel is now the saved choice, or else the running build's own
   // (effectiveUpdateChannel). The running version is the build-time define,
   // set here as the build sets it. Each release carries the Mac download named
-  // with its macOS 13 floor (see the aicc_planning#369 block below), so the macOS CI leg
+  // with its macOS 13 floor (see the block below), so the macOS CI leg
   // answers as the others do.
   describe('the channel a build starts on', () => {
     const proc = process as unknown as { getSystemVersion?: () => string }
@@ -725,10 +725,10 @@ describe('github-update', () => {
     })
   })
 
-  // aicc_planning#369: the screen showed a beta offer as "v2.1.3" (the base
+  // The screen showed a beta offer as "v2.1.3" (the base
   // version), which reads as the stable release. displayVersion keeps the
-  // prerelease part; version is unchanged. The logs named version then; since
-  // aicc_planning#379 they name the full label (the offer-line cases at the end
+  // prerelease part; version is unchanged. The logs named version then; now
+  // they name the full label (the offer-line cases at the end
   // of this block, and the skip-line case under 'asset matching').
   //
   // A 2.1.3 release needs macOS 13 (resources/macos-release-floors.json, from
@@ -793,7 +793,7 @@ describe('github-update', () => {
       }
     })
 
-    // aicc_planning#379: the log said "Update available: v2.1.3" for a beta, so
+    // The log said "Update available: v2.1.3" for a beta, so
     // a reader of the log could not tell which beta was offered. The line names
     // the full label; version, which orders nothing, is still the base version.
     it.each([
@@ -946,7 +946,7 @@ describe('github-update', () => {
       expect(result).toBeNull()
     })
 
-    // aicc_planning#379: the skip line names the full label too, so a log that
+    // The skip line names the full label too, so a log that
     // says why a beta was not offered says which beta it was.
     it('names the skipped release in full in the log', async () => {
       currentChannel = 'beta'

@@ -1,5 +1,5 @@
 /**
- * A machine's system, as the probe reads it (2.1.3-beta.23, aicc_planning#464):
+ * A machine's system, as the probe reads it (2.1.3-beta.23):
  * /etc/os-release (or /usr/lib/os-release), the device tree's model and
  * whether Raspberry Pi OS's own file is there (scripts.ts SYSTEM_READS). The
  * probe prints the two files as hex, so nothing they hold can end its line,

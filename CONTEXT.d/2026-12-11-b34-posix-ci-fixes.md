@@ -101,7 +101,7 @@ The Linux and macOS unit legs run only on the pull request. Until the orchestrat
 lane and that run reports, items 1 and 2 rest on the Windows proofs above (the same failure
 reproduced, then green). Item 3 rests on its dispatches (the paste check on both runners; the Snap check's Claude Code start on its Windows runner).
 
-### For the ADR-009 pass before stable (planning #320)
+### For the ADR-009 pass before stable
 
 No path of the ADR-009 table was touched. The one product change is the remote machines records
 store's read (src/main/remote-helper/machines.ts fileStore): one more error code read as "no file

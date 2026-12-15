@@ -29,7 +29,7 @@ new commits on top, or recorded below where the fix is a record.
 - The Services panel has one handler for Restart and Relaunch; the where-chip helpers moved
   from KeepRunningDialog.tsx to utils/tabWhere.ts, so the ui/ dialog parts do not import from a
   feature component.
-- The planning #320 list in the lane fragment now names the launch confirm rework and the
+- The list in the lane fragment now names the launch confirm rework and the
   removed switch answer.
 
 ### For the owner's beta feedback

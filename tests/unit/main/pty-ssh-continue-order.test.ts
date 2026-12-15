@@ -93,7 +93,7 @@ describe('the bare retry after a refused tmux launch', () => {
   })
 })
 
-// aicc_planning #544: a channel option and its channels on the usual SSH path's
+// A channel option and its channels on the usual SSH path's
 // remote line, as the user typed them: last, one word each, byte for byte, on
 // a POSIX host bare and inside the tmux wrapper (whose single-quoted command
 // carries them unchanged: no channel holds a quote), and on a Windows host's
@@ -134,7 +134,7 @@ describe('a channel on the SSH launch line', () => {
   }
 })
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+// 2.1.3-beta.31, lane L16.2: each option the
 // extra CLI arguments table allows (src/shared/extra-args.ts), taken by the
 // rule, on the usual SSH path's remote line as the user typed it: last, on a
 // POSIX host bare and inside the tmux wrapper's single-quoted command, and on

@@ -5,8 +5,8 @@ import { createHash } from 'crypto'
 
 /** The typed form the probe measured: the app's local prompt at the time,
  *  imageTransfer.ts composeLocalPathPrompt (the sentence, a space, the path).
- *  That line went with the path route in 2.1.3-beta.22 (ADR-032,
- *  aicc_planning#459), so its form is written out here. */
+ *  That line went with the path route in 2.1.3-beta.22 (ADR-032),
+ *  so its form is written out here. */
 const typedLine = (path: string, sentence: string): string => `${sentence} ${path}`
 
 /**

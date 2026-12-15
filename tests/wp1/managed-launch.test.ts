@@ -180,7 +180,7 @@ export function profileHomeEnvOffenders(files: ReadonlyArray<{ path: string; tex
         "'HOME', 'USER', 'LOGNAME',",
       ]),
     }],
-    // 2.1.3-beta.17 (remote step 1, aicc_planning#411): the home of a REMOTE
+    // 2.1.3-beta.17 (remote step 1): the home of a REMOTE
     // host's account, never a profile home of this computer. The ssh exec's
     // env allow-list forwards the parent's own HOME/USERPROFILE to ssh.exe
     // unchanged, as cli-env.ts above does for Codex; a remote launch carries

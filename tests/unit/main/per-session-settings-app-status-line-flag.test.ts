@@ -1,5 +1,5 @@
 /**
- * aicc_planning#378 (2.1.3-beta.13, plan section C3): whether a Claude Code
+ * 2.1.3-beta.13, plan section C3: whether a Claude Code
  * session's latest launch got the app's status line
  * (per-session-settings.ts sessionLaunchedWithoutAppStatusLine). A session
  * launched without it reports no usage figure, so the Usage page fetches its
@@ -119,7 +119,7 @@ describe('whether a launch got the app\'s status line', () => {
     expect(sessionLaunchedWithoutAppStatusLine('sid-end')).toBe(false)
   })
 
-  // 2.1.3-beta.17 (S16 step 5, aicc_planning#412): a session an update kept
+  // 2.1.3-beta.17 (S16 step 5): a session an update kept
   // running, taken over with no launch in this run: read back from the
   // settings file its launch wrote, which the update kept.
   it("a kept session taken over: with the app's status line when its kept settings file runs the app's script with its id; without it for one of the user's own, none, or no file", () => {

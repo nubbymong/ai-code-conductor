@@ -20,7 +20,7 @@ interface Props {
   // today's request naming the saved file for the Conductor MCP server's
   // fetch_host_screenshot tool, from main's answer on that channel. (The
   // path route's answer, a saved file for 2.1.3-beta.20's flow, went in
-  // 2.1.3-beta.22 with the session type it read: aicc_planning#459.)
+  // 2.1.3-beta.22 with the session type it read.)
   sessionId: string
 }
 
@@ -41,7 +41,7 @@ function applySnapAnswer(sessionId: string, answer: unknown, item: SnapItem): bo
  *  frame is made. A page that is hidden, or hides meanwhile, makes no frames
  *  and shows nothing, so it resolves then. Snap asks for its capture only
  *  after this, so the menu it just closed is off the screen before the picture
- *  is taken (aicc_planning#406). */
+ *  is taken. */
 function afterTwoFrames(): Promise<void> {
   return new Promise((resolve) => {
     let done = false

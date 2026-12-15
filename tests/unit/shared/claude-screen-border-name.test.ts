@@ -1,5 +1,5 @@
 /**
- * planning #568 (2.1.3-beta.32, lane L18): Claude Code draws the session's own
+ * 2.1.3-beta.32, lane L18: Claude Code draws the session's own
  * name at the right end of the prompt box's top border. The reading took a
  * name there of at most 80 characters (BORDER_NAME), so on the owner's tab,
  * named 108 characters, no prompt box was found, and every prompt button and

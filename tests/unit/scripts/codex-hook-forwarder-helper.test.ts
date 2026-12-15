@@ -1,4 +1,4 @@
-// 2.1.3-beta.18, plan section 5 (ADR-030 S12, aicc_planning#433): the Codex
+// 2.1.3-beta.18, plan section 5 (ADR-030 S12): the Codex
 // hook forwarder (scripts/ccc-codex-hook.js) of a session the session helper
 // holds runs the helper's hook mode named in its environment, with the event
 // on its standard input, and posts nothing. Codex keys the trust it records

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#88: the SSH connection card's subtitle read "Another machine,
+ * The SSH connection card's subtitle read "Another machine,
  * plain session", and users took "plain" to mean no AI (the Terminal only card
  * just above calls itself a plain terminal with no AI). What actually
  * separates SSH from SSH Persistent is what happens when the link drops, so

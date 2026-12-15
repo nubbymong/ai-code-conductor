@@ -1,6 +1,6 @@
 /**
  * An SSH Persistent tab through the session helper, kept until it is ended
- * (plan 2.1.3-beta.19 section 1.2; aicc_planning#437; ADR-030 S25's second
+ * (plan 2.1.3-beta.19 section 1.2; ADR-030 S25's second
  * kind, D13, D19), against section 1.1's contract with a FAKE helper: `hold
  * ... --until-ended` (exclusive with `--away`), its record's
  * `"lifetime":"until-ended"` with `away` null, list mode's until-ended line,
@@ -150,7 +150,7 @@ function host(holder: FakeHolder, o: { untilEnded?: boolean; holds?: (c: ExecCal
         if (holder.launch && !holder.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(holder, o.untilEnded ?? true))}\n` }
       }
-      // The one list exec: a tab's start, Remove, and (aicc_planning#475) the start-up and Machines list.
+      // The one list exec: a tab's start, Remove, and the start-up and Machines list.
       if (c.script === 'list') {
         const sessions = holder.launch && !holder.ended ? [linuxRecord(holder, o.untilEnded ?? true)] : []
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
@@ -255,7 +255,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     expect(launches(holder)).toBe(1)
     // 1.1's contract: the host reads and the field read run at every start,
     // launch or attach (section 3's readHostForStart), so the label is set again.
-    // 2.1.3-beta.25 (aicc_planning#484): and the attach reads the session's
+    // 2.1.3-beta.25: and the attach reads the session's
     // clipboard stand-in (`standin`, which writes nothing), as its launch asks for one.
     expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
     expect(s.accounts).toEqual([[id, { account: 'dev@example.com' }], [id, { account: 'home@example.com' }]])
@@ -624,7 +624,7 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     listing([linuxRecord(kept), { ...linuxRecord(clock, false) }])
     const [m] = await listRemoteSessions()
     expect(m).toEqual({ did: MACHINE.did, ok: true, sessions: [
-      // 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started each, from its own record.
+      // 2.1.3-beta.32 (plan section 3.4): when the helper started each, from its own record.
       { sid: kept.sid, appSessionId: 'row-kept', untilEnded: true, attached: false, running: true, startedAt: linuxRecord(kept).started as number },
       { sid: clock.sid, appSessionId: 'row-clock', untilEnded: false, attached: false, running: false, startedAt: linuxRecord(clock, false).started as number },
     ] })
@@ -638,7 +638,7 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     expect(m.ok).toBe(false)
   })
 
-  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // The launcher's first checks (scripts.ts EXISTING, at the
   // start of LAUNCH) refuse before it prints its hash line, in the script's
   // own words. The list read only the hash line, so a ~/.aicc that is not
   // private read as "did not answer". The hash line is still read first.

@@ -1,4 +1,4 @@
-// 2.1.3-beta.13 B2 (aicc_planning#370): the renderer's Codex commands read the
+// 2.1.3-beta.13 B2: the renderer's Codex commands read the
 // terminal's window title with its screen. TerminalView keeps the last title
 // its terminal's output set, for the run that set it (keepTerminalTitle),
 // beside its screen reader in the registry. While a reply streams Codex draws

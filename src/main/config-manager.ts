@@ -116,7 +116,7 @@ export function isSecretConfigFileName(name: string): boolean {
 /**
  * The CONFIG folder: `CONFIG` in the resources folder, asked for each time.
  *
- * NOT cached here (aicc_planning#452). The resources folder can change while the
+ * NOT cached here. The resources folder can change while the
  * app runs: first-run setup chooses it after start-up has already read and
  * written CONFIG. This used to keep the first answer for the life of the
  * process, so that first session's settings, app-meta, onboarding record and

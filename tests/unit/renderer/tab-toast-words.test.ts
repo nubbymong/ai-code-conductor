@@ -1,7 +1,7 @@
 /**
- * planning #553 (2.1.3-beta.32, lane L19), review fix round 1: the words of
+ * 2.1.3-beta.32, lane L19: review fix round 1: the words of
  * a tab's toast (src/renderer/lib/tab-toast-words.ts) are a state and at
- * most three words of action, the owner's rule of planning #565: no
+ * most three words of action, the owner's rule: no
  * sentence, no full stop, nothing over 60 characters.
  *
  * Pinned here:
@@ -158,7 +158,7 @@ describe('every sentence the paste hint store is handed is a state and at most t
 
   // Lane L19 recheck MINOR 2: a start's notes, once a bar of sentences above
   // the terminal, are the tab's toast too (TerminalView sayStartNote).
-  // Lane L15, second review round (the owner's rule of planning #565): a
+  // Lane L15, second review round (the owner's rule): a
   // terminal the session helper lost and the app started again says nothing
   // when it worked, so no sentence of that start is read here; one lost again
   // within a minute is Disconnected with Reconnect, the sentence its hover.

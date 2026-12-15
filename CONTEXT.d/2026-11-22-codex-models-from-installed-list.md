@@ -1,4 +1,4 @@
-## 2026-11-22 -- The Codex model picker comes from the installed Codex's own list (aicc_planning#362)
+## 2026-11-22 -- The Codex model picker comes from the installed Codex's own list
 
 2.1.3-beta.14, section C9.
 

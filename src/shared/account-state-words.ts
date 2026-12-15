@@ -1,12 +1,12 @@
 /**
- * 2.1.3-beta.32 (plan v3.2 D54; planning #540, #534, #550): an account's
+ * 2.1.3-beta.32 (plan v3.2 D54): an account's
  * state on a machine, in one set of words with one action, held here once and
  * read in three places: the Switch Account dialog (D46), the Accounts bar's
  * "Sign in on" list (D37) and the Machines bar's Accounts rows. Lanes L6, L7
  * and L8 read this file and do not edit it; only step L0.1 changes its words,
  * where the approved mockup's words differ (D4).
  *
- * The owner's rule for UI text (8 Dec 2026, planning #565): no explanatory
+ * The owner's rule for UI text (8 Dec 2026): no explanatory
  * sentences; a state plus one to three word actions. Every word and line here
  * is at most 60 characters and has no full stop at its end
  * (tests/unit/shared/account-state-words.test.ts).

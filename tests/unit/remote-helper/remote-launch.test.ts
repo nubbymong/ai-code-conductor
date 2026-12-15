@@ -1,6 +1,6 @@
 /**
  * The remote launch comes from the provider package, not from core (plan
- * 2.1.3-beta.18 section 2; aicc_planning#430).
+ * 2.1.3-beta.18 section 2).
  *
  * - Characterisation: for a table of saved options, settings, machines and
  *   folders, the launch core builds from the Claude package's remote launch
@@ -407,7 +407,7 @@ describe('the real Claude package carries the group', () => {
   })
 })
 
-// aicc_planning #544: a channel option and its channels on the session
+// A channel option and its channels on the session
 // helper's launch: no shell reads them on the way (argv), so each word the user
 // typed is one argument of Claude Code's, byte for byte, after the app's own.
 // On a POSIX host whose login shell is of the sh family they ride the
@@ -456,7 +456,7 @@ describe('a channel on a Windows host\'s session helper launch', () => {
   })
 })
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+// 2.1.3-beta.31, lane L16.2: each option the
 // extra CLI arguments table allows (src/shared/extra-args.ts), taken by the
 // rule, as the session helper's launch carries it: one argument of Claude
 // Code's, byte for byte, after the app's own, on a POSIX host (argv, on a

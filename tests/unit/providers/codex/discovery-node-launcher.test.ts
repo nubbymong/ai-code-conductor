@@ -1,4 +1,4 @@
-// [host] aicc_planning#347: discovery reads the version of a Codex installed
+// [host] Discovery reads the version of a Codex installed
 // with npm, whose `codex` is the Node launcher bin/codex.js, when that
 // launcher replaces itself with the native program (process.execve), as
 // @openai/codex 0.170.0 does on a Node that offers it, outside Windows.
@@ -25,7 +25,7 @@
 //
 // Starts node children in a temp folder of its own, through the guard; no
 // real CLI. The replacement itself happens only on a POSIX Node 22.15 or
-// later. CI's test jobs run Node 24 from 2.1.3-beta.18 (aicc_planning#418), so
+// later. CI's test jobs run Node 24 from 2.1.3-beta.18, so
 // on macOS and Linux the first case's launcher now replaces itself and the
 // guard refuses the second's execve (first run: CI run 45577050374, both
 // green); on Node 20, which they ran until then, the first took the child

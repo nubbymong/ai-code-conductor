@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L8n: the recheck's fixes to lane L8 (planning #538, part 1)
+## 2026-12-07 -- beta.31 lane L8n: the recheck's fixes to lane L8
 
 Premise: the independent recheck of lane L8 (branch tip 0a3bea211) found one MINOR (the scope
 matrix), three NITs and one CI-red item the orchestrator had already reconciled. Authority as

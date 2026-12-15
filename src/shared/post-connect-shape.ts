@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.26 (planning #486; ADR-030 D8 and D14): whether a CLI tab's
+ * 2.1.3-beta.26 (ADR-030 D8 and D14): whether a CLI tab's
  * saved post-connect command opens a shell or a session of its own: su,
  * sudo -i, ssh to another machine, a tmux or screen attach, a container's,
  * a pod's or a development environment's shell, or `exec` of any program.
@@ -360,7 +360,7 @@ export function postCommandOpensShell(command: string): boolean {
 }
 
 /**
- * 2.1.3-beta.26 (planning #488 review): whether a post-connect command calls
+ * 2.1.3-beta.26: whether a post-connect command calls
  * `sudo` by that name, as one of its own simple commands: one whose first
  * word, past assignments and reserved words (`if`, `then`, `do`, `!`, `{`
  * and the like), is `sudo`, quotes and backslashes removed. That is the only
@@ -380,7 +380,7 @@ export function callsSudoByName(command: string): boolean {
 }
 
 /**
- * 2.1.3-beta.30 (plan C7, step L6.5; planning #492): the shells of a Windows
+ * 2.1.3-beta.30 (plan C7, step L6.5): the shells of a Windows
  * machine that run a post-connect command through the session helper, its
  * ssh shell (remote-helper/route.ts postConnectShell). Lane L6's second fix
  * round (review MAJOR F5(b)): PowerShell 7 and Git Bash too, on a machine

@@ -122,7 +122,7 @@ export function _getSshNonceForTest(sessionId: string): string | undefined {
 }
 
 /**
- * rc.15 review R1 (aicc_planning#45): the container-entry nonce of the CURRENT
+ * rc.15 review R1: the container-entry nonce of the CURRENT
  * attempt, keyed by sessionId. Unlike sshNonceBySession (one per session, baked
  * into every setup/stage/push script) this one is minted per ATTEMPT -- every
  * runPostCommand, including Run again -- and the entry watch accepts only the
@@ -151,7 +151,7 @@ export function _hasSshTargetForTest(sessionId: string): boolean {
 
 /**
  * DEFINITIVE failure shapes for `<engine> exec -it <name> <shell>` (rc.14
- * review F1, aicc_planning#45): the engine refusing (stopped or missing
+ * review F1): the engine refusing (stopped or missing
  * container, daemon down, socket permission denied, the OCI runtime unable to
  * start the process, podman's stopped-container message) and sudo refusing
  * (attempts exhausted, no password given, not in sudoers, not allowed, or the
@@ -284,7 +284,7 @@ const takenCodexLeases = new WeakSet<AccountLease>()
  *  A sign-in tab on this computer counts for the provider it starts, Claude
  *  Code, while it waits (its wait is held as that provider's launch) and for
  *  as long as its PTY is open (Run.signInProvider): the app starts
- *  Claude Code in it (nubbymong/aicc_planning#458). */
+ *  Claude Code in it. */
 export function countUnleasedAgentSessions(providerId: string): number {
   let n = 0
   for (const s of currentRuns()) {
@@ -384,7 +384,7 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, run: Run): void 
   })
 }
 
-// rc.15 review R3 (aicc_planning#49): a LOCAL spawn whose profile is mid-refresh
+// rc.15 review R3: a LOCAL spawn whose profile is mid-refresh
 // waits for the refresh to settle before its PTY exists. The hold is taken
 // BEFORE the wait (so no further rotation can start), the session is known to
 // killPty/writePty only through its pending start (session-directory.ts
@@ -1403,7 +1403,7 @@ export function _getSshTargetForTest(sessionId: string): { username: string; hos
 // We extract sentinels from each chunk before forwarding the cleaned data to
 // xterm, then dispatch the parsed JSON via statusline-watcher's existing pipeline.
 //
-// aicc_planning#93: the same stream carries the remote session's ATTENTION
+// The same stream carries the remote session's ATTENTION
 // events (ssh-attention.ts), written by the command hook the remote setup gives
 // Claude. They are taken out of what the terminal shows exactly like the
 // status sentinel, whatever they carry, and handed to the attention source only
@@ -1486,8 +1486,8 @@ function partialOpeningLength(s: string, from: number): number {
  * while the HTTP Hooks Gateway switch is on, read as each raise arrives: the
  * remote hook was installed when the session connected, so a session set up
  * while the switch was on keeps sending after it is turned off, and this is
- * what makes the switch reach it at once, as it reaches a local session
- * (aicc_planning#93). A clear is always taken, so an indicator raised
+ * what makes the switch reach it at once, as it reaches a local session.
+ * A clear is always taken, so an indicator raised
  * before the switch went off still clears. The setting is "on unless turned
  * off", so a missing or unreadable settings file leaves raises on.
  */
@@ -1704,7 +1704,7 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // planning #533: a new conversation gates no target folder
+  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // a new conversation gates no target folder
   if (!target?.cwd) return dirs
   if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
@@ -2250,7 +2250,7 @@ function spawnPtyResolved(
     /** A sign-in tab on this computer (pty:spawn's localAccountSignIn): with
      *  shellOnly and no SSH, the tab starts the installed Claude Code itself
      *  (buildClaudeSignInLine), so the user only signs in, when it asks or
-     *  with /login (nubbymong/aicc_planning#458). */
+     *  with /login. */
     localAccountSignIn?: true
     /** Terminal-only launcher: command + args run once when the shell opens.
      *  `noCommandSecrets` marks the install or update tab the app opens to run
@@ -2402,7 +2402,7 @@ function spawnPtyResolved(
   let resumeUuidForBind: string | null = null
   let resolvedProfileId: string | undefined = undefined
   // A sign-in tab on this computer whose Claude Code line was built (the
-  // shell-only branch below, nubbymong/aicc_planning#458): the provider it
+  // shell-only branch below): the provider it
   // starts. Its PTY is registered with it (`signInProvider`), so it counts as
   // that provider in use for as long as it is open (countUnleasedAgentSessions).
   let signInPtyProvider: ProviderId | null = null
@@ -2490,7 +2490,7 @@ function spawnPtyResolved(
     // the structured field alone.
     const effectiveRuntime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
     const isContainerSession = isContainerRuntime(effectiveRuntime)
-    // rc.15 review R1 (aicc_planning#45): can this entry be PROVEN? Only an
+    // rc.15 review R1: can this entry be PROVEN? Only an
     // `exec` into a named container can -- the app composes it so a process
     // inside that container prints a per-attempt nonce sentinel, and the flow
     // marks "inner" on that sentinel ALONE (never on prompt shape or silence).
@@ -2540,7 +2540,7 @@ function spawnPtyResolved(
     // the forward (sshd's AllowTcpForwarding and the like; CCC sets no
     // ExitOnForwardFailure, see ssh-remote-port.ts) would log ECONNREFUSED on
     // every tool call. The one consumer that needs a remote session's hook
-    // events, the attention indicator (aicc_planning#93), gets them over the
+    // events, the attention indicator, gets them over the
     // session's own terminal instead: the remote setup writes a command hook
     // that prints a nonce-carrying sentinel there (setupOpts.includeAttention
     // below; ssh-attention.ts), stripped and checked in extractSshOscSentinels.
@@ -2648,7 +2648,7 @@ function spawnPtyResolved(
     // presence -- the launch guard is -- and inert for identical prompts.
     let innerPromptLine = ''
     let afterEntryTrailingLine = ''
-    // rc.14 review F1 round 2 (aicc_planning#45): the post-command has actually
+    // rc.14 review F1 round 2: the post-command has actually
     // been WRITTEN (writePostCommand defers the write 200ms behind its state
     // change). The entry watch buffers output only from here, so a host prompt
     // repaint in flight during that window is never read as the prompt coming
@@ -3197,7 +3197,7 @@ function spawnPtyResolved(
           && !runtimeEntryFailed
         ) {
           if (isContainerSession) {
-            // rc.14 review F1 (aicc_planning#45), round 2+. The prompt path did
+            // rc.14 review F1, round 2+. The prompt path did
             // not promote, so what is on screen is not a recognised NON-host
             // prompt. Decide, in order:
             // (0) the host's own prompt is on screen and nothing followed it in
@@ -3248,7 +3248,7 @@ function spawnPtyResolved(
               failEntry(SSH_ENTRY.FAILED, `a password prompt was still waiting ${(MAX_ENTRY_PROMPT_HOLD_FIRES + 1) * IDLE_FALLBACK_MS}ms after postCommand`)
               return
             }
-            // (4) rc.15 review R1 (aicc_planning#45): a PROVABLE entry that has
+            // (4) rc.15 review R1: a PROVABLE entry that has
             //     not announced itself. Reaching here means the data path saw
             //     no `__CCC_<nonce>_IN__` (that path promotes at once). Nothing
             //     else ever promotes such an entry -- not an unrecognised
@@ -3484,7 +3484,7 @@ function spawnPtyResolved(
     // by writePostCommand with that attempt's nonce (rc.15 review R1), and the
     // echo/host-back comparisons below read whatever was actually typed.
     let postCommand = [ssh.postCommand, runtimeCmd].filter(Boolean).join(' && ') || undefined
-    // rc.15 review R1 (aicc_planning#45): the sentinel-bearing entry for one
+    // rc.15 review R1: the sentinel-bearing entry for one
     // attempt. A structured runtime keeps the free-text prep in front of it; a
     // LEGACY free-text docker line IS the entry (it parsed into effectiveRuntime
     // and nothing else is in it), so it is replaced by the composed shape --
@@ -3504,7 +3504,7 @@ function spawnPtyResolved(
     // before the real prompt arrives, leaking it visibly into the terminal.
     const PASSWORD_PROMPT_RE = /password[:?]\s*$/i
     // The shapes sudo prompts with: `[sudo] password for X:`, sudo-rs's `[sudo: authenticate] Password:`
-    // (Ubuntu from 25.10, planning #488), `password for X:`, `Password:` (macOS). End-of-line anchored so a
+    // (Ubuntu from 25.10), `password for X:`, `Password:` (macOS). End-of-line anchored so a
     // log line that mentions `[sudo]` or `password for` cannot trip it. Used by the sudo auto-type
     // branch and (rc.14 review F1 round 2) by the post-command idle hold.
     const SUDO_PROMPT_RE = /(\[sudo\b[^\]\r\n]*\][^\r\n]*password[^\r\n]*:|password for .+:|^password:)\s*$/i
@@ -3597,7 +3597,7 @@ function spawnPtyResolved(
             // while the settings cannot be read (conductor-tools-switch.ts).
             includeConductorMcp: conductorToolsMasterOn(),
             remoteMcpPort, // #24: bake the remote MCP URL with the per-session port
-            // aicc_planning#93: the remote attention hook, under the same
+            // The remote attention hook, under the same
             // switch that gives a local session its hooks (Settings, Hooks:
             // HTTP Hooks Gateway; on unless turned off). POSIX remotes only:
             // the Windows setup has no such hook and ignores it.
@@ -3834,7 +3834,7 @@ function spawnPtyResolved(
             // while the settings cannot be read (conductor-tools-switch.ts).
             includeConductorMcp: conductorToolsMasterOn(),
             remoteMcpPort, // #24: bake the remote MCP URL with the per-session port
-            // aicc_planning#93: the remote attention hook, under the same
+            // The remote attention hook, under the same
             // switch that gives a local session its hooks (Settings, Hooks:
             // HTTP Hooks Gateway; on unless turned off). POSIX remotes only:
             // the Windows setup has no such hook and ignores it.
@@ -3856,7 +3856,7 @@ function spawnPtyResolved(
     }
 
     /**
-     * rc.15 review R1 (aicc_planning#45): the launch-time guard. Typed into the
+     * rc.15 review R1: the launch-time guard. Typed into the
      * shell the flow believes is this attempt's container shell, BEFORE any
      * ordinary launch write; the shell expands CCC_ENTRY itself, so only a shell
      * descended from this attempt's exec answers `__CCC_<nonce>_HERE__`. The
@@ -4539,7 +4539,7 @@ function spawnPtyResolved(
         // Users who want claude on the bare HOST can use "Launch
         // Claude on host" instead, which DOES run host setup.
         if (runtimeInvalid) { setFlowState('failed', 'container runtime invalid'); return }
-        // rc.14 review F1 round 2 (aicc_planning#45): a FAILED container entry
+        // rc.14 review F1 round 2: a FAILED container entry
         // can be run again in-session -- the user starts the container (or
         // fixes sudo / the engine) elsewhere, then clicks Run again on the
         // failed overlay. Everything the entry watch latched is reset so the
@@ -5146,7 +5146,7 @@ function spawnPtyResolved(
         if (tail !== '' && tail.length < 200 && SHELL_PROMPT_RE.test(tail)) hostPromptLine = tail
       }
 
-      // rc.14 review F1 (aicc_planning#45): a container entry that FAILED returns
+      // rc.14 review F1: a container entry that FAILED returns
       // to the HOST shell, whose next prompt used to be read as the inner shell
       // (the transition further down, and the idle fallback), so Launch Claude
       // wrote the container setup and the claude command to the host. Watch the
@@ -5187,7 +5187,7 @@ function spawnPtyResolved(
           failEntry(SSH_ENTRY.FAILED, 'engine error after the post-command -- staying on the host shell, not marking inner')
           return
         }
-        // rc.15 review R1 (aicc_planning#45): the entry sentinel is judged HERE,
+        // rc.15 review R1: the entry sentinel is judged HERE,
         // before anything else in this handler reads the chunk -- the sudo
         // auto-answer below in particular. `__CCC_<nonce>_IN__` was printed by
         // a process the engine ran INSIDE the named container, before that
@@ -5311,7 +5311,7 @@ function spawnPtyResolved(
 
       // Auto-type SSH password only on a real password prompt, not any MOTD
       // line containing the word -- and only while still AUTHENTICATING (rc.14
-      // review F13, aicc_planning#57): `connecting` ends with the first shell
+      // review F13): `connecting` ends with the first shell
       // prompt (or the idle fallback carrying the flow past it), and from then
       // on the connection is up, so a prompt shaped like a bare `Password:` is
       // sudo's (the macOS shape), not sshd's -- whether or not this session has
@@ -5546,7 +5546,7 @@ function spawnPtyResolved(
     sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
     if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
-    // 2.1.3-beta.19 section 2 (aicc_planning#439): a provider whose CLI is the
+    // 2.1.3-beta.19 section 2: a provider whose CLI is the
     // terminal's own program starts by its package's local launch group
     // (SessionProvider.localLaunch; localLaunchOf gives it to an id no row
     // names, whose package has one). This branch names no provider: the
@@ -5576,7 +5576,7 @@ function spawnPtyResolved(
     // never changed.
     if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id }
     const shellOnly = options?.shellOnly
-    // A sign-in tab on this computer (nubbymong/aicc_planning#458): the
+    // A sign-in tab on this computer: the
     // provider it starts, or null. local-sign-in-tab.ts says which spawn is
     // one, why the app starts Claude Code in it, and on which account.
     const signInProvider = localSignInProvider(options)
@@ -5658,7 +5658,7 @@ function spawnPtyResolved(
       const primary = getPrimaryProfileId()
       if (primary && fs.existsSync(getProfileConfigDir(primary))) resolvedProfileId = primary
     }
-    // rc.15 review R3 (aicc_planning#49): if the usage page is rotating this
+    // rc.15 review R3: if the usage page is rotating this
     // profile's token right now, a PTY that starts would read the credential
     // generation being replaced -- and registering it afterwards cannot retract
     // the in-flight POST. Both local paths, the profile-pinned shell and the
@@ -5952,7 +5952,7 @@ function spawnPtyResolved(
       // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
       const persistedTarget = options?.resume
       const selfCapturedTarget = resumeTargetTaken(sessionId)
-      const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
+      const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
       // without it there is nothing to capture. The app-relaunch path uses the
@@ -6292,7 +6292,7 @@ function spawnPtyResolved(
     }
 
     // beta.33 lane S1: through the one output pipeline (session-output.ts).
-    // rc.15 review R9 (aicc_planning#52 adjacent): a restart replaces this id's
+    // rc.15 review R9: a restart replaces this id's
     // PTY synchronously and node-pty still delivers the old process's late
     // output; it must not reach the new terminal, its integrity monitor or its
     // watchdog (the run's own check, S2.3 emitRunOutput). The Watchdog (#235)
@@ -6848,8 +6848,8 @@ export function killAllPty(): void {
   const [running, waiting] = [runningIds(), pendingStarts().map(([id]) => id)]
   const ids = new Set<string>([...running, ...waiting])
   logInfo(`[pty] Killing all PTYs (${running.length} active, ${waiting.length} parked on a refresh wait)`)
-  // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit
-  // (aicc_planning#385), bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
+  // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit,
+  // bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
   for (const id of ids) { killPty(id, { reason: 'quit' }); if (!holdsCodexGatewayToken(id)) unbindLaunchFiles(id) }
 }
 
@@ -6875,7 +6875,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
     })
 
     const timeout = setTimeout(() => {
-      // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now (aicc_planning#385).
+      // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now.
       logInfo(`[pty-manager] Graceful exit timeout for ${sessionId}, force killing`)
       killPty(sessionId, { reason: 'quit' }); if (!holdsCodexGatewayToken(sessionId)) unbindLaunchFiles(sessionId)
       resolve()

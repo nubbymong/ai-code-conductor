@@ -1,4 +1,4 @@
-// rc.15 review R6 (Codex, 2026-09-06; aicc_planning#53 adjacent): on macOS the
+// rc.15 review R6 (Codex, 2026-09-06): on macOS the
 // app stays resident when its last window closes (Dock reopen), and used to
 // leave every main-owned PTY running invisibly behind the empty Dock icon. The
 // window-all-closed handler now ends the stragglers there; everywhere else it

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): what came of each tab after an app update the
  * user chose Keep running for, as main reports it to the restore notice.
  *

@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): Codex's local launch, its
+// 2.1.3-beta.19 section 2: Codex's local launch, its
 // package's `localLaunch` group (SessionProvider.localLaunch). The body is
 // pty-manager.ts's direct branch at cc36c7f3, moved with no change (ADR-021):
 // the PTY manager now asks the session's provider for its group through the
@@ -77,7 +77,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // realm, checks the id again, and says where the CLI starts.
     // P3.6: a respawn onto another account from a conversation whose claim
     // was not certain resumes none (`freshConversation`, main only).
-    // planning #533 (plan D32): a spawn that starts a new conversation
+    // Plan D32: a spawn that starts a new conversation
     // (the spawn option of the same name) resumes none, a restored tab's
     // included; it can only remove a resume (fresh-conversation.ts).
     let resumeTarget = resumeUnlessFresh(options, options?.resume ?? (options?.useResumePicker || launch.freshConversation === true ? undefined : keptConversationOf(sessionId, core)))

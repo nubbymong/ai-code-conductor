@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
-// Plan P2 (rc.15), made whole by aicc_planning#378 (2.1.3-beta.13) and
-// nubbymong/aicc_planning#509 (2.1.3-beta.25): an account a session is open on
+// Plan P2 (rc.15), made whole in 2.1.3-beta.13 and
+// 2.1.3-beta.25: an account a session is open on
 // already has its usage on screen (that session's status line delivered it),
 // so the Account usage page shows THAT figure and nothing else for it: no GET
 // and no token refresh, ever, the primary account too, and however long ago
@@ -12,8 +12,8 @@
 // its session's first reading and keeps the last reading with its age. A
 // session on another machine (an SSH tab, no local profile) counts too, filed
 // by the account email its status line reports. Its report carries no
-// transcript path, as the real SSH shim sends none (nubbymong/aicc_planning#516;
-// ssh-shim-account-delivery.test.ts feeds the shim's own POST body through the
+// transcript path, as the real SSH shim sends none
+// (ssh-shim-account-delivery.test.ts feeds the shim's own POST body through the
 // ingest to the sink). The background checker never queues an account in use.
 //
 // The page's read (accountUsageNow, allAccountsUsageNow,
@@ -361,7 +361,7 @@ describe('a session on another machine (SSH) counts as open on the account its s
     expect(r.buckets.map((b) => b.percent)).toEqual([44])
   })
 
-  // nubbymong/aicc_planning#516: the shape a real SSH shim sends. Its report
+  // The shape a real SSH shim sends. Its report
   // carried no transcript path, and the sink dropped it for that alone, so
   // an account in use only over SSH read Not in use at its last reading.
   it('the report a real SSH tab sends, with no transcript path, is filed under the account, and the account is in use (#516)', async () => {
@@ -560,7 +560,7 @@ describe('the delivered figure belongs to the profile whose folder holds the tra
   })
 })
 
-// nubbymong/aicc_planning#509, review fixes.
+// Review fixes.
 describe('#509 review: whose reading a session filed, and how long it is kept', () => {
   // Review mutant V9: after Switch account (the session id is kept), a reading
   // filed under the previous profile showed as the new account's.

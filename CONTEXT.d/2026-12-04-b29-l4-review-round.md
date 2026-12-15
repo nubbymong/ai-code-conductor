@@ -1,6 +1,6 @@
 ## 2026-12-04 -- beta.29 lane L4: review round, the findings of the independent review fixed
 
-Premise (aicc_planning#490, plan section 7.4): an independent review of lane L4 (steps L4.1 to L4.8)
+Premise (plan section 7.4): an independent review of lane L4 (steps L4.1 to L4.8)
 found no defect in the steps themselves. Four minors and four nits remained; this round answers all
 eight, one commit each, on top of the lane's commits.
 

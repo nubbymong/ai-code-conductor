@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): the visible
+// 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): the visible
 // failure on the session's tab and on the Agent Canvas front page, and
 // Resume's warning. A decision main's record lists as not reached is shown
 // with the line and why, Send again (an ENDED one too) and Copy; Dismiss is

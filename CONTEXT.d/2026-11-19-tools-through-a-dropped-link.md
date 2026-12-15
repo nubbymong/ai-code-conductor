@@ -1,6 +1,6 @@
 ## 2026-11-19 -- A held session keeps its Conductor tools when the app's link to its holder drops and comes back (the app side)
 
-Plan 2.1.3-beta.12, section B2 (aicc_planning#355). The app's half of ADR-030 slice S15's third
+Plan 2.1.3-beta.12, section B2. The app's half of ADR-030 slice S15's third
 step; plan section B1 is the holder's and the relay's half (helper/, Rust). A behaviour change only
 with "Claude Code and Codex sessions through the session helper" on, which is off by default; with
 it off nothing changes.
@@ -41,7 +41,7 @@ it off nothing changes.
   existing hooks and tools case is unchanged.
 - **Not touched:** the tool host's request handler, routes and tools; helper-pty.ts; pty-manager.ts;
   helper/; the SSH radius files. No live SSH matrix is owed by path.
-- **Owed:** an ADR-009 pass before stable (aicc_planning #320 list), recorded although the stream
+- **Owed:** an ADR-009 pass before stable, recorded although the stream
   function was not edited: a stream served in the middle of a conversation; attack a given-back
   stream that claims another session, and one served after its launch ended. Release surface, for
   the release PR: with B1 merged, the known-issues entry for the dropped link goes; no tip.

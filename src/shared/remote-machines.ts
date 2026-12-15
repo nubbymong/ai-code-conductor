@@ -20,7 +20,7 @@ export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
  *  5; 2.1.3-beta.19 section 1.2: SSH Persistent too, until it is ended), how
  *  accounts sign in on a machine, and what the preview still lacks. Until
  *  2.1.3-beta.22 each checked machine's card said it, and each card said how
- *  accounts sign in there; from 2.1.3-beta.23 (aicc_planning#464) the
+ *  accounts sign in there; from 2.1.3-beta.23 the
  *  section says it once, behind How remote tabs work beside its title.
  *  2.1.3-beta.38 (the remote cutover): with no switch, and only the NOT-YET
  *  shapes (REMOTE_NOT_YET) on the usual SSH path. */
@@ -53,7 +53,7 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
  *  kept (machines.ts views). */
 export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'
 
-/** 2.1.3-beta.30 (plan step L5.8; planning #531): the card's line for a
+/** 2.1.3-beta.30 (plan step L5.8): the card's line for a
  *  machine whose last Check passed but found no Claude Code on the PATH of
  *  its login shell (another assistant there passed it). Its Claude Code tabs
  *  do not go through the session helper (a tab takes the usual SSH path, or
@@ -235,7 +235,7 @@ function routeSentenceOf(reason: RemoteRouteReason, why: string): string {
 }
 
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531): the one note an SSH tab gets
+ * 2.1.3-beta.30 (plan step L5.8): the one note an SSH tab gets
  * when its start took the usual SSH path (remote-helper/index.ts sends it on
  * pty:usualPathNote; TerminalView raises it as the tab's toast). The owner,
  * 5 Dec 2026, on a Claude Code tab that fell back to tmux with its reason
@@ -271,7 +271,7 @@ export function routeNoteFrom(note: unknown): { reason: RemoteRouteReason; sente
 
 /** One added machine, for its card. */
 export interface RemoteMachineView {
-  /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
+  /** 2.1.3-beta.23: the mark its card leads with
    *  (machine-kinds.ts machineKind), from its OS and what its last Check
    *  read. Main and the page ship in one build, so main always says it. */
   kind: MachineKind
@@ -312,7 +312,7 @@ export interface RemoteMachineView {
    *  no code, a failed Check's whole detail as data. Bounded to one line
    *  (reasonDataText). */
   lastCheckData?: string
-  /** 2.1.3-beta.32 (plan D39, D43; planning #551): the machine's own name, as
+  /** 2.1.3-beta.32 (plan D39, D43): the machine's own name, as
    *  its last passing Check read it (hostname, ComputerName or
    *  LocalHostName): one line, no control characters, at most
    *  REMOTE_MACHINE_NAME_MAX. Absent until a Check of this build reads it. */
@@ -321,15 +321,15 @@ export interface RemoteMachineView {
    *  replaces a name the user set; absent or false: the shown name follows
    *  the host's own name. */
   customName?: boolean
-  /** 2.1.3-beta.32 (plan D41; planning #551): how the machine signs in.
+  /** 2.1.3-beta.32 (plan D41): how the machine signs in.
    *  Absent on a machine added from a saved config before this beta. */
   signIn?: RemoteSignInKind
-  /** 2.1.3-beta.32 (plan D34; planning #535): its tools reading, as old as
+  /** 2.1.3-beta.32 (plan D34): its tools reading, as old as
    *  its last Check. Absent where its helper has no tools mode or the mode
    *  failed (its Check still passes). */
   tools?: MachineToolsReading
   helperVersion: string
-  /** planning #498: the version of Claude Code, and of Codex, its last Check
+  /** The version of Claude Code, and of Codex, its last Check
    *  found there (the CLI a tab there runs); absent where that Check found
    *  none or did not read its version. Shown on the card, so which version
    *  is on that machine is answered without opening a shell there. */
@@ -338,7 +338,7 @@ export interface RemoteMachineView {
   /** How many open tabs go through the helper there now. */
   inUse: number
   /** Why SSH Persistent tabs are not kept there (2.1.3-beta.19 section 1.2;
-   *  from planning #489 they go through the helper not kept where its logind
+   *  they go through the helper not kept where its logind
    *  ends a user's processes at logout), or kept the usual SSH path (its
    *  logind gave the Check no answer, where a Codex one was not kept; or its
    *  last check did not read logind) until 2.1.3-beta.38. From the remote
@@ -367,7 +367,7 @@ export interface RemoteMachineView {
    *  row with no vendor CLI build where its Check found neither CLI; absent
    *  anywhere else. */
   noCliNote?: string
-  /** 2.1.3-beta.30 (planning #531): REMOTE_NO_CLAUDE_NOTE, on a machine of a
+  /** 2.1.3-beta.30: REMOTE_NO_CLAUDE_NOTE, on a machine of a
    *  row with a vendor CLI build whose last Check passed and found no Claude
    *  Code; absent anywhere else. */
   noClaudeNote?: string
@@ -395,15 +395,15 @@ export const WINDOWS_CONSENT_LEAD: readonly string[] = Object.freeze([
  *  its config's remote OS is set to Windows and no probe has read it yet. */
 export const WINDOWS_REMOTE_OS_SET = 'Remote OS set to Windows'
 
-/** planning #498: the CLIs' versions a machine's last Check found there, one
- *  for each it found, in the card's order (planning #518: each is a fact of
+/** The CLIs' versions a machine's last Check found there, one
+ *  for each it found, in the card's order (each is a fact of
  *  its own on the card's facts line). */
 export function machineCliList(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string[] {
   const named = [m.claudeVersion ? `Claude Code ${m.claudeVersion}` : '', m.codexVersion ? `Codex ${m.codexVersion}` : '']
   return named.filter((s) => s !== '')
 }
 
-/** planning #498: a machine card's line of the CLIs' versions its last Check
+/** A machine card's line of the CLIs' versions its last Check
  *  found there ("Claude Code 2.1.332 " + middle dot + " Codex 0.157.1"), or ''
  *  when it found neither. */
 export function machineCliVersions(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string {
@@ -425,7 +425,7 @@ export interface RemoteKeptSession {
   attached: boolean
   /** Its program still runs. */
   running: boolean
-  /** 2.1.3-beta.31 (nubbymong/aicc_planning#534): the account the app started
+  /** 2.1.3-beta.31: the account the app started
    *  it on, from the app's own record of its sessions (shared/account-types.ts
    *  SessionAccountEntry) by `appSessionId`. Missing when the record names
    *  none: such a session is not counted on the Accounts page. */
@@ -433,7 +433,7 @@ export interface RemoteKeptSession {
   /** 2.1.3-beta.31 (#534): its tab's title, from the same record. Missing
    *  when the record names none. */
   title?: string
-  /** 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started
+  /** 2.1.3-beta.32 (plan section 3.4): when the helper started
    *  it (ms since the epoch), from the holder's own record. Missing where
    *  the record gives none. */
   startedAt?: number
@@ -478,7 +478,7 @@ export interface RemoteMachinesState {
   /** 2.1.3-beta.32 (plan D57): the short code beside `bundled.why` (the list's
    *  state above the machines). */
   bundledCode?: MachineReasonCode
-  /** 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine,
+  /** 2.1.3-beta.32 (plan D40): the Add list by machine,
    *  one entry per user and address, each with the saved configs that reach
    *  it as its quiet second part. Absent until main gives it. */
   addMachines?: RemoteAddMachine[]
@@ -558,14 +558,14 @@ export const REMOTE_DID_RE = /^[0-9a-f]{32}$/
 /** A consent token, as Add takes it. */
 export const REMOTE_TOKEN_RE = /^[0-9a-f]{32}$/
 
-/** 2.1.3-beta.32 (plan D41; planning #551): how a machine signs in. `key`: the
+/** 2.1.3-beta.32 (plan D41): how a machine signs in. `key`: the
  *  user's own ssh keys and agent, as every saved config signs in today, or
  *  (step L5.5) a key file of the machine's own, given to ssh by its path.
  *  `password`: kept in the app's credential store under the machine's id,
  *  never in its record; refused where the store is not available (D56). */
 export type RemoteSignInKind = 'key' | 'password'
 
-/** 2.1.3-beta.32 (step L5.5; planning #551): the longest key file path Connect
+/** 2.1.3-beta.32 (step L5.5): the longest key file path Connect
  *  takes (ssh-exec.ts keyFileProblem holds the rest of its rule). */
 export const REMOTE_KEY_FILE_MAX = 1024
 
@@ -578,7 +578,7 @@ export const REMOTE_ADDRESS_MAX = 253
 export const REMOTE_PORT_MAX = 65535
 
 /**
- * 2.1.3-beta.32 (plan D38, D41; planning #551): Connect, the first of Add's two
+ * 2.1.3-beta.32 (plan D38, D41): Connect, the first of Add's two
  * steps. The machine itself: its address, the user (remote-names.ts
  * REMOTE_USER_MAX), the port and how it signs in. Main checks them by the
  * patterns Add uses today, makes the first connection, and runs one read-only
@@ -645,7 +645,7 @@ export type RemoteConnectAnswer =
   | { ok: true; kind: 'existing'; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
   | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
 
-/** 2.1.3-beta.32 (plan D40; planning #540, #551): one entry of the Add list,
+/** 2.1.3-beta.32 (plan D40): one entry of the Add list,
  *  one per user and address, never one per saved config. */
 export interface RemoteAddMachine {
   /** `user@host:port`. */

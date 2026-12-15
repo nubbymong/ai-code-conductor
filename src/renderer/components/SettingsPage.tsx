@@ -1222,7 +1222,7 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
   const channel = useSettingsStore((s) => s.settings.updateChannel)
 
   // A change of update channel starts the field over, so it never keeps
-  // offering what the earlier channel found (aicc_planning#461): main installs
+  // offering what the earlier channel found: main installs
   // only what a fresh check on the new channel finds, so Install now would end
   // at Installer not found. A check still out on the earlier channel is
   // ignored when it answers (`channelNow` no longer matches what it was asked on).

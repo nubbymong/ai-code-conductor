@@ -5,7 +5,7 @@ import { tmpdir } from 'os'
 import { dirname, join, resolve, sep } from 'path'
 
 /**
- * The Windows app exe's ProductVersion string (aicc_planning#457).
+ * The Windows app exe's ProductVersion string.
  *
  * The installer is built in CI only, so these tests run electron-builder's own
  * resource-edit-then-sign step (app-builder-lib WinPackager.signApp, which

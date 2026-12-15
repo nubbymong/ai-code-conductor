@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * A Freeze modal left open in a background session does not hide the active
- * session's pane (aicc_planning#501, review round 2).
+ * session's pane.
  *
  * Every session stays mounted while another one shows (App.tsx hides it with
  * display: none). The Freeze modal (the browser pane's "Freeze + annotate")

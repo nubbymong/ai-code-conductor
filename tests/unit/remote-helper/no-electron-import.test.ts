@@ -51,7 +51,7 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/main/session-helper/protocol'),
       // 2.1.3-beta.20 section 3: an account's folder, its read and its sign-out, run by the live file too.
       import('../../../src/main/remote-helper/host-accounts'),
-      // 2.1.3-beta.21 (aicc_planning#446): a review on the machine (its host
+      // 2.1.3-beta.21: a review on the machine (its host
       // read and its run, its registration, the review tool's remote half,
       // and the Codex package's review on another machine), which the live
       // file runs too.
@@ -67,7 +67,7 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/main/paste/helper-route'),
       import('../../../src/main/providers/claude/run-screen'),
       import('../../../src/shared/claude-screen'),
-      // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): the Codex package's
+      // 2.1.3-beta.25 plan phase 2: the Codex package's
       // remote launch, which core asks for a Codex tab, and the flags it
       // shares with the launch here.
       import('../../../src/main/providers/codex/remote-launch'),
@@ -75,7 +75,7 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.25 plan phase 3, fix round 1: Codex's composer rule, which
       // the live file types a prompt by into the screen the holder drew.
       import('../../../src/main/providers/codex/composer-submit'),
-      // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): Codex's run screen and
+      // 2.1.3-beta.25 plan phase 5: Codex's run screen and
       // its screen reader, by which the paste check's Codex case pastes into
       // the composer the holder drew.
       import('../../../src/main/providers/codex/session-screen'),
@@ -83,12 +83,12 @@ describe('the modules the remote helper device check imports', () => {
       // The Codex hook events the app gives a launch, whose count the paste
       // check's Codex case reads on Codex's own review of them.
       import('../../../src/main/providers/codex/hooks'),
-      // 2.1.3-beta.26 (planning #487): the app's askpass server, which
+      // 2.1.3-beta.26: the app's askpass server, which
       // tests/live/remote-password.live.ts runs under plain Node.
       import('../../../src/main/remote-helper/askpass'),
       // and the dialogs' main side, which the live check's typed answers use.
       import('../../../src/main/remote-helper/sign-in-dialog'),
-      // 2.1.3-beta.32 (planning #552): the collector the live file reads a
+      // 2.1.3-beta.32: the collector the live file reads a
       // holder's own report with, on a tab's connection.
       import('../../../src/main/helper-health'),
       // 2.1.3-beta.36 (lane SVB): the usage reader the live file reads a
@@ -150,7 +150,7 @@ describe('the modules the remote helper device check imports', () => {
     ])
   })
 
-  // 2.1.3-beta.26 (planning #487): the password sign-in check runs under plain
+  // 2.1.3-beta.26: the password sign-in check runs under plain
   // Node too, so each module it imports is one the first case loads above.
   it('the password sign-in check\'s live file imports no other module of the app', async () => {
     const { readFileSync } = await import('fs')
@@ -173,7 +173,7 @@ describe('the modules the remote helper device check imports', () => {
     const text = readFileSync(resolve(__dirname, '../../live/remote-helper-device.live.ts'), 'utf8')
     const imported = [...text.matchAll(/from '(\.\.\/\.\.\/src\/[^']+)'/g)].map((m) => m[1]).sort()
     expect(imported).toEqual([
-      // 2.1.3-beta.32 (planning #552): the helpers' reports, read on a tab's connection.
+      // 2.1.3-beta.32: the helpers' reports, read on a tab's connection.
       '../../src/main/helper-health',
       // 2.1.3-beta.36 (lane SVB): a machine's usage, read on the same links.
       '../../src/main/helper-usage',

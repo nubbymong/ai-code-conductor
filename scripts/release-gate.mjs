@@ -32,7 +32,7 @@
 //      to the undated entry by prefix; the CLI accepts both). Missing = FAIL,
 //      printed as a diff. A registry Claude model the article no longer lists
 //      is a WARNING (flagged, not fatal): the owner decides whether it retired.
-//   3. CODEX MODELS  (P3.8, row 39; aicc_planning#362) The list the supported
+//   3. CODEX MODELS  (P3.8, row 39) The list the supported
 //      Codex CLI offers in its own model picker (resources/codex-model-catalogue.json,
 //      read from the CLI's bundled catalogue; the file says how) must be read:
 //      an empty or missing list fails closed. The app's Codex picker offers
@@ -279,7 +279,7 @@ export function evaluateModels({ registry, expected }) {
 }
 
 /**
- * The Codex half's verdict (P3.8, row 39; aicc_planning#362): the list the
+ * The Codex half's verdict (P3.8, row 39): the list the
  * supported Codex CLI offers against the registry's codex-family models; a
  * listed id with no registry row is reported, not fatal. A copy of
  * evaluateCodexModelCoverage in src/shared/model-registry.ts (this script runs
@@ -313,7 +313,7 @@ export function evaluateCodexModels({ registry, expected }) {
       missing: [], extra: [], covered: [],
     }
   }
-  // aicc_planning#362: the names a Claude model answers to (its id and its
+  // The names a Claude model answers to (its id and its
   // aliases); a listed id among them is one the Codex picker never offers.
   const claudeNames = new Set()
   for (const m of entries) {
@@ -337,7 +337,7 @@ export function evaluateCodexModels({ registry, expected }) {
     .filter((m) => !listed.has(m.id) && !m.provenance)
     .map((m) => ({ id: m.id, label: m.label }))
   // A listed model with no registry row (`missing`) is not fatal: the Codex
-  // picker offers the installed Codex's own list (aicc_planning#362).
+  // picker offers the installed Codex's own list.
   return {
     ok: duplicates.length === 0 && taken.length === 0,
     reason: duplicates.length > 0 ? `${duplicates.length} Codex model id(s) are listed more than once in the registry`
@@ -680,7 +680,7 @@ export function evaluateCarryForward({ version, sha, declaration, ciRuns, ciJobs
   return { ok: problems.length === 0, applies: true, problems, pr, families, head, tag: base.tag, base: base.commit }
 }
 
-/** Versions as a sentence names them: "a", "a and b", "a, b and c" (aicc_planning#346). @param {string[]} versions */
+/** Versions as a sentence names them: "a", "a and b", "a, b and c". @param {string[]} versions */
 function versionList(versions) {
   return versions.length > 1 ? `${versions.slice(0, -1).join(', ')} and ${versions[versions.length - 1]}` : versions.join('')
 }

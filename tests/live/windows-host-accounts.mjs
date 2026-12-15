@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The Windows host legs' accounts, proved over the runner's own sshd (plan
- * 2.1.3-beta.30, step L7.2; aicc_planning#492, #519, #530).
+ * 2.1.3-beta.30, step L7.2).
  *
  * Run by the dispatch-only `remote-helper-e2e-windows` job of ci.yml only,
  * after tests/live/windows-host-setup.ps1, never on a person's computer: it

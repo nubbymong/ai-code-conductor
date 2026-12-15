@@ -1,7 +1,6 @@
 /**
  * One run of the session helper's capture mode for Snap on Windows (ADR-030
- * D3; protocol section 15, "Capturing the displays"; plan 2.1.3-beta.16 A1,
- * aicc_planning#401):
+ * D3; protocol section 15, "Capturing the displays"; plan 2.1.3-beta.16 A1):
  *
  *   aicc-helper capture --out <folder>
  *

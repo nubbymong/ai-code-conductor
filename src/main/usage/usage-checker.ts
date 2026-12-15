@@ -1,6 +1,6 @@
 // src/main/usage/usage-checker.ts
 //
-// nubbymong/aicc_planning#509: what reads an idle account's usage in the
+// What reads an idle account's usage in the
 // background. The Accounts page shows what main already holds (account-usage.ts
 // accountUsageNow), and asks for a read only through Refresh, on one account
 // whose judged window is past its reset (account-usage.ts readUsageOnAsk;

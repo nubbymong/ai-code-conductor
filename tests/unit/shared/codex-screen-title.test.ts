@@ -1,4 +1,4 @@
-// 2.1.3-beta.13 B2 (aicc_planning#370): Codex's window-title spinner is a busy
+// 2.1.3-beta.13 B2: Codex's window-title spinner is a busy
 // sign of the one Codex reader (src/shared/codex-screen.ts). Probe P19's
 // second run (helper/fixtures/screens/; tests/unit/shared/screen-corpus.test.ts
 // case 5) found it on every Windows and Linux screen of a reply streaming and

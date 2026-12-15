@@ -106,7 +106,7 @@ describe('TerminalContextMenu', () => {
     r.unmount()
   })
 
-  // Plan 2.1.3-beta.32 D53 (planning #563): "Copy one line", three words
+  // Plan 2.1.3-beta.32 D53: "Copy one line", three words
   // (#565), right after Copy, enabled only with a selection.
   it('"Copy one line" sits right after Copy, fires only its own handler, and only with a selection', () => {
     const onCopy = vi.fn()

@@ -201,18 +201,18 @@ script's header, written before measuring.
   turn runs three times, like the first run's launches.
   `P19 SIZES` says which recordings would be over the screen corpus's cap of
   256 KiB.
-- **C7's recording hold.** C7's recording hold (2.1.3-beta.17,
-  aicc_planning#371) ran the same recorder with `c7-scenarios.json`: every
+- **C7's recording hold.** C7's recording hold (2.1.3-beta.17)
+  ran the same recorder with `c7-scenarios.json`: every
   launch with the warning launch's config, a draft typed at the idle composer,
   a wrapped draft, a paste and a draft after a reply.
 - **7.4's recording hold.** 2.1.3-beta.18 section 7.4's recording hold
-  (aicc_planning#427) ran the same recorder with `h74-scenarios.json` on
+  ran the same recorder with `h74-scenarios.json` on
   Codex 0.172.0: GPT-6.1 Terra picked in Codex's own `/model` picker for the
   session, the idle composer, then one turn, every mark record only. Run 1 of
   its long-prompt launch is the screen corpus's `codex172` ready and
   after-reply on both ConPTYs; run 1 of its short-prompt launch, whose footer
   wraps onto two rows, is its wrapped-after-reply on both ConPTYs
-  (2.1.3-beta.19 section 4, aicc_planning#436).
+  (2.1.3-beta.19 section 4).
 - **The console hosts, on Windows.** After each program's end its console
   hosts are counted 1, 2, 5, 10, 30 and 60 s after node-pty reported the exit,
   before anything of that run is stopped, while the next run goes on.
@@ -467,7 +467,7 @@ P6 SAME, with the exec, `-l` and `-il` alike and claude found by all three.
 
 # Probes PV1 and PV2: does a review run on the machine a remote session runs on?
 
-The question (the 2.1.3-beta.21 plan, phase 6, 6.2; aicc_planning#446): on a
+The question (the 2.1.3-beta.21 plan, phase 6, 6.2): on a
 Linux host reached through the session helper, does Codex's review run there
 (PV1), and does the change read there match what this computer would read
 (PV2)? Each pass proves a host kind, by architecture: Rocky for Linux x86-64,
@@ -684,7 +684,7 @@ line (Linux arm64) has not run yet. 2.1.3-beta.21 is cut without it: the
 plan's drop order (s6) moves the Pi lines to 2.1.3-beta.22. Until it passes,
 the arm64 entry is null and this build refuses a review on an arm64 machine,
 with the reason. It did not run in the 2.1.3-beta.25 probe pack either (1 Dec
-2026, aicc_planning#483): the Raspberry Pi arm64 test login did not accept the
+2026): the Raspberry Pi arm64 test login did not accept the
 Windows 11 test VM's key. Owed: the Pi's admin adds that key to the test login
 on the owner's word, and Codex is installed and signed in there.
 
@@ -756,7 +756,7 @@ passing, not in the readings. After the run, Codex's own folder in the
 tester login's home, which the run did not make and so leaves as it is, held
 SQLite `-wal` and `-shm` files.
 
-# The 2.1.3-beta.25 probe pack (plan phase 1, aicc_planning#483)
+# The 2.1.3-beta.25 probe pack (plan phase 1)
 
 Each script's header holds its question and decision line, committed before it
 ran; a fix to a probe's mechanics is a later commit of its own, and the probe ran
@@ -765,7 +765,7 @@ unlock line) are committed the same way and have not run. Each prints its
 readings and, last, one line:
 `<id> PASS|FAIL|OWED|NOT RUN <reason>`. The results are in ADR-030 (P2, P3 on a
 clean-up host, P3 and P6 on macOS, P5, P13, P14, P15) and ADR-032 (PR2, PR3, PR5
-and the aicc_planning#449 read). Host addresses, user names and passwords are
+and the macOS prompt-list read). Host addresses, user names and passwords are
 arguments or standard input, never in a script. An inventory of a CLI on a host
 (its `--version`, before a probe) runs with HOME and CODEX_HOME in a scratch
 folder: the pack's first inventory, run with the login's own home, left a temp
@@ -784,4 +784,4 @@ entry of Codex's start (`tmp/arg0/`) in the Rocky host's `~/.codex`.
 | `b25-PR5-macos-pasteboard.sh` | PR5 | On the test PC (ssh only); passwordless sudo on the host | Logs the desktop session out for its second half, with auto-login off for that half only, restored from an exit trap |
 | `b25-P13-macos-claude-account.sh` | P13 | On the test PC (ssh only) | Claude Code in `~/.local/bin` on the host; never signs in |
 | `b25-P13-macos-keychain-unlock.sh` | P13's keychain unlock line (owed, not run) | On the Mac (`zsh`), from `ssh -tt`, then a `check` phase from `ssh -T` | The test user's password, typed at `security unlock-keychain`'s own prompt; adds, reads back and deletes one throwaway keychain item |
-| `b25-449-macos-prompt-list.sh` | The aicc_planning#449 list | On the test PC (ssh only); reads only | Its line is owed by design: the prompts show on the Mac's screen |
+| `b25-449-macos-prompt-list.sh` | The macOS prompt list | On the test PC (ssh only); reads only | Its line is owed by design: the prompts show on the Mac's screen |

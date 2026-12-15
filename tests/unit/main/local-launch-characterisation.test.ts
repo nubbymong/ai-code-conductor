@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439), step 2.1.1: what a local Codex
+// 2.1.3-beta.19 section 2, step 2.1.1: what a local Codex
 // launch, a take-over of a kept session, the serving of one whose tab is not
 // shown, its description for keeping and the unbind of each do today,
 // recorded at cc36c7f3 (v2.1.3-beta.18) BEFORE the launch's body moves into

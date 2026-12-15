@@ -1,6 +1,6 @@
 ## 2026-12-02 -- The holder serves Codex's clipboard read from a private data-control socket
 
-aicc_planning#481, plan 2.1.3-beta.25 phase 5, helper half (ADR-032 R4). Probe PR2 passed on the
+Plan 2.1.3-beta.25 phase 5, helper half (ADR-032 R4). Probe PR2 passed on the
 Rocky test host (Codex 0.157.1 binds `ext_data_control_manager_v1` when both managers are
 offered; either alone works), so the holder now serves the picture a remote Codex session reads.
 

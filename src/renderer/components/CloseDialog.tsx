@@ -15,7 +15,7 @@ interface CloseDialogProps {
 }
 
 /**
- * aicc_planning#514: how many of `tabs` an update now would keep running, by
+ * How many of `tabs` an update now would keep running, by
  * kind, as main answers (update:sessionsKept, by the rule the update itself
  * goes by). Null while the answer is out. A quit keeps none, and so does an
  * update with no local tab, a question that fails or an answer that does not
@@ -43,7 +43,7 @@ function useKeptThroughUpdate(mode: 'close' | 'update', tabs: ReadonlyArray<Clos
 /**
  * Closing (or updating) with sessions open: save them, close them, or cancel.
  * It says what each choice does to the tabs open now, with counts
- * (closeDialogText, aicc_planning#514): a lead-in naming Save sessions, a
+ * (closeDialogText): a lead-in naming Save sessions, a
  * line for each kind of tab open (what that button does), then one that
  * starts with Close sessions, so each half names its button.
  * It paints on the top layer (WINDOW_CLOSE_Z), above the onboarding pages and

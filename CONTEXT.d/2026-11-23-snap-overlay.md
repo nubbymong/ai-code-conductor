@@ -1,4 +1,4 @@
-## 2026-11-23 -- Snap's own overlay, one window per display (beta.16 A2, aicc_planning#402)
+## 2026-11-23 -- Snap's own overlay, one window per display (beta.16 A2)
 
 - `src/main/snap/overlay.ts` exports `openSnapOverlays(displays)` and `Rect` (ADR-030 D3 and D4, S8 step 2). One frameless, always-on-top window per display at its DIP bounds, no taskbar entry; its page `src/renderer/snap-overlay.html` shows the display's picture with a crosshair, the dragged rectangle with its size in the picture's pixels, and a bar with Whole screen and Cancel. Enter takes the rectangle, Escape cancels. No drawing tools, no window capture.
 - The answer: `{ id, rect }` (DIP within display `id`, clamped to it in main), `{ id, whole: true }`, or `null` for a cancel (Escape, Cancel, or a close request such as Alt+F4). A failed overlay REJECTS with `SnapOverlayError` and its `reason` (load-failed, renderer-gone, window-closed, no-ready, window-failed, bad-display, no-displays, busy), so the caller can tell a failure (the previous Snap takes the press) from a cancel (nothing). A null alone could not carry the reason.

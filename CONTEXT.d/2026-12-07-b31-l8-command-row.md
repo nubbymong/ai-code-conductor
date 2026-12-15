@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L8: the command row, Announce and the pills on the strip (planning #538, #539)
+## 2026-12-07 -- beta.31 lane L8: the command row, Announce and the pills on the strip
 
 Premise: the owner approved the beta.31 scope on 2026-12-07 and plan v4 the same day, and
 approved command row mockup v1 (#538 Announce and #539 neutral buttons) on 2026-12-06 with no

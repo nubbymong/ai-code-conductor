@@ -1,6 +1,6 @@
-## 2026-12-04 -- beta.29 planning #527, review round: the bridge exec names a launcher's refusal too
+## 2026-12-04 -- beta.29 review round: the bridge exec names a launcher's refusal too
 
-An independent review of the planning #527 fix (see 2026-12-04-b29-fix-527-launch-refusal.md)
+An independent review of the fix (see 2026-12-04-b29-fix-527-launch-refusal.md)
 passed its four places and left three findings. All three are fixed here, none left as a
 known issue. That fragment's "Open, not taken here" paragraph (the bridge exec) is taken by
 this one.

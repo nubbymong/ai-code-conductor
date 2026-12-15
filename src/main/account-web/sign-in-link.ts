@@ -1,6 +1,6 @@
 /**
  * sign-in-link.ts - a sign-in tab's sign-in address opens in the ACCOUNT'S
- * own browser window (plan 2.1.3-beta.32, lane L9.3; planning #550).
+ * own browser window (plan 2.1.3-beta.32, lane L9.3).
  *
  * WHY. A sign-in tab runs the CLI's own sign-in for one account on a machine
  * (remote-helper/index.ts signInPty), and the CLI prints an address on

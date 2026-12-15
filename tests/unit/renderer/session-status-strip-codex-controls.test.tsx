@@ -214,7 +214,7 @@ describe("Compact on a Codex tab runs Codex's own /compact, only at its ready pr
   })
 })
 
-// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a Codex session on another
+// 2.1.3-beta.25 plan phase 3: a Codex session on another
 // machine through the session helper. Its screen here is one that machine
 // drew, so Compact has main type /compact by the run screen's rule, reading
 // the holder's screen there with the stricter check (pty:submitCommand):

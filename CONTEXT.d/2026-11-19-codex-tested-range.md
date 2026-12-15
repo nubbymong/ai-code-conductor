@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The newest tested Codex is 0.157.1, measured in CI first
 
-Section C1 of the 2.1.3-beta.11 plan (aicc_planning#185). The app called a
+Section C1 of the 2.1.3-beta.11 plan. The app called a
 Codex "tested" only up to 0.156.1, while the test VM already runs 0.157.1 and
 the first-run recipe installs whatever npm serves that day. A newer Codex still
 runs, but the Set up Codex page, the Providers card and Sentinel show a notice,

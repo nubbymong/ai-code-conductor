@@ -30,8 +30,8 @@
 // units). The folder is the one Claude Code launched in (main works out its
 // real path first: transcript-discovery.ts claudeProjectDirName).
 //
-// This is the only rule the app uses for the folder name (aicc_planning#467
-// removed an older one that kept spaces, underscores and dots). The Claude CLI
+// This is the only rule the app uses for the folder name (an older one,
+// which kept spaces, underscores and dots, is gone). The Claude CLI
 // setup check and the GitHub Session Context reach it through
 // claudeProjectDirName too; scripts/resume-picker.js keeps its own copy.
 

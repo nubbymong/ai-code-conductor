@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#374 (P1.1, plan 2.1.3-beta.13 section A1): a pane's first fit,
+ * P1.1, plan 2.1.3-beta.13 section A1: a pane's first fit,
  * and so its PTY's size, waits for the pane's renderer. The WebGL addon is
  * attached by its own effect, which React runs after the terminal is built;
  * a fit that wins that race measures the DOM renderer's wider cell, so the
@@ -17,7 +17,7 @@
  * Guards that pass on the old view by design: GPU rendering off, and an
  * inactive pane, spawn on the first fit frame (no WebGL is attached there).
  * Every pane here has a size; one hidden before its fit waits for its size
- * first (aicc_planning#398, terminalview-hidden-before-fit.test.tsx).
+ * first (terminalview-hidden-before-fit.test.tsx).
  * Harness: terminalview-account-launch.test.tsx's mocks.
  */
 import React from 'react'

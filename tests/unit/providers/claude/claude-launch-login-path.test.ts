@@ -282,7 +282,7 @@ describe('a Claude session of a user whose login shell is not of the sh family',
     expect(h.async).toEqual([])
   })
 
-  // aicc_planning#458: the app types Claude Code's launch line (sh syntax)
+  // The app types Claude Code's launch line (sh syntax)
   // into a sign-in tab, so it runs under the Claude session's launcher with
   // that session's PATH, never the user's fish, and never elevated.
   it('a sign-in tab of a fish user runs under the Claude session\'s launcher, with the PATH fish builds', async () => {

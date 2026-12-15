@@ -230,7 +230,7 @@ describe('Settings > Check for Updates (#142)', () => {
 })
 
 /**
- * aicc_planning#461: main now installs only what a fresh check on the saved
+ * Main now installs only what a fresh check on the saved
  * channel finds. A field still offering what the earlier channel found would
  * send the user to Install now and Installer not found, so a change of
  * channel starts the field over.
@@ -301,7 +301,7 @@ describe('Settings > Check for Updates after a change of update channel', () => 
 })
 
 /**
- * aicc_planning#461: Install now stayed on a disabled Installing... after the
+ * Install now stayed on a disabled Installing... after the
  * update dialog was cancelled, or after an install that failed, until Settings
  * was opened again. App now tells the field (updateBusy) while its update
  * dialog shows or an install runs; when that ends with the app still here,

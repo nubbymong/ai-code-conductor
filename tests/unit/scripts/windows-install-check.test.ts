@@ -42,7 +42,7 @@ import {
 import { packageOfAppDir } from '../../../scripts/verify-native-unpack.mjs'
 
 /**
- * 2.1.3-beta.30 (plan steps L10.5 and L10.6, choice C13, planning #530): the
+ * 2.1.3-beta.30 (plan steps L10.5 and L10.6, choice C13): the
  * install job installs the one Windows installer on x64 and on Windows on Arm
  * before anything is published, and the update-path jobs install it over
  * 2.1.3-beta.29. The script's checks are pure apart from what they read on the

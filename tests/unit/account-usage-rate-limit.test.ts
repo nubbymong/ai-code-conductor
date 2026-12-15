@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: a 429 from the usage read (the app renews no
+// A 429 from the usage read (the app renews no
 // sign-in, so it is the one call) pauses EVERY background call, for every account: the
 // next account's check sends nothing to it until the pause ends (its
 // Retry-After here). One log line for the pause, none per account, and none

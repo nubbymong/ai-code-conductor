@@ -1,4 +1,4 @@
-// Plan 2.1.3-beta.32, lane L9.3 (planning #550): the CLI's sign-in address,
+// Plan 2.1.3-beta.32, lane L9.3: the CLI's sign-in address,
 // shown in a sign-in tab, opens in that ACCOUNT'S OWN window, on its own
 // persistent partition, so the browser's session for another account never
 // takes the sign-in. Two accounts never share one. Any other link, and any

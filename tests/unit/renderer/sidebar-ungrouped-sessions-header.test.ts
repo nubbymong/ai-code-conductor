@@ -173,7 +173,7 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
   })
 })
 
-// planning #567 (lane L16; review finding 6): closed, a heading says how many
+// Lane L16; review finding 6: closed, a heading says how many
 // of its cards need you and how many carry an alert (mockup v7 .grp-flags).
 describe('a closed heading says what its cards out of sight say', () => {
   let container: HTMLDivElement; let root: Root

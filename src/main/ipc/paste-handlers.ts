@@ -49,7 +49,7 @@ export function sessionWhere(sessionId: string): PasteSessionWhere | null {
  *  reads its keybindings: its account's own (the profile it spawned under,
  *  claude-account-identity's record), or null on this computer's own sign-in.
  *  For an account that is the `.claude` folder the launch's home gives
- *  Claude Code, never the profile home itself (aicc_planning#465: Alt+V read
+ *  Claude Code, never the profile home itself (Alt+V read
  *  `<home>/keybindings.json`, a file Claude Code never reads, so a rebound
  *  image paste key was missed). */
 export function sessionAccountDir(sessionId: string): string | null {
@@ -70,7 +70,7 @@ function fileSize(path: string): number | null {
  *  tab, this computer's clipboard (a picture, else a copied image file's,
  *  read as the paste module reads them), its writer (Snap's picture stays
  *  there, plan Q1) and the session input module's one door. The same on
- *  every system the app runs on from 2.1.3-beta.30 (planning #491; until
+ *  every system the app runs on from 2.1.3-beta.30 (until
  *  then the route was told the app's platform and served Windows only). */
 export function helperRouteDeps(): HelperRouteDeps {
   return {

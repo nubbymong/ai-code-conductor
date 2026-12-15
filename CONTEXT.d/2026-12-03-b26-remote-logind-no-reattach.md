@@ -1,4 +1,4 @@
-## 2026-12-03 -- beta.26: SSH Persistent through the helper where logind ends processes at logout (planning #489)
+## 2026-12-03 -- beta.26: SSH Persistent through the helper where logind ends processes at logout
 
 Premise OPEN at 540a87d45: `routeSshTab` (route.ts) sent an SSH Persistent tab with no saved mark
 to the usual SSH path (`cleanUpOn` / `cleanUpUnread`) on a machine whose logind ends a login's
@@ -47,5 +47,5 @@ logind sessions" with UsePAM yes as the workaround. That was wrong: the Check's
 `loginctl show-session -p ... --value` names no session, so it reads the logind manager's own
 settings, and dispatched run 47007864093 recorded 2222 (UsePAM no) as kill no, linger yes, which
 reads `off`. An sshd's UsePAM changes nothing the Check reads; no surface names it now. The
-helper itself is unchanged (no cargo on this host). The ADR-009 pass is deferred to pre-stable (planning #320): session.ts,
+helper itself is unchanged (no cargo on this host). The ADR-009 pass is deferred to pre-stable: session.ts,
 ssh-exec.ts, scripts.ts, route.ts, index.ts and machines.ts are on its list.

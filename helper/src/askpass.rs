@@ -1,4 +1,4 @@
-//! The askpass mode (2.1.3-beta.26, planning #487; protocol section 3 as built
+//! The askpass mode (2.1.3-beta.26; protocol section 3 as built
 //! in this preview): how ssh on this computer asks for a machine's saved
 //! password, or for what the user types in the app (a key's passphrase, a
 //! password for a machine none of whose configs keeps one the app can use).

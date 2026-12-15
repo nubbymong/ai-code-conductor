@@ -76,7 +76,7 @@ pty-session-name-local, pty-session-name-ssh).
   session_name) would settle it. That harness and its CI leg are not this
   lane's files.
 
-### ADR-009 notes for planning #320 (betas skip the pass)
+### ADR-009 notes (betas skip the pass)
 
 In addition to the build's list:
 - The helper status now carries the host's conversation id to the renderer

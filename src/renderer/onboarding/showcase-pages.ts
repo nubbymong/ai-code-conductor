@@ -166,7 +166,7 @@ export const SHOWCASES_21: ShowcasePage[] = [
     heading: 'Read the sidebar at a glance',
     tagline: 'Three kinds of remote session wear three different marks, the account dot leads every row, and nothing hides behind the buttons that appear on hover.',
     points: [
-      // aicc_planning#88: not "plain", which reads as "no AI" (Terminal only's word).
+      // Not "plain", which reads as "no AI" (Terminal only's word).
       { lead: 'Blue SSH.', rest: 'A remote session that ends when the link drops.' },
       { lead: 'Green SSH, with a chain link.', rest: 'Persistent, so it keeps running on the host without you.' },
       { lead: 'A teal container mark.', rest: 'The session runs inside a container on that host, named on hover.' },

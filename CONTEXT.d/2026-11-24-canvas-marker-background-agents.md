@@ -1,4 +1,4 @@
-## 2026-11-24 -- A canvas decision is no longer held by an agent's tool calls after the main agent's Stop (aicc_planning#409)
+## 2026-11-24 -- A canvas decision is no longer held by an agent's tool calls after the main agent's Stop
 
 2.1.3-beta.17, section C1. Branch fix/canvas-marker-background-agents.
 

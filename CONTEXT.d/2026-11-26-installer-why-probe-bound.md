@@ -1,6 +1,6 @@
 ## 2026-11-26 -- installer test: the why probe's two waits share one bound
 
-2.1.3-beta.19 section 6.4 (aicc_planning#440, item 4). Built on cc36c7f3 as
+2.1.3-beta.19 section 6.4. Built on cc36c7f3 as
 test/installer-why-probe-bound. Test harness only: build/installer.nsh is
 unchanged, no bound was loosened, nothing retries.
 

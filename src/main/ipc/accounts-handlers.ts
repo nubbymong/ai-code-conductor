@@ -1,6 +1,6 @@
 // src/main/ipc/accounts-handlers.ts
 //
-// 2.1.3-beta.31 (nubbymong/aicc_planning#534; plan section 3.1, lane L1): the
+// 2.1.3-beta.31 (plan section 3.1, lane L1): the
 // Accounts dashboard's three channels (shared/ipc-channels.ts ACCOUNTS_*),
 // the accounts IPC handler file. Each answers the app's own window only
 // (trusted-sender.ts); each takes and answers ids, days and figures, never a

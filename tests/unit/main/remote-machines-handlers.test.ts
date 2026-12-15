@@ -1,10 +1,10 @@
 // The Machines page's doors for remote machines (plan 2.1.3-beta.17, section
-// A2; aicc_planning#411), as machines-handlers.test.ts pins This computer's:
+// A2), as machines-handlers.test.ts pins This computer's:
 // exactly the five machines:remote:* channels; each answers only the app
 // window's main frame (a stranger's state shows nothing, and a stranger's
 // Add, Check or Remove starts no ssh); a config id, token or device id that
 // breaks its pattern is refused before the machine list is asked; on
-// Windows, macOS and Linux alike (2.1.3-beta.30, planning #491; until then
+// Windows, macOS and Linux alike (2.1.3-beta.30; until then
 // on Windows only) the PTY manager is plugged in with the saved settings,
 // the state's switch follows them, and each action reaches the machine list;
 // a run with no folder for the records says every action is not available
@@ -128,9 +128,9 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.MACHINES_REMOTE_SESSIONS, IPC.MACHINES_REMOTE_END_SESSION, IPC.MACHINES_REMOTE_END_TAB,
       IPC.MACHINES_REMOTE_ACCOUNTS, IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT,
       IPC.REMOTE_SIGN_IN_ANSWER, IPC.MACHINES_REMOTE_RESTART_PROGRAM,
-      // 2.1.3-beta.32 (planning #551): Rename.
+      // 2.1.3-beta.32: Rename.
       IPC.MACHINES_REMOTE_RENAME, IPC.MACHINES_REMOTE_CONNECT,
-      // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key file.
+      // 2.1.3-beta.32 step L5.5: Browse for the Add panel's key file.
       IPC.MACHINES_REMOTE_PICK_KEY_FILE,
       // 2.1.3-beta.34 (lane MB): a machine's memory for the Memory page.
       IPC.MACHINES_REMOTE_MEMORY,
@@ -225,7 +225,7 @@ describe('what each door takes', () => {
   })
 })
 
-// 2.1.3-beta.30 (planning #491, plan step L2.2): until then on Windows only;
+// 2.1.3-beta.30 (plan step L2.2): until then on Windows only;
 // an app on macOS or Linux got `available: false` and every action refused.
 describe('every system', () => {
   it('on Windows, macOS and Linux alike the PTY manager is plugged in once with the app\'s system, the state lists the machines, and each action reaches the machine list', async () => {
@@ -250,7 +250,7 @@ describe('every system', () => {
     expect(w.check.mock.calls).toEqual([[DID], [DID], [DID]])
   })
 
-  // 2.1.3-beta.32 (plan D38, A8, A9; planning #551): Connect and Rename.
+  // 2.1.3-beta.32 (plan D38, A8, A9): Connect and Rename.
   it('Connect and Rename, asked by anything else, answer that only the app window can ask, and start no ssh; from the app window Connect takes its four fields to the list', async () => {
     register()
     const connect = vi.spyOn(RemoteMachines.prototype, 'connect')
@@ -268,7 +268,7 @@ describe('every system', () => {
     expect(ssh.calls).toHaveLength(0)
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): Connect gets the saved configs,
+  // 2.1.3-beta.32 step L5.5: Connect gets the saved configs,
   // read here, for Fill from config's saved password (machines.ts
   // configKeepsPassword); the request goes on as it came.
   it('Connect from the app window takes the request and the saved configs to the list', async () => {
@@ -279,7 +279,7 @@ describe('every system', () => {
     expect(connect.mock.calls).toEqual([[req, CONFIGS]])
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key
+  // 2.1.3-beta.32 step L5.5: Browse for the Add panel's key
   // file. The system's picker over the app window, from the app window only;
   // the answer is the path or null, and the file is never opened here.
   it('Browse for a key file: the system picker over the app window, from the app window only; the path picked, or null', async () => {
@@ -494,7 +494,7 @@ describe('the memory door (lane MB)', () => {
   })
 })
 
-// 2.1.3-beta.31, lane L1 (planning #534; the independent recheck's finding 1):
+// 2.1.3-beta.31, lane L1 (the independent recheck's finding 1):
 // a machine off the list takes the app's record of its sessions with it, so a
 // session left running there stops counting its account as In use. The left-
 // running list is read against the record and never asks whether the machine

@@ -2380,7 +2380,7 @@ export interface ReviewPayloadResult {
 
 /** Everything the canvas_review tool needs, or a throw whose message the tool
  *  maps to an operator-authored refusal. Draft reviews are not fetchable (D10).
- *  `canvasId` (2.1.3-beta.31, planning #536, RC3): the canvas the review is
+ *  `canvasId` (2.1.3-beta.31, RC3): the canvas the review is
  *  on, as the marker line names it; only one this session owns (current,
  *  completed or earlier) answers, and a foreign or unknown id answers "no
  *  canvas", so the read never reaches another session's reviews. */

@@ -1,4 +1,4 @@
-//! The tools mode (2.1.3-beta.32, plan v3.3 lane L4, planning #535; protocol
+//! The tools mode (2.1.3-beta.32, plan v3.3 lane L4; protocol
 //! section 4): `aicc-helper tools` run on this runner, and the runner the
 //! mode starts its programs with (`tools::run_bounded`). On every OS the
 //! Helper jobs run.

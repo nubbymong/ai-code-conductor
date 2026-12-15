@@ -1,6 +1,6 @@
 ## 2026-11-26 -- One local launch group and one lifecycle object per provider
 
-2.1.3-beta.19 section 2, aicc_planning#439 (seam audit S1's local half and S2).
+2.1.3-beta.19 section 2 (seam audit S1's local half and S2).
 
 **Characterised first.** `tests/unit/main/local-launch-characterisation.test.ts`
 records, at cc36c7f3, what a local Codex launch does for a table of saved

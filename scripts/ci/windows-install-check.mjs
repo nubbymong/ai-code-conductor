@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 2.1.3-beta.30 (plan steps L10.5 and L10.6, choice C13, planning #530): the
+// 2.1.3-beta.30 (plan steps L10.5 and L10.6, choice C13): the
 // install and update checks of the one Windows installer, which carries an
 // x64 app and an arm64 app and installs the arm64 one on a Windows on Arm PC.
 // Run on a Windows runner of each architecture (windows-2025 for x64,

@@ -139,8 +139,8 @@ Limits of these readings:
   true", and the same screen (the path wrapped onto a "work" row over
   Codex's agents hint row); every other Codex leg green. No
   earlier dispatch of the last 400 (back to 2026-12-05) had an rc leg at
-  0.172.0: the seven with an rc leg checked 0.157.1. Filed as planning
-  #582 after round 2, and fixed in this lane in review round 3 (below).
+  0.172.0: the seven with an rc leg checked 0.157.1. Found after round 2,
+  and fixed in this lane in review round 3 (below).
 - The non-admin sandbox on 0.153.4 and 0.155.1 cannot write to the project
   on its own (Standard asks before each edit; Auto's edits fail), and
   PowerShell does not start in it: recorded on a desktop before this lane,
@@ -205,7 +205,7 @@ Limits of these readings:
 - Q3 no (the app changes no permission an earlier setup left on a
   folder): kept.
 
-### ADR-009 note (for planning #320, the pass tabled to the round before stable)
+### ADR-009 note (the pass tabled to the round before stable)
 
 Security-sensitive touches in this lane:
 
@@ -289,7 +289,7 @@ Security-sensitive touches in this lane:
 - Each new guard went red under its own mutant (14, M19 to M32), and
   green with the fix.
 
-### Review round 3 (the Opus recheck of round 2: four NITs, and planning #582)
+### Review round 3 (the Opus recheck of round 2: four NITs)
 
 - NIT 1, the take-over: a take-over can be an MXC run (it binds a held
   run this app launched, with the launch's sandbox entry), but it carries
@@ -307,7 +307,7 @@ Security-sensitive touches in this lane:
   source, not recorded. Not read: words past the third row (Codex cuts
   them), a row at another indent, a blank row between.
 - NIT 4: ADR-037's long line re-wrapped.
-- Planning #582, the composer reader: Codex 0.172.0's footer wrap
+- The composer reader: Codex 0.172.0's footer wrap
   (bottom_pane/status_line.rs wrap_rows, wrapping.rs: textwrap's Unicode
   line breaks, first fit) also breaks a long folder inside itself, after
   a "/" that no digit follows or at a hyphen between letters or digits.
@@ -428,7 +428,7 @@ Security-sensitive touches in this lane:
   and its test (the scripts folders' ask-again on `timedOut`),
   `tests/unit/main/owner-only-folders-real.test.ts` (the budget),
   `docs/USER_GUIDE.md` and `src/renderer/tips-library.ts` (NIT 2).
-- ADR-009 note (planning #320): the reader's break table takes more footer
+- ADR-009 note: the reader's break table takes more footer
   shapes only, it sends nothing and runs nothing. The hook and scripts
   folders' prepare gain one more ask of the same owner-only rule when its
   call was ended by its time limit: the rights written are the same, no
@@ -471,7 +471,7 @@ Security-sensitive touches in this lane:
 - Words only: no behaviour change, no new guard, no mutant. The pinned
   Feature Guide test carries the new wording. No file outside the lane's list
   was touched this round, and nothing on a security-sensitive path (ADR-009
-  note for planning #320: none this round).
+  note: none this round).
 - CI: dispatched once on this round's final tip with the helper, the
   Windows tests and the rc at 0.172.0; the result is in the lane's report.
 
@@ -489,7 +489,7 @@ Security-sensitive touches in this lane:
 - NIT 2: the round 5 NIT 3 line now says each real call is bounded at 30 s
   by the rule, not ended by it.
 - Words only: no behaviour change, no new guard, no mutant. Nothing on a
-  security-sensitive path (ADR-009 note for planning #320: none this
+  security-sensitive path (ADR-009 note: none this
   round).
 - CI: dispatched once on this round's final tip with the helper, the
   Windows tests and the rc at 0.172.0; the result is in the lane's report.

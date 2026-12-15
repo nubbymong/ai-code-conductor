@@ -1,5 +1,5 @@
 /**
- * aicc_planning#570 (beta.33 lane V5): the carry of a switched
+ * beta.33 lane V5: the carry of a switched
  * conversation's workflow journals for the tabs of this computer
  * (carried-journals.ts holds its rules), with the doors the app calls:
  *

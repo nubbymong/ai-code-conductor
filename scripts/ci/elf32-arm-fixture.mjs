@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 2.1.3-beta.29 (plan section 5.5, aicc_planning#490): made 32-bit ARM ELF
+// 2.1.3-beta.29 (plan section 5.5): made 32-bit ARM ELF
 // files, the negative controls of the 32-bit ARM helper's static check.
 //
 // The other Linux helper jobs prove their readelf check can fail on the job's

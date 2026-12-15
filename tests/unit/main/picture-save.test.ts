@@ -1,6 +1,6 @@
 /**
  * vision_screenshot's saveTo rule (2.1.3-beta.32, plan v3.3 D19, D20, section
- * 3.2 L2.3; planning #554; src/main/picture-save.ts). By default the tool
+ * 3.2 L2.3; src/main/picture-save.ts). By default the tool
  * keeps nothing; a session that asks for a copy names a file, and the file is
  * written only inside that session's own folders (its project folder, its
  * designated worktree) or the temp folder, and refused otherwise, each with

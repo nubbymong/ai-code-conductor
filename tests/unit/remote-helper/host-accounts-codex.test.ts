@@ -1,6 +1,6 @@
 /**
- * Codex accounts sign in on a machine (2.1.3-beta.25 plan phase 4,
- * aicc_planning#482), as Claude Code's have since 2.1.3-beta.20, against a
+ * Codex accounts sign in on a machine (2.1.3-beta.25 plan phase 4),
+ * as Claude Code's have since 2.1.3-beta.20, against a
  * FAKE host (./fake-ssh.ts) and a fake holder: core's remote helper with the
  * Claude Code package's accounts and the Codex package's together.
  *

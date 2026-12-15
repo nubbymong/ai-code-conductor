@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.3 (planning #307 phase 3, plan section 2.6): the output pipeline
+ * beta.34 S2.3 (plan section 2.6): the output pipeline
  * reads the run. emitRunOutput sends a run's chunk to the run's own window
  * under its session's id, only while the run is its record's run, and is
  * otherwise emitSessionOutput step for step (the same count, feeds and send,

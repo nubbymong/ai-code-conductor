@@ -3,7 +3,7 @@
 //! run mode (ADR-030 protocol change 6, docs/remote/helper-protocol.md
 //! section 4). The app starts one program on a machine through it, in one
 //! `ssh -T` exec, and reads what the program prints: a review on the machine
-//! a remote session runs on (nubbymong/aicc_planning#446) is its first use.
+//! a remote session runs on is its first use.
 //!
 //! What it reads, on standard input: one line holding a JSON object with
 //! exactly `argv`, `cwd` and `env`, at most `MAX_REQUEST_BYTES` with its line

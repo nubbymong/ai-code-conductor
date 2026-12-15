@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan v3.3 lane L17, planning #552): the helper's status
+ * 2.1.3-beta.32 (plan v3.3 lane L17): the helper's status
  * report. Step L17.1 builds the holder's side in Rust (helper/src/health.rs,
  * protocol in docs/remote/helper-protocol.md section 15, "The holder's
  * report"); step L17.2 asks each machine's holders and shows the answers in

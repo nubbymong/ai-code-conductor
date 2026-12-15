@@ -39,7 +39,7 @@ interface SessionRowProps {
    *  present only when that config has 2+ instances. Rendered as a muted "#2"
    *  after the name so otherwise-identical rows are tellable apart. */
   ordinal?: number
-  /** planning #542: drag to reorder inside the card's own list (its group,
+  /** Drag to reorder inside the card's own list (its group,
    *  its section's loose list, or the loose list). The Sidebar owns the rules;
    *  the card only carries the handlers. */
   draggable?: boolean
@@ -48,7 +48,7 @@ interface SessionRowProps {
   onDragLeave?: (e: React.DragEvent) => void
   onDrop?: (e: React.DragEvent) => void
   onDragEnd?: () => void
-  /** planning #542: the drop line, while a card of this list is dragged over
+  /** The drop line, while a card of this list is dragged over
    *  this one: above it ('before') or below it ('after'). Only a drop that
    *  would move something draws it. */
   dropLine?: 'before' | 'after'
@@ -63,7 +63,7 @@ function identityOf(session: Pick<Session, 'identityColorKey' | 'color'>, theme:
   return resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
 }
 
-/** aicc_planning #544 part 2 (S31, S34; lane L16.3): the tab's extra CLI
+/** S31, S34; lane L16.3: the tab's extra CLI
  *  arguments mark (TabBar's ExtraArgsTabMark), beside the name: the inbound
  *  arrow of a session that loads a channel, or the slashed circle of saved
  *  arguments a start left out, each saying why. Always at full strength, never
@@ -95,7 +95,7 @@ function meterClass(pct: number): string {
 }
 
 /**
- * A session card (planning #567; 2.1.3-beta.32 lane L16), as the approved
+ * A session card (2.1.3-beta.32 lane L16), as the approved
  * "Sidebar session cards" mockup v7 draws it: the name and one pill for where
  * it runs and its state; the machine by its own name; the context bar and its
  * figure; the account, and the harness pill (logo, model, effort).
@@ -115,12 +115,12 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const identity = identityOf(session, theme)
   // The share used, the one the status strip shows: the tokens over Claude
   // Code's auto-compact level where the session has one below its window,
-  // else over the window (planning #525, statusContextReading). The card's
+  // else over the window (statusContextReading). The card's
   // percentage, its meter and the meter's colour all read it, so the card
   // reads 64% where the strip reads "258k / 400k (1.0m)" and 64%.
   const pct = session.contextPercent ?? 0
   // The share as shown, a whole percent. The share itself is unrounded (the
-  // tokens over the level or the window, planning #524), so the meter's
+  // tokens over the level or the window), so the meter's
   // colour reads the shown figure: 69.6 shows as 70% in the 70% colour, as
   // the strip does.
   const shownPct = Math.round(pct)
@@ -147,7 +147,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // session's PTY output is moving: the inverse of the moon. A still state
   // (#555, plan 2.1.3-beta.32 D12): the mark holds; nothing loops. Precedence
   // ATTENTION > ACTIVE > SLEEP > idle. Agent sessions only, like the moon.
-  // planning #562 (lane L13, D52): a session whose sub-flows still run counts
+  // Lane L13, D52: a session whose sub-flows still run counts
   // as working too.
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id))
   const working = isAgentSession && outputMoving && !asleep && !(needsAttention || session.needsAttention === true)
@@ -164,7 +164,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const stateTime = state === 'sleeping' ? sleptFor : state === 'retry' ? retryIn : undefined
 
   const shownName = session.customName?.trim() || session.label
-  // aicc_planning #544 part 2 (S31, S34): the tab's extra CLI arguments mark.
+  // S31, S34: the tab's extra CLI arguments mark.
   const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
   const harness = session.shellOnly ? 'shell' : provider
   const shell = session.shellOnly === true
@@ -348,7 +348,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
         </span>
       </span>
       {dropLine && (
-        // planning #542: where the dragged card would land. Drawn only for a
+        // Where the dragged card would land. Drawn only for a
         // drop that moves something, inside the dragged card's own list, and
         // drawn last so nothing on the card covers it.
         <span

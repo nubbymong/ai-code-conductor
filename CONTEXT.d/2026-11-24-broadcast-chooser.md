@@ -1,6 +1,6 @@
 ## 2026-11-24 -- Every broadcast press asks: All, or pick the sessions
 
-Plan 2.1.3-beta.17, section C2 (aicc_planning#413, #399's follow-up). Beta.16 shipped the
+Plan 2.1.3-beta.17, section C2. Beta.16 shipped the
 broadcast: a button with "Send to every open session" sent on a plain click with no question,
 and a Shift+click on any other simple Global prompt asked only "Send to N open sessions?". The
 owner, 2026-11-24: "when the user clicks a broadcast button they should be given the option of

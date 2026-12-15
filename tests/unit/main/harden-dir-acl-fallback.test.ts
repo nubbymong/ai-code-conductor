@@ -1,4 +1,4 @@
-// aicc_planning#103 (2.1.1-beta.3): the Windows folder-rights step (hardenDirAclWindows)
+// 2.1.1-beta.3: the Windows folder-rights step (hardenDirAclWindows)
 // keeps the user's own full control at every write, whoever owns the folder,
 // and never writes an empty access list. A principal the call grants is not
 // removed outright (a deny entry of its is, alone; its allow entries only by
@@ -15,7 +15,7 @@
 // Host-safe: icacls and whoami are a simulation in memory (`node:child_process`
 // is mocked; anything else that would start a process throws). No access list
 // on this machine is read or written. A read is `icacls <folder> /save <file>
-// /Q` (aicc_planning#474): the simulation writes the list to that file as
+// /Q`: the simulation writes the list to that file as
 // SDDL, every account by SID or by SDDL's abbreviation, as icacls does, and
 // logs the read as `[]` in `calls`. whoami answers with the user's SID. An
 // entry whose account no longer exists (GONE) stands for one that cannot be

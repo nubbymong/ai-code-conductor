@@ -13,8 +13,8 @@ import type { SshRuntime } from './types'
  *   exec  (default): [sudo] <engine> exec -it [-w <dir>] <name> <shell>
  *   start          : [sudo] <engine> start -ai <name>
  *
- * The ENTRY command the SSH flow actually types (rc.15 review R1,
- * aicc_planning#45) is `composeContainerEntryCommand` below: the same exec
+ * The ENTRY command the SSH flow actually types (rc.15 review R1)
+ * is `composeContainerEntryCommand` below: the same exec
  * shape, wrapped so that a process INSIDE the container announces the entry
  * with a per-attempt nonce sentinel. `composeRuntimeCommand` stays the plain,
  * sentinel-free shape -- it validates the runtime at spawn; the detached

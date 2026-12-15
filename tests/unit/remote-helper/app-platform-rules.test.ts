@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (planning #491, plan step L2.1; plan section 3.2): no rule in
+ * 2.1.3-beta.30 (plan step L2.1; plan section 3.2): no rule in
  * src/main/remote-helper keeps the remote sessions preview to the app on
  * Windows. Until beta.29 two did: the route sent every tab of an app on
  * macOS or Linux the usual SSH path (route.ts), and a helper-only tab there

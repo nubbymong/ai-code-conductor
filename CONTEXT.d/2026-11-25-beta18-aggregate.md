@@ -8,22 +8,22 @@ fix round after section 3.2's host line followed (its own fragment, below).
 The version bump, the changelog entry's last lines and the release surface
 sweep are one commit, the release commit. Nothing in the plan was dropped.
 
-**Sections and their fragments (15.8).** 1, aicc_planning#429:
-`2026-11-25-provider-ratchet-blind-spots.md`. 2, aicc_planning#430:
-`2026-11-25-remote-launch-from-package.md`. 3.1, aicc_planning#431 (its hook
-half #433): `2026-11-25-helper-status-mode.md`. 3.2, aicc_planning#431:
-`2026-11-25-remote-helper-status-hooks-tools.md`. 4, aicc_planning#432:
-`2026-11-25-one-input-seam.md`. 5, aicc_planning#433:
-`2026-11-25-codex-hooks-through-holder.md`. 7.1, aicc_planning#407:
-`2026-11-25-uninstall-codex-pick-folders.md`. 7.2, aicc_planning#418:
-`2026-11-25-ci-node-24.md`. 7.3, aicc_planning#426:
-`2026-11-25-tip-sweep-unrendered-body.md`. 7.4, aicc_planning#427:
-`2026-11-25-codex-0172-terra-corpus.md`. 7.5, aicc_planning#428:
+**Sections and their fragments (15.8).** 1:
+`2026-11-25-provider-ratchet-blind-spots.md`. 2:
+`2026-11-25-remote-launch-from-package.md`. 3.1:
+`2026-11-25-helper-status-mode.md`. 3.2:
+`2026-11-25-remote-helper-status-hooks-tools.md`. 4:
+`2026-11-25-one-input-seam.md`. 5:
+`2026-11-25-codex-hooks-through-holder.md`. 7.1:
+`2026-11-25-uninstall-codex-pick-folders.md`. 7.2:
+`2026-11-25-ci-node-24.md`. 7.3:
+`2026-11-25-tip-sweep-unrendered-body.md`. 7.4:
+`2026-11-25-codex-0172-terra-corpus.md`. 7.5:
 `2026-11-25-snap-codex-warning-count.md`. The fix round after the host line:
 `2026-11-25-beta18-host-line-fix-round.md`. Section 6 has no fragment of its
 own; its line follows.
 
-**Section 6 (aicc_planning#425), a reading with no fix.** On the signed
+**Section 6, a reading with no fix.** On the signed
 2.1.3-beta.17, 17 runs in four tab kinds (local 4, SSH 4, SSH Persistent 4,
 helper 5) on the Windows test machine, with Claude Code's "Press up to edit
 queued messages" hint shown: its first letter was never missing in the PTY
@@ -41,8 +41,8 @@ line were already named) and gains one known issue with its workaround: a
 Codex session that 2.1.3-beta.17 or earlier started still misses hook events
 made during an update. The Feature Guide's Settings card says a remote tab
 has its status line, hooks and the Conductor's tools. ADR-030 names
-aicc_planning#434 (the account label, per-model weekly buckets and extra
-usage on a helper tab's status line) as a gate beside P1, and Rocky's P1 as
+the account label, per-model weekly buckets and extra
+usage on a helper tab's status line as a gate beside P1, and Rocky's P1 as
 owed. The threat model lists the Codex hook forwarder of section 5 as owed to
 the security round. pr-title.yml, issue-disposition.yml and
 close-in-beta-on-promotion.yml move from Node 20 to 24: commitlint 21.2.3

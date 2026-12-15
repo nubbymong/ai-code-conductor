@@ -1,5 +1,5 @@
-// The right bar's view mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
-// point 3): a saved view is a name and a list of rules, all of which must
+// The right bar's view mode (2.1.3-beta.31):
+// a saved view is a name and a list of rules, all of which must
 // hold (shared/account-views.ts). Rule kinds offered (plan 3.1's five): In
 // use, Weekly left (at least or at most N%), Provider, Throwaway, Expires
 // within N days. A saved rule of a kind no longer offered (Active, which
@@ -7,8 +7,8 @@
 // list shows what the rules match as they are built (the page reads the
 // draft through onDraft), and the count of matching accounts sits beside
 // "Add rule". "Delete view" stands at the far end of the actions, away from
-// "Save view". 2.1.3-beta.32 (the approved "Accounts page" mockup v1,
-// planning #565): no sentence; the rules' "All must hold" aside and the
+// "Save view". 2.1.3-beta.32 (the approved "Accounts page" mockup v1):
+// no sentence; the rules' "All must hold" aside and the
 // "No rules" line went (the count beside Add rule says what matches).
 import React, { useEffect, useLayoutEffect, useState } from 'react'
 import {

@@ -469,13 +469,13 @@ function writeJson(file: string, data: unknown, holdsSecret: boolean, sessionId:
     // ~/.claude junction, and on Windows the token goes only into a file the
     // app proved owner-only ahead, with a protected list of its own, moved
     // into place (refused when none is to hand), with ~/.claude's own access
-    // list left alone and no program started (planning #579: this runs at a
+    // list left alone and no program started (this runs at a
     // session start, on the main thread). The old plain writeFileSync (no
     // mode) left it 0644 and its symlink-following fallback undid the
     // per-session-settings hardening on the same file. `holdsSecret` is false
     // only for a write that takes the hooks out (removeHooks).
     // A token goes into a file set aside for the start of `sessionId` first
-    // (session-token-files.ts; planning #579 review round 2).
+    // (session-token-files.ts).
     writeSessionTokenFile(file, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
     return true
   } catch (err) {

@@ -1,12 +1,12 @@
 /**
  * The machines added on the Machines page (2.1.3-beta.17, plan section A2;
  * ADR-030 S24 and S25, plan v3's R3 in part and R6's provisioning half): Linux
- * machines, and from 2.1.3-beta.29 (aicc_planning#490) Macs too, one row of
+ * machines, and from 2.1.3-beta.29 Macs too, one row of
  * the fixed host table each (its 32-bit ARM Linux row is on HOLD: plan step
  * L5.11).
  *
  * Add, on a saved SSH config that signs in by key (or, from 2.1.3-beta.26,
- * planning #487, with its saved password through the app's askpass, where
+ * with its saved password through the app's askpass, where
  * the app can run that: ./askpass.ts), in this order, each step only once
  * the one before it passed:
  *   1. prepare: nothing reaches the machine. The app checks its own host
@@ -43,10 +43,10 @@
  * the architecture alone (2.1.3-beta.29, plan section 5.2). A Check that passed its
  * self-test then removes the earlier builds' helper folders there that no
  * kept session uses, over its own connection, and its answer names how many
- * it removed (with their size) and kept (2.1.3-beta.24, aicc_planning#442);
+ * it removed (with their size) and kept (2.1.3-beta.24);
  * then the folders of sessions whose holder is gone (at most
  * SWEEP_SESSIONS_MAX a Check), and its answer names how many it removed, with
- * their size (2.1.3-beta.25, aicc_planning#475). Nothing else ever connects
+ * their size (2.1.3-beta.25). Nothing else ever connects
  * to a machine to clean up, and no list of kept sessions removes a session
  * folder or a helper copy (kept.ts; the helper's list mode drops only its
  * store's records of holders that have ended, with their socket files, and
@@ -98,8 +98,8 @@ export interface RemoteMachineRecord {
   host: string
   port: number
   user: string
-  /** The name the machine is shown by (2.1.3-beta.32, plan D39, D43;
-   *  planning #551): the user's own (`customName`), else its own name
+  /** The name the machine is shown by (2.1.3-beta.32, plan D39, D43):
+   *  the user's own (`customName`), else its own name
    *  (`hostName`), else `user@host`. A record from before this beta holds the
    *  saved config's name it was added from, until its next Check that passes
    *  and reads the machine's own name. */
@@ -110,7 +110,7 @@ export interface RemoteMachineRecord {
   /** 2.1.3-beta.32 (plan D39): `label` is the name the user gave it
    *  (rename): a Check never replaces it. */
   customName?: true
-  /** 2.1.3-beta.32 (plan D40; planning #551): the SHA-256 fingerprints of the
+  /** 2.1.3-beta.32 (plan D40): the SHA-256 fingerprints of the
    *  ssh host keys its probe read there (readHostKeys), at most
    *  HOST_KEYS_MAX: how Connect tells this machine at another address. The
    *  machine's own claim, not the key ssh checked. Absent until read. */
@@ -123,13 +123,13 @@ export interface RemoteMachineRecord {
    *  step L5.5, or an Add (from a saved config) whose askpass gave no reading
    *  of how its ssh signed in; it signs in as the saved config does. */
   signIn?: RemoteSignInKind
-  /** 2.1.3-beta.32 (step L5.5; planning #551): the key file it was added with,
+  /** 2.1.3-beta.32 (step L5.5): the key file it was added with,
    *  a path on this computer (ssh-exec.ts keyFileProblem): every ssh to it is
    *  given `-i <path>` and `IdentitiesOnly=yes` (keyFileFor). A path, not a
    *  secret; the app never opens or reads the file. Absent (every record
    *  before this step): the user's own keys and agent. */
   keyFile?: string
-  /** 2.1.3-beta.32 (plan D34; planning #535): its tools reading, as its last
+  /** 2.1.3-beta.32 (plan D34): its tools reading, as its last
    *  Check that passed read it (the helper's `tools` mode). Absent where its
    *  helper has no such mode, or the mode failed (the Check still passed). */
   tools?: MachineToolsReading
@@ -160,19 +160,19 @@ export interface RemoteMachineRecord {
    *  Windows keeps the distribution running. */
   wslOwnServer?: true
   /** The last Add or Check: when, whether it passed, why not, and (from
-   *  2.1.3-beta.23, aicc_planning#464) `unreachable` when its ssh could not
+   *  2.1.3-beta.23) `unreachable` when its ssh could not
    *  reach the machine at all (no answer, no route, refused, a name not
    *  found, a connection lost): the card reads Not reachable. A sign-in it
    *  refused, a stop at the user's own ssh configuration, or a probe that
    *  answered, is not that. */
   check: { at: number; ok: boolean; detail?: string; unreachable?: true }
-  /** 2.1.3-beta.32 (lane L15; planning #566): how many earlier helper
+  /** 2.1.3-beta.32 (lane L15): how many earlier helper
    *  copies its last sweep kept there because a session kept there may still
    *  use one (scripts.ts SWEEP_EARLIER_HELPERS). While it is set, the end of
    *  a session there sweeps again (sweepEarlier), with no user step; the
    *  sweep itself keeps any copy a kept session still names. Absent: none. */
   earlierKept?: number
-  /** 2.1.3-beta.23 (aicc_planning#464): what the last probe that answered
+  /** 2.1.3-beta.23: what the last probe that answered
    *  read of the machine's system (os-release.ts), for its card's mark and
    *  name, kept so the card shows it while the machine is off. Absent on a
    *  record no Check of this build wrote: its next Check fills it. */
@@ -186,7 +186,7 @@ export interface RemoteMachineRecord {
    *  not read) and its KillExcludeUsers (user names). Absent on a record no
    *  Check of this build wrote: read as not known (logoutCleanUp). */
   logind?: { kill: string; exclude: string; linger: string }
-  /** 2.1.3-beta.21 (aicc_planning#446): where `codex` is there, from the
+  /** 2.1.3-beta.21: where `codex` is there, from the
    *  same `-il` lookup as Claude Code's (else the exec's PATH), its version
    *  (`codex --version`; null when it did not read), and the models its own
    *  picker lists there, read at the Check (absent when that read gave no
@@ -196,7 +196,7 @@ export interface RemoteMachineRecord {
   codex?: { path: string; version: string | null; models?: HostCodexModels }
   /** The exec's git there, its version (`2.43.0`); absent when it did not read. */
   git?: string
-  /** 2.1.3-beta.30 (plan lane L1; planning #492, ADR-030 D10): `windows`
+  /** 2.1.3-beta.30 (plan lane L1; ADR-030 D10): `windows`
    *  for a Windows machine; absent: a POSIX one (Linux or a Mac), as every
    *  record before. A Windows record's system (`os`) is `Windows`, and no
    *  other record's is, so neither kind can reach the other's row of the
@@ -293,11 +293,11 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  user is excluded; `unknown` on a record no Check of this build wrote (no
  *  logind field: a Check mends it); `unread` when this build's Check read
  *  nothing (no loginctl there, or no logind). Only `off` lets an SSH
- *  Persistent tab's session outlive its connection there (route.ts); from
- *  planning #489 such a tab goes through the helper not kept on an `on`
+ *  Persistent tab's session outlive its connection there (route.ts); now
+ *  such a tab goes through the helper not kept on an `on`
  *  machine, and every tab's holder there starts from an exec kept open for
- *  it. An `unread` machine keeps what it had before (planning #489's
- *  review): the one-shot hold, and the usual path for an SSH Persistent tab
+ *  it. An `unread` machine keeps what it had before:
+ *  the one-shot hold, and the usual path for an SSH Persistent tab
  *  (a Codex one goes through the helper not kept). The Check reads the
  *  logind manager's own settings (scripts.ts LOGIND_READS), not the ssh
  *  login's session, so how the machine's sshd makes logins (its UsePAM)
@@ -344,10 +344,10 @@ export function aiccFolderOf(m: Pick<RemoteMachineRecord, 'flavour'>): string {
 }
 
 /** The card's line for a machine where SSH Persistent tabs are not kept
- *  until ended by the helper (logind), or undefined where they are. From
- *  planning #489 an `on` machine takes them through the helper not kept ("no
- *  re-attach"); an `unread` one kept them on the usual path (planning #489's
- *  review), but for a Codex session, which has none and went through the
+ *  until ended by the helper (logind), or undefined where they are.
+ *  An `on` machine takes them through the helper not kept ("no
+ *  re-attach"); an `unread` one kept them on the usual path,
+ *  but for a Codex session, which has none and went through the
  *  helper not kept, and an `unknown` one kept them on the usual path until a
  *  Check. 2.1.3-beta.38 (the remote cutover, ADR-046; its fix round): an
  *  `unread` one takes every one through the helper not kept, and an
@@ -508,7 +508,7 @@ function cutName(text: string): string {
 }
 
 /**
- * 2.1.3-beta.32 (plan D39, D43, A7; planning #551): the machine's own name as
+ * 2.1.3-beta.32 (plan D39, D43, A7): the machine's own name as
  * its probe printed it (hex, HOST_NAME_READS and the Windows probe's
  * `host-name`), read as text from another machine: its first line, trimmed,
  * cut to REMOTE_MACHINE_NAME_MAX characters. Null for none, for text that is
@@ -820,7 +820,7 @@ function recordTime(v: unknown): number | null {
   return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null
 }
 
-/** 2.1.3-beta.23 (aicc_planning#464): a record's system and when the machine
+/** 2.1.3-beta.23: a record's system and when the machine
  *  last answered, read strictly. A record no Check of this build wrote has
  *  neither: its system is not known until its next Check, and it was last
  *  seen at its last passed check, else at its Add (both had an answer from
@@ -857,7 +857,7 @@ export interface SavedConfigLike {
 const CONFIG_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
 
 /**
- * 2.1.3-beta.32 (step L5.5; planning #551): whether saved config `id` is an
+ * 2.1.3-beta.32 (step L5.5): whether saved config `id` is an
  * SSH config of this computer that keeps a password for exactly `target`:
  * its address, user and port (22 where it names none, as the askpass reads
  * it, askpass.ts savedPasswordFor). Only then may Connect's first contact
@@ -930,11 +930,11 @@ export const MACHINE_TEXT = {
   hashMismatch: (hex: string) => `The file on the machine did not match the installer's (SHA-256 ${hex.slice(0, 12)}), so it was removed and nothing was left on it.`,
   inUse: (n: number) => `${n === 1 ? 'A tab runs' : `${n} tabs run`} through the session helper on this machine. Close ${n === 1 ? 'it' : 'them'} first.`,
   holds: (n: number) => `The session helper on this machine still holds ${n === 1 ? 'a session' : `${n} sessions`}. End ${n === 1 ? 'it' : 'them'} first: a session kept until it is ended is listed on this machine's card, with End; a plain SSH tab's ends when you close the tab, or two minutes after a lost connection.`,
-  // 2.1.3-beta.24 (aicc_planning#442): what a Check adds about the earlier
+  // 2.1.3-beta.24: what a Check adds about the earlier
   // builds' helper folders there, each sentence after a space.
   earlierRemoved: (n: number, size: string) => ` Removed ${n} earlier ${n === 1 ? 'copy' : 'copies'} of the session helper there (${size}).`,
   earlierKept: (n: number) => ` Kept ${n} earlier ${n === 1 ? 'copy' : 'copies'} that a session kept there may still use; a Check after that session ends removes ${n === 1 ? 'it' : 'them'}.`,
-  // 2.1.3-beta.25 (aicc_planning#475): the folders of sessions that ended
+  // 2.1.3-beta.25: the folders of sessions that ended
   // there (a quit or a dropped connection left them), after a space.
   endedRemoved: (n: number, size: string) => ` Removed the files of ${n === 1 ? 'an ended session' : `${n} ended sessions`} there (${size}).`,
   // 2.1.3-beta.31 (lane L18): Add's or Check's probes got no answer from a
@@ -1040,9 +1040,9 @@ function rowName(h: BundledHostHelper): string {
 
 /** What a Check's sweep did with one kind of folder on a machine: each folder
  *  it removed, with its size, and each it kept. The earlier builds' helper
- *  folders (2.1.3-beta.24, aicc_planning#442: kept while a session kept there
+ *  folders (2.1.3-beta.24: kept while a session kept there
  *  may still use one), and the sessions' own folders (2.1.3-beta.25,
- *  aicc_planning#475: kept while the session's holder has a record). */
+ *  kept while the session's holder has a record). */
 interface SweptFolders {
   removed: Array<{ name: string; bytes: number }>
   kept: string[]
@@ -1095,7 +1095,7 @@ function bytesText(n: number): string {
 }
 
 /** What the log says of a Check's sweep that did not end `end ok`, by how far
- *  its answer came (2.1.3-beta.25, aicc_planning#475 review). The script
+ *  its answer came (2.1.3-beta.25). The script
  *  removes each folder inside its loop and prints the kind's lines only after
  *  it, and a link that drops does not stop it on the machine: so an answer
  *  that ends after the launcher started it, before a kind's removed line, may
@@ -1222,7 +1222,7 @@ const CHECK_LAUNCH_WORDS: LaunchWords = {
  *  this install's) refuse before it prints any hash line, and that refusal
  *  is named in the script's own words. 2.1.3-beta.29 (plan step L4.10): an
  *  access list on a Mac's ~/.aicc was refused there, and the Check said the
- *  helper file had not passed its hash check (no answer). planning #527:
+ *  helper file had not passed its hash check (no answer). Such a refusal is
  *  read here, each in its own words: the Check (selfCheck), a tab's start
  *  (session.ts startHolder), the kept-session list (kept.ts listKept), a
  *  review's run (review.ts runOnHost) and the account read at a start
@@ -1266,7 +1266,7 @@ export interface MachinesDeps {
   /** A machine Remove took off the list: what the app keeps of it for the
    *  run goes (its accounts' last read). */
   forgotten?: (did: string) => void
-  /** 2.1.3-beta.21 (aicc_planning#446): the reviewing package's review on
+  /** 2.1.3-beta.21: the reviewing package's review on
    *  another machine (core's ProviderRemoteReview: how its CLI's version and
    *  model list read). A Check reads the version of Codex there and its model
    *  list by it; absent or undefined, the version reads as not read, and a
@@ -1276,7 +1276,7 @@ export interface MachinesDeps {
    *  review on another machine, by which a Check reads the version of Claude
    *  Code there; absent or undefined, it reads as not read. */
   claudeReviewer?: () => ProviderRemoteReview | undefined
-  /** 2.1.3-beta.32 (plan D41, D56; planning #551): a machine's own password,
+  /** 2.1.3-beta.32 (plan D41, D56): a machine's own password,
    *  in the credential store under its id (credential-store.ts
    *  saveMachineCredential): whether the store can keep one now, its read,
    *  and its save and removal. Absent: no machine password (Connect refuses
@@ -1299,7 +1299,7 @@ interface Pending {
   label: string
   offered: Partial<Record<HostRowId, string>>
   expires: number
-  /** 2.1.3-beta.26 (planning #487): the config keeps a password itself; else
+  /** 2.1.3-beta.26: the config keeps a password itself; else
    *  the Add's first connection signs in by key as before (askpass.ts). */
   ownPassword: boolean
   /** 2.1.3-beta.30 (plan C12): the system the question was for, and so the
@@ -1332,7 +1332,7 @@ function isWindowsHelper(h: BundledHostHelper): boolean {
 }
 
 /** The question asked before anything is sent, as the card of the machine
- *  being added shows it under Details (2.1.3-beta.23, aicc_planning#464; the
+ *  being added shows it under Details (2.1.3-beta.23; the
  *  card's question names the machine by its config's name): each file this
  *  build may send, with its size and the first 12 of its SHA-256; the
  *  machine's own answer picks one. 2.1.3-beta.30 (plan C12, screen S4): a
@@ -1411,7 +1411,7 @@ function keptAfterFailedUpdate(cur: RemoteMachineRecord, seen: ProvisionSeen | u
   return seen ? { ...cur, seenAt: seen.at, ...(seen.release ? { release: seen.release } : {}) } : cur
 }
 
-/** 2.1.3-beta.32 (lane L15; planning #566): a helper update's answer
+/** 2.1.3-beta.32 (lane L15): a helper update's answer
  *  (RemoteMachines.updateHelper): a state and its reason by the D57 codes
  *  (`code`, else the machine's own words in one line, `data`), never a
  *  sentence. `earlierKept`: earlier copies its sweep kept for a session there. */
@@ -1444,7 +1444,7 @@ function withNameOf(rec: RemoteMachineRecord, from: Pick<RemoteMachineRecord, 'l
 }
 
 /**
- * 2.1.3-beta.32 (plan D39, D43; planning #551): a record's name once its probe
+ * 2.1.3-beta.32 (plan D39, D43): a record's name once its probe
  * answered. `rec` is what the probe made, its `hostName` the machine's own
  * name it read (if any). `cur` is the record as it is now, read again after
  * the probe so a rename made meanwhile counts (null at an Add). At an Add the
@@ -1600,7 +1600,7 @@ export class RemoteMachines {
       // crosses as data, bounded to one line.
       const checkReason = other ? { lastCheckCode: 'other-helper' as const }
         : !lastCheck.ok && lastCheck.detail ? { lastCheckData: reasonDataText(lastCheck.detail) } : {}
-      // 2.1.3-beta.23 (aicc_planning#464): its mark, its system by name and
+      // 2.1.3-beta.23: its mark, its system by name and
       // version, its board, and when it last answered, as its record keeps them.
       const board = m.release?.board ? boardName(m.release.board) : ''
       return {
@@ -1613,7 +1613,7 @@ export class RemoteMachines {
         // 2.1.3-beta.32 (plan D34): its tools reading, as old as its last Check.
         ...(m.tools ? { tools: m.tools } : {}),
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
-        // planning #498: the CLIs' versions its last Check found there.
+        // The CLIs' versions its last Check found there.
         ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
         ...(m.codex?.version ? { codexVersion: m.codex.version } : {}),
         kind: machineKind(m.os, m.release), os: systemName(m.os, m.release), arch: archName(m.arch),
@@ -1634,7 +1634,7 @@ export class RemoteMachines {
         // or another file; `want` is null when this build carries no file for the
         // row, and route.ts then sends its tabs the usual way, as 'noHelper').
         ...(want !== null && lastCheck.ok && noCliRow(m) && !m.claudePath && !m.codex ? { noCliNote: REMOTE_NO_CLI_NOTE } : {}),
-        // 2.1.3-beta.30 (planning #531): a Check that passed with no Claude
+        // 2.1.3-beta.30: a Check that passed with no Claude
         // Code found says so, as its tabs then do not go through the helper.
         ...(want !== null && lastCheck.ok && !noCliRow(m) && !m.claudePath ? { noClaudeNote: m.flavour === 'windows' ? REMOTE_NO_CLAUDE_NOTE_WINDOWS : REMOTE_NO_CLAUDE_NOTE } : {}),
       }
@@ -1653,7 +1653,7 @@ export class RemoteMachines {
       const label = typeof c.label === 'string' && c.label ? c.label.slice(0, 200) : `${String(s.username)}@${String(s.host)}`
       const shown = `${String(s.username)}@${String(s.host)}:${String(s.port)}`
       const problem = targetProblem(target)
-      // 2.1.3-beta.26 (planning #487): a saved password signs in through the
+      // 2.1.3-beta.26: a saved password signs in through the
       // app's askpass, where the app can run it now (askpass.ts).
       // A target that breaks its patterns has its own reason first.
       const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
@@ -1669,7 +1669,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine.
+   * 2.1.3-beta.32 (plan D40): the Add list by machine.
    * One entry per user, address and port the saved SSH configs reach, never
    * one per config: every saved SSH config is read, inactive ones included,
    * and each is listed under its machine as the entry's quiet second part,
@@ -1701,7 +1701,7 @@ export class RemoteMachines {
     return [...out.values()]
   }
 
-  /** 2.1.3-beta.26 (planning #487): why a config that keeps a password cannot
+  /** 2.1.3-beta.26: why a config that keeps a password cannot
    *  sign in through the helper from this app now, or null when it can: the
    *  app's reasons, and its machine's (configs that keep different
    *  passwords, one that does not read or is too long). */
@@ -1736,7 +1736,7 @@ export class RemoteMachines {
     const helpers = b.helpers.filter((h) => isWindowsHelper(h) === (system === 'windows'))
     if (helpers.length === 0) return { ok: false, message: system === 'windows' ? MACHINE_TEXT.noWindowsHelper : MACHINE_TEXT.noPosixHelper, messageCode: 'no-system-helper' }
     const token = this.rand()
-    // 2.1.3-beta.32 (plan D39; planning #551): the machine is named
+    // 2.1.3-beta.32 (plan D39): the machine is named
     // `user@host` until its probe answers with its own name; never after the
     // saved config it was picked from.
     this.hold(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), ownPassword: s.hasPassword === true, system })
@@ -1861,9 +1861,9 @@ export class RemoteMachines {
       // 2.1.3-beta.32 (plan D39, D43): its name as it is now (a rename made
       // while the Check ran counts), then what the Check read (namedRecord).
       const cur = f.machines.find((x) => x.did === m.did) ?? m
-      // 2.1.3-beta.23 (aicc_planning#464): a Check that did not pass still
+      // 2.1.3-beta.23: a Check that did not pass still
       // says when the machine last answered, and whether it could be reached.
-      // 2.1.3-beta.32 (lane L15; planning #566): the earlier copies its sweep
+      // 2.1.3-beta.32 (lane L15): the earlier copies its sweep
       // kept for a session there, swept again when a session there ends.
       // A sweep that did not answer to its end (or did not run) leaves the
       // count as it was, and one more where this Check put a new helper there.
@@ -1889,9 +1889,9 @@ export class RemoteMachines {
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
       // 2.1.3-beta.19 text smoke (#33): a Check that put this build's helper there says so.
-      // 2.1.3-beta.24 (aicc_planning#442): and names each earlier copy it
+      // 2.1.3-beta.24: and names each earlier copy it
       // removed there, and those it kept, whether or not it then passed;
-      // from 2.1.3-beta.25 (aicc_planning#475) also the ended sessions'
+      // from 2.1.3-beta.25 also the ended sessions'
       // folders it removed.
       const name = machineName(m)
       const sweptNote = made.ok ? sweptText(made.swept) : ''
@@ -1902,7 +1902,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532; the
+   * 2.1.3-beta.32 (lane L15; the automatic slice of #532; the
    * owner: "if the helper needs upgrading it should happen seamlessly"): the
    * Check's own install, run by a tab's first connection to a machine whose
    * helper is not this build's (`want`, the SHA-256 this build carries for
@@ -1947,7 +1947,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (lane L15; planning #566): the earlier helper copies a
+   * 2.1.3-beta.32 (lane L15): the earlier helper copies a
    * session kept there may have used, removed once no kept session names
    * them, with no user step: the Check's own sweep (scripts.ts
    * SWEEP_EARLIER_HELPERS, which keeps every copy a kept session's files
@@ -1991,7 +1991,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (plan D39, A8; planning #551): Rename, in place. `name` is
+   * 2.1.3-beta.32 (plan D39, A8): Rename, in place. `name` is
    * the user's (one line, no control character, at most
    * REMOTE_MACHINE_NAME_MAX characters, machineNameProblem), and a Check never
    * replaces it; '' returns the machine to its own name (ownName). Nothing
@@ -2102,7 +2102,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (step L5.5; planning #551): the key file every ssh to
+   * 2.1.3-beta.32 (step L5.5): the key file every ssh to
    * `target` is given (the runner's keyFile, remote-machines-handlers.ts):
    * the one given at Connect while that machine's Connect and Add run, else
    * the record's of the machine added at `target`. Null: the user's own keys
@@ -2117,7 +2117,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
+   * 2.1.3-beta.32 (plan D38, D40, D41): Connect, Add by the
    * machine itself. The address, user, port and sign-in, checked by the
    * patterns Add uses (targetProblem, sshUserProblem); a machine added
    * already at that user, address and port answers as itself (D40, before
@@ -2129,7 +2129,7 @@ export class RemoteMachines {
    * credential store is not available, Password is refused before contact
    * (D56).
    *
-   * Step L5.5 (the approved mockup's Add panel; planning #551). Key may name a
+   * Step L5.5 (the approved mockup's Add panel). Key may name a
    * key file (`keyFile`, keyFileProblem): Connect's ssh and Add's are given
    * it (keyFileFor), and the record keeps it for every later one; nothing
    * here opens or reads it. Password may carry the password typed in the
@@ -2302,7 +2302,7 @@ export class RemoteMachines {
     // one's sign-in and the host key it kept: it is never a first connection,
     // but after a first one whose ssh ended unexplained (below).
     let nonce = newNonce()
-    // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
+    // 2.1.3-beta.26: an Add's first connection takes a saved
     // password only from the config it is from (askpass.ts LeaseOptions).
     const firstOpts = { firstConnection: a.first, ...(a.first && a.ownPassword ? { ownPassword: true } : {}) }
     const againOpts = a.first && a.ownPassword ? { ownPassword: true } : {}
@@ -2601,7 +2601,7 @@ export class RemoteMachines {
     let claudeReviewer: ProviderRemoteReview | undefined
     try { claudeReviewer = this.deps.claudeReviewer?.() } catch { claudeReviewer = undefined }
     const claudeVersion = claudePath && claudeReviewer ? claudeReviewer.parseVersion((ilClaude ? probe.values.get('il-claude-version') : probe.values.get('claude-version')) ?? '') : null
-    // 2.1.3-beta.21 (aicc_planning#446): Codex there, by the same lookup, and
+    // 2.1.3-beta.21: Codex there, by the same lookup, and
     // its version; the exec's git. The version is read from the lookup the
     // path came from: the `-il` one's when its answer is the path, else the
     // exec's, never one lookup's path with the other's version.
@@ -2685,7 +2685,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.21 (aicc_planning#446): the models Codex's own picker lists on
+   * 2.1.3-beta.21: the models Codex's own picker lists on
    * the machine (the `cliread` script, with the package's read: its list in a
    * fresh, empty config folder there), read by the package's own reader
    * (ProviderRemoteReview.parseModelList), for `version`. Null, with one log
@@ -2851,7 +2851,7 @@ export class RemoteMachines {
    *  removes the records of holders that are gone, and one whose holder has a
    *  record stays (scripts.ts SWEEP_GONE_FOLDERS). From 2.1.3-beta.19 the
    *  earlier builds' helper folders go first; from 2.1.3-beta.24
-   *  (aicc_planning#442) each one that no kept session's files name, and the
+   *  each one that no kept session's files name, and the
    *  others stay (scripts.ts SWEEP_EARLIER_HELPERS); this build's folder
    *  never. It runs inside a Check (the user's, or from 2.1.3-beta.32, lane
    *  L15, a helper update a tab's start runs: updateHelper), and on its own
@@ -2860,7 +2860,7 @@ export class RemoteMachines {
    *  the user (outside an asking window ssh signs in by key alone,
    *  askpass.ts); never at a listing or a start that is not an update. One log line for
    *  each folder removed or kept, of either kind (the session folders' from
-   *  2.1.3-beta.25, aicc_planning#475, at most SWEEP_SESSIONS_MAX a Check);
+   *  2.1.3-beta.25, at most SWEEP_SESSIONS_MAX a Check);
    *  it answers both, for the Check's answer to name. An answer cut short
    *  says in the log how far it came (sweepCutText). A failure changes
    *  nothing else of the Check's answer. */
@@ -2901,7 +2901,7 @@ export class RemoteMachines {
   }
 
   /**
-   * 2.1.3-beta.32 (plan D34; planning #535): the helper's `tools` mode there,
+   * 2.1.3-beta.32 (plan D34): the helper's `tools` mode there,
    * through the launcher, as one more step of a Check whose self-test passed.
    * A helper before 0.2.0 has no such mode, and is not asked. Its line is read
    * strictly for the machine's system (machine-tools.ts readToolsLine). Null,

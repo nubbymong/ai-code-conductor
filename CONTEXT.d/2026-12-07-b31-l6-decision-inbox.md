@@ -1,6 +1,6 @@
 ## 2026-12-07 -- beta.31 lane L6: canvas decisions through the session helper, the app side (#536)
 
-Premise: aicc_planning#536. Four canvas decisions filed on 6 Dec never reached the agent: the
+Four canvas decisions filed on 6 Dec never reached the agent: the
 typing gate dropped a marker it could not type after 120 s (RC1), the drop was shown only on
 the canvas page (RC2), and the helper's hook feed lost turn openings (RC5). The owner's
 direction on the ticket: the session helper receives each decision for its tab, holds it, and

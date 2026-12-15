@@ -80,7 +80,7 @@ describe('resolveModelInfo — graceful defaults for unknowns', () => {
   })
 })
 
-// planning #309, item 4. A partner platform puts its own text around a model's
+// Item 4. A partner platform puts its own text around a model's
 // id (`us.anthropic.claude-opus-4-7-v1:0`), so no id or id-prefix match helps
 // and the name is placed by pattern. The first pattern in list order used to
 // win, and each family's plain pattern (`opus`) sits on its newest entry, so
@@ -286,7 +286,7 @@ describe('resolveModelInfo: the most specific pattern wins', () => {
   })
 })
 
-// planning #310. Three more ways a name went to another version's entry:
+// Three more ways a name went to another version's entry:
 //  - an id that ends in a digit was taken as the start of a name whose next
 //    character is a digit too. The dated id of Fable 5
 //    (`claude-fable-5-20260101`) starts with `claude-fable-5-2`, the longest

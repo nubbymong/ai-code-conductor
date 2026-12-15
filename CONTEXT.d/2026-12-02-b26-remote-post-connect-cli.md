@@ -1,4 +1,4 @@
-## 2026-12-02 -- beta.26: a Claude Code or Codex tab's post-connect command through the remote session helper (ADR-030 D8; planning #486)
+## 2026-12-02 -- beta.26: a Claude Code or Codex tab's post-connect command through the remote session helper (ADR-030 D8)
 
 Premise re-checked at 105c73ad (fix/b26-remote-shapes, after #485): OPEN. `routeSshTab` still sent
 every CLI tab with a post-connect command the usual way (`if (!i.shellOnly) return
@@ -69,5 +69,4 @@ by #485 on this branch.
   command that opens a shell in a way the reading does not know runs the CLI only after that
   shell ends, on this machine, a known issue with a workaround; the Watchdog's clock runs from the
   launch, the command's time included; the adversarial pass on route, session, index and
-  post-connect-shape (PTY argv, remote exec) is deferred to pre-stable by the owner's beta rule
-  (planning #320).
+  post-connect-shape (PTY argv, remote exec) is deferred to pre-stable by the owner's beta rule.

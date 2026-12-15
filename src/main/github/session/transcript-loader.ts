@@ -15,7 +15,7 @@ import { claudeProjectDirName } from '../../logging/transcript-discovery'
  * transcript by:
  *   1. Naming the session's folder as Claude Code names it
  *      (claudeProjectDirName: the shared rule in src/shared/project-key.ts,
- *      so a space, an underscore or a dot is a `-`; aicc_planning#467).
+ *      so a space, an underscore or a dot is a `-`).
  *   2. Picking the JSONL with the most recent mtime — for an active
  *      session that's overwhelmingly the running conversation.
  *

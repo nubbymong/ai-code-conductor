@@ -1,4 +1,4 @@
-// The Account usage page as a grid (nubbymong/aicc_planning#445, the approved
+// The Account usage page as a grid (the approved
 // mockup v1; regrouped by #510, read as used by #507, projected by #509): each
 // card's state and the figures it is ordered by, which group it falls in, and
 // the rule that the order only changes once the readings have settled. 2.1.3-beta.31 (#534):

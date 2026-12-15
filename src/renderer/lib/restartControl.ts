@@ -12,7 +12,7 @@
  * restarts by itself, ever.
  *
  * The words are the mockup's (D2, D3, D5), and nothing else is said: a state
- * and one to three words of action (planning #565). Nothing here reads a
+ * and one to three words of action. Nothing here reads a
  * store or the screen: components/RestartControl.tsx and lib/restartRun.ts
  * do, and pass what they read in.
  */

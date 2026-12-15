@@ -133,8 +133,8 @@ interface ConfigState {
   moveConfigToSection: (configId: string, sectionId: string | undefined) => void
   togglePinned: (configId: string) => void
   duplicateConfig: (configId: string) => TerminalConfig | undefined
-  /** Put the configs in a new order (the sidebar's drag and Alt+Up/Down,
-   *  planning #542). Only a reorder: `reordered` must hold exactly the configs
+  /** Put the configs in a new order (the sidebar's drag and Alt+Up/Down).
+   *  Only a reorder: `reordered` must hold exactly the configs
    *  the store holds, each once, or nothing changes, so an order built from an
    *  older list can neither drop nor repeat a config. Each config keeps the
    *  store's own (newest) record; only the order is taken from `reordered`. */

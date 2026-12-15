@@ -14,7 +14,7 @@
 // `vision-manager` re-exports this so existing importers are unaffected.
 //
 // Its one import is the leaf dev-data-root.ts, which imports only `path`: the
-// one check on LOCALAPPDATA (fullLocalAppData; aicc_planning#345).
+// one check on LOCALAPPDATA (fullLocalAppData).
 //
 // No default export (project convention).
 
@@ -58,7 +58,7 @@ export function getBrowserPaths(
     ]
   }
   // Windows: the system-wide installs first, then the PER-USER install under
-  // %LOCALAPPDATA% (aicc_planning#43). On a managed machine where the user has no
+  // %LOCALAPPDATA%. On a managed machine where the user has no
   // admin rights, Chrome -- and sometimes Edge -- installs there and nowhere under
   // Program Files. Without this entry a per-user Chrome was invisible:
   // `resolveBrowserBinary('chrome')` fell back to Edge, `detectAuthBrowsers()`

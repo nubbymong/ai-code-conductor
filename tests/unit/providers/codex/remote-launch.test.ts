@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex's launch of a session
+ * 2.1.3-beta.25 plan phase 2: Codex's launch of a session
  * on another machine through the session helper there
  * (src/main/providers/codex/remote-launch.ts).
  *
@@ -618,7 +618,7 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 5 (aicc_planning#481): image paste on a Linux
+// 2.1.3-beta.25 plan phase 5: image paste on a Linux
 // machine, and (the phase 4 leftover) the account label and weekly bars.
 describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 plan phase 5)', () => {
   const FOLDER = '/home/dev/.aicc/accounts/acct-00000000000000a1'

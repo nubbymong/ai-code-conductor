@@ -57,8 +57,7 @@ function getDefaultDataDir(): string {
 // Cache registry values. They are set by the installer wizard, or by the
 // first-run setup screen WHILE THE APP RUNS (it does not restart the app): the
 // setters below update the cache, and setResourcesDirectory tells its
-// listeners, so anything that resolved a folder from the old value can follow
-// (aicc_planning#452).
+// listeners, so anything that resolved a folder from the old value can follow.
 let cachedDataDir: string | null = null
 let cachedResourcesDir: string | null = null
 let dataDirFromRegistry = false // true if DataDirectory was found in registry
@@ -265,7 +264,7 @@ export function getResourcesDirectory(): string {
  * data folder's `resources` (nothing is in the registry yet, so the data folder
  * is the default one too). A later start, which reads the chosen folders from
  * the registry, asks this to find what that first run wrote before the choice
- * (config-dir-follow.ts, aicc_planning#452).
+ * (config-dir-follow.ts).
  *
  * Null for a dev or end-to-end run (devOrE2eRoot): its folders never come from
  * the registry, so it never has a first run of this shape.

@@ -1,6 +1,6 @@
 ## 2026-11-20 -- A tool stream waits for the app: a call made while the app is away is held 30 seconds, then answered "updating"
 
-Plan 2.1.3-beta.12, section B1 (aicc_planning#354). The tool half of ADR-030 protocol change 9,
+Plan 2.1.3-beta.12, section B1. The tool half of ADR-030 protocol change 9,
 written by the slice that first uses it. It changes behaviour only for a relay, and a relay exists
 only for a session switched under the agent sessions' setting (off by default). With the switch
 off, nothing a user sees changes.
@@ -47,4 +47,4 @@ off, nothing a user sees changes.
   one app run only). helper-threat-model.md 3.13: what a kept stream holds open, and its bounds.
 - **Owed.** The VM line at the beta.12 release smoke (the relay alive 5 s after the app's process
   ends, a tool list answered with the fixed answer 25 to 40 s later, the relay gone within 2 s of
-  the away clock's end). An ADR-009 pass before stable (aicc_planning #320 list).
+  the away clock's end). An ADR-009 pass before stable.

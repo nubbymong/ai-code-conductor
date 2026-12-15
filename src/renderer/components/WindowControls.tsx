@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
  * Shown by the title bar, by the onboarding shell (OnboardingShell), and by
  * WindowDragStrip on the other pages that cover the whole window: those
  * pages cover the title bar too, and without their own copy a page had no
- * minimize, maximize or close button (aicc_planning #211).
+ * minimize, maximize or close button.
  *
  * The wrapper is a no-drag region, so the buttons take clicks inside a bar
  * that drags the window. While a page covers the window, the hidden title
@@ -36,8 +36,7 @@ export const WINDOW_DRAG_STRIP_CLEARANCE = 56
  * window outside the onboarding shell: the first setup screens (SetupDialog),
  * the Multi Spawn page (MultiSpawnStartupPage) and App's own loading screen
  * (AppLoadingScreen). Without it those pages had no minimize, maximize or
- * close on Windows and Linux, and nothing to drag the window by
- * (aicc_planning #211, follow-up).
+ * close on Windows and Linux, and nothing to drag the window by.
  *
  * 40px tall like the title bar, across the top of the page's own fixed
  * overlay, a drag region on every platform (as the onboarding shell's bar

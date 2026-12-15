@@ -15,7 +15,7 @@
  * - CLIP_STAND_IN_WRAPPER puts the folder first on PATH after what the rc
  *   files set (a login shell's own ~/.profile here), and an empty PATH gets
  *   the folder alone;
- * - (2.1.3-beta.25 plan phase 5, aicc_planning#481) the `wlsock` read an
+ * - (2.1.3-beta.25 plan phase 5) the `wlsock` read an
  *   attach to a kept Codex session makes says `wl ok` only over a socket
  *   private to the account in the session's folder, says each other case,
  *   ends ok, and changes nothing.
@@ -91,7 +91,7 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
       home: h, tools, helper, store: path.join(device, 'store'),
       session: (sid) => path.join(device, 'sessions', sid),
       run: (sid, word) => sh(['-c', scriptText('files'), 'aicc', N, D, I, sid, 'settings.json:2', G, word], { HOME: h, PATH: `${tools}:/usr/bin:/bin` }, '{}'),
-      // 2.1.3-beta.25 (aicc_planning#484): the read an attach to a kept session makes.
+      // 2.1.3-beta.25: the read an attach to a kept session makes.
       read: (sid) => sh(['-c', scriptText('standin'), 'aicc', N, D, I, sid], { HOME: h, PATH: `${tools}:/usr/bin:/bin` }),
     }
   }
@@ -108,7 +108,7 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
     expect(tree(h.session(SID))).toEqual(before)
   })
 
-  // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): the data-control socket
+  // 2.1.3-beta.25 plan phase 5: the data-control socket
   // a holder makes for a Codex session, as `<session folder>/wl`, 0600.
   it('the wlsock read: wl ok over a private socket of the account\'s in the session folder, and nothing changed; each other case said, and the script ends ok', async () => {
     const h = home('wl')

@@ -101,7 +101,7 @@ function boundSummary(v: string): string {
 // a single byte is buffered.
 const MAX_CONCURRENT_BUFFERING = 32
 
-/** 2.1.3-beta.31 (planning #536): how long the gateway waits for the reply
+/** 2.1.3-beta.31: how long the gateway waits for the reply
  *  that carries a tab's canvas decisions before it answers the event with an
  *  empty `{}`, as every other event is answered. Well inside the CLI's own
  *  wait for an HTTP hook. */
@@ -116,7 +116,7 @@ export interface HookReply {
 }
 
 /**
- * 2.1.3-beta.31 (planning #536; plan section 3.4, the gateway's route): the
+ * 2.1.3-beta.31 (plan section 3.4, the gateway's route): the
  * app's record of a tab's canvas decisions, asked for a reply to the main
  * agent's Stop or prompt (an event with no `agent_id`) after the request is
  * authenticated and before the event is passed on, so the typing that the
@@ -287,7 +287,7 @@ export class HooksGateway {
     return this.secrets.has(sessionId)
   }
 
-  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+  /** beta.34 S2.1.2: whether each per-session store
    *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
   storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
     return { secrets: this.secrets.has(sessionId), buffers: this.buffers.has(sessionId) }
@@ -400,7 +400,7 @@ export class HooksGateway {
     logTrace(`[hooks] req method=${reqMethod} path=${reqPath} len=${reqLen} inflight=${hooksInFlight}`)
     // Every request is answered as soon as it is read and ingested: the
     // gateway holds none open (2.1.3-beta.14 deleted the dormant permission
-    // hold, aicc_planning#358). Hook the response lifecycle event so the
+    // hold). Hook the response lifecycle event so the
     // in-flight decrement + response log fire EXACTLY ONCE on every exit path
     // (a client that goes away early included) without restructuring the
     // control flow below.
@@ -502,7 +502,7 @@ export class HooksGateway {
     let parsedBody: Record<string, unknown> | null = null
     try { parsedBody = JSON.parse(body) as Record<string, unknown> } catch { /* ingest path returns 400 */ }
 
-    // 2.1.3-beta.31 (planning #536): the main agent's Stop or prompt of a tab
+    // 2.1.3-beta.31: the main agent's Stop or prompt of a tab
     // whose canvas decisions this gateway carries is answered with them. The
     // reply is built from the app's record here, after the request was
     // authenticated and before the event is passed on below.
@@ -776,8 +776,7 @@ function buildSummary(
  * The agent that fired it is lifted before redaction, as the tool name is:
  * Claude Code's top-level `agent_id`, set on every event a subagent or a
  * workflow agent fires and never on the main agent's. The canvas marker
- * queue reads it to tell the main agent's turn from its agents' tool calls
- * (aicc_planning#409).
+ * queue reads it to tell the main agent's turn from its agents' tool calls.
  */
 export function feedEntryOf(sessionId: string, eventName: string, parsed: Record<string, unknown>): RingBufferEntry {
   const event = boundScalar(eventName) as HookEventKind

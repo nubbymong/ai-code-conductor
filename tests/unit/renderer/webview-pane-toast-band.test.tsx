@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #553 (2.1.3-beta.32, lane L19), review MAJOR of fix round 1: a
+ * 2.1.3-beta.32, lane L19: review MAJOR of fix round 1: a
  * native pane (the Browser's page, an account's sign-in pane: a
  * WebContentsView) paints above every HTML element, so it painted over the
  * tab's toast, which rises out of the status line over the foot of the page.

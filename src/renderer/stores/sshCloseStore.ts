@@ -88,7 +88,7 @@ export function requestCloseSession(sessionId: string): void {
     })
     return
   }
-  // rc.14 review F12 (aicc_planning#56): a CONTAINER session never gets the
+  // rc.14 review F12: a CONTAINER session never gets the
   // dialog (persistence is off for it by design), but its claude runs inside
   // the container, one hop past the connection we are about to drop, and
   // dropping the exec client does not reliably end it (the #572 orphan class,

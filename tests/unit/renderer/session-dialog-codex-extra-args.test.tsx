@@ -173,7 +173,7 @@ describe('Claude Code\'s field is the same field', () => {
     const hint = f.box.querySelector('p')!.textContent!
     expect(hint).toMatch(/^Advanced\. Added to the claude command after the app's own options; start with an option\. /)
     expect(hint).not.toMatch(/one argument/i)
-    // aicc_planning #544 part 2 (S33): what is taken, each value after an = sign.
+    // S33: what is taken, each value after an = sign.
     expect(hint).toMatch(/Taken, each value after an = sign: --mcp-config and --plugin-dir \(a full path\), --strict-mcp-config, --agent=<name>, --teammate-mode=in-process and --allow-dangerously-skip-permissions, and channels right after --channels or --dangerously-load-development-channels, each as server:<name> or plugin:<name>@<marketplace>\./)
     // What is refused, and that each refusal says its own reason, naming the app's control.
     expect(hint).toMatch(/Refused, each with its own reason under the field: an option the app sets from its own control \(--model is Starting model, --permission-mode is Permission mode, --resume is the resume list\)/)
@@ -295,7 +295,7 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
     expect(saved(onConfirm).claudeOptions.extraArgs).toBe('--verbose')
   })
 
-  // aicc_planning #544: the owner's value, a development channel, is taken and
+  // The owner's value, a development channel, is taken and
   // saved as typed; a refused option says its own reason under the field,
   // naming the dialog's own control for the same thing.
   it('Claude Code: a channel option with its channels saves as typed; --dangerously-skip-permissions says its own reason', () => {
@@ -330,7 +330,7 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
   })
 })
 
-// aicc_planning #544 part 2 (S32, S33; lane L16.3): an accepted option that
+// S32, S33; lane L16.3: an accepted option that
 // lets something other than the user put text into the session, or lets
 // Claude Code act without asking, says so under the field in the Bypass
 // hint's tone; the rule reads the config's own Permission mode.

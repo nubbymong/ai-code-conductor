@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// The Machines page's other machines (2.1.3-beta.23, aicc_planning#464;
+// The Machines page's other machines (2.1.3-beta.23;
 // redrawn by 2.1.3-beta.32, lane L6, as the approved mockup "Accounts and
-// Machines" v3 draws them; planning #540): each card leads with its system's
+// Machines" v3 draws them): each card leads with its system's
 // mark, names the machine by its own name, and says its state in one word,
 // with when it last answered as that word's hover; its system, architecture
 // and board are its facts. Contexts replace the filter bar: All, Reachable,

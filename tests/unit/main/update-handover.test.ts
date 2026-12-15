@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): main's answer to the restore notice
  * (src/main/update-handover.ts) and where an SSH tab stands before it starts
  * (remote-helper/index.ts restoredTabStanding, the route's own reason key).

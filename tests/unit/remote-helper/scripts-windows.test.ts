@@ -1,6 +1,6 @@
 /**
  * The Windows table (2.1.3-beta.30, plan lane L5, step L5.1; plan sections
- * 4.3 C1, C2 and C3; planning #492): the command every outer shell takes, its
+ * 4.3 C1, C2 and C3): the command every outer shell takes, its
  * fixed first statement and pinned base64 start, the values line and its
  * allow-lists, the closing step and its status line, the statement order, no
  * cmdlet named, the length budget, the form table, and the dispatcher that
@@ -91,7 +91,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, 'claude,tool'],
   install: [N, D, I, '1024', 'aicc-helper.exe', K], commit: [N, D, I, F, K], discard: [N, D, I, K],
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
-  // 2.1.3-beta.32 (plan D34; planning #535): the tools mode, through the launcher.
+  // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher.
   tools: [N, D, I, F, H],
   // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
   memory: [N, D, I, F, H],
@@ -105,7 +105,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   accounts: [N, D, I, F, H, ...ACCOUNTS_OWN],
   account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'eyJhIjoxfQo'],
   signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
-  // 2.1.3-beta.33 (aicc_planning#570): a switched conversation's journals, loaded.
+  // 2.1.3-beta.33: a switched conversation's journals, loaded.
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
@@ -401,7 +401,7 @@ describe('the dispatcher: the table by the machine\'s flavour', () => {
 })
 
 /**
- * Part 2 (2.1.3-beta.30, steps L5.3 and L5.5; planning #492): the install,
+ * Part 2 (2.1.3-beta.30, steps L5.3 and L5.5): the install,
  * its commit and discard, the launchers (version, selftest, list, hold,
  * anchor, bridge), unsession, remove and the sweep. Their texts are pinned,
  * so any change to one is a change seen in review; the local Windows
@@ -442,9 +442,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       account: ['22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a', '22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a'],
       // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
       signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
-      // 2.1.3-beta.32 (plan D34; planning #535): the tools mode, through the launcher as version is.
+      // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher as version is.
       tools: ['28338e89b31323f4322937da9f7e0cafd1735c9815b7c50cc85256d71163ffd9', 'c9947ff837a13f27c25d9c65242f8398fe3569b3ae96eb54eb70781278b5d89d'],
-      // 2.1.3-beta.33 (aicc_planning#570): a switched conversation's journals, loaded.
+      // 2.1.3-beta.33: a switched conversation's journals, loaded.
       // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
       // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.

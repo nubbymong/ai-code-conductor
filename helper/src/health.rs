@@ -1,5 +1,5 @@
 //! The holder's own report (capability `health`, from helper 0.3.0, plan
-//! 2.1.3-beta.32 lane L17 step L17.1, planning #552; protocol section 15,
+//! 2.1.3-beta.32 lane L17 step L17.1; protocol section 15,
 //! "The holder's report"): how the holder process itself is doing, for the
 //! app's Services overlay (step L17.2).
 //!

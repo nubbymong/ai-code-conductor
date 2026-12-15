@@ -1,7 +1,7 @@
 ## 2026-11-20 -- beta.10 smoke fixes: the off-PATH notice takes the not-found words' place, and What's New dates
 
-Found by the 2.1.3-beta.10 pre-publish VM smoke and fixed on the release PR before the cut
-(aicc_planning #288 and #366), so beta.10 does not ship either as a known issue.
+Found by the 2.1.3-beta.10 pre-publish VM smoke and fixed on the release PR before the cut,
+so beta.10 does not ship either as a known issue.
 
 - **Set up Codex page (#288).** With Codex installed by npm in %APPDATA%\npm and that folder off
   PATH, the page showed "Codex CLI not found" and both install commands ABOVE the notice saying
@@ -15,7 +15,7 @@ Found by the 2.1.3-beta.10 pre-publish VM smoke and fixed on the release PR befo
   tool that is installed. The notice stays while a check runs, so Check again
   no longer brings the not-found row back for a moment, and a Check again that still finds the
   folder off PATH says "Checked again just now: Codex was still not found." under it, as the
-  setup screen does (aicc_planning #194). Focus goes to Add it to PATH for me (or the line's
+  setup screen does. Focus goes to Add it to PATH for me (or the line's
   Copy on macOS and Linux) when the notice replaces the commands: PathHintNotice takes a
   `primaryAutofocus` flag that marks it data-autofocus. Until the page's entry check answers, a
   snapshot that says not found shows "Checking for the Codex CLI..." instead of the not-found

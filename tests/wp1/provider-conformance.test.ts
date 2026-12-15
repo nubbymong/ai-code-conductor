@@ -146,7 +146,7 @@ describe.each(cases)('provider conformance: $id', ({ id, create, descriptor, amb
     }
   })
 
-  // 2.1.3-beta.25 phase 2 (aicc_planning#481): the renderer asks the
+  // 2.1.3-beta.25 phase 2: the renderer asks the
   // descriptor whether this provider's sessions on another machine run
   // through the session helper only (session-persistence.ts, at restore);
   // main asks the package's remote launch (helperOnly). Both say the same.
@@ -320,7 +320,7 @@ describe('where a provider\'s sessions run, as the accounts service answers from
     expect(serviceOn(platform, shipped()).remoteLaunchRefusal('claude')).toBeNull()
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex declares them too,
+  // 2.1.3-beta.25 plan phase 2: Codex declares them too,
   // through the session helper only (its remote launch is helper-only), so an
   // SSH launch of it is no longer refused here; where the helper cannot take
   // it, nothing starts (remote-helper/route.ts). Mutation to prove this can

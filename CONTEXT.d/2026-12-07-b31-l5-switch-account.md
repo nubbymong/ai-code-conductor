@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L5: Switch Account asks to carry the conversation or start a new one (planning #533)
+## 2026-12-07 -- beta.31 lane L5: Switch Account asks to carry the conversation or start a new one
 
 Premise: Claude Code now stops a conversation resumed on another account at its own prompt,
 "This session belongs to another account", with Exit selected. A Switch Account resumes the

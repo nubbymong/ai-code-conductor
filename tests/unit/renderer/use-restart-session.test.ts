@@ -180,7 +180,7 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(stored!.usageBuckets).toBeUndefined()
   })
 
-  // planning #525: the auto-compact level, and where the status line put it,
+  // The auto-compact level, and where the status line put it,
   // are the run's own: a restart starts them again, so the new run's first
   // status line works the level out afresh.
   it("restart() clears the last run's auto-compact level and its bounds", () => {

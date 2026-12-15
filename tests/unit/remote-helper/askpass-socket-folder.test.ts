@@ -1,6 +1,6 @@
 /**
- * Where the askpass server's socket goes off Windows (2.1.3-beta.26, planning
- * #487; src/main/remote-helper/askpass.ts, socketDir): at a path the askpass
+ * Where the askpass server's socket goes off Windows (2.1.3-beta.26;
+ * src/main/remote-helper/askpass.ts, socketDir): at a path the askpass
  * and the system both take, whatever the temporary folder is. PR #770's macOS
  * CI failed 67 tests on one error: the temporary folder there (macOS's long
  * /var/folders/... one, with the test run's own folder in it) gave the socket
@@ -220,7 +220,7 @@ describe('the askpass server\'s socket off Windows: a path the askpass and the s
     expect(h.removed).toEqual([])
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2, fix round 1): the plain-ASCII
+  // 2.1.3-beta.30 (plan step L2, fix round 1): the plain-ASCII
   // rule for the askpass program is the Windows ssh client's (probe P2). An app
   // folder with a letter outside ASCII on macOS or Linux (an accent in a folder
   // under /Applications, in an AppImage's mount) gets password sign-in like any
@@ -246,8 +246,8 @@ describe('the askpass server\'s socket off Windows: a path the askpass and the s
 })
 
 /**
- * close() while a listen is still starting (the independent recheck of planning
- * #487, F1). The app never closes its broker, so this is the tests' and any later
+ * close() while a listen is still starting.
+ * The app never closes its broker, so this is the tests' and any later
  * caller's: close() finds no server to close, forgets and removes the folder on
  * record, and the listen that was under way then ends on its own, after it.
  */
@@ -305,8 +305,8 @@ describe('close() while the server is still starting: an older listen never undo
 })
 
 /**
- * close() while a lease is under way (the second independent recheck of planning
- * #487, F1 and F2, and the walk of every await in lease(), endpoint(), listen()
+ * close() while a lease is under way (every await in
+ * lease(), endpoint(), listen()
  * and close() after it). A lease that began before a close() is never handed out
  * after it, and no folder or server is left that the close() did not take: the
  * app never closes its broker, so these too are the tests' and any later caller's.

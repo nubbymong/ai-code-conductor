@@ -112,7 +112,7 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     expect(title()).toContain('by the session helper or in tmux')
   })
 
-  // planning #489's review (MINOR): an open tab of it that goes through the
+  // An open tab of it that goes through the
   // helper not kept (a machine whose logind ends your processes at logout).
   it('a config with an open tab through the helper not kept: says not kept, never tmux; a kept one of it still names the helper', () => {
     useSessionStore.setState({ sessions: [{ ...tab(), remoteNotKept: true }] })

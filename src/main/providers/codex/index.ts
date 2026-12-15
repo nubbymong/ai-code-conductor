@@ -74,7 +74,7 @@ export {
 export type { CodexCliOperation, CodexCommand, CodexRunResult, CodexRunOptions, CodexRunDeps, CodexProcessEntry, CodexKillTree, CodexKillScope, CodexObserveReason, CodexRunWindow, CodexRunMember, CodexStdinWriter } from './cli-runner'
 export { discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse } from './discovery'
 // P3.9 (row 39): the installed CLI's own model list, for the Codex model
-// picker (aicc_planning#362) and Sentinel.
+// picker and Sentinel.
 export {
   readCodexModelCatalogue, parseCodexModelCatalogue, CODEX_CATALOGUE_TIMEOUT_MS, CODEX_CATALOGUE_MAX_CHARS, CODEX_CATALOGUE_MAX_MODELS, CODEX_CATALOGUE_LABEL_MAX,
   CODEX_CATALOGUE_MAX_LEVELS,
@@ -150,7 +150,7 @@ const CODEX_MANAGED_LAUNCH_ONLY = 'not used for Codex: launches go through the m
  *  Since 2.1.3-beta.18 section 4 the module's doors ask it for a Codex
  *  session through its door members (run-screen-doors.ts), built over these
  *  same primitives. (The 2.1.3-beta.17 C6 image rule, submitCodexImage, went
- *  with the path route in 2.1.3-beta.22: aicc_planning#459.) */
+ *  with the path route in 2.1.3-beta.22.) */
 const CODEX_SCREEN_PRIMITIVES: CodexScreenPrimitives = {
   has: (sessionId) => hasCodexScreen(sessionId),
   submit: (sessionId, text, opts) => submitCodexText(sessionId, text, opts),
@@ -184,7 +184,7 @@ const CODEX_PRICING: ProviderPricingOperations = {
   setLive: (map) => setLiveCodexPricing(map),
 }
 
-/** 2.1.3-beta.15 B3 (aicc_planning#393): the keys a quit types into a Codex
+/** 2.1.3-beta.15 B3: the keys a quit types into a Codex
  *  the app started: Escape at once, Ctrl-C at 30 ms, and Ctrl-C again at
  *  1,500 ms. Measured on Codex CLI 0.157.1, Windows 11 build 22621 (the test
  *  VM, 23 Nov, direct and held tabs). At its "Hooks need review" screen
@@ -245,7 +245,7 @@ export class CodexProvider implements SessionProvider {
   readonly localLaunch: ProviderLocalLaunch = CODEX_LOCAL_LAUNCH
   /** 2.1.3-beta.19 section 2: what the app makes around a local session and drops when it ends (lifecycle.ts). */
   readonly lifecycle = CODEX_LIFECYCLE
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a session on another machine
+  /** 2.1.3-beta.25 phase 2: a session on another machine
    *  through the session helper there, and only there (remote-launch.ts). */
   readonly remoteLaunch = codexRemoteLaunch
 
@@ -434,7 +434,7 @@ export class CodexProvider implements SessionProvider {
     try { removeKeptCodexHookFolder(dir, codexHookDataDir()) } catch { /* best-effort; the sweep remains */ }
   }
 
-  /** 2.1.3-beta.17 (aicc_planning#407): at start, the resume list's pick
+  /** 2.1.3-beta.17: at start, the resume list's pick
    *  folders a run left in the temp folder when it ended without its
    *  sessions' own end, a day old or more (spawn.ts
    *  sweepStaleCodexPickFolders); one log line when any went. */
@@ -466,7 +466,7 @@ export class CodexProvider implements SessionProvider {
     }
   }
 
-  /** aicc_planning#419: the resume list's pick folder of a session an app
+  /** The resume list's pick folder of a session an app
    *  update kept running, once it is kept no longer (telemetry.ts). */
   removeSessionPickFolder(pick: ResumePick): void {
     try { removeCodexPickFolder(pick.file, pick.folder) } catch { /* best-effort */ }
@@ -777,7 +777,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     },
     // A reviewer for another provider's sessions (plan: provider review
     // through MCP), run from a launch the accounts service prepared; and
-    // (2.1.3-beta.21, aicc_planning#446) on the machine a remote session runs
+    // (2.1.3-beta.21) on the machine a remote session runs
     // on, through the session helper there (remote-review.ts).
     review: { ...createCodexReviewOperations(), remote: codexRemoteReview },
     // WP2 PR 4, P4.5 (row 57): a Cloud Agent's headless `codex exec`, run

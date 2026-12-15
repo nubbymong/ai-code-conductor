@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#472: the first-run walkthrough covers the whole window, the
- * title bar and the footer included, so the Beta chip and pill aicc_planning
- * #469 put on screen from the first page were in the page but hidden behind
+ * The first-run walkthrough covers the whole window, the
+ * title bar and the footer included, so the Beta chip and pill
+ * put on screen from the first page were in the page but hidden behind
  * it. The walkthrough's own top bar (OnboardingShell), which stands in for the
  * title bar, showed only the logo and the app name, so a fresh beta install
  * showed no Beta mark a user could see until the walkthrough ended.

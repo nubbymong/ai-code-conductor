@@ -72,7 +72,7 @@ export function canSwitchAccountForSession(opts: {
   const provider = opts.provider ?? 'claude'
   if (opts.shellOnly) return false
   if (opts.isSsh && opts.viaHelper !== true) return false
-  // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): a Codex session through the
+  // 2.1.3-beta.25 plan phase 4: a Codex session through the
   // session helper switches too, to a Codex account signed in on its machine
   // in a folder of its own (utils/helperSwitch.ts), as a local one switches.
   if (provider !== 'claude') return (opts.providerAccountCount ?? 0) >= 2
@@ -180,7 +180,7 @@ export function resolveResumeAccountMode(value: unknown): 'ask' | 'auto-last' {
  * Extracted so the App restore branch is pinned by a unit test rather than
  * living only in App.tsx (which is not unit-testable).
  *
- * aicc_planning#515: the restore after an app update the user chose Save
+ * The restore after an app update the user chose Save
  * sessions for (`afterUpdate`) carries every tab on on the account it was on,
  * whatever the setting says: the sessions were kept running for the update,
  * and a tab the session helper kept is taken over only on that account. A

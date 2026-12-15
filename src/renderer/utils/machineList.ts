@@ -1,5 +1,5 @@
-// When a machine last answered, and the address its card shows (2.1.3-beta.23,
-// aicc_planning#464; kept by 2.1.3-beta.32 lane L6, which retired the list's
+// When a machine last answered, and the address its card shows (2.1.3-beta.23;
+// kept by 2.1.3-beta.32 lane L6, which retired the list's
 // filters, sort and accounts line for the approved mockup v3's contexts and
 // accounts count, machines/model.ts). Pure: no store, no bridge, no clock but
 // the one handed in. 2.1.3-beta.33 lane V2 (review finding 20): every time

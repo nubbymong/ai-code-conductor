@@ -1,13 +1,13 @@
 /**
- * The route of a tab whose config keeps a password (2.1.3-beta.26, planning
- * #487; route.ts with askpass.ts): where the app can run its sign-in through
+ * The route of a tab whose config keeps a password (2.1.3-beta.26;
+ * route.ts with askpass.ts): where the app can run its sign-in through
  * the askpass (`passwordSignIn` null), it goes through the session helper on
  * the same checks as a key tab (each kind: Claude Code, Codex, a Terminal
  * only tab, a partner, SSH and SSH Persistent, a post-connect command);
  * where it cannot, it keeps the usual path (Codex: starts nothing) and the
  * reason names why; with no password sign-in plugged in at all, likewise.
- * A container and a Windows host keep their own reasons first (from
- * planning #488 a sudo password for the command is no reason: the helper
+ * A container and a Windows host keep their own reasons first
+ * (a sudo password for the command is no reason: the helper
  * answers its sudo). The Machines page's Add list offers such a
  * config by the same rule (machines.test.ts: Check and Add try a refused
  * password again).

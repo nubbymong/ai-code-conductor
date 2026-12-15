@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Machines page's This computer (2.1.3-beta.32, lane L6; planning #540
+// The Machines page's This computer (2.1.3-beta.32, lane L6
 // and the approved mockup "Accounts and Machines" v3): its card, full width,
 // and its bar (Running, VMs and containers, Accounts, Software). Its helper's
 // state in a word on the card and at the top of the bar; its reads (newest

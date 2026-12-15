@@ -1,4 +1,4 @@
-## 2026-12-01 -- 2.1.3-beta.24: one conversation, one tab (aicc_planning#235)
+## 2026-12-01 -- 2.1.3-beta.24: one conversation, one tab
 
 **Problem.** The saved tab list could hold one Claude Code conversation on two
 tabs, and after a restart both tabs ran `claude --resume` on it and wrote one

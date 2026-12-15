@@ -316,7 +316,7 @@ export function openVersionIdsOf(versions: readonly CanvasVersion[]): string[] {
 }
 
 /**
- * rc.15 review R10 (aicc_planning#52 adjacent): the LIVE artefact runs whose
+ * rc.15 review R10: the LIVE artefact runs whose
  * latest decision is a REJECTION that nothing has reworked -- rounds the agent
  * still owes on. The resume gate and Mark complete both read this: a plan the
  * user rejected does not become finished because a design beside it was
@@ -1942,7 +1942,7 @@ export type CanvasBridgeRequest =
   /**
    * Ask the content to stop (or resume) emitting its unsolicited `pointer`
    * events (`enabled`) and its `contentClick` events (`clicks`): x-ray Off
-   * (#367). Two switches since aicc_planning#107: a plan drops the pointer
+   * (#367). Two switches: a plan drops the pointer
    * stream and keeps clicks, which select the section a note points at.
    * `clicks` left out follows `enabled`, the meaning this request had before
    * the split.
@@ -1963,7 +1963,7 @@ export type CanvasBridgeRequest =
 
 /** Reply to 'hoverReporting': what the bridge says it is now doing. Advisory —
  *  the host enforces the mode itself and never needs this to be true. `clicks`
- *  is absent only from an answer shaped before aicc_planning#107, where
+ *  is absent only from an answer shaped before the two switches, where
  *  clicks followed `enabled`. */
 export interface CanvasHoverReportingResult {
   enabled: boolean

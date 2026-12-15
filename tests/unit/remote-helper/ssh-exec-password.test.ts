@@ -1,6 +1,6 @@
 /**
  * The session helper's ssh for a machine whose saved config keeps a password
- * (2.1.3-beta.26, planning #487; src/main/remote-helper/ssh-exec.ts with
+ * (2.1.3-beta.26; src/main/remote-helper/ssh-exec.ts with
  * ./askpass.ts): its argv turns BatchMode off, asks one password prompt, key
  * and password sign-in only, and takes only a host key already known (a
  * first connection's included); its environment adds the lease's askpass
@@ -10,7 +10,7 @@
  * key exactly as before and a Permission denied says why. A machine with no
  * saved password is exactly as before, and so is a key config's Add whose
  * machine another config keeps a password for. An askpass that gives no
- * saved password (what the user types: the recheck of planning #487, F3)
+ * saved password (what the user types)
  * keeps the user's own sign-in methods and turns off only
  * keyboard-interactive, and, where no password answer can come to it (the
  * recheck, F1), password sign-in too, so it never reaches a prompt nothing
@@ -95,7 +95,6 @@ describe('the argv of a password sign-in', () => {
     expect(execArgv(T, { version: [9, 5], password: true }, 'CMD')).not.toContain('KbdInteractiveAuthentication=no')
   })
 
-  // The recheck of planning #487, F1.
   it('no password answer can come: password sign-in off, BatchMode still no (a held passphrase answers), and only then', () => {
     expect(NO_PASSWORD_OPTION).toBe('PasswordAuthentication=no')
     const a = execArgv(T, { version: [9, 5], password: true, userOnly: true, noPassword: true }, 'CMD')
@@ -241,14 +240,14 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
   const PASSWORD = { id: 'cfg-pw', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev', hasPassword: true } }
   const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
   const ok = () => ({ stdout: 'fine\n', code: 0 })
-  /** ssh as a key config started it before planning #487: no sign-in at all. */
+  /** ssh as a key config started it before 2.1.3-beta.26: no sign-in at all. */
   async function keyArgv(o: { firstConnection?: boolean } = {}, version: [number, number] = [9, 5]): Promise<{ args: string[]; env?: Record<string, string> }> {
     const plain = new FakeSsh({ answer: ok })
     plain.version = async () => version
     await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA], o)
     return { args: plain.calls[0].args, env: plain.calls[0].env }
   }
-  // Probe P2 is the Windows ssh client's limit (2.1.3-beta.30, planning #491),
+  // Probe P2 is the Windows ssh client's limit (2.1.3-beta.30),
   // so the rule is switched on here (needsAsciiProgram) whatever host runs
   // this, with that host's own endpoint kind for the leases; a case that
   // passes false tries the macOS and Linux rule.
@@ -309,7 +308,7 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     expect(opt(own.call.args, 'PreferredAuthentications=publickey,password')).toBe(true)
   })
 
-  // The recheck of planning #487, F3: the app's Add always presses retry() first.
+  // The app's Add always presses retry() first.
   it('the app\'s Add of a key config (its retry first): still no saved password, accept-new kept, and an askpass for what the user types that keeps their own sign-in methods', async () => {
     const pressed = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true }, ok, (b) => b.retry(T))
     const a = pressed.call.args
@@ -466,7 +465,7 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
   })
 })
 
-// The recheck of planning #487, F1: once the user ticks Keep on one key's
+// Once the user ticks Keep on one key's
 // passphrase, every automatic ssh to any machine got an askpass with BatchMode
 // off. At a password prompt nothing could answer, the askpass's refusal makes
 // ssh send an empty password: a failed try on the account (fail2ban), once per
@@ -569,7 +568,7 @@ describe('an automatic ssh to a machine nothing can answer a password for (the r
   })
 })
 
-// The second recheck of planning #487, F3: a password question the user
+// A password question the user
 // cancelled, or let time out, at their own press still ended in one empty
 // password: the askpass said no, OpenSSH's read_passphrase gave an empty
 // string, and ssh sent it (sshd logs a failed password; fail2ban counts it).

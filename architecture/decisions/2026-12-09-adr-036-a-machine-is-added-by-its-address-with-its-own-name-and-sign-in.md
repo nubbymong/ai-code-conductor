@@ -3,7 +3,7 @@
 - Status: Accepted (owner approval of the 2.1.3-beta.32 scope and of the
   build, "Dont worry just get on with it i trust your judgement", 2026-12-08;
   the owner approved the "Accounts and Machines" mockup v3 on the Agent
-  Canvas the same day; planning #540, #535 and #551, plan v3.3 decisions D38
+  Canvas the same day; plan v3.3 decisions D38
   to D41, D43, D54, D56 and D57). Built by lanes L5 (main), L6 (the Machines page) and
   L7 (signing an account in on a machine from the Accounts page), and step
   L5.5 (a key file and a password in Add); recorded by lane L10.

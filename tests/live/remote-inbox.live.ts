@@ -1,6 +1,6 @@
 /**
- * Canvas decisions through the session helper on a host (2.1.3-beta.31,
- * aicc_planning#536; plan section 3.4 and section 5's CI line for lane L6):
+ * Canvas decisions through the session helper on a host (2.1.3-beta.31;
+ * plan section 3.4 and section 5's CI line for lane L6):
  * the app's record of each tab's decisions (src/main/canvas/decision-inbox.ts)
  * and its one door, the remote helper's inbox frames, the holder's hook mode
  * handing a decision in its reply to the main agent's Stop, and the typing at

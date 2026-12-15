@@ -201,7 +201,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     expect(anchor).toBe(tabs().saved)
   })
 
-  // aicc_planning #315: at UI scale 1.3 and the 200px sidebar floor the two
+  // At UI scale 1.3 and the 200px sidebar floor the two
   // tabs' content was wider than the row, so "Running" ran past the sidebar
   // edge and its count badge was hidden. jsdom has no layout, so this pins the
   // classes that make the row shrink instead (the VM measured the result, see
@@ -232,7 +232,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     }
   })
 
-  // planning #567: the icon drops out, and the tab's padding and gaps
+  // The icon drops out, and the tab's padding and gaps
   // tighten, below a rem width of the row, by the stylesheet's own rule (its
   // .t-seg and .t-ico are outside any cascade layer and won over the utility
   // classes that did it before: in the build, "Running" was cut beside its
@@ -374,7 +374,7 @@ describe('Sidebar width (#461)', () => {
   })
 })
 
-// planning #567 (lane L16), as the approved sidebar mockup v7 draws the top:
+// Lane L16: as the approved sidebar mockup v7 draws the top:
 // Saved and Running as one switch, the view showing raised and each with its
 // count; Saved's own bar under it (the search, + New, Select), every control
 // the same height and radius; no "Active Sessions" label above the list

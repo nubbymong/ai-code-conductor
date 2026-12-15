@@ -1,6 +1,6 @@
 ## 2026-11-22 -- screen.read answers the screen's title (2.1.3-beta.14 B1)
 
-aicc_planning#384. The Codex screen reader takes the window title as a busy
+The Codex screen reader takes the window title as a busy
 sign (2.1.3-beta.13 B2), and the holder's `screen.read` answered rows but no
 title, so moving that reader onto the holder's screen would have lost it.
 

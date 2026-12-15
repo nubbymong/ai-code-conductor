@@ -1,6 +1,6 @@
 ## 2026-11-19 -- One function holds the dev and E2E data-root rule
 
-aicc_planning#335, 2.1.3-beta.10 section C4 (from the 2.1.3-beta.9 release
+2.1.3-beta.10 section C4 (from the 2.1.3-beta.9 release
 PR review).
 
 **What.** The rule "`CCC_E2E_DATA_DIR` first, packaged or not; else

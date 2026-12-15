@@ -1,6 +1,6 @@
 ## 2026-11-21 -- The holder keeps the session's screen and answers two read-only screen requests (dormant)
 
-Plan 2.1.3-beta.12, section A3 (aicc_planning#342), carried from beta.11's A3. The second half of
+Plan 2.1.3-beta.12, section A3, carried from beta.11's A3. The second half of
 opening ADR-030 slice S13, after probe P19 and the screen corpus: D1 says the holder keeps the
 PTY, the output and the screen, and until now it kept no screen. Nothing in the app asks for a
 screen in this beta, and no connection the app makes acks `screen`.
@@ -52,5 +52,5 @@ screen in this beta, and no connection the app makes acks `screen`.
   helper/tests/screen.rs (WIDTH_ROWS), the one "Not checked" list of the comparison.
 - **Owed.** The release smoke's VM line (the signed helper answers `version` and `list`, and a
   plain terminal through the helper opens, replays and resizes as in beta.10). An ADR-009 pass
-  before stable (aicc_planning #320 list): a new runtime crate that parses session output in a
+  before stable: a new runtime crate that parses session output in a
   long-lived process, and two new requests.

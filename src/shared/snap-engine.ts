@@ -1,6 +1,6 @@
 /**
  * Which Snap takes the picture (ADR-030 S8 steps 2 and 3; plan 2.1.3-beta.16
- * A1, aicc_planning#401). On Windows the user chooses in Settings, Custom
+ * A1). On Windows the user chooses in Settings, Custom
  * Commands, Snap: 'new' (the default) is the session helper's capture mode
  * with the app's own overlay; 'previous' is the electron-screenshots package.
  * macOS and Linux always use the previous one: the capture mode exits 4 there.

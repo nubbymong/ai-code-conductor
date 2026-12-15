@@ -53,7 +53,7 @@ the tab, and the old program could keep running in the hung holder.
   stack gives.
 
 ### Security-sensitive touches (ADR-009; betas skip the pass, for the
-### pre-stable round, planning #320)
+### pre-stable round)
 
 1. session-helper/helper-pty.ts: a holder that did not answer an attach again
    is kept instead of ended (fewer term.end sends, not more). The attach again

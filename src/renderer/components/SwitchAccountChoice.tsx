@@ -1,4 +1,4 @@
-// planning #533 (plan 3.3, L5.1 to L5.4): what a Claude Code tab shows
+// Plan 3.3, L5.1 to L5.4: what a Claude Code tab shows
 // around a Switch Account, now that Claude Code stops a conversation resumed
 // on another account at its own prompt ("This session belongs to another
 // account", Exit selected).
@@ -14,7 +14,7 @@
 //    offers Switch back (when the app switched the tab and knows from where)
 //    and Start a new conversation.
 //  - L5r: the screen reads for the prompt are quiet (quietScreenRead), so a
-//    hidden tab keeps writing its output in batches (aicc_planning#303).
+//    hidden tab keeps writing its output in batches.
 // App mounts SwitchAccountTabHost once per tab, beside the terminal pane.
 import React, { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -96,7 +96,7 @@ function sameReading(a: ClaudeAccountPromptReading | null, b: ClaudeAccountPromp
 }
 
 /** L5.1: the question before a Switch Account of a tab on a conversation.
- *  2.1.3-beta.33 (plan D48; nubbymong/aicc_planning#550, the approved
+ *  2.1.3-beta.33 (plan D48; the approved
  *  "Switch Account menu and dialog" mockup v3): cut to its title, "Switch to
  *  <account>?" with the account's dot, and its three actions: Cancel, New
  *  conversation, and Carry conversation, which has the focus as the mockup

@@ -1,6 +1,6 @@
 ## 2026-12-04 -- beta.29: the context meter shows the share of the full window, never Claude Code's auto-compact share
 
-Premise (aicc_planning#524): on 2.1.3-beta.27 the owner saw a Claude Code session on Fable 5.2
+Premise: on 2.1.3-beta.27 the owner saw a Claude Code session on Fable 5.2
 show 64% on its card and strip, beside the strip's own "258k / 1.0m". The true share is about 26%.
 Claude Code 2.1.336 changed `context_window.used_percentage` in the status line JSON: it is now
 the share of the auto-compact window, not of `context_window_size`, and an experiment flag sets

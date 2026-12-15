@@ -33,9 +33,9 @@ export const STRIP_CLASS = 'min-h-7 shrink-0 flex items-center gap-3 px-3 text-x
  * the row but only down to their labels, bars and percentages: their reset
  * texts give way (RATE_LIMIT_RESET_WRAP_CLASS). Then the row gives way, its
  * context track first, then the window in brackets after an auto-compact
- * level (planning #525, STRIP_CONTEXT_GIVE_CLASS), then, each whole, the
- * duration, the lines changed and the cost (planning #526,
- * STRIP_FIGURES_GIVE_CLASS), and only then its text, cut at its right end.
+ * level (STRIP_CONTEXT_GIVE_CLASS), then, each whole, the
+ * duration, the lines changed and the cost
+ * (STRIP_FIGURES_GIVE_CLASS), and only then its text, cut at its right end.
  * Only once the
  * row is at nothing does the telemetry's own clip reach the meters, at its
  * right end: without it, a strip too narrow for the account, the meters, the
@@ -73,7 +73,7 @@ export const STRIP_MIDDLE_ROW_CLASS = 'flex items-center gap-2 flex-initial min-
  * is the first item there to give way; the percentage beside it, and the
  * figure before it, keep their width.
  *
- * planning #525: where a session has an auto-compact level, the figure before
+ * Where a session has an auto-compact level, the figure before
  * the meter reads "258k / 400k" and the window in brackets, " (1.0m)", is the
  * give box's other item (STRIP_CONTEXT_WINDOW_CLASS), drawn where the figure
  * ends, so the two read "258k / 400k (1.0m)". As the strip tightens, the
@@ -100,7 +100,7 @@ export const STRIP_MIDDLE_ROW_CLASS = 'flex items-center gap-2 flex-initial min-
  * never goes below the floor and that margin (`min-w-8`, 32 px). The track's
  * margins (`my-1.25`) centre it on the 16 px line, with or without the window.
  *
- * planning #526: in the row, the box counts as that floor (`basis-8`) and
+ * In the row, the box counts as that floor (`basis-8`) and
  * grows with the room the row has left, up to its whole content
  * (`grow max-w-max`), rather than shrinking from its content. So while the
  * row has room past every item at its basis, the box alone takes the
@@ -116,7 +116,7 @@ export const STRIP_CONTEXT_TRACK_CLASS = 'order-first w-16 basis-6 grow max-w-16
 export const STRIP_CONTEXT_PCT_CLASS = 'tabular-nums shrink-0'
 
 /**
- * The row's last figures, in their own give box (planning #526): the
+ * The row's last figures, in their own give box: the
  * API-equivalent cost, the lines changed (+ and - as one item,
  * STRIP_LINES_CLASS) and the session's duration. At 1280x768 on a helper tab
  * a working session's row was cut at its right end, the duration gone and
@@ -191,7 +191,7 @@ export const RATE_LIMIT_RESET_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content
 export const RATE_LIMIT_RESET_CLASS = 'min-w-0 truncate tabular-nums'
 
 /**
- * 2.1.3-beta.31 (aicc_planning#538 change 8): the controls at the strip's
+ * 2.1.3-beta.31: the controls at the strip's
  * right end, and the notes of the Permissions and Model pills, which moved
  * here from the command row. Each such note sits after its pill, in a wrap
  * whose one column is `minmax(0, max-content)` (as a meter's reset text,

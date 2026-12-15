@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 lane L5.3 (plan D41, D56, A9; planning #551): a machine's own
+ * 2.1.3-beta.32 lane L5.3 (plan D41, D56, A9): a machine's own
  * password, in the credential store under `machine:<its id>`, a key the
  * renderer's credential door never takes.
  */

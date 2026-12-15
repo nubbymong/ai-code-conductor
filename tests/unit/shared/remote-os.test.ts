@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (plan step L10.1, planning #543): the remote OS of an SSH
+ * 2.1.3-beta.31 (plan step L10.1): the remote OS of an SSH
  * target (src/shared/remote-os.ts). A config made in the New Session dialog
  * names no Remote OS; the machine Add recorded as Windows decides it.
  */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): the restore notice after an app update the
  * user chose Keep running for (lib/update-handover.ts,
  * components/UpdateHandoverNotice.tsx), the report RestoreAfterUpdate makes

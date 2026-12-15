@@ -10,7 +10,7 @@ failed four cases. Two causes.
   (`helper/src/serve.rs` carry_out_end), so End's removal, a new ssh exec a moment later, can find
   it; and a holder killed on the host leaves its record until list mode drops it. Until beta.24
   the start-up list's removal (unnamed, on a connection the user did not start) took what End
-  left, which hid both. aicc_planning#475 rightly stopped that, so the folder stayed until the
+  left, which hid both. A later change rightly stopped that, so the folder stayed until the
   next Check. The tests' contract is the product's own (End: term.end, then its folder; a holder
   already gone counts as ended), so the product is fixed, not the tests: End's removal
   (`RemoteDriver.removeFolder` from `endKept`) now, on `held`, waits (250 ms, 1 s, 2 s), runs list

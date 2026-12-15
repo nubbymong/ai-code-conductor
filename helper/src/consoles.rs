@@ -16,7 +16,7 @@
 //! (and, once a terminal's program has ended, `end-console-host` below). When
 //! the app is ended from outside (Task Manager, a crash), nothing closes it,
 //! and on some Windows builds the host keeps running, idle, until sign-out
-//! (measured on the test VM, aicc_planning #330).
+//! (measured on the test VM).
 //!
 //! So the app records its own pid and creation time at start-up, and at the
 //! next start runs this mode with that record. The mode reads its own creation
@@ -56,8 +56,8 @@
 //! ```
 //!
 //! While the app runs: end the console host of each of its terminals whose
-//! program has ended, among those started in the time it is given
-//! (aicc_planning #363). On Windows' own ConPTY a terminal's host
+//! program has ended, among those started in the time it is given.
+//! On Windows' own ConPTY a terminal's host
 //! ends only when the pseudoconsole is closed, and node-pty (1.2.0-beta.15,
 //! its `conpty.cc`) forgets the pseudoconsole, unclosed, as soon as its
 //! program exits, so the kill that follows closes nothing and the host runs

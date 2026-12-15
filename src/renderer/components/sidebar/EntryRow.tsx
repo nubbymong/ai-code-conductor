@@ -182,7 +182,7 @@ export default function EntryRow(p: EntryRowProps) {
           activate(e.currentTarget)
           return
         }
-        // planning #542: Alt+Up and Alt+Down move the row inside its own list.
+        // Alt+Up and Alt+Down move the row inside its own list.
         if (!p.onMove || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
         e.preventDefault()

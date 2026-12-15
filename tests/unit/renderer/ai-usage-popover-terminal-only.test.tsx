@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #508, the context-percent fix round: a terminal-only tab runs no
+ * The context-percent fix round: a terminal-only tab runs no
  * agent, so the AI usage popover must not read it as a session of either
  * provider. A tab with no provider counts as Claude (useLaunchConfig), so the
  * popover's "Claude session" pick took a terminal-only tab opened after the

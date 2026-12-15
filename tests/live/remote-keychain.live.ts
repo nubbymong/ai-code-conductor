@@ -1,6 +1,6 @@
 /**
  * The keychain readings (2.1.3-beta.29 plan, section 5.9: fact F9, for
- * decision D12; step L5.6; aicc_planning#490, #519). Which sign-in the vendor
+ * decision D12; step L5.6). Which sign-in the vendor
  * CLI the job installed reads on a Mac, in the kind of session a helper tab
  * runs in there (one exec over ssh), measured with made-up values only: no
  * account, no secret, and nothing shaped like a real key.

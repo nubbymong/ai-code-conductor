@@ -1,4 +1,4 @@
-// A sign-in tab on this computer (nubbymong/aicc_planning#458).
+// A sign-in tab on this computer.
 //
 // Adding a Claude account, or signing one in again (useAddAccount,
 // useReauthAccount), opens a shell-only tab under that account, and the
@@ -24,8 +24,7 @@
 // pty-manager's account checks ask signInTabAccountRefusal, and the line is
 // built only under the account's own home (localSignInLine). And, like a
 // Claude tab, never on an account that is inactive (Make inactive in
-// Settings, Accounts): pty-manager asks assertSignInTabAccountActive
-// (nubbymong/aicc_planning#463).
+// Settings, Accounts): pty-manager asks assertSignInTabAccountActive.
 import { tryGetProvider } from './providers'
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
 import { buildClaudeSignInLine } from './spawn-claude-command'
@@ -108,7 +107,7 @@ export function signInTabAccountRefusal(sessionId: string, wantProfileId: string
 /**
  * What a sign-in tab says when the account it names is inactive (Make
  * inactive in Settings, Accounts), so Claude Code is not started; null when
- * the account may start (nubbymong/aicc_planning#463). Inactive means the
+ * the account may start. Inactive means the
  * account is not used: a sign-in tab starts Claude Code under it, and after
  * /login that is a full Claude Code session on it. A Claude tab on such an
  * account is told to choose another account (account-profiles

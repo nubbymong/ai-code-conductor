@@ -38,7 +38,7 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(view).toMatch(/\.spawn\(sessionId, \{ cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session\?\.remoteVia === 'helper' \? 'helper' : undefined, shellOnly, plainTerminal, /)
     // 2.1.3-beta.20 section 5: a sign-in tab's mark goes with its spawn too, on an SSH tab only.
     expect(view).toContain("const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined\n")
-    // aicc_planning#458: and a sign-in tab on this computer carries its own mark, on a tab that is not SSH only.
+    // And a sign-in tab on this computer carries its own mark, on a tab that is not SSH only.
     expect(view).toContain('const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined\n')
     expect(view).toMatch(/shellOnly, plainTerminal, \.\.\.\(remoteAccountSignIn \? \{ remoteAccountSignIn \} : \{\}\), \.\.\.\(localAccountSignIn \? \{ localAccountSignIn \} : \{\}\), elevated,/)
     // A Switch Account on a helper tab carries its conversation into one start (its SSH reconnect), consumed there.
@@ -46,7 +46,7 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(view).toContain('if (carry) updateSession(sessionId, { carryConversation: undefined })\n')
     expect(view).toContain('const sshWithReconnect = ssh ? { ...ssh, reconnect: !!session?.sshReachedClaudeRunning || carry } : ssh\n')
     // Round 1 (MINOR-3): each SSH start notes whether it carried, so a refused one's retry carries again.
-    // planning #533 (L5): and whether it asked for a new conversation, so a refused fresh ask is not carried on.
+    // L5: and whether it asked for a new conversation, so a refused fresh ask is not carried on.
     expect(view).toContain('if (ssh) noteStartCarried(sessionId, carry, freshConversation)\n')
     // The first-run install terminal spawns on its own and never asks for it.
     const setup = readFileSync(resolve(ROOT, 'src/renderer/components/SetupDialog.tsx'), 'utf8')
@@ -72,7 +72,7 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     const body = src.slice(timer, src.indexOf('      }), 300)\n', timer))
     expect(body).toContain('if (!isCurrent(run)) { abandonLaunchHold(); return }')
     expect(body).toContain("if (typeCdLine && !held && signInLine === null) ptyProcess.write(cdCmd + '\\r')")
-    // aicc_planning#458: a sign-in tab's Claude Code line is the tab's start
+    // A sign-in tab's Claude Code line is the tab's start
     // command, typed by the start command's own write, so the timer holds the
     // same two writes as before, both waiting for the answer.
     expect(body).toContain('const startLine = signInLine !== null ? signInLine : launchLine\n')
@@ -91,8 +91,8 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(src).toMatch(/const localLaunchCore: LocalLaunchCore = \{[^}]*\bspawnAgentPty,/)
     expect(src.match(/pty\.spawn\(spawnCmd/g)).toBeNull()
     // The Claude Code start: one spawn, in the same folder, size and options,
-    // for the shell its launch line is typed into, as before, and (planning
-    // #556) for Claude Code itself with its exact command line, started
+    // for the shell its launch line is typed into, as before, and
+    // for Claude Code itself with its exact command line, started
     // directly on Windows. Each of the two calls it.
     expect(src).toMatch(/claudeLaunchedAt = Date\.now\(\)\n\s+const started = spawnAgentPty\(\{ sessionId, kind: 'claude' \}, file, args, \{\n\s+name: 'xterm-256color',\n\s+cols,\n\s+rows,\n\s+cwd: claudeCwd,\n\s+env,\n\s+useConpty: true\n\s+\}\)/)
     expect(src.match(/startClaudePty\(/g)).toHaveLength(2)

@@ -51,26 +51,26 @@ the credits-row known issue follows it; the Accounts paragraph names the steady
 order and the All / Active / Inactive control (C6, C7); the Plain terminals
 known issue is narrowed to a tab that does not come back at the terminal's size
 (A1, A2, A4); the Codex known issue about text taken back keeps only macOS (B2,
-aicc_planning#370 stays open for macOS). tips-library.ts: the Usage tip follows
+still open for macOS). tips-library.ts: the Usage tip follows
 C3. The Feature Guide cards and README.md needed nothing.
 
 **Sections with no fragment of their own.**
-- A3 (aicc_planning#360): only a take-over's replay, up to its attach's
+- A3: only a take-over's replay, up to its attach's
   `ring_end`, goes through `replay-queries.ts`. Each complete terminal query is
   replaced by a stand-in that draws nothing; a colour query that also sets
   colours keeps its sets. A launch's attach and an attach again pass untouched.
   One log line gives the count.
-- B2 (aicc_planning#370): on Windows and Linux a braille-spinner window title
+- B2: on Windows and Linux a braille-spinner window title
   is a busy sign inside the one Codex reader (`codex-screen.ts`), kept per pane
   (`session-screen.ts`) and per tab (`screenRegistry.ts`). macOS recordings show
   no spinner at the mark, so macOS is unchanged and #370 stays open. A title
   field on `screen.read` is owed with the step that moves the Codex reader onto
   the holder's screen.
-- C2 (aicc_planning#377): the Helper job's Linux leg also builds
+- C2: the Helper job's Linux leg also builds
   `x86_64-unknown-linux-musl` release `--locked`, checks it is static and
   uploads `helper-linux-musl`, which nothing ships. The P3 and P6 results are in
   ADR-030; the second host is owed to beta.14.
-- C6 (aicc_planning#381): Settings, Accounts lists in added order
+- C6: Settings, Accounts lists in added order
   (`selectAccountsInAddedOrder`), with an All / Active / Inactive filter
   (`accountsFilterStore`) at the top. `selectProviderAccounts` keeps
   active-first for the switch-account menu, Account usage, the sidebar count,

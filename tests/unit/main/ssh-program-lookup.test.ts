@@ -11,7 +11,7 @@
 // a folder PATH names only relatively, or with an unexpanded %VAR%, is never
 // read, whatever is in it. Off Windows the start stays `ssh` by name.
 //
-// 2.1.3-beta.9 (planning #310, item 5): the walk is also made off the main
+// 2.1.3-beta.9: the walk is also made off the main
 // thread (ssh-program.ts lookForSshProgram, through the shared
 // findOnWindowsPathAsync): at start, every SSH_PROGRAM_RECHECK_MS after it,
 // after a PATH refresh, and when a start finds no answer kept. Its answer is

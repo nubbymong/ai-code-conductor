@@ -1,11 +1,10 @@
-// The Account usage copy and the small parts the Accounts page draws with
-// (nubbymong/aicc_planning#499): the lines a reading shows in place of bars,
+// The Account usage copy and the small parts the Accounts page draws with:
+// the lines a reading shows in place of bars,
 // why an account must sign in again, when a figure is from, the plan pill,
 // the bar's colour, the quiet text button and the meters' placeholder. The
 // words came here unchanged from the Account usage page, which this page
 // replaces. The line's button, the segmented choice and the tooltip for cut
-// text are the Machines page's too, and live in components/rows (planning
-// #518).
+// text are the Machines page's too, and live in components/rows.
 //
 // One type scale for the whole page: 13 px for an account's name, 12 px for
 // everything read, 11 px for quiet labels and notes; two weights (400, 500).
@@ -39,7 +38,7 @@ export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
 
-/** nubbymong/aicc_planning#509: an idle account with no reading at all yet.
+/** An idle account with no reading at all yet.
  *  The background check reads it, unless no check will (its sign-in lapsed or
  *  was refused): then it reads when a session opens on it. */
 export const NO_READING_LINE = 'No reading yet. The background check reads it.'
@@ -51,17 +50,17 @@ export const WAITING_FIRST_LINE = 'Waiting for its session’s first reading'
 export const LIVE_AGE_AFTER_MS = 2 * 60_000
 const EXPIRED_NOTE = 'Its long-lived sign-in ran out, so Claude Code needs you to sign in once.'
 const MISSING_NOTE = 'This account has no sign-in stored, so Claude Code needs you to sign in once.'
-/** nubbymong/aicc_planning#444 review P4-1: what a duplicate or wrong-account
+/** What a duplicate or wrong-account
  *  account says under its reason, and the button that clears it. */
 const duplicateNote = (account: string | null) =>
   `Both are signed in to ${account ?? 'one account'}, so each renewal in one spends the other’s sign-in. Sign this profile in as its own account.`
 const wrongAccountNote = (labelledAs: string | null) =>
   labelledAs ? `Sign it in again as ${labelledAs}, the account it is labelled with.` : 'Sign it in again as the account it is labelled with.'
-/** A duplicate's button says "Sign in again" (planning #565: one to three
+/** A duplicate's button says "Sign in again" (one to three
  *  words); what it does for a duplicate is its hover. */
 const DUPLICATE_ACTION = 'Sign in as its own account'
 
-/** nubbymong/aicc_planning#509: while a line counts down to a rate limit's
+/** While a line counts down to a rate limit's
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
 
@@ -147,7 +146,7 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
  *  already says whose figures they are. */
 export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
 // The words before the page's countdown, under its contexts, and its
-// tooltip (2.1.3-beta.32, planning #565: a state, no sentence) are
+// tooltip (2.1.3-beta.32: a state, no sentence) are
 // RATE_LIMITED_PAGE_LEAD and RATE_LIMITED_PAGE_TITLE in words.ts (review F7):
 // whose check waits, the background check of idle accounts, not a session
 // and not the usage itself (#517 UX review), is the tooltip.
@@ -160,7 +159,7 @@ export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
  *  RATE_LIMITED_PAGE_LEAD), and the details bar on its own Usage read row;
  *  never on an account's line. `value`: the row's first words (no source line before
  *  it), drawn in the row's own 12 px, not as a quiet 11 px note. `wrap`:
- *  the words wrap at the right end instead of being cut (planning #518: the
+ *  the words wrap at the right end instead of being cut (the
  *  heading's note shares the Usage column with the Resets heading, and at
  *  the column's 402 px floor it has less room than its words take).
  *
@@ -269,7 +268,7 @@ export function creditsText(c: NonNullable<AccountUsage['credits']>): string {
 
 /**
  * Why a Claude Code account must sign in again, from its reading's own detail
- * (the shared constants main sets, nubbymong/aicc_planning#444): its reason,
+ * (the shared constants main sets): its reason,
  * the note under it and the button's words.
  * - a duplicate names the profiles on the same account; its button signs this
  *   one in as its own account (signing in as the same account cannot clear it);

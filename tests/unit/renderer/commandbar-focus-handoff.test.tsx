@@ -12,11 +12,11 @@
  * the wheel's tmux scrollback belief (main leaves copy-mode itself); it says
  * why in its note when the answer is not sent; and it writes the old line and
  * Enter through pty.write only when the preload has no such bridge.
- * Since 2.1.3-beta.16 (aicc_planning#399) a broadcast press sends through that
+ * Since 2.1.3-beta.16 a broadcast press sends through that
  * same path to every open agent tab, a Codex tab as well as a Claude Code tab;
- * since 2.1.3-beta.17 (aicc_planning#413) it asks first, and All sends (the
+ * since 2.1.3-beta.17 it asks first, and All sends (the
  * rest of the broadcast wiring: commandbar-broadcast.test.tsx).
- * 2.1.3-beta.31 (aicc_planning#538, plan D24): a prompt main sent without
+ * 2.1.3-beta.31 (plan D24): a prompt main sent without
  * characters the session's prompt could not take says how many; red on
  * 2da16e413, which said nothing for a sent answer.
  */
@@ -165,7 +165,7 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).toBeUndefined()
   })
 
-  // planning #568 (2.1.3-beta.32, lane L18) and the owner's rule of #565: a
+  // 2.1.3-beta.32, lane L18, and the owner's rule: a
   // state and a few words, no explanatory sentence.
   it.each([
     ['busy-timeout', 'Not sent: session busy'],
@@ -183,7 +183,7 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).toMatch(/^Not sent: \S+(?: \S+){0,2}$/)
   })
 
-  // planning #553 (2.1.3-beta.32, lane L19): the refusal is the tab's toast
+  // 2.1.3-beta.32, lane L19: the refusal is the tab's toast
   // in tone needs: it waits, with no time, until it is answered, and offers
   // Send again where an answer on the screen can change it. Its Copy line is
   // the prompt.
@@ -232,7 +232,7 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).not.toMatch(/codex|claude/i)
   })
 
-  // planning #568: the owner's beta.31 report. A Claude Code tab whose prompt
+  // The owner's beta.31 report. A Claude Code tab whose prompt
   // box was up read as no prompt box (its name in the box's top border was past
   // 80 characters), and the bar said a question was on the screen. Main's
   // answer now carries the why word of what was read beside the reason, and

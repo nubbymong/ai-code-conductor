@@ -1,6 +1,6 @@
 ## 2026-11-26 -- The screenshot history menu nobody could open is removed
 
-Plan 2.1.3-beta.19, section 5 (aicc_planning#435). Base: origin/beta at cc36c7f3.
+Plan 2.1.3-beta.19, section 5. Base: origin/beta at cc36c7f3.
 
 - **Why.** `ScreenshotContextMenu` (a list of recent screenshots with "Insert Selected") was
   rendered nowhere, so no user could reach it. It was the only caller of

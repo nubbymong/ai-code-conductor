@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Probe P21 (ADR-030; plan 2.1.3-beta.14, section C6, aicc_planning #391): on
+ * Probe P21 (ADR-030; plan 2.1.3-beta.14, section C6): on
  * Windows, can a helper started from the signed-in user's own session capture
  * each display, in physical pixels and at the display's scale, fast enough for
  * Snap; and does a run from a session with no desktop fail cleanly? It gates S8

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): typing into a Codex tab
+ * 2.1.3-beta.25 plan phase 3: typing into a Codex tab
  * through the session helper on another machine. The remote helper module
  * (src/main/remote-helper/index.ts) opens the tab's provider's run screen at
  * its start, read from its holder there (`remote`), never a pane, so every
@@ -146,7 +146,7 @@ describe('typing into a Codex tab on another machine', () => {
     expect(opened.map(([sid]) => sid)).toEqual([id])
     const o = opened[0][1]
     expect(typeof o.remote?.read).toBe('function')
-    // aicc_planning#506: the config's model is not yet known to be the run's
+    // The config's model is not yet known to be the run's
     // (Codex's first-session offer can start it on a newer one), so none is
     // named until the status line reports one.
     expect(o.remote?.models()).toBeNull()

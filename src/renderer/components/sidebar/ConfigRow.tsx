@@ -39,12 +39,12 @@ interface ConfigRowProps {
   onDragOver?: (e: React.DragEvent) => void
   onDrop?: (e: React.DragEvent) => void
   onDragEnd?: () => void
-  /** planning #542: the drop line, while a row of this list is dragged over
+  /** The drop line, while a row of this list is dragged over
    *  this one: above it ('before') or below it ('after'). Only a drop that
    *  would move something draws it. */
   dropLine?: 'before' | 'after'
   onDragLeave?: (e: React.DragEvent) => void
-  /** planning #542: Alt+Up (-1) / Alt+Down (+1) on the focused row moves it
+  /** Alt+Up (-1) / Alt+Down (+1) on the focused row moves it
    *  one place inside its own list. The row is focusable for it. */
   onMove?: (step: -1 | 1) => void
   /** Allow Multi Spawn (phase 4) — select mode is on for the whole Saved list. */

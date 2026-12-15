@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan v3.3 D17, D18, D21, D22; planning #554): the pictures
+ * 2.1.3-beta.32 (plan v3.3 D17, D18, D21, D22): the pictures
  * folder, `<resources folder>/screenshots`. Until this beta the app kept every
  * Snap, every paste on the old SSH path and every vision screenshot there.
  * From this beta it keeps none: Snap and vision hold their picture in memory,

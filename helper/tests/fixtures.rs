@@ -850,7 +850,7 @@ fn paste_vectors_read_as_the_fixtures_say() {
 }
 
 // ── local.json `inbox`: the session's canvas decisions (capability `inbox`,
-// from 2.1.3-beta.31; planning #536). The app reads the same vectors in
+// from 2.1.3-beta.31). The app reads the same vectors in
 // tests/unit/main/session-helper-protocol.test.ts ─────────────────────────────
 
 /// One of the app's inbox frames as read, in the shape of a vector's `expect`.

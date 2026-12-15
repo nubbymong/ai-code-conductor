@@ -181,6 +181,6 @@ describe('mimeForImage', () => {
   })
 })
 
-// isReapableImageFile went in 2.1.3-beta.32 (planning #554): which names are
+// isReapableImageFile went in 2.1.3-beta.32: which names are
 // the app's pictures is src/shared/pictures.ts isAppPictureName now, tested in
 // tests/unit/main/pictures-folder.test.ts.

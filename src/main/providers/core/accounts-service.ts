@@ -445,7 +445,7 @@ export class AccountsService {
    *  starts on them (counted: two may overlap). */
   private readonly usageBarred = new Map<string, number>()
   /** The last fresh reading of each account. Shown by the page, whatever its
-   *  age, until a newer one (nubbymong/aicc_planning#509: the background
+   *  age, until a newer one (the background
    *  check makes them, hours apart). */
   private readonly usageFresh = new Map<string, { at: number; reading: UsageReading }>()
   /** #509: the time of the newest reading of each account the page was
@@ -924,7 +924,7 @@ export class AccountsService {
   }
 
   /** The models the provider's installed CLI offers in its own picker, read
-   *  from the CLI (P3.9, row 39; aicc_planning#362: the Codex model picker's
+   *  from the CLI (P3.9, row 39; the Codex model picker's
    *  list, installed-codex-models.ts, and Sentinel's live check). Like every
    *  CLI a provider runs, the launch rule decides first, and again after the
    *  wait for its proof (a discovery in flight is joined); the package runs
@@ -2902,7 +2902,7 @@ export class AccountsService {
   /** One account's allowance view (plan section 3): an account the page saw
    *  change. With `read` a closed account is read afresh (usage track MP8),
    *  never from a kept reading; `read` is in-process only: the IPC carries no
-   *  such key (aicc_planning#509), and main's own read of an idle account is
+   *  such key, and main's own read of an idle account is
    *  backgroundUsageRead (the background check's, and a Refresh's, which the
    *  renderer asks for on one account that says No reading since reset and
    *  main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
@@ -3057,7 +3057,7 @@ export class AccountsService {
   // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
-  // nubbymong/aicc_planning#509: the background check (account-usage.ts,
+  // the background check (account-usage.ts,
   // usage-checker.ts) reads idle accounts; the page starts one only through
   // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
   // that says No reading since reset, outside the check's spacing, at most
@@ -3737,7 +3737,7 @@ export class AccountsService {
     if (input.remote === true) {
       const remote = this.remoteLaunchRefusal(p.id)
       if (remote) return remote
-      // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a provider whose
+      // 2.1.3-beta.25 plan phase 2: a provider whose
       // sessions on another machine run through the session helper only
       // (Codex) runs them on that machine's own sign-in (its accounts there
       // are plan phase 4): nothing of them is prepared, leased or run here.

@@ -304,7 +304,7 @@ export function buildClaudeLocalSpawn(
   // to it (withFullyQualifiedProgramLookup), as in a Claude session. Any other
   // terminal tab keeps the user's own lookup rules.
   const tabEnv = opts.shellOnly && opts.fullyQualifiedLookup && os.platform() === 'win32' ? withFullyQualifiedProgramLookup(env) : env
-  // A sign-in tab (opts.signIn, nubbymong/aicc_planning#458) is shell-only, but
+  // A sign-in tab (opts.signIn) is shell-only, but
   // the app types Claude Code's launch line into it (buildClaudeSignInLine):
   // it takes the Claude session's launcher below, never the user's own
   // terminal shell (off Windows that line is sh syntax) and never an
@@ -365,7 +365,7 @@ export function buildClaudeLocalSpawn(
   // only fully qualified PATH folders). A terminal tab above keeps the user's
   // own lookup rules, except the install or update tab. For a native
   // claude.exe, pty-manager starts Claude Code itself instead of this shell
-  // (planning #556, claude-direct-launch.ts), with this environment plus what
+  // (claude-direct-launch.ts), with this environment plus what
   // the user's PowerShell profile changes (login-env.ts withProfileDifference).
   return { cmd: shell, args: shellArgs, env: withFullyQualifiedProgramLookup(claudeEnv) }
 }

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan D34, D55; planning #535): the tools reading, the
+ * 2.1.3-beta.32 (plan D34, D55): the tools reading, the
  * virtual machine and container tools a machine holds, as counts only, from
  * the session helper's `tools` mode (helper/src/tools.rs, protocol section 4).
  *

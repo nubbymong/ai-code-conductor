@@ -89,7 +89,7 @@ describe('per-session mcp-config: the MCP token is not world-readable', () => {
     expect(staged!.opts).toMatchObject({ flag: 'wx', mode: 0o600 })
   })
 
-  // 2.1.3-beta.35 (planning #579): ~/.claude is the user's own Claude Code
+  // 2.1.3-beta.35: ~/.claude is the user's own Claude Code
   // folder; the token file is protected on its own, and the folder's access
   // list (its mode off Windows) is left as the user and their tools set it.
   it('creates ~/.claude through mkdirSecure (never a bare mkdir), and does not make it owner-only', () => {

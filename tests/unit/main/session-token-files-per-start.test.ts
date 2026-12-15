@@ -1,5 +1,5 @@
 // The count of token files one local Claude Code start writes, pinned to the
-// code (2.1.3-beta.35, planning #579, review round 2). A start sets aside that
+// code (2.1.3-beta.35). A start sets aside that
 // many owner-only files before its spawn (hooks/session-token-files.ts
 // TOKEN_FILES_PER_START, TOKEN_FILES_WAY_BACK, TOKEN_FILES_RESERVED_PER_START);
 // a write it did not count would take the shared store's, and with tabs
@@ -72,8 +72,8 @@ describe('the token files one local Claude Code start writes', () => {
     expect(TOKEN_FILES_PER_START).toBe(5)
     expect(TOKEN_FILES_WAY_BACK).toBe(2)
     expect(TOKEN_FILES_RESERVED_PER_START).toBe(TOKEN_FILES_PER_START + TOKEN_FILES_WAY_BACK)
-    // What a take-over writes. A start sets aside a whole start's all the same
-    // (review round 3, planning #579): the take-over can be refused, and the
+    // What a take-over writes. A start sets aside a whole start's all the same:
+    // the take-over can be refused, and the
     // start then goes on as a fresh launch.
     expect(TOKEN_FILES_PER_TAKE_OVER).toBe(1)
   })

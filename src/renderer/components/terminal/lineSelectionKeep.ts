@@ -1,5 +1,5 @@
 /**
- * aicc_planning#422 and #424: a selection keeps its text when only the
+ * A selection keeps its text when only the
  * terminal's columns change.
  *
  * xterm keeps a selection in buffer cells and moves none of it with its

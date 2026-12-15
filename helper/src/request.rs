@@ -21,7 +21,7 @@
 //! (`pty::merge_env`), since a Windows host has no login shell to build one.
 //! With it, and only with it, `pathFirst`: 1 to `MAX_PATH_FIRST` absolute
 //! folders, each with no `;`, `"` or NUL, put in that order in front of the
-//! holder's own Path. From 2.1.3-beta.31 (planning #536, plan step L13.2) a
+//! holder's own Path. From 2.1.3-beta.31 (plan step L13.2) a
 //! `term.launch` may carry `inbox`, `true` alone, on every system: the
 //! session keeps the canvas decisions the app gives it (`inbox.rs`), and a
 //! put for a session whose launch did not ask is `bad-field`.
@@ -866,8 +866,8 @@ mod tests {
         assert_eq!(code(&launch_with(&p, "\"appPid\":1,\"appPid\":2")), CODE_BAD_FIELD, "given twice");
     }
 
-    /// `appPid` on an attach (2.1.3-beta.24, the reviewer of
-    /// aicc_planning#473): the attaching app's own process, by the launch's
+    /// `appPid` on an attach (2.1.3-beta.24):
+    /// the attaching app's own process, by the launch's
     /// rule; an attach without it names none, and it is the only field an
     /// attach may add.
     #[test]
@@ -916,7 +916,7 @@ mod tests {
         assert_eq!(code(&launch_with(&p, "\"wayland\":true,\"wayland\":true")), CODE_BAD_FIELD, "given twice");
     }
 
-    /// `inbox` (2.1.3-beta.31, planning #536): a launch asks for the
+    /// `inbox` (2.1.3-beta.31): a launch asks for the
     /// session's inbox with `true` and nothing else, on every system; an
     /// attach may not carry it.
     #[test]

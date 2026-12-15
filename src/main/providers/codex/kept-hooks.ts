@@ -1,4 +1,4 @@
-// 2.1.3-beta.17 (plan section B1.2, S16 step 5, aicc_planning#412): the hook
+// 2.1.3-beta.17 (plan section B1.2, S16 step 5): the hook
 // file of a Codex session an app update kept running, written again for the
 // run that takes it over. Codex runs the app's forwarder at every hook event,
 // and the forwarder reads `hook.json` (the gateway's port, the session id and

@@ -1,7 +1,7 @@
-// planning #556 (beta.32 lane L3, D28): Settings, General, Terminal, "Start in
+// beta.32 lane L3, D28: Settings, General, Terminal, "Start in
 // PowerShell". Off by default; shown on Windows only (where a local Claude
 // Code tab can start without PowerShell); three words and no description (the
-// no-explanatory-text rule, planning #565); bound to the setting main reads
+// no-explanatory-text rule); bound to the setting main reads
 // at each local Claude Code spawn (startClaudeInPowerShell,
 // pty-claude-direct-start.test.ts drives what it does). Mutations to prove
 // this can fail: default it on; show it off Windows; give it a description.

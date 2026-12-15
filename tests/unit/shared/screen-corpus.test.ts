@@ -1,5 +1,5 @@
-// The screen corpus (plan 2.1.3-beta.11, section A2, aicc_planning #341; and
-// plan 2.1.3-beta.12, section A2, aicc_planning #353).
+// The screen corpus (plan 2.1.3-beta.11, section A2; and
+// plan 2.1.3-beta.12, section A2).
 //
 // helper/fixtures/screens/ holds recordings of Claude Code's and Codex's real
 // output, and of the system's default shell, on Windows (node-pty's bundled
@@ -12,14 +12,14 @@
 // and the hint rows) ends 300 ms after its mark, with no resize. The program
 // is the CLI at one version: codex is Codex 0.157.1, codex170 is Codex
 // 0.170.0, codex172 is Codex 0.172.0 (VERSION below). Codex's warning-draft
-// (2.1.3-beta.17 C7, aicc_planning #371) comes from C7's recording hold on the
+// (2.1.3-beta.17 C7) comes from C7's recording hold on the
 // Windows test machine (P19's recorder with a scenario file of the hold's
 // own), recorded only as the hint rows are. So do Codex 0.172.0's ready and
-// after-reply (2.1.3-beta.18 section 7.4, aicc_planning #427): 7.4's recording
+// after-reply (2.1.3-beta.18 section 7.4): 7.4's recording
 // hold on the same machine, with helper/probes/h74-scenarios.json, picked
 // GPT-6.1 Terra in Codex's own model picker for the session, then sent one
-// turn; and Codex 0.172.0's wrapped-after-reply (2.1.3-beta.19 section 4,
-// aicc_planning#436), the same hold's launch with P19's short prompt, after
+// turn; and Codex 0.172.0's wrapped-after-reply (2.1.3-beta.19 section 4),
+// the same hold's launch with P19's short prompt, after
 // which the footer wraps onto two rows (WRAP_STATES). Each recording names
 // the CLI and its version, the
 // system, the size, and holds the
@@ -36,7 +36,7 @@
 // typed, inverse, width, end per row) after each resize mark and after the
 // last chunk, the last 200 lines as text after the last chunk (the text half
 // of the Watchdog's tail), and the window title the output last set by then
-// (null: none; 2.1.3-beta.14 B1, aicc_planning#384, so the holder's screen,
+// (null: none; 2.1.3-beta.14 B1, so the holder's screen,
 // helper/tests/screen.rs, is held to the same title). At a resize mark the
 // pane is resized, as the Watchdog's pane and the holder's screen are when
 // the session is. The rows files are written by this test: run it with
@@ -61,12 +61,12 @@
 //  4. no recording or rows file holds a path under a home folder other than
 //     the generic ones (the test machine's own test user, GitHub's runner
 //     accounts), an e-mail shape, or anything shaped like a key;
-//  5. (2.1.3-beta.13 B2, aicc_planning#370) the window title each Codex
+//  5. (2.1.3-beta.13 B2) the window title each Codex
 //     recording's output last set: a braille spinner exactly on the Windows
 //     and Linux screens of a reply streaming and of the queue hint, and the
 //     title changes no other recording's reading. Case 2 reads each recording
 //     with its title, as the app's Codex readers do;
-//  6. (2.1.3-beta.18 section 7.4, aicc_planning#427) each Codex 0.172.0
+//  6. (2.1.3-beta.18 section 7.4) each Codex 0.172.0
 //     recording ends with one footer row naming GPT-6.1 Terra by its display
 //     name of two words ("GPT-6.1 Terra low"; on the wrapped after-replies,
 //     2.1.3-beta.19 section 4, the footer's first row), and Codex's reader reads it
@@ -124,12 +124,12 @@ const CLI_STATES = ['first-screen', 'ready', 'mid-reply', 'after-reply'] as cons
  *  only): a draft typed while a turn runs (the queue hint), the shortcuts key
  *  rebound, the agents form of the hint row, and a warning drawn on it. */
 const HINT_STATES = ['queue-hint', 'rebound-hint', 'agents-hint', 'warning-hint'] as const
-/** 2.1.3-beta.17 C7 (aicc_planning #371): a draft typed at an idle composer
+/** 2.1.3-beta.17 C7: a draft typed at an idle composer
  *  while Codex shows a warning count, which it then keeps alone under the
  *  footer (C7's recording hold, record only). */
 const DRAFT_STATES = ['warning-draft'] as const
 const CODEX_STATES = [...CLI_STATES, ...HINT_STATES, ...DRAFT_STATES] as const
-/** 2.1.3-beta.19 section 4 (aicc_planning#436): Codex 0.172.0's screen after
+/** 2.1.3-beta.19 section 4: Codex 0.172.0's screen after
  *  P19's short prompt, whose thread title and folder do not fit in 120
  *  columns, so its footer wraps onto a second row (2.1.3-beta.18 section 7.4's
  *  hold, its tseq launch, record only). The hold named it after-reply, as it
@@ -190,12 +190,12 @@ const LEFT_OUT: LeftOut[] = [
   ...HINT_STATES.map((state) => ({ program: 'codex170', state, systems: ['windows-system', 'linux'], why: HINT_ELSEWHERE })),
   { program: 'codex', state: 'warning-draft', systems: ['macos', 'linux'], why: 'not recorded: 2.1.3-beta.17 C7\'s recording hold ran on the Windows test machine only (both ConPTYs, 3 runs each, the same row in every run)' },
   { program: 'codex170', state: 'warning-draft', systems: SYSTEMS, why: 'not recorded: 2.1.3-beta.17 C7\'s recording hold ran Codex 0.157.1 only' },
-  // Codex 0.172.0 (2.1.3-beta.18 section 7.4, aicc_planning#427): its ready and after-reply on GPT-6.1 Terra only.
+  // Codex 0.172.0 (2.1.3-beta.18 section 7.4): its ready and after-reply on GPT-6.1 Terra only.
   ...['ready', 'after-reply'].map((state) => ({ program: 'codex172', state, systems: ['macos', 'linux'], why: 'not recorded: 2.1.3-beta.18 section 7.4\'s recording hold ran on the Windows test machine only (both ConPTYs, 3 runs of each of its three launches)' })),
   { program: 'codex172', state: 'first-screen', systems: SYSTEMS, why: 'not recorded: section 7.4\'s hold marks only the screens after GPT-6.1 Terra is picked, idle and after a turn' },
   { program: 'codex172', state: 'mid-reply', systems: SYSTEMS, why: 'not recorded: on GPT-6.1 Terra, Codex 0.172.0 sent each turn with no tools (all 36 requests of section 7.4\'s 18 runs), and P19\'s stand-in streams its reply only to a request that carries tools, so it answered with its one word at once and no reply streamed to mark' },
   ...[...HINT_STATES, ...DRAFT_STATES].map((state) => ({ program: 'codex172', state, systems: SYSTEMS, why: 'not recorded: each is a launch of its own, outside section 7.4\'s hold (idle and after a turn on GPT-6.1 Terra); its ready and after-reply show the agents form of the hint row already' })),
-  // 2.1.3-beta.19 section 4 (aicc_planning#436): the wrapped after-reply on both ConPTYs only.
+  // 2.1.3-beta.19 section 4: the wrapped after-reply on both ConPTYs only.
   { program: 'codex172', state: 'wrapped-after-reply', systems: ['macos', 'linux'], why: 'not recorded: section 7.4\'s hold ran on the Windows test machine only; on Linux, whose temporary folder is shorter, Codex 0.170.0\'s footer did not wrap after the same prompt' },
 ]
 const leftOutFor = (n: { program: string; system: string; state: string }, rows: readonly LeftOut[] = LEFT_OUT): LeftOut | undefined =>
@@ -210,22 +210,22 @@ const strayLeftOut = (rows: readonly LeftOut[]): string[] =>
  *  fails too if the reader starts to give another wrong answer.
  *  The four codex-*-ready recordings of Codex 0.157.1 were listed until
  *  Codex's reader learned the "? for shortcuts" row drawn under the footer
- *  at its ready composer (aicc_planning#349, in 2.1.3-beta.10). The 33
+ *  at its ready composer (in 2.1.3-beta.10). The 33
  *  recordings P19's second run added all read unrecognised until the reader
- *  learned the other rows recorded there (aicc_planning#357, in
+ *  learned the other rows recorded there (in
  *  2.1.3-beta.12, tests/unit/shared/codex-screen-hint-rows.test.ts). The 8
  *  that end in a warning count at the right of the hint row (both versions;
  *  P19 drew it with a config whose MCP server program does not exist, and
  *  with the stand-in model both versions drew it from the first prompt on)
  *  were listed until the reader learned that row, and the count Codex keeps
- *  alone under the footer once a text is typed (aicc_planning#371, in
+ *  alone under the footer once a text is typed (in
  *  2.1.3-beta.17 C7, tests/unit/shared/codex-screen-warning-row.test.ts).
  *  The 5 where the thread title and the working folder do not fit in 120
  *  columns, so Codex 0.170.0's footer wraps onto a second row (its macOS and
  *  Windows screens after the prompt is sent; their temporary folders are
  *  longer than Linux's), were listed until the reader learned the wrapped
  *  footer, with Codex 0.172.0's two wrapped after-replies
- *  (codex172-*-wrapped-after-reply) added beside them (aicc_planning#436, in
+ *  (codex172-*-wrapped-after-reply) added beside them (in
  *  2.1.3-beta.19 section 4, tests/unit/shared/codex-screen-wrapped-footer.test.ts).
  *  Four of them read their state now; the fifth, the macOS mid-reply, reads
  *  ready, as Codex 0.157.1's does (below).
@@ -234,10 +234,10 @@ const strayLeftOut = (rows: readonly LeftOut[]): string[] =>
  *    screen holds an "esc to interrupt" row (Codex drew its working row once,
  *    after Enter, and not while the reply streamed), each ends in the same
  *    rows as its after-reply screen, and on macOS no title spinner says busy
- *    either (aicc_planning#370; until C7 its warning count made 0.157.1's read
+ *    either (until C7 its warning count made 0.157.1's read
  *    unrecognised, and until 2.1.3-beta.19 section 4 its wrapped footer made
  *    0.170.0's read unrecognised).
- *  Since 2.1.3-beta.13 B2 (aicc_planning#370) the reader takes the window
+ *  Since 2.1.3-beta.13 B2 the reader takes the window
  *  title too, and the Windows and Linux mid-reply and queue-hint screens read
  *  busy by its spinner (case 5), whatever their rows. */
 interface Misread { ticket: string; reads: string }

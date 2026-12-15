@@ -85,7 +85,7 @@ export interface ReviewToolDeps {
    *  RUNS: the tool may have been offered while the reviewing provider was
    *  on. Absent, the real rule is asked. */
   launchRefusal?: (providerId: ProviderId) => ProviderLaunchRefusal | null
-  /** nubbymong/aicc_planning#446: the model registry the allow-lists are
+  /** The model registry the allow-lists are
    *  read from, when the review runs and when the tool is registered.
    *  Absent: the running app's (getRegistry). */
   registry?: () => ModelRegistry
@@ -125,7 +125,7 @@ interface ReviewSpec {
   needsFiles: boolean
   prompt: (args: ReviewArgs, material: ReviewMaterial | null) => string
   refusal: (code: string, message: string) => string
-  /** nubbymong/aicc_planning#446: the model and effort, from this
+  /** The model and effort, from this
    *  reviewer's allow-lists, before anything is read, leased or run. */
   choose: (args: ReviewArgs, registry: ModelRegistry) => ReviewPickResult
   /** What the reviewer's prepared environment sets besides; checked once the
@@ -263,7 +263,7 @@ async function runReview(
     }
   }
 
-  // 3.6. nubbymong/aicc_planning#446: the model and effort, from this
+  // 3.6. The model and effort, from this
   //      reviewer's allow-lists as the registry stands now. A value off them
   //      is refused with them here, before anything is read, leased or run.
   const registry = (deps.registry ?? getRegistry)()
@@ -411,7 +411,7 @@ function reviewToolShape(zMod: any, rangeText: string, choice: { model: string; 
     paths: zMod.array(zMod.string()).optional().describe('File paths -- required when mode === "paths"'),
     focus: zMod.string().max(500).optional().describe('Optional focus directive (e.g. "race conditions")'),
     timeoutSeconds: zMod.number().int().min(30).max(900).optional().describe('Optional override of the default 5-minute timeout. Allowed range 30-900 seconds. Raise for large diffs that overshoot the default; lower for fast-fail experiments.'),
-    // nubbymong/aicc_planning#446: each lists the values it takes, as the
+    // Each lists the values it takes, as the
     // registry stood when the tool was offered; the review checks them
     // again when it runs.
     model: zMod.string().optional().describe(choice.model),
@@ -543,7 +543,7 @@ export function registerClaudeReviewTool(
 export * from './review-request'
 export * from './codex-review-remote'
 
-// ── codex_review for a remote session (2.1.3-beta.21, nubbymong/aicc_planning#446) ──
+// ── codex_review for a remote session (2.1.3-beta.21) ──
 //
 // A Claude Code tab through the session helper is offered codex_review while
 // its machine's record names Codex, and the review runs there
@@ -625,7 +625,7 @@ export function registerRemoteCodexReviewTool(
   )
 }
 
-// ── claude_review for a remote session (2.1.3-beta.25 plan phase 4, aicc_planning#482) ──
+// ── claude_review for a remote session (2.1.3-beta.25 plan phase 4) ──
 //
 // The mirror of the above: a Codex session through the session helper is
 // offered claude_review while its machine's record names Claude Code, and the

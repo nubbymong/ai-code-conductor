@@ -1,4 +1,4 @@
-// aicc_planning#362: registering the registry handlers is the one production
+// Registering the registry handlers is the one production
 // call that follows the installed Codex (installed-codex-models.ts). With
 // Sentinel off (its default) nothing else reads the Codex model list, so this
 // pins the wiring: drop the call and the picker never gets the list. The

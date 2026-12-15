@@ -1,4 +1,4 @@
-// aicc_planning#466: the app's transcript binder tells main when an exact bind
+// The app's transcript binder tells main when an exact bind
 // moved a session to another conversation, so main saves the session state at
 // once (session-durability.ts persistOnMove; index.ts passes it to
 // initLogging). Before #466 the binder's onExactBind wrote only the name file,

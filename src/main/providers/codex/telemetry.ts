@@ -517,7 +517,7 @@ async function countRange(
  *
  * - inputTokens = contextTokensInWindow: the tokens occupying the window, the
  *   figure the strip shows as "N / window" and the one contextUsedPercent is
- *   measured from, so the text and the share are one reading (planning #508).
+ *   measured from, so the text and the share are one reading.
  *   It is NOT the cumulative input_tokens, which passes the window after a few
  *   turns ("600k / 258k" beside 23%). The cost below still uses the cumulative
  *   counts (cached_input_tokens is a SUBSET of input_tokens — verified against
@@ -700,7 +700,7 @@ export interface CodexClaimOptions {
    *  that one (the same device and file id, the same real path, not a
    *  link or junction). Without it no pick is read. */
   pickFolder?: PickFolderIdentity
-  /** 2.1.3-beta.17 (aicc_planning#419): the picker's decision a run before
+  /** 2.1.3-beta.17: the picker's decision a run before
    *  this watch read (a take-over of a session an app update kept running):
    *  this watch's first decision, as if read from the pick file. */
   picked?: ResumePick['decided']
@@ -744,7 +744,7 @@ const LOOKUP_MAX_MISSES = 10
 /** The most of a pick file that is read. */
 const PICK_FILE_MAX_BYTES = 1_024
 /** How often a watch sets its pick folder's time to now, while the session
- *  runs (aicc_planning#407): the start-up sweep of left-behind pick folders
+ *  runs: the start-up sweep of left-behind pick folders
  *  (spawn.ts sweepStaleCodexPickFolders) takes only one a day old, so it
  *  never takes a running session's, in this copy of the app or another one
  *  sharing the temp folder (a dev build beside the installed app). */
@@ -772,7 +772,7 @@ function keptDecision(d: ResumePick['decided'] | undefined): PickDecision | null
  * still that folder (fix round 3): the pick file, and any new file a picker
  * stopped between its write and its rename left (`pick.json.<16 hex>.tmp`),
  * are removed, then the folder, never recursively: anything else there keeps
- * it. Any other folder is left. A watch's stop, and (aicc_planning#419) the
+ * it. Any other folder is left. A watch's stop, and the
  * folder of a session an app update kept running, once it is kept no longer.
  */
 export function removeCodexPickFolder(pickFile: string, pickFolder: PickFolderIdentity): void {
@@ -979,7 +979,7 @@ export function watchAndClaimRollout(
   /** P3.12 round 1 (B1): the claimed rollout's session_meta, to report again. */
   let claimedMeta: RolloutSessionMeta | null = null
   /** The picker's latest decision (none yet: nothing is claimed); first the
-   *  one a run before read, for a take-over (aicc_planning#419). */
+   *  one a run before read, for a take-over. */
   let decision: PickDecision | null = pickFile && !resumeId ? keptDecision(claimOpts?.picked) : null
   /** A pick entry already dealt with (read, or refused), by its identity: never read again. */
   let handledPick: string | null = null
@@ -1646,7 +1646,7 @@ export function watchAndClaimRollout(
 
   // The pick folder is in use for as long as this watch runs: its time is
   // set to now every PICK_FOLDER_TOUCH_MS, while it is still the folder made
-  // for the launch, so no start-up sweep takes it (aicc_planning#407).
+  // for the launch, so no start-up sweep takes it.
   let touchHandle: ReturnType<typeof setInterval> | null = null
   if (pickFile && pickFolder) {
     touchHandle = setInterval(() => {
@@ -1712,7 +1712,7 @@ export function watchAndClaimRollout(
       if (!stopped && !claimedPath) armClaimDeadline()
       return true
     },
-    /** aicc_planning#419: the pick file and its folder as made, while it is
+    /** The pick file and its folder as made, while it is
      *  still that folder, and the picker's decision read last. */
     pick(): ResumePick | null {
       if (stopped || !pickFile || !pickFolder || !pickFolderIntact()) return null
@@ -1744,7 +1744,7 @@ export function watchAndClaimRollout(
       }
       // The pick file's own folder, while it is still the one made
       // (removeCodexPickFolder). Not when an app update keeps the session
-      // running (aicc_planning#419): its picker runs on and writes there, and
+      // running: its picker runs on and writes there, and
       // the next run's take-over reads it; once it is kept no longer the
       // folder goes (the provider's removeSessionPickFolder).
       if (pickFile && pickFolder && opts?.keepPickFolder !== true) removeCodexPickFolder(pickFile, pickFolder)

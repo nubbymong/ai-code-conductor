@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// aicc_planning#304: a statusline tick whose values equal the stored ones
+// a statusline tick whose values equal the stored ones
 // leaves the sessions array (and the session object) as they were, even
 // though usageBuckets and rateLimitExtra arrive as fresh objects every tick.
 // And a usage bar whose figures did not change does not render again, except

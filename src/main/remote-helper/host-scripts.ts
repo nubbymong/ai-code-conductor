@@ -1,6 +1,6 @@
 /**
  * Which table a machine's fixed scripts come from (2.1.3-beta.30, plan lane
- * L5, step L5.1; planning #492): the sh table (scripts.ts) for a POSIX
+ * L5, step L5.1): the sh table (scripts.ts) for a POSIX
  * machine, every machine added before this beta included, and the Windows
  * table (scripts-windows.ts) for a Windows one, by the machine's flavour
  * (host-flavour.ts). It says, with the command, how the exec's end status is

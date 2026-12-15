@@ -1,8 +1,8 @@
-## 2026-12-03 -- beta.27 S1 lane 1.1: the Accounts page replaces the Account usage page (planning #499)
+## 2026-12-03 -- beta.27 S1 lane 1.1: the Accounts page replaces the Account usage page
 
 Premise open at bf11cf586 (2.1.3-beta.26): the rail's person button opened the Account usage page
 (AccountUsagePanel.tsx), a grid of usage cards shown only with two or more accounts, while adding,
-signing in and managing an account lived in Settings, Accounts. Planning #499 (owner): Accounts and
+signing in and managing an account lived in Settings, Accounts. Owner: Accounts and
 Machines are separate pages, any machine can use any account, no projects on the page. The design
 was approved at review R1 on 3 Dec ("Approved but i expect the final one to look neater"); this
 lane builds it from the design branch (29a9a08b7) with the plan's neatness pass.

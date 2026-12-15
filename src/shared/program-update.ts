@@ -12,7 +12,7 @@
  * read by a shell, and anything else is refused before an argv is built.
  *
  * The failure words are the machine's own reason, cut to a state of at most
- * three words (the owner's rule of planning #565): the whole line it printed
+ * three words (the owner's rule): the whole line it printed
  * goes to the toast's Copy line.
  */
 

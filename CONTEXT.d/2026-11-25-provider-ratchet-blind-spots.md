@@ -1,6 +1,6 @@
 ## 2026-11-25 -- provider-name ratchet: lookups by name, launch styles, the renderer and shared code
 
-aicc_planning#429 (2.1.3-beta.18 section 1, seam audit S4). The provider-name
+The provider-name
 ratchet (`tests/unit/architecture/provider-name-ratchet.test.ts`) counted two
 shapes in `src/main` only. It now counts five, per file, in every TypeScript
 file under `src/main`, `src/renderer`, `src/shared` and `src/preload`, leaving

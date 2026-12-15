@@ -630,10 +630,10 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // attribution, then the binder (behaviour: pty-codex-hooks.test.ts).
     // P3.16 (M1): first noting the transcript for the not-indexed windows,
     // which returns nothing and gates neither (pty-codex-logs.test.ts).
-    // aicc_planning#423 (B1e): none of it while a session an update kept
+    // B1e: none of it while a session an update kept
     // waits for its tab's take-over, which binds its logging run and
     // transcript first (behaviour: launch-bindings-take-over.test.ts).
-    // aicc_planning#570 (beta.33 lane V5): the bind step then tells the
+    // beta.33 lane V5: the bind step then tells the
     // account switch's carry of workflow journals the path, after the binder
     // and outside its optional call, so it is not gated by logging either and
     // gates nothing before it (behaviour: carried-journals.test.ts).

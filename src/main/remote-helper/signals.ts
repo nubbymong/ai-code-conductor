@@ -1,7 +1,7 @@
 /**
  * A tab through the session helper on another machine gets its status line,
  * its hook events and its tool calls through its holder (2.1.3-beta.18, plan
- * section 3.2; aicc_planning#431). The helper carries frames only and has no
+ * section 3.2). The helper carries frames only and has no
  * provider branch: what each frame means is the app's, and what of it is kept
  * is the tab's provider's (its launch's keep-lists, ./session-files.ts
  * keepFields).
@@ -18,7 +18,7 @@
  * - Tool calls: the CLI's `conductor` tool server is the helper's relay; each
  *   stream it opens comes as `mcp.open` on the tab's connection (it acked
  *   `mcp`) and is served by the tool host for the tab, with no credential.
- * - The account (2.1.3-beta.19 section 3, aicc_planning#434): every start of
+ * - The account (2.1.3-beta.19 section 3): every start of
  *   the tab, launch or attach, reads the one host field that names the
  *   account its CLI is signed in as (./host-reads.ts readHostForStart), and
  *   the answer goes to the app's side for the tab's id: its label, and the
@@ -60,7 +60,7 @@ export interface RemoteSignalDeps {
    *  (conductor-mcp-server.ts recordHeldToolSession, then serveToolStream).
    *  False when it was refused: the link is closed then. */
   serve(appPtyId: string, provider: ProviderId, link: HelperToolLink): boolean
-  /** 2.1.3-beta.19 section 3 (aicc_planning#434): the account one start of
+  /** 2.1.3-beta.19 section 3: the account one start of
    *  the tab read on its host, launch or attach (statusline-watcher.ts
    *  setHelperAccount: the label through the display gate), and `usage`, the
    *  source of the weekly bars and extra usage: the provider package's

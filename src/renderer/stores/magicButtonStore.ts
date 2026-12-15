@@ -7,7 +7,7 @@ import type { SnapEngine } from '../../shared/snap-engine'
 // it is kept as it is and read by nothing.
 //
 // "Delete screenshots automatically" and its day count (autoDeleteDays) went
-// in 2.1.3-beta.32 (planning #554, plan D17): the app keeps no picture now,
+// in 2.1.3-beta.32 (plan D17): the app keeps no picture now,
 // and the pictures an earlier build kept go only on the user's Clear
 // (Settings, Custom Commands, Snap). The key leaves a saved file the first
 // time it is read (hydrate).

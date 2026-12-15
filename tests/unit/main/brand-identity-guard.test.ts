@@ -204,7 +204,7 @@ describe('brand identity guard', () => {
     // treat C:\Claude Conductor as the legacy root.
     // The app's own name is compared as Windows compares file names
     // (CccNameIs), so a folder whose name only looks like it under lstrcmpi
-    // ends the climb too (aicc_planning #476).
+    // ends the climb too.
     expect(nsh).toMatch(/\$\{ElseIfNot\}\s+\$R7\s+CccNameIs\s+"\$\{APP_FILENAME\}"/)
   })
 
@@ -281,7 +281,7 @@ describe('brand identity guard', () => {
     expect(header).toMatch(/FindFirst \$cccProveHandle \$cccProveName "\$cccProveCur\\Uninstall \*\.exe"/)
     expect(header).toMatch(/\$\{IfNot\} \$\{FileExists\} "\$cccProveCur\\\$cccProveName\\\*\.\*"/)
     expect(header).toMatch(/IsChainFolder "\$cccProveName"/)
-    // In the spelling the folder is read with (aicc_planning #476).
+    // In the spelling the folder is read with.
     expect(header).toMatch(/GetFileAttributes\} "\$cccProveCur\\\$cccProveName\\" "REPARSE_POINT"/)
   })
 

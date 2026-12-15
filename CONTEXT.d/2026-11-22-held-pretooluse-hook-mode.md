@@ -1,7 +1,7 @@
 ## 2026-11-22 -- A held Claude Code session's PreToolUse goes through the hook mode; the dormant permission hold is deleted
 
-Section C4 of the 2.1.3-beta.14 plan: S16 step 2 (aicc_planning#390) and the
-code half of aicc_planning#358. Only with "Claude Code and Codex sessions
+Section C4 of the 2.1.3-beta.14 plan: S16 step 2 and the
+code half. Only with "Claude Code and Codex sessions
 through the session helper" on (off by default) for part 1; part 2 applies to
 every session.
 

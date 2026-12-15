@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L9: drag to reorder inside a group, and Alt+Up / Alt+Down (planning #542)
+## 2026-12-07 -- beta.31 lane L9: drag to reorder inside a group, and Alt+Up / Alt+Down
 
 Premise: the owner asked for it ("I want to beable to drag to reorder items within a group"),
 approved the beta.31 scope on 2026-12-07, and answered the ticket's proposals "Yes please": a

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex SSH tab through the
+ * 2.1.3-beta.25 plan phase 2: a Codex SSH tab through the
  * real spawnPty SSH branch, with node-pty's spawn captured (it throws once it
  * has the argv, as pty-manager-route.test.ts does).
  *
@@ -146,12 +146,12 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, 'container'],
-    // 2.1.3-beta.26 (planning #488): Runtime settings the app does not compose.
+    // 2.1.3-beta.26: Runtime settings the app does not compose.
     ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, 'containerUnread'],
-    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
-    // through (and from planning #488 with a sudo password saved for it too).
+    // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
+    // through (and with a sudo password saved for it too).
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
-    // planning #489: SSH Persistent on a machine whose logind ends your processes
+    // SSH Persistent on a machine whose logind ends your processes
     // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
   for (const [name, tab, on, machine, reason] of cases) {
@@ -161,7 +161,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
       const { shown, reachedNodePty, notes } = await startCodex('cx-route', tab)
       expect(reachedNodePty).toBe(false)
       expect(ssh.calls).toHaveLength(0)
-      // 2.1.3-beta.26 (planning #487): a password's reason names why its sign-in cannot run (here: none plugged in).
+      // 2.1.3-beta.26: a password's reason names why its sign-in cannot run (here: none plugged in).
       const why = `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''}`
       // 2.1.3-beta.38 fix round (the remote cutover): a machine or refused
       // reason says the one map's state and action, in the terminal and the
@@ -223,7 +223,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     }
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.1): the deps are plugged in on
+  // 2.1.3-beta.30 (plan step L2.1): the deps are plugged in on
   // every system, so a start before they are in says the same on each: not
   // ready yet, Restart in a moment. Until beta.29 the app on macOS or Linux
   // said the preview ran from Windows only (red there before the change).
@@ -260,7 +260,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.notChecked}. Next: ${MARKED_STEP.check}.`)
   })
 
-  // 2.1.3-beta.26 (planning #485, review fix round): a start that starts
+  // 2.1.3-beta.26: a start that starts
   // nothing tells the renderer so (`nothing`), pushed and caught up, so the
   // command bar never counts such a partner terminal as at its shell and types
   // into its note; a start through the helper that starts its terminal does not.
@@ -396,7 +396,7 @@ describe('a Codex SSH tab through the session helper', () => {
   }
   const tabWin = { webContents: { send() {} }, isDestroyed: () => false } as never
 
-  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its config's post-connect
+  // 2.1.3-beta.26 (ADR-030 D8): its config's post-connect
   // command runs first, in its login shell, where it started nothing before.
   it('a Codex tab whose config has a post-connect command: through the helper, the CLI wrapper first, the command in a variable only, then Codex as without it', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-d8-'))
@@ -482,7 +482,7 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(remoteTabResumeTarget(id)).toBeUndefined()
   })
 
-  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): where logind
+  // ADR-030 P3 on a clean-up host, its fallback: where logind
   // ends your processes at logout, an SSH Persistent Codex tab goes through
   // the helper not kept, its holder from the anchored hold, and a restored one
   // (no mark) carries on with the conversation it was saved on, by its id.
@@ -529,7 +529,7 @@ describe('a Codex SSH tab through the session helper', () => {
     forgetRemoteHelperTab(id2)
   })
 
-  // planning #489's review (MAJOR): where logind gave the Check no answer, a
+  // Where logind gave the Check no answer, a
   // Claude Code SSH Persistent tab keeps the usual path, as before; a Codex
   // one has none (it used to start nothing there), so it goes through the
   // helper not kept, on the one-shot hold (no anchor: nothing measured that
@@ -560,7 +560,7 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(ssh.calls.find((c) => c.script === 'hold')!.values.at(-1)).toBe('away')
     expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes(', not kept (no re-attach: its machine\'s last check got no answer from logind)'))).toBe(true)
-    // planning #489's review (MINOR): not kept, and not held by a connection kept open for it.
+    // Not kept, and not held by a connection kept open for it.
     expect(remoteHelperFlowState(id)).toEqual({ state: SSH_THROUGH_HELPER, noReattach: true })
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)

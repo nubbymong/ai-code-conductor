@@ -425,7 +425,7 @@ const NOT_READY = 'the help folder was not made ready ahead of the start'
 const preparingAhead = new Map<string, Promise<void>>()
 
 /**
- * 2.1.3-beta.35 (planning #579): the help folder made ready for an Ask
+ * 2.1.3-beta.35: the help folder made ready for an Ask
  * Conductor start AHEAD of it, with its hardening off the main thread
  * (hardenCredentialDirOffThread, with the read that proves it): the folder
  * read again when it already holds exactly the app's files, and otherwise
@@ -436,8 +436,8 @@ const preparingAhead = new Map<string, Promise<void>>()
  * whatever it could not do, ensureHelpWorkspace refuses (no Ask start) rather
  * than running icacls on the main thread.
  *
- * A call while one for the same folder runs joins it (review round 2,
- * planning #579), as prepareSessionStagingDir does: two Ask Conductor starts
+ * A call while one for the same folder runs joins it,
+ * as prepareSessionStagingDir does: two Ask Conductor starts
  * at once never empty and make the folder again under each other.
  */
 export function prepareHelpWorkspaceAhead(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): Promise<void> {
@@ -530,7 +530,7 @@ export function helpWorkspaceDir(resourcesDir: string): string {
  */
 export function ensureHelpWorkspace(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform; atSessionStart?: boolean }): string {
   const dir = helpWorkspaceDir(resourcesDir)
-  // 2.1.3-beta.35 (planning #579): at an Ask Conductor start, once main has
+  // 2.1.3-beta.35: at an Ask Conductor start, once main has
   // armed it (Windows), no icacls on the main thread: a folder the work ahead
   // (prepareHelpWorkspaceAhead) did not leave proven and exact is refused,
   // and that start fails closed as any other failed rebuild does.

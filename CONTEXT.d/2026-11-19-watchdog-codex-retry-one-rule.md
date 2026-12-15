@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The Watchdog's Codex retry is typed by the Codex composer rule
 
-Section A2 of the 2.1.3-beta.10 plan (aicc_planning #336; ADR-030 slice S14,
+Section A2 of the 2.1.3-beta.10 plan (ADR-030 slice S14,
 component rows 3 and 14). A change in how a Codex retry is typed, not in
 whether or when one is sent.
 

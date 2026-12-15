@@ -1,6 +1,6 @@
 /**
  * The app's record of each tab's canvas decisions, and its one door
- * (nubbymong/aicc_planning#536; plan section 3.4, D6, D9 and D15). One item
+ * (plan section 3.4, D6, D9 and D15). One item
  * per decision, keyed as the session's holder keys it
  * (session-helper/protocol.ts INBOX_KEY_RE). A decision is in one place at a
  * time, with the session's holder or with the app, and only the one that has
@@ -975,7 +975,7 @@ export class DecisionInbox {
    * at the take-over settles it (the next attach of another holder makes it
    * the app's, still ENDED).
    *
-   * Lane L19 recheck (planning #553, MAJOR 1): an item the app's last run did
+   * Lane L19 recheck: an item the app's last run did
    * not deliver (load: `app-restarted`) keeps that reason. It was never in a
    * session of this run: nothing hands an ENDED item to one on its own, so no
    * session here could lose it. The first end it sees is the kill before its
@@ -1041,7 +1041,7 @@ export class DecisionInbox {
     if (m?.delete(key)) this.changed(sessionId)
   }
 
-  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+  /** beta.34 S2.1.2: whether each per-session store
    *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
   storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
     return { holders: this.holders.has(sessionId), notes: this.notes.has(sessionId) }
@@ -1119,7 +1119,7 @@ export function listDecisions(sessionId: string): DecisionInboxRecordItem[] {
   return inbox?.list(sessionId) ?? []
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): the app's record's per-session
+/** beta.34 S2.1.2: the app's record's per-session
  *  stores for `sessionId`, for the teardown ledger only; null before boot.
  *  Reads; never writes. */
 export function decisionInboxStoresForTest(sessionId: string): Readonly<Record<string, boolean>> | null {

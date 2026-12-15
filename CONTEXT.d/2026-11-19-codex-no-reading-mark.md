@@ -1,6 +1,6 @@
 ## 2026-11-19 -- A session's "no reading" mark is cleared when readings arrive
 
-Plan 2.1.3-beta.10, section C3 (aicc_planning #292).
+Plan 2.1.3-beta.10, section C3.
 
 - **The stale mark.** Codex telemetry sends `usageUnavailable: 'no-reading'` once, when no
   rollout is claimed within 30 s (providers/codex/telemetry.ts). The session's own hook can still

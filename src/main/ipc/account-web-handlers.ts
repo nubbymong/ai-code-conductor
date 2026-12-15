@@ -113,7 +113,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // sign-in flow, the SSO browser, and the web sign-in mode it chose before
   // that choice was one for every account), so the Accounts page names them
   // on an account's line without running `claude auth status` to learn a
-  // setting (nubbymong/aicc_planning#499). Each is a read of the same local
+  // setting. Each is a read of the same local
   // JSON.
   ipcMain.handle(IPC.ACCOUNT_WEB_WEB_STATUS, async (e, profileId: unknown) => {
     if (!trusted(e)) return refused('webStatus')

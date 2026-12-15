@@ -1,5 +1,5 @@
-// [host] 2.1.3-beta.22 (ADR-032, its consequences' deletion line;
-// aicc_planning#459): the typed-path image paste route that 2.1.3-beta.21
+// [host] 2.1.3-beta.22 (ADR-032, its consequences' deletion line):
+// the typed-path image paste route that 2.1.3-beta.21
 // kept for one beta behind a test switch is deleted, and stays deleted. The
 // switch read an unpackaged app with CCC_E2E_PATH_ROUTE=1; every case here
 // runs under exactly those conditions, so the route put back at any of its

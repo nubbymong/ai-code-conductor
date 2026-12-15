@@ -1,6 +1,6 @@
 /**
- * aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, plan S34; review fix
- * round, MAJOR): a start that leaves a Claude Code session's saved extra CLI
+ * 2.1.3-beta.31 (lane L16, plan S34):
+ * a start that leaves a Claude Code session's saved extra CLI
  * arguments out says why in its answer, so the tab can show it once in the
  * launch-note place above its terminal (the owner's rule: a fallback says
  * why on screen, not only in the log). The restore step drops what the rule

@@ -268,14 +268,14 @@ interface GitHubRelease {
 
 interface ReleaseInfo {
   /** The offered version without its prerelease part ('v2.1.3-beta.11' ->
-   *  '2.1.3'). The logs name displayVersion, not this (aicc_planning#379).
+   *  '2.1.3'). The logs name displayVersion, not this.
    *  Nothing orders releases by it: ordering reads the tag (compareTags). */
   version: string
   /** The offered version as the user reads it, prerelease part kept
    *  ('v2.1.3-beta.11' -> '2.1.3-beta.11', 'v2.1.3-rc.1' -> '2.1.3-rc.1',
    *  'v2.1.3' -> '2.1.3'). Settings, General, Check for Updates and the footer's
-   *  Update pill show it, so a beta offer no longer reads as the stable release
-   *  (aicc_planning#369). */
+   *  Update pill show it, so a beta offer no longer reads as the stable release.
+   */
   displayVersion: string
   tagName: string
   channel: UpdateChannel
@@ -308,8 +308,7 @@ function tagMatchesChannel(tag: string, channel: UpdateChannel): boolean {
 /**
  * The base version of a tag (strips v prefix and any prerelease suffix):
  * 'v1.2.3-beta.2' → '1.2.3'. ReleaseInfo.version uses it. It is not what the
- * user is shown, nor what the logs name: that is displayVersionOf
- * (aicc_planning#369, #379).
+ * user is shown, nor what the logs name: that is displayVersionOf.
  */
 function parseVersion(tag: string): string {
   return tag.replace(/^v/, '').replace(/-(?:beta|dev|rc)(?:\.\d+)?$/, '')
@@ -559,7 +558,7 @@ function readSystemVersion(): string | null {
 
 /**
  * The update channel in effect: the saved choice, or else the running build's
- * channel (effectiveUpdateChannel, aicc_planning#469). A beta or rc build with
+ * channel (effectiveUpdateChannel). A beta or rc build with
  * no saved choice checks the beta channel from its first check. The verbose
  * logging baseline at start (index.ts) reads this too.
  */

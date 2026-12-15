@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): a picture
+ * 2.1.3-beta.25 plan phase 5 (ADR-032 R4): a picture
  * into a Codex tab through the session helper on a Linux machine, through
  * the real remote driver (src/main/remote-helper/session.ts), the real paste
  * route (src/main/paste/helper-route.ts) and Codex's real run screen and
@@ -295,7 +295,7 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
   })
 })
 
-// aicc_planning#506: after Codex's "Try new model" (an account's first
+// After Codex's "Try new model" (an account's first
 // session), the footer names the offered model, one the tab was not told
 // about, until Codex reports the run's model after the first turn. The paste
 // used to wait for a composer on the config's model, never saw [Image #1]

@@ -78,7 +78,7 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
   setReviewerDefault: z.object({ providerId, accountId: accountId.nullable() }).strict(),
   // Usage track MP3: the reply channel is the preload's exact private shape,
   // so a stream can address no other listener in the caller's renderer.
-  // nubbymong/aicc_planning#509: these channels never read. There is no
+  // These channels never read. There is no
   // `read` key (it once let the page's own asks start a fresh read): a
   // request that carries one is not valid. An idle account is read by main
   // (accounts-service.ts backgroundUsageRead): by the background check, or

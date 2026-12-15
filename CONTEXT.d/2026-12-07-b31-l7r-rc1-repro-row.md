@@ -1,6 +1,6 @@
 ## 2026-12-07 -- beta.31 lane L7r: the RC1 reproduction row, and the fake CLI's Claude Code mode
 
-Premise: plan v4, planning #536. Lane L7 could not build the plan's RC1 reproduction row: the
+Premise: plan v4. Lane L7 could not build the plan's RC1 reproduction row: the
 fake CLI drew no Claude Code prompt box and ran no Stop hook, so nothing on it could take a
 canvas decision (the E15 entry in `tests/e2e/remote-app-machine.spec.ts` says so). The
 orchestrator gave this lane the fake CLI's mode and the row. The owner approved the beta.31
@@ -51,7 +51,7 @@ never asked for a picture.
 
 ### What a reading means, and what the row does not exercise
 
-Planning #536 names RC1's trigger as unknown. The row records what happened; it does not name a
+RC1's trigger is unknown. The row records what happened; it does not name a
 trigger unless a reading shows one, and then only for the fake CLI. It does NOT exercise:
 
 - an account rotation (the eight restarts of 6 Dec 2026 came during one);

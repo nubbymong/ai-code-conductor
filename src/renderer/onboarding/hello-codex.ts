@@ -175,9 +175,9 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
         opts.claudeOn
           ? { lead: 'Sessions side by side.', rest: 'Codex sessions open as tabs next to Claude ones.' }
           : { lead: 'Sessions as tabs.', rest: 'Codex sessions open as tabs, like any other session.' },
-        // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on a Linux
+        // 2.1.3-beta.25 plan phase 2: Codex runs on a Linux
         // machine through the session helper, a preview,
-        // and from 2.1.3-beta.30 (planning #491) in the app on every system.
+        // and from 2.1.3-beta.30 in the app on every system.
         { lead: 'On this computer.', rest: 'Codex sessions run on this computer, and, as a preview, on another machine through the session helper.' },
       ],
       localNote: 'Local sessions; other machines in a preview',

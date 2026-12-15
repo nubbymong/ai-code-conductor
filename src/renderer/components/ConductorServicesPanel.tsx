@@ -26,7 +26,7 @@ import { hasSpawned } from '../ptyTracker'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
-// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552), rebuilt from
+// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2), rebuilt from
 // the approved mockup Services v3 (canvas 3a630ec365a28249cda4d8c6, R3). The
 // owner's direction: "the helpers should be reporting back their usage etc to
 // the main app and that should be visible in the uplifted services overlay -

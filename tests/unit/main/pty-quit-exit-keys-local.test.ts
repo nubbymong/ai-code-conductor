@@ -1,7 +1,7 @@
 // Quitting the app, local sessions.
 //
 // A quit types exit keys only into a terminal the app itself started a CLI
-// in, and since 2.1.3-beta.15 B3 (aicc_planning#393) they are the keys that
+// in, and since 2.1.3-beta.15 B3 they are the keys that
 // CLI's provider package names. A local Claude Code session gets Escape at
 // once, Ctrl-C at 100 ms and /exit at 300 ms, as it always did; a local Codex
 // session gets Escape at once, Ctrl-C at 30 ms and Ctrl-C again at 1,500 ms,

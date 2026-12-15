@@ -1,5 +1,5 @@
 // An account's usage, as the Accounts dashboard shows it (2.1.3-beta.31,
-// nubbymong/aicc_planning#534; first the ledger's Usage column, #499), with
+// first the ledger's Usage column), with
 // the Account usage page's own rules (#507 used, #509 projected past a reset,
 // #511 no assumed windows).
 //
@@ -18,7 +18,7 @@
 // changes what it means and the age of any window kept from an older
 // reading; its rows (usageMoreRows) say the credits and a rate limit's
 // countdown. In place of the windows, a state in a word or two, its reason
-// in the tooltip (planning #565: no sentence on the page).
+// in the tooltip (no sentence on the page).
 //
 // An account that must sign in again names why ONCE, in its sign-in row.
 // Its usage carries only the button that fixes it (and how old its last
@@ -310,7 +310,7 @@ function SignInInstead({ action, onClick, title }: { action: string; onClick: ()
   )
 }
 
-/** The words in place of meters, a state in a word or two (planning #565),
+/** The words in place of meters, a state in a word or two,
  *  with its button at the right; `why`, the reason, is its tooltip. Its
  *  words are quiet; the button is never dimmed. */
 function Instead({ children, why, action, testId }: { children: string; why?: string; action?: React.ReactNode; testId?: string }) {
@@ -374,7 +374,7 @@ interface UsageParts {
   /** Where the figure is from, said on the details bar's rows only. */
   source: string | null
   /** What the Sign-in cell's reason does not say (a duplicate's account),
-   *  in a word or two, the note itself its tooltip (planning #565). */
+   *  in a word or two, the note itself its tooltip. */
   signInNote: { word: string; note: string } | null
 }
 

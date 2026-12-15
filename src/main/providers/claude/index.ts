@@ -78,7 +78,7 @@ export interface ClaudePackageDeps {
   auth?: ClaudeAuthPorts
 }
 
-/** 2.1.3-beta.15 B3 (aicc_planning#393): the keys a quit types into a Claude
+/** 2.1.3-beta.15 B3: the keys a quit types into a Claude
  *  Code the app started, as they were before they moved here from the session
  *  input module: Escape (cancel any pending input) at once, Ctrl-C (interrupt
  *  anything) at 100 ms, then /exit and Enter at 300 ms. */
@@ -96,17 +96,17 @@ export class ClaudeProvider implements SshCapableProvider {
   readonly remoteLaunch = claudeRemoteLaunch
   /** 2.1.3-beta.19 section 2: what the app makes around a local session and drops when it ends (lifecycle.ts). */
   readonly lifecycle = CLAUDE_LIFECYCLE
-  /** 2.1.3-beta.18 section 4 (aicc_planning#432): how the session input
+  /** 2.1.3-beta.18 section 4: how the session input
    *  module's doors type into a Claude Code session (run-screen.ts). */
   readonly runScreen = CLAUDE_RUN_SCREEN
   /** ADR-032 (row 14): Claude Code's own clipboard image paste, per OS, its
    *  key read from the account's keybindings (clipboard-paste.ts). */
   readonly clipboardPaste = CLAUDE_CLIPBOARD_PASTE
-  /** nubbymong/aicc_planning#458: an account signs in on this computer in a
+  /** An account signs in on this computer in a
    *  tab the app starts Claude Code in, so the user only signs in, when it
    *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
-  /** aicc_planning#466: the app's transcript binder binds Claude Code's
+  /** The app's transcript binder binds Claude Code's
    *  transcripts and keeps each session's conversation record, which a
    *  restored tab resumes when the saved tab state is behind it
    *  (SessionProvider.recordedByTranscriptBinder). */
@@ -401,7 +401,7 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude
     // sessions keep their own launch path (A12).
-    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a review on the
+    // 2.1.3-beta.25 plan phase 4: and a review on the
     // machine a remote Codex session runs on, through the session helper
     // there (remote-review.ts).
     ...(reviewLaunch ? { setup: reviewLaunch.setup, launch: reviewLaunch.launch, review: { ...reviewLaunch.review, remote: claudeRemoteReview } } : {}),

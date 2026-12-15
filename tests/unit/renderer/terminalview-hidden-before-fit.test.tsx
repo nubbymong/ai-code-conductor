@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#398 (plan 2.1.3-beta.15 section B2): a tab hidden between its
+ * Plan 2.1.3-beta.15 section B2: a tab hidden between its
  * terminal's set-up and its first fit starts its PTY at its own size, not at
  * xterm.js's default 80x24. initTerminal waits for a pane with a size, but the
  * fit runs later (after the font wait and one more frame), and a tab switched
@@ -168,7 +168,7 @@ vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCurs
 
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.resolve({ started: true }))
 const resize = vi.fn((_id: string, _cols: number, _rows: number) => {})
-/** aicc_planning#423: each tab main was told is shown, with the spawns made by then. */
+/** Each tab main was told is shown, with the spawns made by then. */
 const shownTold: Array<{ id: string; spawnsBefore: number }> = []
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,

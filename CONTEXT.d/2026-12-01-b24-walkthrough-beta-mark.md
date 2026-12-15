@@ -1,7 +1,7 @@
 ## 2026-12-01 -- The first-run walkthrough shows the Beta (or RC) mark from its first page
 
-aicc_planning#472, for 2.1.3-beta.24. Found on the VM run of the published 2.1.3-beta.23
-(fresh install, Windows): aicc_planning#469 put the title bar's Beta chip and the footer's
+For 2.1.3-beta.24. Found on the VM run of the published 2.1.3-beta.23
+(fresh install, Windows): an earlier change put the title bar's Beta chip and the footer's
 Beta pill on screen from the first walkthrough page, but the walkthrough covers the whole
 window (`.ob-root`, `inset: 0; z-index: 100`), title bar and footer included. Its own top bar,
 which stands in for the title bar (#211), showed only the logo and the app name, so a fresh

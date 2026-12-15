@@ -49,8 +49,8 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and moved over its name. Besides the host's own settings, they name the
   helper's path, the store and the session id only. `unsession` removes
   the folder once the holder's record is gone; at a Check, `sweep` removes
-  any folder whose holder is gone, and names each (from 2.1.3-beta.25,
-  aicc_planning#475); nothing else but Remove removes one. Such a session's app connection acks
+  any folder whose holder is gone, and names each (from 2.1.3-beta.25);
+  nothing else but Remove removes one. Such a session's app connection acks
   `status` and `hooks`, and `mcp` while the app serves its tools, beside
   `local`. From 2.1.3-beta.19 (section 3), beside `reads` at every start of
   such a session, launch or attach, the `field` script runs the helper's
@@ -273,7 +273,7 @@ program (per app OS; OpenSSH 8.4+, else only passphrase-free keys; it says why).
 - **A failed release** (ssh ends before a hello or result, or prints
   `Permission denied`) stops release and automatic reconnect until the user acts.
 
-**As built in 2.1.3-beta.26 (planning #487).** The program is the session helper
+**As built in 2.1.3-beta.26.** The program is the session helper
 itself in its askpass mode (`helper/src/askpass.rs`: `AICC_ASKPASS_TOKEN` set and a
 first argument that is none of its commands), and the server is the app's
 `src/main/remote-helper/askpass.ts`. `AICC_ASKPASS_ENDPOINT` names the endpoint:
@@ -370,15 +370,15 @@ Values come as arguments after the script; content comes on stdin.
 | `attach --session <sid> --from <offset>` | `ssh -tt`, the terminal, while connected | R9; superseded by `bridge` in step 1 (one connection per session) |
 | `bridge --store <store> --session <sid>` | `ssh -T`, the session's one connection (its terminal and its messages), while connected | step 1 (2.1.3-beta.17): copies its standard input to the holder's socket and the socket to its standard output, byte for byte; exit 0 the holder closed, 3 no holder, 2 usage, 1 otherwise |
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
-| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
-| `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below; aicc_planning#535); the app's side is plan lane L5 |
+| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below); Windows from 2.1.3-beta.30 |
+| `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below); the app's side is plan lane L5 |
 | `memory` | one-shot exec, nothing on standard input; another machine only (This computer is read by the app itself, in a worker thread) | 2.1.3-beta.34, lane MB (the memory mode, below); the Memory page |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
 `--session <sid>`. The prompt sudo passes to `askpass` is not forwarded.
-(R11's `askpass` command line was not built. From 2.1.3-beta.26, planning
-#488, sudo in a post-connect command starts the helper itself as its askpass,
+(R11's `askpass` command line was not built. From 2.1.3-beta.26,
+sudo in a post-connect command starts the helper itself as its askpass,
 in its asker mode, with no command line of its own: section 8, sudo in a
 post-connect command, and section 15, sudo asks.)
 
@@ -395,7 +395,7 @@ a side connection (ADR-030 protocol change 16).
 From 2.1.3-beta.19 `hold` takes the holder kind K (`away` | `until-ended`):
 `away` runs `--away 120`, `until-ended` runs `--until-ended`. The app reads the
 record `hold` prints with `readRecord` and uses it only when its kind is the one
-asked for. From 2.1.3-beta.26 (planning #489) `anchor` (the same values, no kind)
+asked for. From 2.1.3-beta.26 `anchor` (the same values, no kind)
 runs that `hold` with `--away 120`, not by `exec`: when it exits with a status
 other than 0 the script exits with it (3: a holder for that session runs
 already), and once the record is out it prints `AICC-RESULT <nonce> anchored
@@ -409,7 +409,7 @@ script ran the self-test's line echo, `__echo`, there before that mode came.
 `list` (section 1.2): through the launcher, list mode's one line printed as
 it is, and nothing else; the list Remove and a tab's start take, and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
-folder and no helper copy (aicc_planning#475: those lists run on connections
+folder and no helper copy (those lists run on connections
 the user did not start for a clean-up). From 2.1.3-beta.19 (section 6.3) to
 2.1.3-beta.24 the start-up and Machines list was a script of its own,
 `sessions`, that also removed every private session folder whose holder had
@@ -419,7 +419,7 @@ that have ended, with their socket files, and the store's old temporary
 files. `probe` adds `logind-kill`, `logind-exclude` and
 `linger` (`loginctl show-session -p KillUserProcesses` / `KillExcludeUsers
 --value`; `loginctl show-user <user> -p Linger --value`; empty when not read).
-From 2.1.3-beta.23 (aicc_planning#464) `probe` also adds `os-release` (the
+From 2.1.3-beta.23 `probe` also adds `os-release` (the
 first 4096 bytes of `/etc/os-release`, else `/usr/lib/os-release`) and `board`
 (the first 128 bytes of `/proc/device-tree/model`), each printed as one run of
 lower-case hex so nothing in the file can end its line, and `rpi-os yes` when
@@ -442,8 +442,8 @@ the install requires) has nothing under it read or removed. It prints
 `AICC-RESULT helpers-kept <folder> ...`; the app names both
 in the Check's answer and logs one line per folder, also from an answer cut
 short before its end line, but never from a last line that no line end follows
-(it may be cut inside a word) (from 2.1.3-beta.24,
-aicc_planning#442; before it, `helpers <n>`, and none went while any holder had
+(it may be cut inside a word) (from 2.1.3-beta.24;
+before it, `helpers <n>`, and none went while any holder had
 a record). Last, each session folder whose holder has no record goes, and each
 whose holder has one stays: only when `sessions/` and the folder are private
 real folders of the user's (`pv`; a link is not one) and its name is a session
@@ -457,15 +457,15 @@ next Check. It prints `AICC-RESULT sessions-removed <sid>:<bytes> ...` and
 `AICC-RESULT sessions-kept <sid> ...`; the app reads them as strictly (SID_RE,
 plain digits), says in the Check's answer how many ended sessions' files it
 removed and their total size, and logs one line per folder, removed or kept
-(from 2.1.3-beta.25, aicc_planning#475; before it, `swept <n>`). The script
+(from 2.1.3-beta.25; before it, `swept <n>`). The script
 removes each folder inside its loop and prints a kind's lines after it, and a
 dropped link does not stop it on the machine, so an answer that ends after the
 launcher's hash line and before a kind's removed line says so in the log: any
 folder it removed is not named. `list` never removes a helper folder or a
 session folder.
 
-No script's shell pattern holds a character range (from 2.1.3-beta.25,
-aicc_planning#475 recheck): each bracket names its characters one by one
+No script's shell pattern holds a character range (from 2.1.3-beta.25):
+each bracket names its characters one by one
 (`[!0123456789abcdef]`, not `[!0-9a-f]`). A range follows the host's locale
 where bash before 5.0 runs as `/bin/sh` (globasciiranges is off; RHEL and
 Rocky 8 ship bash 4.4), so under a UTF-8 locale `[A-Za-z]` also takes an e
@@ -475,7 +475,7 @@ above, and the one that picks git's variables before git runs) runs under
 `LC_ALL=C`, whose ranges go by the characters' codes.
 
 **The one-shot run mode** (ADR-030 protocol change 6, from 2.1.3-beta.21;
-aicc_planning#446; probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is
+probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is
 pending on arm64, helper/probes/README.md "Results"). A `codex_review` from a
 Claude Code helper tab runs on that tab's machine: the app starts, through the
 launcher, `run --nonce <n> --timeout <seconds>` on one `ssh -T` exec, beside
@@ -604,7 +604,7 @@ self-test's line echo (`__echo`, not a public command). A helper before
 a script runs it only with a helper of this version or later.
 
 **The tools mode** (from 2.1.3-beta.32, helper 0.2.0, plan v3.3 lane L4,
-aicc_planning#535; `helper/src/tools.rs`, `helper/tests/tools.rs`).
+`helper/src/tools.rs`, `helper/tests/tools.rs`).
 `aicc-helper tools` takes no argument: any, one that is not Unicode
 included, is a usage error (2), with nothing probed. It prints one line of
 JSON, version 1, and a line end, and exits 0; 1 when standard output cannot
@@ -698,7 +698,7 @@ set. The line:
   counted. A refusal that says "permission denied" (the sign-in may not use
   the engine): running, not counted. Any other failure, or no answer in
   time: not running, not counted; a stopped or starting engine can hang
-  its tool (aicc_planning#535), so a slow list is taken as not running.
+  its tool, so a slow list is taken as not running.
 - Podman (Linux): its tool found as Docker's, the same list, run as
   `podman --remote=false ps --all --format {{.State}}`, without
   `CONTAINER_HOST` and `CONTAINER_CONNECTION`. The environment and
@@ -870,7 +870,7 @@ exact version is matched, and nothing of it is written or read on the host.
   60 s in 3 of 3 runs of each form, on a second host that does not clean up at logout
   (KillUserProcesses no, Linger yes). macOS (2026-12-01): P3 held. On a host that does
   clean up (2026-12-01, KillUserProcesses yes, linger off): P3 FAILED, every holder gone
-  10 s after the exec that started it ended. From 2.1.3-beta.26 (planning #489) the app
+  10 s after the exec that started it ended. From 2.1.3-beta.26 the app
   starts each holder on such a host (not on one whose logind gave the Check no answer,
   which keeps the one-shot `hold`) with the `anchor` script (section 4), so the holder
   lives as long as that exec: the
@@ -976,7 +976,7 @@ secret-named (section 2); `files` go only into the session folder by declared
 names; `edits` name rows of the closed list below; `mode` is `external` or `held`.
 
 **A plain terminal's launch, and the post-connect command before it** (ADR-030
-protocol change 10 in part, D20; from 2.1.3-beta.26, planning #485). A Terminal
+protocol change 10 in part, D20; from 2.1.3-beta.26). A Terminal
 only tab or a partner terminal through the helper is one `term.launch`
 (section 15) with no new message, field or capability: the holder sees an
 ordinary launch. Its `argv` is the host user's login shell from the machine's
@@ -1007,24 +1007,23 @@ user's shell again as an interactive shell in its place (`exec "$0" -i`), also
 when Ctrl-C stops the command anywhere in it, a loop included (the stop guard,
 set only while the command runs: on bash outside its POSIX mode an EXIT trap,
 which its `-c` path runs after Ctrl-C, with `exit`, `logout` and the
-helper's hangup passing by it; on any other sh-family shell a trap on INT;
-planning #485 recheck C2). `exit` in the command ends the terminal with its
+helper's hangup passing by it; on any other sh-family shell a trap on INT).
+`exit` in the command ends the terminal with its
 status, as it ends the usual path's connection. On bash the wrapper's own
 functions (`exit` and `logout`) are forgotten before the shell takes its
 place (`forgetOnBash`): bash exports a function under an rc file's `set -a`
 (in its POSIX mode too), and they would reach the shell after the command
-and every bash started from it (found with planning #486). A command on a
+and every bash started from it. A command on a
 login shell outside the sh family keeps the usual SSH path. From
-2.1.3-beta.26 (planning #488) a sudo password saved for the command no longer
+2.1.3-beta.26 a sudo password saved for the command no longer
 does: its sudo is answered through the helper, and a Terminal only tab whose
 config runs in a container enters it after the command (both below). Not built yet: change 10's
 "shown on the consent screen" (the command is not shown before it runs on
 the helper path, as it is not on the usual path, which types it at the first
-prompt); it goes with the pre-stable adversarial pass on the session helper
-(planning #320).
+prompt); it goes with the pre-stable adversarial pass on the session helper.
 
 **A CLI tab's post-connect command, as a pre-launch step** (ADR-030 D8;
-from 2.1.3-beta.26, planning #486). A Claude Code or Codex tab through the
+from 2.1.3-beta.26). A Claude Code or Codex tab through the
 helper whose config has a post-connect command is one `term.launch` too, with
 no new message, field or capability. Its `argv` is
 `[<shell>, '-il', '-c', <wrapper>, <shell>, <session folder>, <stand-in
@@ -1069,7 +1068,7 @@ also goes to the session's folder after the command; and the plain shell is
 opened, not offered (ADR-030, the D8 note of 2026-12-02).
 
 **Sudo in a post-connect command, and a Terminal only tab's container**
-(ADR-030 parity row Containers and sudo; from 2.1.3-beta.26, planning #488).
+(ADR-030 parity row Containers and sudo; from 2.1.3-beta.26).
 Both wrappers above begin with the same fixed step (`SUDO_STEP`,
 `src/main/remote-helper/session.ts`). When the tab's config saves a sudo
 password that can be passed on (1 to 1024 bytes, no NUL, CR or LF) and it has
@@ -1085,11 +1084,11 @@ sudo -A "$@"` in a subshell with the token, store and session exported and
 subshell unsets the app's ssh askpass variables (`AICC_ASKPASS_TOKEN`,
 `AICC_ASKPASS_ENDPOINT`) before that sudo runs: an ssh config's `SendEnv`
 and the machine's `AcceptEnv` could carry them to the login shell, and the
-helper reads its askpass mode before its asker mode (the lane-merge recheck
-of planning #488). A form of sudo's that asks for no password, alone (`-k`,
+helper reads its askpass mode before its asker mode.
+A form of sudo's that asks for no password, alone (`-k`,
 `-K`, `-V`, `-h`, and their long names), runs as typed, with no `-A` and none
 of the step's variables: sudo-rs (Ubuntu's sudo from 25.10) refuses each
-beside `-A` (planning #488's live check). After the command the function is
+beside `-A`. After the command the function is
 forgotten and the step's variables are unset, on every way out, before the
 CLI or the shell takes its place. With no token the step changes nothing,
 and sudo asks in the terminal, as before.
@@ -1104,7 +1103,7 @@ prompt (control characters dropped, cut to 256 bytes). It asks again every
 launch), for at most 30 s. On `sudo.answered` it writes the password and a
 line end to sudo and exits 0. On a decline, any other answer, a holder that
 does not offer `sudo`, or the 30 s, it asks in the terminal, as an askpass on
-a terminal does (planning #488's review): it opens `/dev/tty`, and when it is
+a terminal does: it opens `/dev/tty`, and when it is
 in that terminal's foreground process group it writes sudo's prompt there,
 reads one line with echo off (input typed before the prompt dropped), puts
 the terminal's settings back, and writes the line and a line end to sudo
@@ -1131,8 +1130,8 @@ container's entry the app composes (`composeRuntimeCommand`,
 `src/shared/container-command.ts`: `[sudo ]<engine> exec -it [-w <dir>
 ]<name> <shell>`, or `[sudo ]<engine> start -ai <name>`), as the usual path
 types the two; the Runtime's own sudo is answered as above. After the
-entry comes one fixed line (`CONTAINER_LEFT`, `route.ts`; planning #488's
-review), `printf` of `[Back on the machine, outside the container.]`, which
+entry comes one fixed line (`CONTAINER_LEFT`, `route.ts`),
+`printf` of `[Back on the machine, outside the container.]`, which
 holds whether the container's shell ended or the entry failed; then the
 tab's login shell on the machine takes it. A legacy docker post-connect
 command is the command as written, with no line after it. A partner
@@ -1149,7 +1148,7 @@ Terminal only tab's container entry after it) calls no sudo by that name
 whose first word, past assignments and reserved words, is `sudo`), keeps the
 usual SSH path, which types the saved password at the first sudo prompt
 whatever ran it, sudo-rs's `[sudo: authenticate] Password:` included
-(planning #488's live check; `ROUTE_WHY.sudoNotByName`). A Codex tab, and a
+(`ROUTE_WHY.sudoNotByName`). A Codex tab, and a
 tab whose session the helper keeps, have no usual path and go through the
 helper all the same; their sudo asks in the terminal. A Terminal only tab
 with no command of its own runs only the app's composed container entry,
@@ -1438,7 +1437,7 @@ Tested under dash, bash, busybox sh and macOS sh (fixtures: ADR step R2).
 
 ## 14 Containers (R11)
 
-Not built as written. What 2.1.3-beta.26 built (planning #488) places no
+Not built as written. What 2.1.3-beta.26 built places no
 helper in a container: a Terminal only tab enters its container as a step of
 its post-connect command, and sudo there, and in any post-connect command, is
 answered through the host's holder (section 8, sudo in a post-connect
@@ -2073,7 +2072,7 @@ stream messages carry no id: a refusal of one has no `re`.
   `bad-field`); one launched without it, and a holder not yet launched, takes
   the nine, as before. A holder from before 2.1.3-beta.18 refuses the field
   with `bad-field`; a holder whose hello offers `status` takes it.
-- **Launch and attach: `appPid`** (from 2.1.3-beta.24, aicc_planning#473). A
+- **Launch and attach: `appPid`** (from 2.1.3-beta.24). A
   launch may name the app's own process: a whole number from 1 to 2^32 - 1,
   on every system; anything else is `bad-field`. An attach may name it too,
   by the same rule: the process of the app that attaches. A holder from
@@ -2178,7 +2177,7 @@ stream messages carry no id: a refusal of one has no `re`.
   attach or a launch are settled under one lock, so an attach at the moment the
   clock runs out either stops it or gets `not-found`, never `term.attached` and
   then the end. A holder that ends this way removes its record and its
-  endpoint, as `term.end` does. From 2.1.3-beta.24 (aicc_planning#473), a
+  endpoint, as `term.end` does. From 2.1.3-beta.24, a
   holder whose launch or last attach that named one named the app's process
   (`appPid`, above) looks, once a second while nobody is attached, whether
   that same process (its id and its stamp) still runs, and counts its `away`
@@ -2865,7 +2864,7 @@ a host that is not Linux (the machine's recorded system; Claude Code on macOS
 reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
 
 A start that attaches to a session kept until it is ended runs no `files`
-exec. From 2.1.3-beta.25 (aicc_planning#484), when its own launch would ask
+exec. From 2.1.3-beta.25, when its own launch would ask
 for the stand-in, it runs the fixed `standin` script instead (its one value
 the session id), which writes nothing: it answers `clip ok` when
 `sessions/<sid>/` and its `bin/` are private real folders of the user's (as
@@ -3057,7 +3056,7 @@ The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
 `helper/tests/wayland.rs`.
 
-The app's side (2.1.3-beta.25 plan phase 5, aicc_planning#481): a Codex
+The app's side (2.1.3-beta.25 plan phase 5): a Codex
 session's launch on a Linux machine asks for the socket (`wayland: true`)
 only from a holder whose hello offers `wayland`, and only when its `env`
 names neither variable the holder sets; otherwise it goes without the
@@ -3075,7 +3074,7 @@ presses Ctrl+V, Codex's own key there, on the holder's screen, and types
 the sentence and Enter once Codex's composer shows `[Image #N]` there, by
 Codex's run screen's stricter check (the footer names the tab's model once
 Codex has reported it after a turn, and before that any model with one of
-Codex's levels; aicc_planning#506).
+Codex's levels).
 Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
 readKeptWayland), `src/main/paste/helper-route.ts`; tests:
 `tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a
@@ -3132,7 +3131,7 @@ none and never asks. `usage.read` and `usage.report` are frozen with it,
 field for field and in order (the usage read's table, below); a new field
 needs a new capability.
 
-**Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
+**Sudo asks (capability `sudo`, from 2.1.3-beta.26).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
 connection that acks it beside `local` is the
 app's and is passed the session's sudo asks; one that acks it without `local`
@@ -3155,8 +3154,8 @@ next attach. A wrong-role message (a `sudo.ask` from the app's connection, a
 `tests/unit/main/session-helper-connection-sudo.test.ts`, and a run on a real
 sudo in `tests/live/remote-sudo.live.ts` (CI's `remote-helper-e2e` job).
 
-**The session's inbox (capability `inbox`, from 2.1.3-beta.31, planning
-#536).** A session's canvas decisions can wait in its holder until the agent
+**The session's inbox (capability `inbox`, from 2.1.3-beta.31).**
+A session's canvas decisions can wait in its holder until the agent
 has them, so none is lost while the app cannot type at the prompt. A decision
 is in one place at a time: with the holder from the app's put until the app
 takes it back, and only the place that has it delivers it. The holder keeps
@@ -3253,7 +3252,7 @@ tests: the store's own in `helper/src/inbox.rs`, the launch member in
 shapes: `src/main/session-helper/protocol.ts`.
 
 **The holder's report (capability `health`, from helper 0.3.0, plan
-2.1.3-beta.32 lane L17 step L17.1, planning #552).** A holder says how it is
+2.1.3-beta.32 lane L17 step L17.1).** A holder says how it is
 doing itself, for the app's Services overlay. It offers `health` last in its
 hello, on every system. A connection that acks it, with `local` or without,
 may send `health.read` `{t, id}` at any time after its ack, before a launch

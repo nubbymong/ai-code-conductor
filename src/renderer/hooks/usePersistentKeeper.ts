@@ -17,7 +17,7 @@ export function usePersistentKeeper(): (config: LaunchableConfig) => PersistentK
   const sessions = useSessionStore((s) => s.sessions)
   const entries = useDetachedRemotesStore((s) => s.entries)
   return useCallback((config: LaunchableConfig): PersistentKeeper => persistentKeeperOf({
-    // planning #489's review: a tab through the helper not kept marks its config so.
+    // A tab through the helper not kept marks its config so.
     openTabs: (sessions ?? []).filter((x) => x.configId !== undefined && x.configId === config.id && x.sessionType === 'ssh').map((x) => x.remoteVia ?? (x.remoteNotKept === true ? 'notKept' : undefined)),
     leftRunning: matchDetachedRemotes(entries ?? [], config).map((e) => e.mux),
   }), [sessions, entries])

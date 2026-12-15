@@ -1,6 +1,6 @@
 /**
  * The saveTo wiring in main (2.1.3-beta.32, plan v3.3 D19, D20, section 3.2
- * L2.3; planning #554): where `vision_screenshot`'s `saveTo` gets its facts
+ * L2.3): where `vision_screenshot`'s `saveTo` gets its facts
  * about the bound session (conductor-mcp-server realSaveToSession). The rule
  * itself is picture-save.test.ts and takes these facts as given; this file
  * pins the facts: a tab that runs through SSH or through a remote helper is

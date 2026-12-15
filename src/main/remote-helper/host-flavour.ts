@@ -1,6 +1,6 @@
 /**
  * The kind of host a machine is, and its paths (2.1.3-beta.30, plan lane L1;
- * planning #492, ADR-030 D10).
+ * ADR-030 D10).
  *
  * A machine is POSIX (Linux, a Mac: every machine added before this beta) or
  * Windows. Its record says which (machines.ts RemoteMachineRecord.flavour;

@@ -97,13 +97,13 @@ import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './termin
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
 
-/** aicc_planning#374 (P1.1): how many frames a pane's first fit waits for its
+/** P1.1: how many frames a pane's first fit waits for its
  *  WebGL renderer (fitAndSpawn). The effect that attaches it runs within a
  *  frame or two; the cap bounds a pane whose effect never runs, which then
  *  fits as before. */
 const FIT_WAIT_FOR_RENDERER_FRAMES = 30
 
-/** Plan 2.1.3-beta.32 D53 (planning #563): how each provider's CLI breaks a
+/** Plan 2.1.3-beta.32 D53: how each provider's CLI breaks a
  *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
  *  path reads. A tab that runs no CLI (Terminal only), or a provider with no
  *  row, copies as xterm does. */
@@ -181,7 +181,7 @@ interface Props {
 }
 
 /**
- * planning #553 (2.1.3-beta.32, lane L19): a terminal (`ptyId`, a tab's or
+ * 2.1.3-beta.32, lane L19: a terminal (`ptyId`, a tab's or
  * its partner's) lost again within a minute, so nothing started it again
  * (utils/heldTerminalLost.ts): its tab's toast says Disconnected (tone error,
  * the unplugged mark), with Reconnect, until it is answered or a Restart of
@@ -189,8 +189,8 @@ interface Props {
  * own Restart of that terminal, the start its first loss had: a partner's
  * alone, a session's leaving a partner that runs running. No More menu, as
  * the approved mockup draws it (review MINOR, fix round 1): the words of the
- * loss are the line the terminal writes. Lane L15, second review round
- * (planning #565): the toast is a state and one word of action, and the
+ * loss are the line the terminal writes. Lane L15, second review round:
+ * the toast is a state and one word of action, and the
  * sentence of the loss (`sentence`, utils/heldTerminalLost.ts
  * LOST_AGAIN_NOTES) is its hover.
  */
@@ -222,7 +222,7 @@ function raiseDisconnected(ptyId: string, sentence: string): void {
 const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
 
 /**
- * Lane L19 recheck MINOR 2 (planning #553: a tab's notice is the toast out of
+ * Lane L19 recheck MINOR 2 (a tab's notice is the toast out of
  * its status line, never a bar above the terminal that moves it): a start's
  * note (`sentence`, main's or the app's own words) for the terminal `ptyId`,
  * a tab's or its partner's, in its tab's toast. The toast reads it as a
@@ -315,7 +315,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const throughHelper = useThroughHelper(sessionId, !!ssh && !shellOnly && parentOfPartnerPtyId(sessionId) === null)
   const throughHelperRef = useRef(throughHelper)
   throughHelperRef.current = throughHelper
-  // aicc_planning#303: the mounted terminal's output queue (hiddenOutputQueue),
+  // The mounted terminal's output queue (hiddenOutputQueue),
   // for the flush when it is shown below. The init effect's own closures use
   // that run's queue directly.
   const hiddenOutputRef = useRef<HiddenOutputQueue | null>(null)
@@ -349,7 +349,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     if (!isActive) setCtxMenu(null)
   }, [isActive])
 
-  // aicc_planning#303: a terminal shown again hands what it queued while hidden
+  // A terminal shown again hands what it queued while hidden
   // to xterm before the atlas catch-up, WebGL and focus below; xterm parses it
   // on its next task, as with every write. The same when its session becomes
   // the active one under another pane: that terminal is never batched (see
@@ -462,7 +462,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
   useEffect(() => {
     if (!ssh) return
-    // planning #489's review: how the session helper holds the session its
+    // How the session helper holds the session its
     // start started (any other flow state, the usual path's, says neither).
     const noteHold = (msg: { state: string; nothing?: true; anchored?: true; noReattach?: true }) => {
       const through = msg.state === SSH_THROUGH_HELPER && msg.nothing !== true
@@ -490,7 +490,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         try { terminalRef.current?.focus() } catch { /* ignore */ }
       })
     })
-    // planning #489's recheck (F5): main's catch-up answer carries the hold
+    // main's catch-up answer carries the hold
     // too (remoteHelperFlowState), for a view that missed its start's push (a
     // renderer reload); a push that lands first wins, as in the overlay.
     const bridge = window.electronAPI.ssh
@@ -706,11 +706,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   useEffect(() => {
     const container = xtermContainerRef.current
     if (!container) return
-    // aicc_planning#473: the one listener for held terminals that could not
+    // The one listener for held terminals that could not
     // be attached again (each starts again on its own, utils/heldTerminalLost.ts),
     // set up by the first view, before any held terminal exists.
     listenForLostTerminals()
-    // 2.1.3-beta.32 (lane L15; planning #566): and the one for main's word on
+    // 2.1.3-beta.32 (lane L15): and the one for main's word on
     // a tab's session helper update (utils/helperUpdate.ts).
     listenForHelperUpdates()
     // 2.1.3-beta.34 (Restart session v2): and the one for each held tab's
@@ -748,10 +748,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let unregisterRepainter: (() => void) | null = null
     /** P3.8 round 1: undo the screen reader registration (screenRegistry). */
     let unregisterScreen: (() => void) | null = null
-    /** aicc_planning#303: this run's output queue (hiddenOutputQueue), made
+    /** This run's output queue (hiddenOutputQueue), made
      *  with the terminal in initTerminal. */
     let hiddenOutput: HiddenOutputQueue | null = null
-    /** aicc_planning#394: on Windows, the console's paint after a size this
+    /** On Windows, the console's paint after a size this
      *  view sends, when it matches the terminal's lines, is written where they
      *  are (terminal/consoleRepaint.ts). Null where it does not apply. Every
      *  write to the terminal goes through it, so output stays in order. */
@@ -777,7 +777,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const integrityGeneration = generateId()
     let bytesReceived = 0, bytesWritten = 0, strippedBytes = 0, ptyResizeCount = 0
     let lastSentCols: number | null = null, lastSentRows: number | null = null
-    // 2.1.3-beta.15, plan section C8 (planned for beta.14) (aicc_planning#392): a restored terminal
+    // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
     // whose tab did not reach its holder's size is told that size and the
     // length of its next chunk, its replay (replayAt). That chunk is written
     // with the terminal at the holder's size, and the terminal is fitted to
@@ -844,11 +844,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // bytes dropped by main: a tab with no process holds no write (a run holds
     // its own, only while its launch line is pending). So the write is not delayed,
     // it is lost. clearSpawned too, so a remount is allowed to respawn this id,
-    // except for a terminal that starts again on its own (`keepTracker`,
-    // aicc_planning#473): its Restart's own kill clears it, so a view mounted
+    // except for a terminal that starts again on its own (`keepTracker`):
+    // its Restart's own kill clears it, so a view mounted
     // before that adopts instead of starting a second time.
     const markExited = (line: string | null, keepTracker = false) => {
-      // aicc_planning#303: queued output comes before the line that ends it.
+      // Queued output comes before the line that ends it.
       hiddenOutput?.flush()
       if (line) writeAppLine(`\r\n\x1b[90m${line}\x1b[0m`)
       useSessionStore.getState().updateSession(sessionId, { ptyExited: true })
@@ -900,7 +900,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // Restart pressed reads Restarting) comes back and shows why
       // (stores/tabLinkStore.ts).
       if (outcome === 'nothing-started') { markNeverStarted(); useTabLinkStore.getState().set(sessionId, null) }
-      // aicc_planning#473: a process started, so a loss decided for the run
+      // A process started, so a loss decided for the run
       // before it (whose exit reached no view) is over.
       if (outcome === 'started') forgetLostExit(sessionId)
       const r = exitHold.settle(outcome)
@@ -971,7 +971,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Shift+drag does elsewhere (TerminalContextMenu names the key).
         macOptionClickForcesSelection: true,
       })
-      // aicc_planning#394: a local Codex session runs on the console host the
+      // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
         ? createConsoleRepaintAligner(term, { now: () => performance.now() })
@@ -1054,7 +1054,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       })
 
       term.open(container)
-      // aicc_planning#422, #424: a selection keeps its text when only the
+      // A selection keeps its text when only the
       // columns change (terminal/lineSelectionKeep.ts). Its listeners and
       // markers are the terminal's, disposed with it.
       keepLineSelection(term)
@@ -1161,12 +1161,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       })
       // P3.8 round 1: the live screen, for the gate a Codex command (/compact,
       // /model, /plan) is typed behind (lib/codexComposer.ts).
-      // aicc_planning#303: a hidden terminal's output may be queued, or
+      // A hidden terminal's output may be queued, or
       // written as a batch xterm has not parsed yet (it parses on a later
       // task). A read writes the queue, and answers no screen while a batch is
       // unparsed: the screen would be up to a second old (the gates that read
       // fail closed on no screen and read again).
-      // 2.1.3-beta.13 B2 (aicc_planning#370): the window title beside it,
+      // 2.1.3-beta.13 B2: the window title beside it,
       // kept for the run that set it (Codex's spinner there is its busy sign
       // while a reply streams), read the same way.
       const readTitle = keepTerminalTitle(sessionId, term)
@@ -1246,7 +1246,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // a fallback font with different metrics -- result: Claude Code's TUI
       // thinks it has N cols but xterm displays fewer, causing line wrap
       // artifacts and text fragments on the right edge.
-      // aicc_planning#374 (P1.1): and for the pane's renderer. An active pane
+      // P1.1: and for the pane's renderer. An active pane
       // with GPU rendering on gets its WebGL renderer from the effect above,
       // which runs after setTerminalReady; until its handle is there the fit
       // measures the DOM renderer's wider cell (93 columns where WebGL fits
@@ -1254,7 +1254,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // at a time, at most FIT_WAIT_FOR_RENDERER_FRAMES. A WebGL that failed
       // to load still leaves a handle: that pane draws on the DOM renderer and
       // fits at once.
-      // aicc_planning#398: and for the pane's size. initTerminal waited for
+      // And for the pane's size. initTerminal waited for
       // one, but the tab can be hidden since (on screen for a frame, then
       // display: none in App.tsx). A hidden pane has nothing to fit, so the
       // terminal keeps xterm.js's default 80x24 and the PTY would start at it.
@@ -1300,7 +1300,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
-          // aicc_planning#423: shown and starting now (or asking which account
+          // Shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
           // within main's time limit.
           try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
@@ -1337,7 +1337,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // carries the name from its first run (#119 rename → logs durability).
           const configLabel = session?.customName?.trim() || session?.label || 'default'
           const useResumePicker = shouldUseResumePicker(sessionId)
-          // planning #533 (L5.2): a Restart that starts a new conversation (a
+          // L5.2: a Restart that starts a new conversation (a
           // Switch Account's "Start a new conversation") marked this launch.
           // Spent here, as the picker's mark is, it resumes none: not a
           // restored tab's exact target, not the one main would carry on with
@@ -1477,7 +1477,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
               !shellOnly && !freshConversation && session?.resumeUuid && session?.resumeCwd
                 ? { uuid: session.resumeUuid, cwd: session.resumeCwd }
                 : undefined
-            // planning #533 (L5.2): a launch that starts a new conversation
+            // L5.2: a launch that starts a new conversation
             // lets go of a restored tab's target for good: the user chose not
             // to carry that conversation on, so a refusal puts nothing back.
             if (freshConversation && (session?.resumeUuid || session?.resumeCwd)) updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined })
@@ -1525,7 +1525,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // 2.1.3-beta.20 section 5: a sign-in tab (utils/hostSignIn.ts):
             // main runs the CLI's own sign-in for its account on that machine.
             const remoteAccountSignIn = ssh && session?.remoteAccountSignIn === true ? true as const : undefined
-            // aicc_planning#458: a sign-in tab on this computer (useAddAccount,
+            // A sign-in tab on this computer (useAddAccount,
             // useReauthAccount): main starts Claude Code in it, so the user
             // only signs in, when it asks or with /login (utils/signInBanner.ts).
             const localAccountSignIn = !ssh && shellOnly === true && signInTabStartsClaude(session) ? true as const : undefined
@@ -1589,17 +1589,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // (utils/launchNote). Outside the terminal, never in it (VM
                 // finding V1): on Windows a new PTY's first frame (ConPTY's)
                 // clears the screen, which erased a line written there.
-                // Lane L19 recheck MINOR 2 (planning #553): in the tab's
+                // Lane L19 recheck MINOR 2: in the tab's
                 // toast, no longer a bar above the terminal that moved it
                 // (sayStartNote). A terminal the app started again after the
                 // session helper lost it says nothing here (lane L15, second
-                // review round; the owner's rule of planning #565, and the
+                // review round; the owner's rule, and the
                 // approved mockup: until it has re-attached nothing is said,
                 // and its Restart reads Restarting): only one lost again
                 // within a minute speaks, as Disconnected (raiseDisconnected).
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
                 const startNote = carried ? terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))) : ''
-                // aicc_planning #544 part 2 (S34): a start that left the
+                // S34: a start that left the
                 // session's saved extra CLI arguments out says so once, in the
                 // same place, in main's words (the lead and the rule's own
                 // reason): on every machine, a drive path left out on a Mac
@@ -1613,7 +1613,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
                 if (startNote) sayStartNote(sessionId, startNote)
                 if (leftOut) sayStartNote(sessionId, leftOut)
-                // 2.1.3-beta.35 (planning #579, review round 2): a start main
+                // 2.1.3-beta.35: a start main
                 // could not give its token files (the batch of owner-only
                 // files failed) went without the app's hooks and tools: the
                 // tab says so, a state and Restart.
@@ -1843,7 +1843,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             contextBuffer = contextBuffer.slice(-CONTEXT_BUFFER_MAX)
           }
 
-          // planning #508: a context-shaped figure in the text only triggers the
+          // A context-shaped figure in the text only triggers the
           // cost and limit parse below. It sets NO context share: the status
           // line is the only writer of the context meter
           // (terminal/contextPercent.ts), and a terminal tab shows none. This
@@ -1929,7 +1929,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!term) return
         // #273: record the scroll and bust any stale glyphs now. Normal buffer
         // only — the alternate screen (TUI apps) owns its own repaints.
-        // aicc_planning#421: xterm 6 stops each wheel event it moves the view
+        // xterm 6 stops each wheel event it moves the view
         // with, so this hears a wheel only where the view cannot move (at the
         // top of the scrollback or at the bottom).
         lastWheelAt = Date.now()
@@ -1938,7 +1938,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       }
       container.addEventListener('wheel', handleWheel)
 
-      // aicc_planning#421: every scroll (wheel, scroll bar, keyboard) moves
+      // Every scroll (wheel, scroll bar, keyboard) moves
       // the view through onScroll. A view left above the bottom is checked
       // once it has settled; at the bottom (output following) nothing is
       // armed. Back at the bottom, the button goes at once.
@@ -1963,7 +1963,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // override our settings, but no longer touches reverse video,
       // backgrounds, or spinner glyphs.
       //
-      // aicc_planning#303: writeOutput is the write path for one piece of
+      // writeOutput is the write path for one piece of
       // output: the follow decision, the write and the repaint scheduling. The
       // visible terminal calls it for every chunk; a hidden one once per batch
       // (hiddenOutputQueue), passing `parsed` for xterm's write callback.
@@ -2048,7 +2048,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       })
       hiddenOutputRef.current = hiddenOutput
 
-      // aicc_planning#392: once the replay is parsed, the terminal is fitted
+      // Once the replay is parsed, the terminal is fitted
       // to the tab and the tab's size goes to main, even when it is the size
       // last sent: main sends the holder nothing until it hears it.
       const fitAfterReplay = (): void => {
@@ -2061,7 +2061,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
           ptyResizeCount += 1
           noteActivityGrace(sessionId)
-          // aicc_planning#394: the console's paint at the tab's size follows.
+          // The console's paint at the tab's size follows.
           consoleRepaint?.noteResize()
           window.electronAPI.pty.resize(sessionId, cols, rows)
           reportIntegrity()
@@ -2124,7 +2124,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // a tiny transcript may slip under it, but tiny replays are also the
             // least corruption-prone.
             if (resumeNudgeGated && burst < 32_768) return
-            // aicc_planning#303: the replay a hidden terminal has queued goes
+            // The replay a hidden terminal has queued goes
             // in before the nudge makes the CLI redraw at the new geometry.
             hiddenOutput?.flush()
             resumeNudgesLeft -= 1
@@ -2192,7 +2192,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (!disposed) sayStartNote(sessionId, planModeNote(why))
         })
       }
-      // 2.1.3-beta.30 (planning #531): an SSH tab whose start took the usual
+      // 2.1.3-beta.30: an SSH tab whose start took the usual
       // SSH path says why in its toast, outside its buffer (a tmux screen or
       // a CLI's first frame would hide a line written into it). Main sends it
       // before the usual path starts, so this listens from the view's start.
@@ -2205,7 +2205,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         })
       }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
-        // aicc_planning#473: what was decided when this terminal was lost
+        // What was decided when this terminal was lost
         // (utils/heldTerminalLost.ts), read at its exit whether this view
         // holds or drops the exit, so it never reaches a later one.
         const lost = takeLostExit(sessionId)
@@ -2220,8 +2220,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // tab restarts, so a start whose process ended before it said anything
         // must not leave the tab Restarting: nothing more will come to end it.
         if (useTabLinkStore.getState().links[sessionId] === 'restarting') useTabLinkStore.getState().set(sessionId, null)
-        // aicc_planning#479: lost again within a minute, so nothing starts.
-        // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
+        // Lost again within a minute, so nothing starts.
+        // 2.1.3-beta.32, lane L19: the tab's toast says
         // Disconnected, with Reconnect (the tab's own Restart of this
         // terminal, as the start after its first loss was), until a Restart
         // of the tab resolves it; its Copy line is the words the terminal's
@@ -2237,13 +2237,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // The pane's fit, and its size to main when the fit changed it: the
       // resize observer's, and a committed font change's (lane TFONT, below).
       const refitToPane = (): void => {
-        // aicc_planning#398: a hidden pane has nothing to fit, and one still
+        // A hidden pane has nothing to fit, and one still
         // waiting for its first fit would send xterm.js's 80x24 to main. It
         // is fitted when it is shown (fitAndSpawn, and this observer again).
         if (!paneHasSize()) return
         if (disposed || !fitAddon || !term) return
         // A replay is being written at its holder's size: its own fit
-        // follows it, at the tab's size then (aicc_planning#392).
+        // follows it, at the tab's size then.
         if (replayFitOwed) return
         try {
           fitAddon.fit()
@@ -2375,12 +2375,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // executed it). Blind paste survives only in its classic-mode home (no
       // tracking, nothing selected, single-line or bracketed-paste target,
       // and a click on the input area: the cursor's row or the box drawn
-      // around it, aicc_planning#497); everything else opens
+      // around it); everything else opens
       // TerminalContextMenu, where Copy and Paste are explicit clicks. Paste
       // routes through xterm's paste() so bracketed-paste mode
       // (\x1b[200~...\x1b[201~) is respected. Shift held (Shift+right-click;
       // on macOS Shift+Ctrl+click too) opens the menu with a selection KEPT,
-      // so Copy, Copy one line and Copy as shown act on it (planning #563);
+      // so Copy, Copy one line and Copy as shown act on it;
       // without Shift a selection copies, as before.
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
@@ -2526,7 +2526,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       resizeObserver?.disconnect()
       unsubData?.()
       unsubReplayAt?.()
-      // aicc_planning#303: its queued output goes with the terminal.
+      // Its queued output goes with the terminal.
       hiddenOutput?.dispose()
       if (hiddenOutputRef.current === hiddenOutput) hiddenOutputRef.current = null
       unsubExit?.()

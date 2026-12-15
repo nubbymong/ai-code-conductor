@@ -1,5 +1,5 @@
 /**
- * What a session card says of its session (planning #567; 2.1.3-beta.32 lane
+ * What a session card says of its session (2.1.3-beta.32 lane
  * L16): its one state and where it runs, as the approved "Sidebar session
  * cards" mockup v7 draws them. Pure, so the card and its tests read the same
  * rules.

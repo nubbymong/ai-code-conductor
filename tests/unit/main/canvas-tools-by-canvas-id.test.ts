@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, RC3 and the fetching lead; plan section 3.4,
+// 2.1.3-beta.31 (RC3 and the fetching lead; plan section 3.4,
 // lane L7): canvas_review, canvas_version_verdict and canvas_snapshot take the
 // canvas id the marker line names, and answer for a completed canvas too.
 // The losses of 6 Dec: an approval completed the canvas and detached the

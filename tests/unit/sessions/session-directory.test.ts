@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.2 (planning #307 phase 3): the session directory on its own. One
+ * beta.34 S2.2: the session directory on its own. One
  * record per tab id for its identity and liveness; a record exists only while
  * it holds something; a run is current only while it is its record's run.
  *

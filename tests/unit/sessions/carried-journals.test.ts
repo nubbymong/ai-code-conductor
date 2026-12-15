@@ -1,5 +1,5 @@
 /**
- * aicc_planning#570 (beta.33 lane V5): a Switch Account that carries the
+ * beta.33 lane V5: a Switch Account that carries the
  * conversation keeps the conversation's workflow journals resumable on this
  * computer. Claude Code goes on under a new id after the switch, and a
  * workflow resume looks only under `<new id>/subagents/workflows/`, so the

@@ -1,5 +1,5 @@
 /**
- * planning #567 (2.1.3-beta.32, lane L16): the sidebar refresh, shot in the
+ * 2.1.3-beta.32, lane L16: the sidebar refresh, shot in the
  * built app with its real stylesheet, beside the approved sidebar mockup v7
  * (v6 approved on canvas 6c79d992240ffd63898464e0, R6, with note a7; Services
  * v3 a3 and Accounts+Machines v3 a3). The owner asked for a review of the
@@ -256,7 +256,7 @@ const edgeOf = (e: Edge[], id: string): Edge => e.find((x) => x.id === id)!
 const SAVED_ROWS = 3 + SAVED_EXTRA
 
 /** The Saved and Running views of the switch: is the word cut, is the icon
- *  shown. (#315, planning #567: the icon gives way before a word is cut.) */
+ *  shown. (#315: the icon gives way before a word is cut.) */
 const views = (): Promise<{ id: string; cut: boolean; icon: string }[]> => page().evaluate(() => (['saved', 'running'] as const).map((id) => {
   const label = document.querySelector(`[data-testid="panel-tab-${id}-label"]`) as HTMLElement
   const icon = document.querySelector(`[data-testid="panel-tab-${id}"] svg`) as SVGElement

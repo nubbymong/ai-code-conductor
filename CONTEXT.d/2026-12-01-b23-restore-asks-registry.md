@@ -3,7 +3,7 @@
 **Problem.** The beta.23 release PR failed one test on macOS, Ubuntu and
 Windows alike: the provider-name ratchet
 (`tests/unit/architecture/provider-name-ratchet.test.ts`). The crash resume
-step added by aicc_planning#466 (`src/main/session-restore-newest.ts`) chose
+step (`src/main/session-restore-newest.ts`) chose
 the tabs it reads with `(s.provider ?? 'claude') === 'claude'`. That is one
 comparison with a provider name and one id defaulted to a provider name, in a
 file that had none, so the totals read 270 comparisons and 91 defaulted ids

@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L8 part 1: CLI tabs, reviews and CLI reads on a Windows machine through the session helper
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas with every section 13 default standing. Lane L8 part 1 carries step L8.2 (the run, CLI
 read and session-files scripts of the Windows table) with the helper steps it needs (L4.9 and
 L4.10, the helper being L4's), the helper docs' two corrections, and a decision on the Git Bash

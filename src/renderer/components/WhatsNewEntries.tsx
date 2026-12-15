@@ -20,7 +20,7 @@ const TYPE_LABELS: Record<string, string> = {
 /** A changelog date ('YYYY-MM-DD') names a calendar day, not an instant.
  *  `new Date('2026-11-20')` reads it as midnight UTC, which is the day before
  *  anywhere west of UTC, so the day is built from its parts and formatted in
- *  UTC: the day the string names, in every time zone (aicc_planning#366). A
+ *  UTC: the day the string names, in every time zone. A
  *  string of any other shape is shown as it is. */
 export function formatChangelogDate(dateStr: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr)

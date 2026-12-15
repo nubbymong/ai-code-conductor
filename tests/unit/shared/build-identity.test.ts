@@ -91,7 +91,7 @@ describe('formatBuildIdentity (#384)', () => {
 })
 
 /**
- * aicc_planning#469: the update channel in effect. A beta build used the
+ * The update channel in effect. A beta build used the
  * stable channel until the first-run Review page saved beta, and kept it on an
  * install that never shows that page. Main's updater, the verbose logging
  * baseline and the renderer's settings all use this one rule.

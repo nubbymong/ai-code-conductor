@@ -4,7 +4,7 @@ import { resolve } from 'path'
 import type { IPty } from 'node-pty'
 
 /**
- * aicc_planning #363: on the ConPTY built into Windows a terminal whose
+ * On the ConPTY built into Windows a terminal whose
  * program ended by itself kept its console host until the app quit, because
  * node-pty forgets the pseudoconsole, unclosed, when the program exits. The
  * app now times each such terminal's start and, after node-pty reports the

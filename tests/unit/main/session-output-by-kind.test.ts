@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.2 and S2.3 (planning #307 phase 3): what each tab kind's output
+ * beta.34 S2.2 and S2.3: what each tab kind's output
  * gives the window and main's readers, written down on the S1 base before
  * S2.3 changes a line of the output sites (plan S2.3, risk 8).
  *

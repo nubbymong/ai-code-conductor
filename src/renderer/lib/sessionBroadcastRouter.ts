@@ -1,5 +1,5 @@
 /**
- * aicc_planning#304 (beta.7 B2): one preload listener per session broadcast
+ * Beta.7 B2: one preload listener per session broadcast
  * channel, shared by every session.
  *
  * Main pushes statusline, effort, watchdog and account-identity updates on

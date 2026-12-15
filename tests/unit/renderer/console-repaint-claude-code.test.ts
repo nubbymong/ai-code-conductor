@@ -1,4 +1,4 @@
-// aicc_planning#404: a Claude Code tab that grows keeps the rows above its banner.
+// A Claude Code tab that grows keeps the rows above its banner.
 //
 // beta.15's VM line (vm:A1, the same on the published beta.14) read a Claude Code
 // tab grown from 103x27 to 140x28 lose the 11 shell rows above its banner. Claude
@@ -10,14 +10,14 @@
 // finds the paint's top lines lower on xterm's screen and moves xterm's rows above
 // them to its scrollback first.
 //
-// aicc_planning#414: the same tab grown and then narrowed again showed its banner's
+// The same tab grown and then narrowed again showed its banner's
 // top rows twice (beta.16 B3's VM line, 3 of 3; M1's g-ccmain-max). Replayed here,
 // xterm's re-wrap at the narrower width moved the top of its screen up one row for
 // each row it added (the rule above the cursor and the status row), blank rows at
 // its bottom or not, and the console's paint started at the banner, two rows above
 // xterm's screen. The aligner now brings those rows down before the paint.
 //
-// aicc_planning#414 (C5b): the console can answer a narrowing with its own re-wrap
+// C5b: the console can answer a narrowing with its own re-wrap
 // of its screen first and Claude Code's paint after it (C5's VM line on the
 // published beta.16, RECORDED_TWO_PAINTS): its full-width rules run on into the
 // row below with no line break, so the re-wrap holds lines longer than a row and has
@@ -122,7 +122,7 @@ const paintOf = (name: string) => {
   return expandRules((ev as { write: string }).write)
 }
 
-/** g-ccmain-max through the aligner (aicc_planning#414): xterm's re-wrap moved
+/** g-ccmain-max through the aligner: xterm's re-wrap moved
  *  the banner's top two rows up into its scrollback (baseY 4 to 6) and the
  *  console painted them again on its top rows (the VM's rows 4 and 5 are its
  *  rows 6 and 7); they are brought down first, so the screen is the console's

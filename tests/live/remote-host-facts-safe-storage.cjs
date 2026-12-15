@@ -1,6 +1,6 @@
 'use strict'
 /**
- * Fact F21 of plan 2.1.3-beta.30 (section 6, step L7.1; aicc_planning#519):
+ * Fact F21 of plan 2.1.3-beta.30 (section 6, step L7.1):
  * on GitHub's ubuntu-latest runner, can a job run a secret service that
  * Electron's storage uses. Started by the dispatch-only `remote-host-facts-linux`
  * job of ci.yml as Electron's main script, once with no secret service and once

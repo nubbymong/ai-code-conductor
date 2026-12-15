@@ -1,8 +1,8 @@
-## 2026-12-02 -- beta.26: review fix round for sudo and containers through the session helper (planning #488)
+## 2026-12-02 -- beta.26: review fix round for sudo and containers through the session helper
 
-The independent review of fix/b26-remote-shapes (planning #488) found one MAJOR, three MINOR
-and three NIT findings. All are fixed on this branch, each in its own commit naming planning
-#488. Its "also fix first" item (#487: the spawn-site inventory's reason for
+The independent review of fix/b26-remote-shapes found one MAJOR, three MINOR
+and three NIT findings. All are fixed on this branch, each in its own commit.
+Its "also fix first" item (the spawn-site inventory's reason for
 `remote-machines-handlers.ts` execFile) was already done in ccc894567.
 
 - **MAJOR: a saved sudo password the helper could not give.** The helper answers only a sudo the
@@ -40,4 +40,4 @@ and three NIT findings. All are fixed on this branch, each in its own commit nam
   `[Back on the machine, outside the container.]` (`CONTAINER_LEFT`).
 
 No cargo on the build machine: CI's Helper job is the first compile and run of the Rust change.
-The ADR-009 pass for these files is deferred to pre-stable with the rest of #488 (planning #320).
+The ADR-009 pass for these files is deferred to pre-stable.

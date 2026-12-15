@@ -1,4 +1,4 @@
-## 2026-11-15 -- Program lookups off the main thread, the rest, for 2.1.3-beta.5 (planning #310, item 5, the half outside the SSH branch)
+## 2026-11-15 -- Program lookups off the main thread, the rest, for 2.1.3-beta.5 (the half outside the SSH branch)
 
 The owner approved the 2.1.3-beta.5 plan on the Agent Canvas on 2026-11-15. Beta 4 moved the shared PATH walks (git, the GitHub CLI, npm, the Node.js tools check, the Claude Code version probe) off the main thread. What was left outside the SSH branch is done here. The ssh.exe walk (`pty-manager.ts`, `sshProgram`) is in the SSH blast radius and is not touched.
 
@@ -33,4 +33,4 @@ The owner approved the 2.1.3-beta.5 plan on the Agent Canvas on 2026-11-15. Beta
 
 - The ssh.exe walk (`pty-manager.ts` `sshProgram`, five call sites): SSH blast radius, needs the live SSH matrix, a later beta.
 - The Codex resume list's node.exe on Windows (`resolveNodeExe`, a file test in place) and `pickerNodeFor`'s per-folder stat on macOS and Linux (`findOnPosixPath`): not login-shell lookups, and not in the plan for this beta.
-- The text of planning #310 about `resolve-executable.ts` having a login-shell fallback is stale (it is the capture-command resolver, async); the launch-time fallback was `claudeInLoginShellPathForLaunch`, above.
+- `resolve-executable.ts` has no login-shell fallback (it is the capture-command resolver, async); the launch-time fallback was `claudeInLoginShellPathForLaunch`, above.

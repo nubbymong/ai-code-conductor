@@ -22,7 +22,7 @@
 //     (adversarial review, MAJOR 5). The component now takes a `profileId`,
 //     asks for that profile's reports alone, and renders per account row.
 //
-// nubbymong/aicc_planning#517: the row notice keeps only a refused or
+// The row notice keeps only a refused or
 // unchecked launch. What isolation changed (the `info` findings) was said once
 // for the page, at its foot (AccountIsolationChanges), until 2.1.3-beta.31.
 //

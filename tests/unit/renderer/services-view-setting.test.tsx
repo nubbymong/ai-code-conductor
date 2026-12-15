@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The Services overlay remembers its Simple / Advanced switch (2.1.3-beta.32,
-// round F5n, planning #552 item 3). It was kept for the run only, so after a
+// round F5n). It was kept for the run only, so after a
 // restart the overlay always opened Simple. The choice is now a setting
 // (AppSettings.servicesView) read as the overlay's first view and written when
 // the user flips the switch, through the one settings save every other

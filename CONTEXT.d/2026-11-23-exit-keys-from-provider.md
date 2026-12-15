@@ -1,6 +1,6 @@
 ## 2026-11-23 -- A quit's exit keys come from the session's provider package
 
-Section B3 of the 2.1.3-beta.15 plan (aicc_planning#393; ADR-030 slice S14).
+Section B3 of the 2.1.3-beta.15 plan (ADR-030 slice S14).
 
 **Measured first (M1.2, the published beta.14 on the test VM, Codex CLI
 0.157.1, a direct tab, helper switches off).** Four real quits at Codex's

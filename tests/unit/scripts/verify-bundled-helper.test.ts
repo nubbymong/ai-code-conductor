@@ -38,7 +38,7 @@ import { escapeRegExp } from '../../helpers/escape-regexp'
 // (2.1.3-beta.6, plan section B), and on Windows that the packaged copy
 // carries its own C runtime (2.1.3-beta.8 section C4). From 2.1.3-beta.17
 // (A1, remote step 1) the Windows package also carries the static Linux
-// helper and its manifest; from 2.1.3-beta.19 (section 1.3, aicc_planning#438)
+// helper and its manifest; from 2.1.3-beta.19 (section 1.3)
 // two of them, x86-64 and arm64, each checked for its own machine. It is
 // handed a fake folder and a fake `version` run, so nothing starts here.
 
@@ -209,7 +209,7 @@ describe('verify-bundled-helper: the installer carries the session helper', () =
     expect(check('darwin', { [exe('darwin')]: MACHO }, 'aicc-helper 0.0.9\n', { appHelperOnly: true }).problems).toEqual([`${exe('darwin')} says "aicc-helper 0.0.9", not "aicc-helper 0.1.0"`])
   })
 
-  // 2.1.3-beta.30 (plan step L3.3, planning #491): the macOS and Linux packages carry the host files and a manifest
+  // 2.1.3-beta.30 (plan step L3.3): the macOS and Linux packages carry the host files and a manifest
   // too, so a Mac or Linux app can add a machine; each is checked as the Windows package's are, before anything runs.
   it('a macOS or Linux package without the host files, or with a wrong one, fails before its helper is run', () => {
     for (const platform of ['linux', 'darwin'] as const) {
@@ -548,7 +548,7 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
     expect(hostHelperManifest(all, '[dependencies]\n')).toEqual({ problems: ['helper/Cargo.toml names no package version'] })
   })
 
-  // 2.1.3-beta.30 (plan step L3.3, planning #530): a Windows row is three files, each of the row's machine type, and
+  // 2.1.3-beta.30 (plan step L3.3): a Windows row is three files, each of the row's machine type, and
   // the helper's imports pass the import check for it. The fixtures are headers only (pe-image.ts).
   it('the writer refuses a Windows row in which any of its three files is not of the row\'s machine type, and an arm64 helper that fails the import check', () => {
     const cargo = '[package]\nname = "aicc-helper"\nversion = "0.1.0"\n'
@@ -650,7 +650,7 @@ describe('verify-bundled-helper: the Windows package carries the static Linux he
   })
 })
 
-// 2.1.3-beta.29 (plan section 5.1, aicc_planning#490): the Windows package
+// 2.1.3-beta.29 (plan section 5.1): the Windows package
 // carries four host helpers, one per row of the host table, each checked for
 // its own kind of file by reading fixed offsets: ELF64 for the two 64-bit Linux
 // rows, a thin signed Mach-O for the two macOS rows. The 32-bit ARM Linux row
@@ -978,7 +978,7 @@ describe('verify-bundled-helper: the Windows package carries all four host helpe
   })
 })
 
-// 2.1.3-beta.30 (plan steps L3.1 and L3.3, planning #492 and #530): every package
+// 2.1.3-beta.30 (plan steps L3.1 and L3.3): every package
 // carries the two Windows rows, three files each, read and never run, so any
 // runner checks the arm64 files too.
 describe('verify-bundled-helper: the two Windows rows, three files each, in every package (2.1.3-beta.30)', () => {

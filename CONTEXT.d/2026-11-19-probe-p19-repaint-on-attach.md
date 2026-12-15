@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Probe P19: after a one-row nudge, Claude Code and Codex redraw their whole screen on Windows, macOS and Linux
 
-Plan 2.1.3-beta.11, section A1 (aicc_planning #340). No product code.
+Plan 2.1.3-beta.11, section A1. No product code.
 
 - **What was built.** `helper/probes/p19-record.cjs` (the recorder), `p19-model-stand-in.cjs`
   (a stand-in model on a loopback port that streams one reply of 300 lines, Messages API for

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * ConductorServicesPanel: the App section (Conductor D1b, Task 10; rebuilt in
- * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2,
- * planning #552). The helpers' cards, the two views against v3 and the
+ * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2).
+ * The helpers' cards, the two views against v3 and the
  * no-sentence check are in services-overlay.test.tsx.
  *
  * Verifies, on the rebuilt panel:

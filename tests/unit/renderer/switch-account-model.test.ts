@@ -1,5 +1,5 @@
-// The Switch Account list's rules (2.1.3-beta.33, nubbymong/aicc_planning
-// #550; the approved "Switch Account menu and dialog" mockup v3 and the
+// The Switch Account list's rules (2.1.3-beta.33;
+// the approved "Switch Account menu and dialog" mockup v3 and the
 // owner's direction it implements: two groups, "Not in use at top, and they
 // should be organised by least usage first - getting its datab from the same
 // source as the fixed acccounts page", "a RAG pill and a percentage ... and

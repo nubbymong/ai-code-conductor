@@ -1,4 +1,4 @@
-// aicc_planning#473: the stall line names the last IPC call the main process
+// The stall line names the last IPC call the main process
 // began (jank-detector.ts, main-thread-ops.ts noteIpcCall), fed by
 // ipc-call-tracking.ts. That only works if main's start installs both feeds:
 // ipcMain.handle wrapped once (trackIpcCalls) before any handler is

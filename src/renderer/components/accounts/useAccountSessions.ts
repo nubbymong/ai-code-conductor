@@ -1,5 +1,5 @@
 // The Accounts dashboard's merged sessions (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, plan 3.1 "Sessions per account").
+// plan 3.1 "Sessions per account").
 //
 // An account is In use when a session runs on it anywhere the app knows of:
 // this window's tabs, the sessions the session helper holds on This computer

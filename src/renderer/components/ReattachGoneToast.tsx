@@ -5,7 +5,7 @@ import { restartSessionNow } from '../hooks/useRestartSession'
 import { tabRunStamp } from './TabToast'
 
 /**
- * 2.1.3-beta.32 (lane L15; planning #566; the approved "Notices and dialogs"
+ * 2.1.3-beta.32 (lane L15; the approved "Notices and dialogs"
  * mockup v1, and lane L19's tab toast): a tab whose session left running on
  * its host was gone when it re-attached (`sshRemoteReattachGone`), so it
  * started fresh, says so in its own toast, a state and one action, where a

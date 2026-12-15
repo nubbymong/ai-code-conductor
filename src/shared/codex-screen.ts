@@ -165,7 +165,7 @@ export type CodexComposerState = 'ready' | 'busy' | 'not-ready'
  *  row (a narrow window wraps it in a way not recorded, or a row is drawn
  *  under it), Codex's one row under the footer aside (HINT_ROWS, and C7's
  *  warning row), and the footer's second row where Codex wraps it as
- *  recorded (footerWrapped, aicc_planning#436). */
+ *  recorded (footerWrapped). */
 export type CodexScreenKind = 'ready' | 'busy' | 'blocked' | 'no-prompt' | 'unrecognised' | 'starting' | 'sandbox-setup'
 
 /** Codex's prompt glyphs: the composer's, and the one it draws at ultra. */
@@ -255,7 +255,7 @@ function footerModelPattern(models: CodexFooterModels | null | undefined): strin
 }
 /** The footer (round 2, FT): "<model> <effort> . <folder>", the model one of
  *  `models` when they are given, its letters in either case (2.1.3-beta.17
- *  C8, aicc_planning#416): Codex 0.157.1 names a model its own catalogue
+ *  C8): Codex 0.157.1 names a model its own catalogue
  *  knows by the catalogue's display name, so a session on gpt-5.5 shows
  *  "GPT-5.5 medium" (the test machine, on a stand-in model server that
  *  serves no model list), and one on a model it does not know shows the id
@@ -296,7 +296,7 @@ const FOOTER_RE_CACHE = new Map<string, RegExp>()
 const FOOTER_NO_FOLDER = new WeakMap<RegExp, RegExp>()
 const footerNoFolderRe = (footer: RegExp): RegExp | null => FOOTER_NO_FOLDER.get(footer) ?? null
 /** The footer of any model: what the footer's second row is never
- *  (footerWrapped, aicc_planning#436). */
+ *  (footerWrapped). */
 const ANY_FOOTER_RE = footerRe(null)
 /** On screen means the composer is not the one taking keys: the trust
  *  prompt, Codex's pickers and notices, and (round 2, defence in depth; not
@@ -345,7 +345,7 @@ const BLOCKING_RE = [
 ]
 /** A turn running (its status row). */
 const BUSY_RE = /esc to interrupt/i
-/** 2.1.3-beta.13 B2 (aicc_planning#370): a turn running, by the window title.
+/** 2.1.3-beta.13 B2: a turn running, by the window title.
  *  Probe P19's second run (helper/fixtures/screens/, Codex 0.157.1 and
  *  0.170.0): on Windows (both ConPTYs) and Linux, each screen of a reply
  *  streaming, and of the queue hint under a draft typed then, ends with an
@@ -378,14 +378,14 @@ const STARTING_RE = /\b(?:Booting MCP server|Starting MCP servers?)\b/i
 const PLACEHOLDERS = ['Ask Codex to do anything', 'Ask a follow-up question']
 /** A row of the slash-command popup under a typed command. */
 const POPUP_ROW_RE = /^ {1,8}\/[a-z][\w-]*(?: |$)/
-/** 2.1.3-beta.10 C5 (aicc_planning #349): the hint Codex draws on the row
+/** 2.1.3-beta.10 C5: the hint Codex draws on the row
  *  under its footer while the composer is empty, at the footer's indent
  *  (Codex's TUI at rust-v0.157.1, bottom_pane/footer.rs, left_side_line). It
  *  is there when the footer has a row of its own, as 0.157.1's fullscreen
  *  transcript gives it by default (tui.fullscreen_transcript; off by default
  *  in 0.156.1). Only this exact row counts. */
 const SHORTCUTS_HINT = '? for shortcuts'
-/** 2.1.3-beta.12 C3 (aicc_planning #357): the other rows probe P19's second
+/** 2.1.3-beta.12 C3: the other rows probe P19's second
  *  run recorded there, each as recorded (helper/fixtures/screens/, Codex
  *  0.157.1 and 0.170.0): 0.170.0's own ready row (laid out by
  *  chat_composer/passive_hints.rs at the rust-v0.170.0 tag; agents_navigation.rs
@@ -404,7 +404,7 @@ const HINT_ROWS: readonly HintRow[] = [
   { text: `${AGENTS}f6 for shortcuts` },
   { text: 'tab to queue message', busy: true },
 ]
-/** 2.1.3-beta.17 C7 (aicc_planning #371): the warning count Codex draws at
+/** 2.1.3-beta.17 C7: the warning count Codex draws at
  *  the right of the row under its footer, "<warning sign> N warning(s) .
  *  f2 to view", ending one cell from the row's right edge (both versions; a
  *  tool server that cannot start, --strict-config, or on Windows with
@@ -459,7 +459,7 @@ function underFooterRowOf(row: ScreenLine, footerRow: ScreenLine): UnderFooterRo
 }
 /** #436: the footer's title after its folder, a second " . " and a word. */
 const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
-/** 2.1.3-beta.19 section 4 (aicc_planning#436): Codex 0.170.0 and 0.172.0
+/** 2.1.3-beta.19 section 4: Codex 0.170.0 and 0.172.0
  *  add the thread's title to the footer once a prompt is sent ("<model>
  *  <effort> . <folder> . <title>"), and where that does not fit across the
  *  pane Codex wraps it at a word onto more rows, each at the footer's indent
@@ -480,7 +480,7 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  and none of Codex's other rows (a footer of any model, a hint row, the
  *  warning row, a popup row). Neither row holds two spaces in a row past the
  *  indent (a row laid out in parts, not a title wrapped at a word).
- *  2.1.3-beta.35 (aicc_planning#582): the same wrap rule (wrapping.rs,
+ *  2.1.3-beta.35: the same wrap rule (wrapping.rs,
  *  adaptive_wrap_line_to_width, at rust-v0.172.0: textwrap's Unicode line
  *  breaks, first fit) also breaks a word where no space is: after a "/"
  *  that no digit follows, and at a hyphen between letters or digits. So a
@@ -661,7 +661,7 @@ function rowsToConfirm(shown: ScreenLine[], i: number, footer: RegExp): ScreenLi
   return lessWrap(lessCountAlone(shown.slice(i + 1), footer), footer).rows
 }
 
-/** 2.1.3-beta.17 C9 (aicc_planning#420): `lines` with Codex's warning count
+/** 2.1.3-beta.17 C9: `lines` with Codex's warning count
  *  alone under its footer as a blank row, where the readers take it
  *  (rowsUnder: the last row, the count alone at the footer's indent, one cell
  *  from the right edge, under a composer that holds something); `lines`

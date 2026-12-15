@@ -1,4 +1,4 @@
-// 2.1.3-beta.14, plan section A1 (S16 step 4, aicc_planning#359): the start-up
+// 2.1.3-beta.14, plan section A1 (S16 step 4): the start-up
 // sweeps of per-session files leave the files of the agent sessions the
 // session helper keeps for the next run (its records of sessions an app
 // update kept running, keptSessionIdsIn), and still sweep every other

@@ -1,6 +1,6 @@
 /**
  * A machine whose logind ends a login's processes when that login ends
- * (planning #489; ADR-030 probe P3 on a clean-up host: FAIL, and its
+ * (ADR-030 probe P3 on a clean-up host: FAIL, and its
  * decided fallback): the app's own remote-helper code, under Node, against
  * the CI runner's third sshd over real ssh, with the real helper and the
  * runner's real systemd-logind.
@@ -20,7 +20,7 @@
  *   REMOTE_HELPER_HOSTS     the job's hosts file ({ "host": "127.0.0.1", "user": ... })
  *   REMOTE_LOGIND_PORT      the logind sshd's port
  *   REMOTE_LOGIND_CLAUDE    the absolute path of the real Claude Code 2.1.332 the
- *                           job installed (planning #489's review)
+ *                           job installed
  *   REMOTE_HELPER_BIN       the static Linux helper, which Add installs
  *   REMOTE_HELPER_MANIFEST  its manifest, as for the installer
  *   REMOTE_HELPER_OUT       a folder for the readings (optional)
@@ -39,13 +39,13 @@
  * tab held by the anchor: its session outlives that by 15 s and more, and
  * once the tab is closed its holder and the anchor's ssh are gone; the
  * anchor's ssh ended on this computer while the tab runs: the tab ends,
- * saying why, and logind ends its holder; (planning #489's review) a real
+ * saying why, and logind ends its holder; a real
  * Claude Code 2.1.332 tab held by the anchor, as the app launches an SSH
  * Persistent one there (remoteLaunchOf, the away clock, anchored), on a
  * config folder of the run's own pointed at probe P11's model stand-in on
  * this computer's loopback: its prompt still reads 15 s after its start,
- * where its start's SessionStart names no conversation to resume (planning
- * #489's recheck, F4), a turn there reaches the model, and its hook events
+ * where its start's SessionStart names no conversation to resume,
+ * a turn there reaches the model, and its hook events
  * name its conversation (the package's conversationOf), whose transcript is
  * then on the machine (its companion folder a reading); then its next
  * start, launched as a reconnect is (resumes, with that id: --resume <id>),
@@ -94,7 +94,7 @@ const OUT = process.env.REMOTE_HELPER_OUT
 const readings: Record<string, unknown> = {}
 const note = (k: string, v: unknown) => { readings[k] = v }
 
-// planning #489's review: the real Claude Code tab and the model stand-in it is pointed at.
+// The real Claude Code tab and the model stand-in it is pointed at.
 const req = createRequire(__filename)
 interface StandInEvent { ev: string; t?: number; path?: string; kind?: string; run?: string | null }
 const { createModelStandIn } = req('../../helper/probes/p11-model-stand-in.cjs') as { createModelStandIn: (o: { onEvent: (e: StandInEvent) => void }) => { listen(): Promise<number>; close(): Promise<void> } }
@@ -111,7 +111,7 @@ let claude = ''
 let hostDir = ''
 /** The conversation the Claude Code tab's hook events named (the package's conversationOf). */
 let conversation: string | null = null
-/** planning #489's recheck (F4): the conversation each SessionStart named,
+/** The conversation each SessionStart named,
  *  whatever conversationOf made of it, for the readings. */
 const started: string[] = []
 const claudeTabs: RemoteHelperPty[] = []
@@ -269,7 +269,7 @@ beforeAll(async () => {
   helper = bundled.helper
   runner = nodeSshRunner(() => 'ssh', () => process.env)
   machines = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => inUse, log })
-  // planning #489's review: the real Claude Code, its model stand-in, and a
+  // The real Claude Code, its model stand-in, and a
   // config folder of the run's own on the machine (onboarding done, the
   // made-up key approved, the project trusted, the stand-in named), as the
   // paste check seeds its own.
@@ -416,7 +416,7 @@ describe('a machine whose logind ends a login\'s processes at its end', () => {
     await until('logind to end the holder once its login ended', () => !holderRuns(holder!.pid, sid), 30_000, 1000)
   })
 
-  // planning #489's review (MINOR): a real Claude Code tab there, held by
+  // A real Claude Code tab there, held by
   // the anchor as an SSH Persistent tab there is (not kept), lives past P3's
   // ten seconds, and its next start carries on its conversation by its id.
   it('a Claude Code tab held by the anchor: its prompt still reads 15 s after its start, a turn reaches the model, and its hook events name its conversation', async () => {
@@ -441,7 +441,7 @@ describe('a machine whose logind ends a login\'s processes at its end', () => {
       expect(runsHere(anchor!)).toBe(true)
       note('claude-after-15s', await screenText(pty))
       expect(await claudeScreen(pty)).toBe('ready')
-      // planning #489's recheck (F4): its start's SessionStart names a
+      // Its start's SessionStart names a
       // conversation before any transcript of it (the reading says whether
       // one was there), so it names none for a resume; a turn's event does.
       const ids = started.filter((s) => /^[0-9a-f-]{36}$/i.test(s))

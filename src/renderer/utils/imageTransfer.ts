@@ -16,7 +16,7 @@ import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
  *
  * The path route 2.1.3-beta.21 kept behind a test switch (the bracketed path
  * paste of both CLIs, their typed "sentence path" lines and the plain
- * terminal's typed path) was deleted in 2.1.3-beta.22 (aicc_planning#459).
+ * terminal's typed path) was deleted in 2.1.3-beta.22.
  */
 
 /**
@@ -48,8 +48,7 @@ export function composeFetchHostScreenshotPrompt(
  * for a tab on the old SSH path: a tab through the helper gets its picture by
  * file.put and the CLI's own paste key (src/main/paste/helper-route.ts). That
  * branch was then reached only by Snap on the path route behind the test
- * switch, and was deleted with that route in 2.1.3-beta.22
- * (aicc_planning#459).
+ * switch, and was deleted with that route in 2.1.3-beta.22.
  */
 export function sendFetchRequestFor(sessionId: string, filename: string, userContext?: string): void {
   writeSessionInput(sessionId, composeFetchHostScreenshotPrompt(filename, userContext) + '\r')

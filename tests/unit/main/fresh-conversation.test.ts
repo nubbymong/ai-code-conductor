@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, planning #533 (plan D32): the main side of a Switch
+// 2.1.3-beta.31 (plan D32): the main side of a Switch
 // Account's "Start a new conversation", taken from open PR #651 and
 // re-applied at today's resume picks. The spawn option `freshConversation`
 // may only REMOVE a resume: only `true` drops a target, and nothing ever

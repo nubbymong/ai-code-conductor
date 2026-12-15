@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 lane L5.1 (plan D39, D43, A7, A8; planning #551): a machine is
+ * 2.1.3-beta.32 lane L5.1 (plan D39, D43, A7, A8): a machine is
  * named after itself, never after the saved config it was picked from; the
  * user can rename it, and a Check never replaces a name the user set. Against
  * a fake ssh (fake-ssh.ts): nothing leaves this computer.

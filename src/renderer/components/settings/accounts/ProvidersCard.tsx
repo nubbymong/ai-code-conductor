@@ -14,7 +14,7 @@
 // that is installed in a folder PATH lacks (main's path hint) gets the notice
 // that says so in place of its not-found line and those commands; a row
 // first shown as not found looks again once by itself, so that notice shows
-// with nothing pressed (aicc_planning#288).
+// with nothing pressed.
 import React, { useEffect, useState } from 'react'
 import type { InstallRecipeView, PathHintView, ProviderId, ProviderInstallationView } from '../../../../shared/providers'
 import { useProviderAccountsStore, providerAccountActions, providerStatus, providerNotSetUp } from '../../../stores/providerAccountsStore'
@@ -79,7 +79,7 @@ function notePathHint(providerId: ProviderId, r: { ok: boolean; pathHint?: PathH
 // The providers whose row has checked: by itself, on first view of its CLI
 // as not found, or by its Check again or the check when its install tab
 // ends. A row looks by itself only once each while the renderer runs, and
-// never after a check of its own (aicc_planning#288), until the provider is
+// never after a check of its own, until the provider is
 // switched off or found: it then forgets the look (the "Found since" effect),
 // and looks once more the next time it shows the CLI as not found. The look
 // still out is held here too, with the rows told when it answers, so a row
@@ -229,8 +229,8 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   // helped, no longer apply (a hint kept across a switch-off could be stale:
   // the CLI removed, or PATH changed, meanwhile). The row forgets that it
   // looked too, so the next time it shows the CLI as not found it looks
-  // again, once, and the notice comes back with nothing pressed
-  // (aicc_planning#288). The look is kept while the row still offers a check
+  // again, once, and the notice comes back with nothing pressed.
+  // The look is kept while the row still offers a check
   // although it shows no commands (main has not looked yet: Check now): a
   // Check now of the row's own may still be out, and forgetting it then (a
   // card shown again meanwhile) would let the snapshot that says not found
@@ -250,8 +250,8 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   // once per provider while the renderer runs, as the Set up Codex page does
   // on entry. Main says what helps (its install folder is off PATH, or a
   // restart) only in a check's answer, not in the snapshot, so without this
-  // the notice showed only after the row's own Check again
-  // (aicc_planning#288). Not once the row has checked by other means (its
+  // the notice showed only after the row's own Check again.
+  // Not once the row has checked by other means (its
   // Check again, or the check when its install tab ends), and not while that
   // tab runs: its end checks again. While it looks, the row says it is
   // checking in place of its not-found line and the install commands, so

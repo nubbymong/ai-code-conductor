@@ -31,7 +31,7 @@
 //! (no `hooks` in its hello) is sent nothing, not even the ack. The hook mode
 //! writes no file and starts no process.
 //!
-//! The one thing it prints (2.1.3-beta.31, planning #536, plan step L13.3):
+//! The one thing it prints (2.1.3-beta.31, plan step L13.3):
 //! when the holder's reply to the main agent's `Stop` or `UserPromptSubmit`
 //! carries an offer (`inbox.rs`), and only with at least `PRINT_MARGIN`
 //! (250 ms) of its 2 s left, one JSON object and a line end

@@ -169,7 +169,7 @@ export interface TerminalOptions {
 
 export interface CodexOptions {
   /** A Codex model id: one the Codex picker offers (the installed Codex's own
-   *  list once main has read it, aicc_planning#362; else the registry's Codex
+   *  list once main has read it; else the registry's Codex
    *  models, resources/model-registry.json, family codex), or one saved before
    *  them. Absent or '' = Codex's own default. */
   model?: string
@@ -247,7 +247,7 @@ export interface SavedSession {
   resumeUuid?: string
   resumeCwd?: string
   /**
-   * aicc_planning#466, set by main only: the conversation the tab's exact
+   * Set by main only: the conversation the tab's exact
    * bind named at this save while its transcript could not be read yet
    * (Claude Code writes it at the first message after a /clear, and in a new
    * tab), so the tab is saved with no resume target. Written by main's save
@@ -332,7 +332,7 @@ export interface SessionState {
   sessions: SavedSession[]
   activeSessionId: string | null
   savedAt: number
-  /** aicc_planning#466, set by main only: main's clock just before it last
+  /** Set by main only: main's clock just before it last
    *  read the transcript binder for every tab's resume target in this file.
    *  Stamped at every write main makes (a save of the tab list, a save on a
    *  move, an exit flush), not only at a save of the tab list as savedAt is,
@@ -358,7 +358,7 @@ export interface SessionState {
    *  yet (the next run counts them); `gapMs` (P3.16): the part of those
    *  turns a run had counted. */
   conversationRunningTimes?: Array<{ id: string; ms: number; until: number; gaps?: Array<{ from: number; to: number }>; gapMs?: number }>
-  /** aicc_planning#515: written only by Save sessions on the update dialog,
+  /** Written only by Save sessions on the update dialog,
    *  with the version that saved it. A start of a NEWER version reopens such
    *  a set with no resume prompt and no account question
    *  (session-persistence.ts restoreOfferAtStart); the start that reads it
@@ -452,7 +452,7 @@ export const REMOTE_ACCOUNT_NOT_SHOWN: readonly RemoteAccountNotShown[] = ['no-a
  *  gives no usage source (`own-sign-in`); or this computer holds the account
  *  and has no usage reading of it to show (`no-reading`: none that answered,
  *  or, from a source whose stale readings are not shown (Codex's), one marked
- *  stale; nubbymong/aicc_planning#509). */
+ *  stale). */
 export type RemoteUsageNotShown = 'own-sign-in' | 'no-reading'
 
 export interface StatuslineData {
@@ -514,7 +514,7 @@ export interface StatuslineData {
    *  payload a host, a helper's frame or a file sends. The renderer copies
    *  it only through its validator (usage-parts.tsx allowanceCreditsOf). */
   allowanceCredits?: import('./usage-types').AllowanceCredits | null
-  /** 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
+  /** 2.1.3-beta.19 section 3: a tab through the session
    *  helper on another machine whose account is not named, and why (the
    *  header's account pill says so). Set by main for such a tab alone, from
    *  its start's account read (statusline-watcher.ts setHelperAccount); the
@@ -538,7 +538,7 @@ export interface StatuslineData {
    *  `model` above is display-name-preferring; this field is id-first for
    *  accurate registry matching. The renderer reads it only to tell when a
    *  session's model changes, which starts its auto-compact level again
-   *  (components/terminal/autoCompactLevel.ts, planning #525). */
+   *  (components/terminal/autoCompactLevel.ts). */
   modelId?: string
   /** 2.1.3-beta.34 (lane NS): Claude Code's own name for the session
    *  (`session_name`: the name set with `--name` or `/rename`, else its
@@ -570,7 +570,7 @@ export interface SessionSandboxState {
 
 /**
  * Where a session's auto-compact level lies, from its status line updates so
- * far (planning #525): worked out in the renderer by
+ * far: worked out in the renderer by
  * components/terminal/autoCompactLevel.ts and kept on the session's record
  * (sessionStore's `autoCompactBounds`). Here beside StatuslineData, the
  * updates it comes from, so the store need not import a component module.
@@ -788,7 +788,7 @@ export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'to
  *  not do so on `typed`: the agent could get it twice. */
 export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true }
 
-/** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the CLI commands the
+/** 2.1.3-beta.25 plan phase 3: the CLI commands the
  *  status strip (Compact) and the command bar (the model pill) have main type
  *  into a Codex session on another machine (pty:submitCommand). */
 export type CliBarCommand = '/compact' | '/model'

@@ -1,6 +1,6 @@
 /**
- * A Claude Code session's extra CLI arguments on its machine (aicc_planning
- * #544 part 2, 2.1.3-beta.31 lane L16.6): the app's own remote-helper code,
+ * A Claude Code session's extra CLI arguments on its machine
+ * (2.1.3-beta.31 lane L16.6): the app's own remote-helper code,
  * under Node, against the CI runner's key sshd over real ssh, with the real
  * helper and REAL Claude Code 2.1.332, pointed at probe P11's model stand-in
  * on this computer's loopback (as tests/live/remote-restart.live.ts runs it).
@@ -113,7 +113,7 @@ const FAKE_KEY = 'sk-ant-e2e-fake-key-not-real-0000000000'
 const ENV_FILE = '.aicc-e2e-paste-env'
 const HOST_DIR_RE = WINDOWS ? /^[A-Za-z]:\\[^"%&^<>|*?\r\n]+\\aicc-extra-args\.[A-Za-z0-9]+$/ : /^\/[A-Za-z0-9._/-]+\/aicc-extra-args\.[A-Za-z0-9]+$/
 
-/** The owner's form (aicc_planning #544): a development channel, by its server's name. */
+/** The owner's form: a development channel, by its server's name. */
 const DEV_OPTION = '--dangerously-load-development-channels'
 const CHANNEL = 'server:aicc-e2e-channel'
 const OWNER_FORM = `${DEV_OPTION} ${CHANNEL}`

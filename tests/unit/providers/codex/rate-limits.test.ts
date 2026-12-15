@@ -180,9 +180,9 @@ describe('normaliseCodexRateLimits from the app-server read (camelCase)', () => 
   // PlanType.ts, read on GitHub; no CLI was run). Against the recorded 0.157.1
   // schema it adds promax, sci and sci_plus, which carry the names that
   // version's own display names give them (protocol/src/auth.rs,
-  // KnownPlan::display_name). aicc_planning#348.
+  // KnownPlan::display_name).
   // The list is typed in by hand, because no 0.170.0 schema fixture is
-  // recorded yet. When one is (aicc_planning#347), add '0.170.0' to the
+  // recorded yet. When one is, add '0.170.0' to the
   // it.each above, drop this list and keep only the three exact-label expects.
   it('names every plan the 0.170.0 schema lists, and the three it adds as that CLI names them', () => {
     const planTypes = [

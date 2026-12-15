@@ -1,6 +1,6 @@
 ## 2026-11-23 -- A tab hidden before its first fit starts its terminal at its own size
 
-Plan 2.1.3-beta.15, section B2 (aicc_planning#398, from #386's comment of 2026-11-22T18:01:36Z).
+Plan 2.1.3-beta.15, section B2.
 beta.14's C5 VM re-check switched through three new tabs in 51 ms: one console host started with
 `--width 80 --height 24` while the others read 103x27. `initTerminal` waits for a pane with a
 size, but the first fit runs later (after the font wait and one more frame). A tab switched away

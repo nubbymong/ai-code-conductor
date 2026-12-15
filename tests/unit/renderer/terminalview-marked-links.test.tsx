@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 2.1.3-beta.32, lane L9.1 (D50; planning #550): TerminalView sets the
+ * Plan 2.1.3-beta.32, lane L9.1 (D50): TerminalView sets the
  * app's own linkHandler on every terminal's options, so a link a program
  * marks itself (OSC 8: Claude Code's sign-in address, fact F11) opens
  * through the same door as a link the app finds: https only, never when its

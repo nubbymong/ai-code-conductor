@@ -1,5 +1,5 @@
 // Text widths from a real WOFF2 font's own metrics, for tests that hold a
-// width budget (planning #518: the Accounts page's Resets column and its
+// width budget (the Accounts page's Resets column and its
 // header's wait). jsdom lays nothing out, so a unit test cannot measure text;
 // this reads the font file the app ships and adds up the advance widths of
 // the glyphs a string draws, after the font's own `tnum` substitutions when

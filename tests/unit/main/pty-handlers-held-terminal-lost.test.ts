@@ -1,5 +1,5 @@
 /**
- * aicc_planning#473: the PTY handlers give the session helper's terminals
+ * The PTY handlers give the session helper's terminals
  * the way a tab is told that its held terminal could not be attached again,
  * just before that terminal's exit: one channel, `pty:heldTerminalLost`, to
  * the app's window (the one every spawn is given), with the terminal's id,

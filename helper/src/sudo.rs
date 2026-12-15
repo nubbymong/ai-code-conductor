@@ -1,5 +1,5 @@
 //! The session's sudo asks (protocol section 15, capability `sudo`, from
-//! 2.1.3-beta.26; planning #488, ADR-030 parity row Containers and sudo):
+//! 2.1.3-beta.26; ADR-030 parity row Containers and sudo):
 //! `sudo` in a tab's post-connect command takes the password the tab's config
 //! saves for it from the app, never typed into the terminal, never in a file,
 //! an argument or the environment.
@@ -23,7 +23,7 @@
 //! When the app gives no password (it declined, as it does every ask after
 //! its one answer, an answer that does not fit, a holder that does not offer
 //! `sudo`, or `WAIT` passed), the asker asks in the terminal, as an ordinary
-//! askpass on a terminal does (planning #488's review): sudo's prompt on the
+//! askpass on a terminal does: sudo's prompt on the
 //! controlling terminal, one line read there with echo off, printed for
 //! sudo (`tty::ask`). So a wrong saved password, or a second sudo on a
 //! machine that asks again for every one, is typed in the tab as on the
@@ -217,8 +217,8 @@ enum Got {
 }
 
 /// The asker mode: sudo's prompt sent with the launch's token; the password
-/// printed with a line end. Exit 0 when the app gave one, or (planning #488's
-/// review) when it gave none and a line was typed in the terminal instead.
+/// printed with a line end. Exit 0 when the app gave one, or
+/// when it gave none and a line was typed in the terminal instead.
 pub fn command(args: &[OsString]) -> ExitCode {
     let prompt = prompt_of(args);
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
@@ -255,7 +255,7 @@ fn print_for_sudo(mut secret: Vec<u8>) -> ExitCode {
     }
 }
 
-/// planning #488's review: the app gave no password, so the asker asks in
+/// The app gave no password, so the asker asks in
 /// the terminal, as an ordinary askpass on a terminal does (`tty::ask`); with
 /// none to ask in, it exits 1 with nothing printed, so sudo is given no
 /// password (the original sudo then stops asking).
@@ -277,7 +277,7 @@ fn ask_the_terminal(_prompt: &str) -> Option<Vec<u8>> {
     None
 }
 
-/// The asker's terminal (planning #488's review): sudo's prompt on the
+/// The asker's terminal: sudo's prompt on the
 /// controlling terminal (`/dev/tty`), one line read there with echo off, as
 /// sudo itself and OpenSSH's readpassphrase read one. Only from the
 /// terminal's foreground process group (an asker in the background asks

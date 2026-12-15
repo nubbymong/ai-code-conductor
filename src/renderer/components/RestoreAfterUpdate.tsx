@@ -4,7 +4,7 @@ import { hasSpawned } from '../ptyTracker'
 import { reportUpdateHandover } from '../lib/update-handover'
 
 /**
- * aicc_planning#515: the resume prompt's turn in the boot chain (bootGates,
+ * The resume prompt's turn in the boot chain (bootGates,
  * 'resume') when the saved set came from an app update the user chose Save
  * sessions for, read by a newer version (restoreOfferAtStart's `atOnce`).
  * Nothing is asked: it shows nothing and, once, restores (`onRestore`, the
@@ -16,7 +16,7 @@ import { reportUpdateHandover } from '../lib/update-handover'
  * meanwhile with no time limit. Once only, also when React runs its effects
  * twice in development.
  *
- * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): once the restore
+ * 2.1.3-beta.34 (lane UH): once the restore
  * has landed (`onRestore`'s promise gives true), main is asked what came of
  * each tab through the update, and the restore notice says it when there is
  * something to say (lib/update-handover.ts, UpdateHandoverNotice.tsx). The

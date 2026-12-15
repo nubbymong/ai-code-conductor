@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * A registration over the native panes counts only while what it draws can
- * be seen (aicc_planning#501, review round 2).
+ * be seen.
  *
  * App.tsx keeps every open page tab and every session mounted while another
  * tab shows, hidden with display: none. A drawer, dialog or popover left open

@@ -44,7 +44,7 @@ describe('RateLimitBar per-window reset', () => {
   })
 })
 
-// planning #533 (L5.5): the pending meter's words claim no wait for the
+// L5.5: the pending meter's words claim no wait for the
 // status line. While Claude Code asks which account a conversation belongs
 // to, nothing is sent and no reading can come until the user answers; the
 // tooltip and the spoken value say only that there is no reading yet.

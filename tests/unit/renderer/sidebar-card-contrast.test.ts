@@ -1,5 +1,5 @@
 /**
- * The approved session card (planning #567; 2.1.3-beta.32 lane L16; mockup
+ * The approved session card (2.1.3-beta.32 lane L16; mockup
  * v7): a card that is off steps back by colour, never by opacity, so every
  * word on it must still clear 4.5:1 and every mark 3:1, in both themes. The
  * mockup lists its measures (its .session-card comment); this file measures

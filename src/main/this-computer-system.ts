@@ -1,6 +1,6 @@
 /**
- * This computer's system, for its card on the Machines page (2.1.3-beta.23,
- * aicc_planning#464): its mark, its OS by name and version ("Windows 11",
+ * This computer's system, for its card on the Machines page (2.1.3-beta.23):
+ * its mark, its OS by name and version ("Windows 11",
  * "macOS 15.1", "Ubuntu 24.04") and its architecture. Read once per run: none
  * of it changes while the app runs. On Linux it reads os-release and the
  * device tree's model as a remote machine's probe does (os-release.ts), as

@@ -3,8 +3,8 @@
 // catalogue shipped in the binary as JSON (each model's slug, display name,
 // visibility, reasoning levels and priority) with no sign-in and no network
 // (P3.1 evidence, addenda 12 and 13). The app's Codex model picker offers
-// this list, each model with its own reasoning levels (aicc_planning#362,
-// src/main/installed-codex-models.ts), so a Codex release that adds a model
+// this list, each model with its own reasoning levels
+// (src/main/installed-codex-models.ts), so a Codex release that adds a model
 // needs no app release; Sentinel's Codex check reads it too.
 //
 // The read runs the executable discovery last proved, re-verified just before

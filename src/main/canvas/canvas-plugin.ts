@@ -543,7 +543,7 @@ Two buttons: **Approve** and **Submit Revisions**. There is no Reject on a plan
   render IS the handover.
 `
 
-// The vision skill (aicc_planning #27, interim mitigation): the vision_* tools
+// The vision skill (interim mitigation): the vision_* tools
 // existed for months with one-line descriptions and NO skill, so agents whose
 // plain fetch was blocked (Cloudflare, robots, login walls) never discovered
 // the Conductor's browser on their own — a user had to interrupt and explain
@@ -764,7 +764,7 @@ function treeIsPristine(pluginDir: string): boolean {
 let ensured: string | undefined
 
 /**
- * 2.1.3-beta.35 (planning #579): once main has armed the session start's work
+ * 2.1.3-beta.35: once main has armed the session start's work
  * ahead of its spawn (spawn-folders-ahead.ts, Windows only), a tree that is
  * not ready when ensureCanvasPlugin is asked is never rebuilt on the main
  * thread: every rebuild makes each folder owner-only with icacls, and a
@@ -916,7 +916,7 @@ let rebuildingOffThread: Promise<string | null> | null = null
 
 /**
  * ensureCanvasPlugin with each folder made owner-only off the main thread
- * (hardenCredentialDirOffThread, aicc_planning#451): the same check of the
+ * (hardenCredentialDirOffThread): the same check of the
  * tree, the same rebuild in the same order (rebuildSteps), the same answer
  * and the same memo. For a session start to await before its spawn
  * (spawn-folders-ahead.ts), whose own ensureCanvasPlugin then finds the tree

@@ -1,5 +1,5 @@
 /**
- * aicc_planning#570 (beta.33 lane V5): a Switch Account that carries the
+ * beta.33 lane V5: a Switch Account that carries the
  * conversation of a tab on another machine (a helper tab, or an SSH
  * Persistent tab, both through the session helper) keeps its workflows
  * resumable: the old id's `subagents/` is copied under the id Claude Code goes
@@ -616,7 +616,7 @@ for (const [kind, tab, extra] of [
       const same = await restarted(id, first, { ...tab, reconnect: true }, { ...extra, profileId: 'profile-a' })
       same.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: NEW, source: 'resume', transcript_path: transcript('profile-a', NEW) })
       await until('the new id kept', () => remoteTabConversation(id) === NEW)
-      // Start a new conversation on the other account (planning #533): no resume, so nothing is carried.
+      // Start a new conversation on the other account: no resume, so nothing is carried.
       const fresh = await restarted(id, same, { ...tab, reconnect: false }, { ...extra, profileId: 'profile-b', freshConversation: true })
       expect(argv(fresh.holder)).not.toContain('--resume')
       fresh.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: OTHER, transcript_path: transcript('profile-b', OTHER) })

@@ -22,7 +22,7 @@ import { isContextMenuGesture } from '../../lib/pointer'
  *
  * `activate` is replaced so a plain left click opens via the OS browser (the
  * addon's default `window.open` is denied by the main window; other buttons
- * and the macOS Ctrl + click menu gesture open nothing, aicc_planning#126).
+ * and the macOS Ctrl + click menu gesture open nothing).
  * `hover`/`leave` record the URI under the cursor so the right-click menu can
  * offer "Copy link address" for the exact link the linkifier matched (any
  * http/https URI — copy has no scheme gate; opening is https-gated in main).
@@ -52,7 +52,7 @@ export function decorateTerminalLinks(
     // cursor is managed by createLinkHoverControl instead, which rides the same
     // hover/leave callbacks but debounces the leave, so the churn is invisible.
     decorations: { underline: false, pointerCursor: false },
-    // aicc_planning#126: xterm calls activate on the mouseup of ANY button over
+    // xterm calls activate on the mouseup of ANY button over
     // a link, so a right-click (whose job is the menu with "Copy link address")
     // also opened the browser. Only a plain left click opens: not the right or
     // middle button, and not macOS Ctrl + click, the context-menu gesture.
@@ -480,7 +480,7 @@ export interface MarkedLinkActions extends TerminalLinkActions {
 /**
  * The terminal's `linkHandler` (xterm's option for links a program marks
  * itself, OSC 8). The same rules as a link the app finds: only a plain left
- * click opens (aicc_planning#126), and through `open`, the one door. A link
+ * click opens, and through `open`, the one door. A link
  * whose text shows another web address is not opened (markedLinkMisleads).
  * The hover records the link's real target, so the right-click menu's
  * "Copy link address" copies that, whatever the text shows. No confirm

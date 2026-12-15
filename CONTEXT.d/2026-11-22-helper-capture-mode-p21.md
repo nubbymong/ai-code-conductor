@@ -1,6 +1,6 @@
 ## 2026-11-22 -- The helper's capture mode on Windows (dormant), and probe P21
 
-Plan 2.1.3-beta.14, section C6 (S8 step 1, aicc_planning#391). Snap's own engine starts in the
+Plan 2.1.3-beta.14, section C6 (S8 step 1). Snap's own engine starts in the
 helper (ADR-030 D3, D4, protocol change 2), measured before anything is built on it.
 
 - **The mode** (`helper/src/capture.rs`). `aicc-helper capture --out <folder>`: aware of each

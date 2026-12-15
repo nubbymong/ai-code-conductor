@@ -155,7 +155,7 @@ describe('loadTranscriptEvents', () => {
     expect(r.messages[0].text).toBe('msg-100')
   })
 
-  // aicc_planning#467: Claude Code turns every character that is not a letter
+  // Claude Code turns every character that is not a letter
   // or a digit into `-`, one each, so a folder with an underscore, a space and
   // a dot is never the name an older rule gave it (which kept them).
   it('reads the folder Claude Code makes for a path with an underscore, a space and a dot', async () => {

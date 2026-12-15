@@ -1,6 +1,6 @@
 // What a Codex session on another machine sends the app through the session
-// helper there, past its terminal (2.1.3-beta.25 plan phase 3,
-// aicc_planning#481): its hook events and its status line, each cut to a
+// helper there, past its terminal (2.1.3-beta.25 plan phase 3):
+// its hook events and its status line, each cut to a
 // keep-list here and read field by field, so nothing the host writes reaches
 // the app in any other shape.
 //
@@ -129,7 +129,7 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
     const lastTokens = (count(last.input) ?? 0) + (count(last.output) ?? 0)
     const inWindow = lastTokens > 0 ? lastTokens : count(tokens.total)
     // The strip's "N / window" is the tokens occupying the window, the figure
-    // the share is measured from (planning #508), not the conversation's
+    // the share is measured from, not the conversation's
     // cumulative input, which passes the window after a few turns.
     if (inWindow !== undefined) {
       s.inputTokens = inWindow

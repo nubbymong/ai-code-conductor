@@ -1,6 +1,6 @@
 /**
- * Password sign-in for the session helper's ssh (2.1.3-beta.26, planning
- * #487; src/main/remote-helper/askpass.ts): which configs' saved password a
+ * Password sign-in for the session helper's ssh (2.1.3-beta.26;
+ * src/main/remote-helper/askpass.ts): which configs' saved password a
  * machine gets, when the askpass server releases it (only at ssh's own
  * password prompt for that machine, once per ssh, never at a passphrase, a
  * host key question, a code or a keyboard-interactive prompt), when it is
@@ -234,7 +234,7 @@ describe('the askpass server: what it releases', () => {
     const replies = await twice(b, l, () => read)
     expect(replies.filter((x) => x === released(SECRET))).toHaveLength(1)
     expect(replies.filter((x) => x === 'no\n')).toHaveLength(1)
-    // Its end words are ssh's own, not ASKPASS_TEXT.needed (the recheck of planning #487, F4)...
+    // Its end words are ssh's own, not ASKPASS_TEXT.needed...
     expect(l.end({ code: 255, stderr: 'ssh: connect to host 10.0.0.5 port 2222: Connection reset by peer' })).toBeNull()
     // ...and the machine is not marked as needing the user: once its configs
     // keep no password, its next automatic ssh signs in by key as before.
@@ -371,7 +371,7 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await broker({}, { password: 'x'.repeat(1024) }).b.lease(T, [9, 5])).toHaveProperty('env')
   })
 
-  // The second recheck of planning #487, F1: holding a machine whose configs
+  // Holding a machine whose configs
   // keep a password the app cannot use (the configs keep different ones, one
   // does not read or is too long) to key sign-in with nothing asked also
   // turned off the key passphrase's dialog at the user's own press, so an Add
@@ -412,7 +412,7 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
   })
 })
 
-// 2.1.3-beta.30 (planning #491, plan step L2, fix round 1): probe P2 is the
+// 2.1.3-beta.30 (plan step L2, fix round 1): probe P2 is the
 // Windows ssh client's limit and no other's. Until this round the rule was
 // applied on every system, which L2.2 made reachable on macOS and Linux: an
 // app under a folder with a letter outside ASCII in its name was refused
@@ -492,7 +492,7 @@ describe('a password the machine refused', () => {
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
   })
 
-  // The live check of planning #487 (its first dispatch): the machine
+  // Its first dispatch: the machine
   // refused the saved password at the user's Check, and the next automatic
   // ssh, still within the asking window that Check opened, got an askpass
   // and a dialog for a password instead of the key argv.
@@ -551,7 +551,7 @@ describe('ssh -G\'s names', () => {
   })
 })
 
-// The recheck of planning #487, F7: protocol section 3 releases nothing for
+// Protocol section 3 releases nothing for
 // a machine reached through a jump host; the same `ssh -G` reads it.
 describe('a machine its ssh configuration reaches through a jump host', () => {
   it('ssh -G\'s text: a proxyjump or proxycommand line whose value is not none, and nothing else', () => {

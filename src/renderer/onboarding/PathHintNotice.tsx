@@ -44,7 +44,7 @@ export function pathHintText(hint: PathHintView, toolName: string): string {
 }
 
 /** A hint that adds to what a surface says rather than replacing it: a
- *  restart that may help, though the tool was not seen (aicc_planning#190).
+ *  restart that may help, though the tool was not seen.
  *  The surface keeps its own "not found" words, and what a command it ran ended with, and shows this beside them. */
 export function pathHintIsNote(hint: PathHintView | undefined): boolean {
   return hint?.kind === 'restart' && hint.unresolved === true

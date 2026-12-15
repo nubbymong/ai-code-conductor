@@ -1,6 +1,6 @@
 /**
  * What one start of a tab through the session helper reads on its host
- * (2.1.3-beta.19 section 3, aicc_planning#434), launch or attach: the host
+ * (2.1.3-beta.19 section 3), launch or attach: the host
  * files its provider names (its hostReads, as 2.1.3-beta.18 section 3.2 read
  * them, by the `reads` script) and the one field that names the account its
  * CLI is signed in as (its accountField, by the helper's field mode: the
@@ -129,7 +129,7 @@ async function readAccountField(ctx: HostReadsContext, target: SshTarget, field:
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
     if (failed) return notRead(`${m.host} could not be reached: ${failed}`)
-    // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+    // The launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it.
     const launch = launchFailure(r.stdout, nonce, {
       hash: (state) => `the session helper file did not pass its hash check (${state})`,

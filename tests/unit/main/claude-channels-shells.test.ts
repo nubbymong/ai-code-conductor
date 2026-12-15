@@ -1,5 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, zsh, dash and ksh where present, running launch lines that start a stub program). [CI] [VM] only -- never run on the owner's machine.
-// aicc_planning #544: a Claude Code channel option and its channels reach the
+// A Claude Code channel option and its channels reach the
 // program's argv as typed, one argument each, when a POSIX shell reads the
 // line: the macOS/Linux launch line the app builds (buildClaudeLaunchCommand,
 // straight to Claude Code and through the resume list), and the usual SSH
@@ -31,7 +31,7 @@ const TAKEN = [
   '--channels=plugin:telegram@claude-plugins-official',
   '--dangerously-load-development-channels=server:Agent_2.v1 --verbose',
   '--verbose --channels server:webhook plugin:fakechat@claude-plugins-official -d',
-  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+  // 2.1.3-beta.31, lane L16.2: each option the
   // table allows (src/shared/extra-args.ts), in the form a macOS or Linux
   // machine takes it.
   '--verbose --mcp-config=/home/me/mcp/extra.json',
@@ -117,7 +117,7 @@ describe.skipIf(SHELLS.length === 0)('a channel option and its channels in a rea
     })
   }
 
-  // aicc_planning #544 part 2, review fix round (MINOR): zsh, a Mac's login
+  // Review fix round (MINOR): zsh, a Mac's login
   // shell and many hosts', reads a word that starts with = as the full path
   // of the program it names (its EQUALS option, on by default), and stops
   // the whole line when there is no such program, so the session would not

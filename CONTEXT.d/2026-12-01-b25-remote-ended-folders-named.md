@@ -1,6 +1,6 @@
 ## 2026-12-01 -- A Check names the ended sessions' folders it removes, and the start-up list removes none
 
-aicc_planning#475, for 2.1.3-beta.25: the remainder of #442. The owner's rule (#442): a removal on
+For 2.1.3-beta.25: the remainder of #442. The owner's rule (#442): a removal on
 a machine may be silent in a beta but must be named before stable, and happens only inside a
 Check (or Add, or Remove) the user started, over that Check's own connection.
 

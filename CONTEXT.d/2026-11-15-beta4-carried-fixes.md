@@ -2,7 +2,7 @@
 
 One branch, three items carried from the beta 3 reviews and the planning backlog. Each is its own commit.
 
-### platform-config.json is refused and kept, never wiped (planning #258)
+### platform-config.json is refused and kept, never wiped
 
 On macOS and Linux the app saves its data folder, its resources folder and a few other settings in `platform-config.json` under the home folder (`.ai-code-conductor`, or `.claude-conductor` on an older install). It is the stand-in for the Windows registry.
 
@@ -26,7 +26,7 @@ On macOS and Linux the app saves its data folder, its resources folder and a few
 
 **Kept.** Windows is untouched: it saves these values in the registry, and its two channels never answer null. The file's place and its name are unchanged, and so is which location an install uses. A link at the file's path is replaced by a plain file at the next write, as with the app's other files saved this way.
 
-### One shared file test for every walk of PATH (planning #310, item 5, the half outside the SSH branch)
+### One shared file test for every walk of PATH (the half outside the SSH branch)
 
 **Problem.** On Windows a file test in a PATH folder on a share that does not answer holds one of the few threads file tests share, for tens of seconds. The walk for Claude Code and the look for node.exe keep to one file test at a time in a folder, across every walk (2026-11-14, `win-launch-path-walk`). The app's other walks did not: git, the GitHub CLI, npm, the Node.js tools check, the Claude Code version probe and the check after a lookup found nothing each made file tests of their own. One folder that was down held a thread for each of them, and with enough of them a launch whose Claude Code is in a healthy folder was refused.
 
@@ -64,7 +64,7 @@ Not moved. These stay for the beta after this one:
 - The ssh.exe and gsudo.exe walks, which run in place.
 - The lookup for a command button's program (`src/main/resolve-executable.ts`). It is already off the event loop, but it makes file tests of its own, outside the shared one, and follows other rules (the working folder, PATHEXT).
 
-Planning #310, item 5, is the ticket for the walkers that are outside the shared test or run in place. The launch-time login-shell fallback and `resolve-executable.ts` are not named there yet and need adding to it.
+The walkers that are outside the shared test or run in place, the launch-time login-shell fallback and `resolve-executable.ts` are left for a later change.
 
 **The longest wait, and what was not measured.** With the shared test, walks of one folder take turns, so a folder that is down can hold a set of walks for longer than it did when each made its own test at once. The tests pin the worst case with stand-in timers (`tests/unit/main/windows-path-walk-deadline-call-sites.test.ts`): eight walks for eight programs start together, and each file test in the folder ends after the same time T for a reason that is not handed on (UNKNOWN, one of the ways a share that is down answers). Never more than two tests are outstanding, every walk makes its own, and the walks have their answers after T, 20 s + T, 20 s + 2T (two walks), 20 s + 3T (two) and 20 s + 4T (two). Before, each had its answer after about T, with eight tests outstanding at once. When the folder says it cannot be reached (a timeout, the network or the host down), the answer is handed on and every walk has its answer by 20 s + T. For the launch's own walk of PATH the wait for an answer is still bounded at 20 s, and a longer queue behind it means the "a PATH folder did not answer" refusal can last longer while a share is down. No real share was taken down: every file test in the tests is a stand-in, and the figure on a real share is for the VM run.
 

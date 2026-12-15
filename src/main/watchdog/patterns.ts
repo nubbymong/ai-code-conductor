@@ -58,7 +58,7 @@ const isWorkingLine = (l: string): boolean => WORKING_PATTERNS.some((p) => p.tes
 const MODE_FOOTER_PAUSED = /^\s*⏸[\uFE0E\uFE0F]?\s+(?:manual|plan) mode on\b/
 
 // Claude Code's background task list under the input box (2.1.3-beta.32 D52,
-// aicc_planning #562; read by readSubflowRows below, which says where the rows
+// read by readSubflowRows below, which says where the rows
 // sit and what was measured). A task row: indented, a circle glyph, then text
 // holding an elapsed time. The time: "0s", "2m 30s", "2m10s", "2h17m", "1d 3h";
 // not "1:46 PM", "657.1k" or "10 tokens" (a unit letter must follow the
@@ -122,8 +122,8 @@ const CHROME_LINE: RegExp[] = [
   /Backgrounded agent \(|to manage · /i, // background-agent notice — the "(" (or "to manage ·")
   // is required so prose ("Backgrounded agent finished
   // the lint run") isn't stripped
-  // The background task list under the input box (2.1.3-beta.32, aicc_planning
-  // #562; fact F14 found the Watchdog kept these rows as content): "  ● main"
+  // The background task list under the input box (2.1.3-beta.32;
+  // fact F14 found the Watchdog kept these rows as content): "  ● main"
   // and one row per running agent or workflow, "  ◯ b32-capture  ▱▱▱  0/1 ·
   // 2m10s · ↓ 11 tokens". As content they took the window's rows, so with
   // three task rows and a status line (four without) a live limit banner right
@@ -139,7 +139,7 @@ const isChromeLine = (l: string): boolean => !isWorkingLine(l) && CHROME_LINE.so
 // The row that opens the live input box: either prompt glyph. (Read by the chrome walk
 // below and by the send gate.)
 const LIVE_PROMPT_ROW = /^\s*[❯>]/
-// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): the input box's top border that
+// 2.1.3-beta.31 lane L16g: the input box's top border that
 // names the session's agent (Claude Code 2.1.332 started with --agent; the screen
 // reading's own rule, TOP_BORDER_ROW_RE) is furniture as a plain rule is, but only as
 // the box's top: right above the prompt row (LIVE_PROMPT_ROW). A row of that shape
@@ -494,7 +494,7 @@ function tail(text: string): WindowedLines {
 // input's own row (a typed draft) sits directly under the input's top rule, and is not one.
 const USER_MESSAGE_ROW = new RegExp(`^[>${String.fromCharCode(0x276f)}] \\S`)
 const RULE_ROW = /^\s*[\u2500-\u257f]+\s*$/
-/** The input box's TOP rule: a rule row, or (2.1.3-beta.31 lane L16g, aicc_planning #544
+/** The input box's TOP rule: a rule row, or (2.1.3-beta.31 lane L16g
  *  part 2) the top border Claude Code 2.1.332 draws for a session started with --agent,
  *  the agent's name at its right end, by the screen reading's own rule
  *  (src/shared/claude-screen.ts TOP_BORDER_ROW_RE). Read only where the top rule is: the
@@ -918,7 +918,7 @@ export function hasClaudeInputChrome(text: string): boolean {
   return CLAUDE_FOOTER_SIGNALS.some((r) => r.test(last))
 }
 
-// --- Background task rows: sub-flows keep a session awake (2.1.3-beta.32 D52, aicc_planning #562) ---
+// --- Background task rows: sub-flows keep a session awake (2.1.3-beta.32 D52) ---
 // Claude Code lists a session's background agents and workflows under its input
 // box, below the status line and the mode footer (Claude Code 2.1.332, recorded
 // by the beta.32 capture run, fact F14: tests/fixtures/b32-capture/linux-x64/

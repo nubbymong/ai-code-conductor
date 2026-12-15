@@ -102,7 +102,7 @@ question, the old tooltip sentence, and the Feature Guide without its Rescan cos
   in the app), the machine record's id as the machine key, and an "App runs" kind for every
   model call the app makes (Sentinel analysis, Insights synthesis, reviews).
 
-### ADR-009 notes for planning #320 (betas skip the pass)
+### ADR-009 notes (betas skip the pass)
 
 Nothing on the ADR-009 list is touched: no IPC or preload channel, no MCP server code, no PTY
 argv, no credential or keychain code, no updater path, no webPreferences, no dependency. Nearest:

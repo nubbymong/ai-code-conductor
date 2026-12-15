@@ -1,4 +1,4 @@
-// 2.1.3-beta.17, plan section B1.2 (S16 step 5, aicc_planning#412): the hook
+// 2.1.3-beta.17, plan section B1.2 (S16 step 5): the hook
 // file of a Codex session an app update kept running, written again for the
 // run that takes it over (providers/codex/kept-hooks.ts): in the same
 // per-launch folder, with this run's gateway port and a token minted for the

@@ -125,7 +125,7 @@ describe('the labels (MP12)', () => {
     expect(tkUnpricedNotice(undefined)).toBeNull()
   })
 
-  // aicc_planning#312: a model with no tokens in the figures has nothing for its
+  // A model with no tokens in the figures has nothing for its
   // missing price to leave out; the notice named "<synthetic>" at 0 tokens.
   it('the unpriced notice does not name a model with no tokens, and still names one that has some', () => {
     expect(tkUnpricedNotice([{ model: '<synthetic>', provider: 'claude', tokens: 0 }])).toBeNull()

@@ -1,5 +1,5 @@
 // P3.10 (row 43): the Session Watchdog for a local Codex session, with Codex's
-// own patterns (aicc_planning#72: never Claude Code's; a check Codex has no
+// own patterns (never Claude Code's; a check Codex has no
 // patterns for, the safeguard, is unavailable). Still opt-in and off by
 // default (the settings gate is the manager's, unchanged). The screens are
 // shaped as the real TUIs draw them (the P3.8 and P3.10 VM probes of 0.153.4

@@ -1784,7 +1784,7 @@ function patchChildProcess(state) {
  * arguments and the environment, which gets the preload and the marker as a spawned
  * child's does) and handed to Node: a launcher that replaces itself with its program,
  * as the Codex CLI's npm launcher (bin/codex.js, 0.170.0) does on a Node that offers
- * process.execve, runs in a probe as it runs for a user (aicc_planning#347). It is
+ * process.execve, runs in a probe as it runs for a user. It is
  * refused there too while a refusal is unreported, because the replaced process could
  * not exit non-zero for it.
  * @param {GuardState} state

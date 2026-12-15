@@ -291,7 +291,7 @@ describe('ci.yml: the Helper job\'s Windows on Arm leg', () => {
 })
 
 /**
- * The static Linux helper (plan 2.1.3-beta.13 C2, aicc_planning#377): the
+ * The static Linux helper (plan 2.1.3-beta.13 C2): the
  * Linux leg also builds the helper for musl, checks the file is static and
  * uploads it as helper-linux-musl, first for probes P3 and P6 on remote
  * hosts. From 2.1.3-beta.17 the Windows installer carries that file, built by
@@ -390,7 +390,7 @@ describe('ci.yml: the static Linux helper, on the Linux leg only', () => {
 })
 
 /**
- * The arm64 Helper job (2.1.3-beta.19, section 1.3, aicc_planning#438): on
+ * The arm64 Helper job (2.1.3-beta.19, section 1.3): on
  * GitHub's arm64 runner it builds and tests the helper as the Helper job does,
  * then builds the release helper for aarch64-unknown-linux-musl natively,
  * checks it is a static AArch64 program, runs it once and uploads it as
@@ -534,7 +534,7 @@ describe('ci.yml: no 32-bit ARM Helper job while that row is on HOLD', () => {
 })
 
 /**
- * The macOS Helper job (2.1.3-beta.29, plan section 5.6, aicc_planning#490):
+ * The macOS Helper job (2.1.3-beta.29, plan section 5.6):
  * on GitHub's arm64 macOS runner it builds two thin macOS helpers, one for
  * aarch64-apple-darwin and one for x86_64-apple-darwin, signs each ad hoc
  * (plan D2), checks each with three checks that each prove themselves on a

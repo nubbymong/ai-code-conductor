@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532): the
+ * 2.1.3-beta.32 (lane L15): the
  * session helper update a tab's first connection runs, with no user step.
  *
  * The owner: "this isnt a very intutive way of interacting - the user
@@ -27,8 +27,7 @@
  * tab still tries and shows the failure. 2.1.3-beta.38 (the remote
  * cutover): no tab takes the usual SSH path after a failed update any more
  * (it once did, where it had one). An update that could not reach the
- * machine holds nothing: its next connection tries again (planning #566
- * item 5).
+ * machine holds nothing: its next connection tries again.
  *
  * The earlier helper copy a kept session still used stays (the sweep keeps
  * any copy a kept session's files name); the end of a session there sweeps

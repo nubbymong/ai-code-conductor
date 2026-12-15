@@ -3,8 +3,8 @@ import { EventEmitter } from 'events'
 import { runHelperCapture, parseCaptureLine, HELPER_CAPTURE_BOUND_MS, HELPER_CAPTURE_MAX_OUTPUT, type CaptureChild, type HelperCaptureDeps } from '../../../../src/main/snap/helper-capture'
 
 /**
- * One run of the helper's capture mode (plan 2.1.3-beta.16 A1,
- * aicc_planning#401): its line read strictly, and the run bounded, a helper
+ * One run of the helper's capture mode (plan 2.1.3-beta.16 A1):
+ * its line read strictly, and the run bounded, a helper
  * that does not answer ended through its own handle. The child, the timer and
  * the clock are fakes: no process starts and no real time passes.
  * Not checked here: the real helper (snap-e2e runs it on the runner).

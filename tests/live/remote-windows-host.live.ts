@@ -1,6 +1,6 @@
 /**
  * A Windows machine as a host (plan 2.1.3-beta.30, section 5 and steps L7.3,
- * L7.4 and L7.8; aicc_planning#492, #519, #530): the Windows legs' own live
+ * L7.4 and L7.8): the Windows legs' own live
  * file, short and of their own (plan C9), not the POSIX device check forced
  * through Windows.
  *
@@ -88,7 +88,7 @@
  * helper's path, the session's files and its hook and status line commands
  * hold an apostrophe, run through Git Bash as Claude Code runs them.
  *
- * 2.1.3-beta.31 (plan section 5's L10 tests, planning #543): each round but
+ * 2.1.3-beta.31 (plan section 5's L10 tests): each round but
  * the x64 Node one runs the spawn door's row after E1: a config made in the
  * New Session dialog, which names no Remote OS, read with the remote OS main
  * takes from the round's record, takes a drive path to a folder with a space
@@ -512,7 +512,7 @@ async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
 }
 
 /**
- * 2.1.3-beta.31 (lane L10's fix round, planning #543): Add as a user makes it, from a config made in
+ * 2.1.3-beta.31 (lane L10's fix round): Add as a user makes it, from a config made in
  * the New Session dialog, which names no Remote OS. Every package carries every row, so its first
  * question is for a Linux machine or a Mac (machines.ts prepare, windows-probe.ts firstProbe): the
  * bundle here carries a Linux row beside the leg's Windows one, a stand-in whose file is not there
@@ -553,7 +553,7 @@ async function addAskedAgainOn(name: string, a: Account, shell: ShellId): Promis
 }
 
 /**
- * 2.1.3-beta.31 (plan step L10.2 and section 5's L10 tests, planning #543): the spawn door's row
+ * 2.1.3-beta.31 (plan step L10.2 and section 5's L10 tests): the spawn door's row
  * on this leg. A config made in the New Session dialog names no Remote OS. For the machine this
  * round added (its record, from Add on this host), main lays Windows over the config's block
  * (remote-helper machineSystems, shared/remote-os.ts withResolvedRemoteOs), and the door's two
@@ -1509,7 +1509,7 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
       })
     }
 
-    // 2.1.3-beta.31 (lane L10's fix round, planning #543): Add from a config made in the New
+    // 2.1.3-beta.31 (lane L10's fix round): Add from a config made in the New
     // Session dialog, asked again for Windows, then the door row on that record, then Remove.
     if (!X64_NODE_ROUND) {
       describe('4b. Add from a config made in the New Session dialog, which names no Remote OS', () => {

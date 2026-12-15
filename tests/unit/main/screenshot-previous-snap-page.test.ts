@@ -1,4 +1,4 @@
-// 2.1.3-beta.17, plan section C4 (aicc_planning#408): the previous Snap's own
+// 2.1.3-beta.17, plan section C4: the previous Snap's own
 // page (electron-screenshots' page, with no window of its own) is closed once
 // its press has settled, and the package is made again, with a new page, at
 // the next press. After an OK it closes when the package says its overlay
@@ -9,8 +9,8 @@
 //
 // The package is a stand-in with the real one's shape (an event emitter with
 // `$view.webContents` and `$win`); no window, page or capture is real. The
-// picture an OK takes is kept in memory and no file is written (2.1.3-beta.32,
-// planning #554): the resources folder is one of this file's own, and stays
+// picture an OK takes is kept in memory and no file is written (2.1.3-beta.32):
+// the resources folder is one of this file's own, and stays
 // empty.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'

@@ -5,7 +5,7 @@
 // (pasteClipboardIntoCodexComposer holds that rule, which types its sentence
 // through the primitive), on the same per-run chain. (The 2.1.3-beta.17 C6
 // door that pasted a saved image's path, with its Ctrl+U take-back, went
-// with the path route in 2.1.3-beta.22: aicc_planning#459.)
+// with the path route in 2.1.3-beta.22.)
 //
 // WHY A PANE OF ITS OWN. Main holds a Codex session's screen only while the
 // Watchdog is on (default off), and the renderer's screen is the renderer's:
@@ -18,7 +18,7 @@
 // size by resizePty. The completion plan leaves the choice open (9.4 P4.1);
 // the phase record names this one.
 //
-// THE HOLDER'S SCREEN (2.1.3-beta.14 B2, aicc_planning#388). A session the
+// THE HOLDER'S SCREEN (2.1.3-beta.14 B2). A session the
 // session helper holds has a screen of record already: its holder's, which
 // parses the session's output as it comes (`screen.read`). Such a run opens
 // no pane. The composer rule reads the rows and the window title from the
@@ -33,7 +33,7 @@
 // ./composer-submit.ts); only where its rows and title come from differs, and
 // each submission's log line says which.
 //
-// A RUN ON ANOTHER MACHINE (2.1.3-beta.25 plan phase 3, aicc_planning#481).
+// A RUN ON ANOTHER MACHINE (2.1.3-beta.25 plan phase 3).
 // A Codex session through the session helper on another machine is read from
 // its holder there, from its open (`remote`): never a pane, since every byte
 // such a pane would parse is a byte the remote machine drew, and a read that
@@ -44,7 +44,7 @@
 // `remote.models`), not any model, before anything is typed. Where none is
 // known yet, the footer is read as for every run (any model id with one of
 // Codex's levels): Codex can start a run on a newer model than the config's
-// (its first-session offer, aicc_planning#506), and says which only after
+// (its first-session offer), and says which only after
 // the first turn.
 //
 // ONE RUN. A pane belongs to the process it was opened for: a respawn opens a
@@ -87,7 +87,7 @@ export type HeldScreenRead = () => Promise<HeldScreenRows>
 /** Where a run's screen is read from. `first-byte`: a run a session helper
  *  may hold, before its first byte decides (`held`). `pane`: main's own
  *  headless pane, with the last window title the run's output set (null: none
- *  yet; 2.1.3-beta.13 B2, aicc_planning#370). `holder`: the holder's screen. */
+ *  yet; 2.1.3-beta.13 B2). `holder`: the holder's screen. */
 type ScreenSource =
   | { kind: 'first-byte'; held: () => HeldScreenRead | undefined }
   | { kind: 'pane'; term: Terminal; clampState: ClampState; title: string | null }
@@ -557,7 +557,7 @@ function draftPlaceholders(draft: string | null): number {
  * writer, liveness and the clock come in `deps`. It types no path and takes
  * nothing back. (The 2.1.3-beta.17 C6 path rule it replaced, which pasted a
  * saved image's path and took it back with Ctrl+U, was deleted with the path
- * route in 2.1.3-beta.22: aicc_planning#459.)
+ * route in 2.1.3-beta.22.)
  *
  * With a `sentence` (a press from outside the terminal, and Snap):
  * 1. waits within `readyWaitMs` for Codex's ready, EMPTY composer, ready on
@@ -672,7 +672,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
  * came of "the clipboard's image" and where the rule read the screen; it
  * names no path. It never says a picture: everything that reaches this rule
  * is a picture or a copied image file (which Codex reads itself), and only
- * the paste module's own line knows which (aicc_planning#465).
+ * the paste module's own line knows which.
  */
 export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
   return onRun<RunScreenClipboardResult>(sessionId, 'codex-paste', { outcome: 'session-gone' }, async (deps, screen) => {

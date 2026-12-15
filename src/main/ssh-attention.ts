@@ -1,6 +1,6 @@
 // src/main/ssh-attention.ts
 //
-// The attention signal of a remote SSH Claude session (aicc_planning#93).
+// The attention signal of a remote SSH Claude session.
 //
 // A local Claude session raises the attention indicator from its hook events,
 // which Claude Code posts to the app's Hooks gateway on 127.0.0.1. An SSH

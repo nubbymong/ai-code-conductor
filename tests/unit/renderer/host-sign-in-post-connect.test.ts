@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 2.1.3-beta.26 (planning #486's review fix round, MINOR): Sign in on a
+// 2.1.3-beta.26: Sign in on a
 // machine may now start from a saved SSH config that has a post-connect
 // command (signInConfigFor takes such a config, since its tabs go through
 // the session helper too). The sign-in tab takes only the config's target:

@@ -233,7 +233,7 @@ export function selectProviderAccounts(snapshot: AccountsSnapshot | null, provid
   return [...mine.filter((a) => a.lifecycle === 'active'), ...mine.filter((a) => a.lifecycle === 'inactive')]
 }
 
-/** A provider's accounts as Settings, Accounts lists them (aicc_planning#381):
+/** A provider's accounts as Settings, Accounts lists them:
  *  every account that is not archived, in the snapshot's order. That is the
  *  order they were added: the registry adds an account at the end and changes
  *  one in place. Active and inactive accounts stay mixed, so a row keeps its

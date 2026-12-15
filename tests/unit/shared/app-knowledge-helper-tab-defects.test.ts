@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 6 (aicc_planning#484): three small defects of a
+ * 2.1.3-beta.25 plan phase 6: three small defects of a
  * tab through the session helper are fixed, so the Feature Guide (and Ask
  * Conductor, which reads it) no longer lists them as known issues.
  *
@@ -33,7 +33,7 @@ describe('the helper-tab defects fixed in 2.1.3-beta.25 are not known issues any
     expect(k).toBeDefined()
     expect(k).not.toContain('That session started before this app run could set up its paste.')
     expect(k).toContain('(after you quit or updated the app) takes pictures as before, but says image paste is not available yet, and sends nothing, in two cases: when the tab\'s account does not read as signed in on that machine, and when that session was started by a version of the app before 2.1.3-beta.21, which set up no paste for it.')
-    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(k).toContain('Workaround: in the first case, sign the account in on that machine (Sign in on the machine, in the Machines row of its details on the Accounts page), then Restart the tab; in the second, End the session')
   })
 

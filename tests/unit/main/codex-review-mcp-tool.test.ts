@@ -15,7 +15,7 @@ const recordReview = vi.fn()
 vi.mock('../../../src/main/codex-review-usage', () => ({
   recordReview: (sessionId: string, payload: any) => recordReview(sessionId, payload),
 }))
-// nubbymong/aicc_planning#453: the rules engine and the built-in rules run for
+// The rules engine and the built-in rules run for
 // real here, so a rule that sent a review anywhere would show; only the bus
 // that would type into a session is stubbed, and no fire count is saved.
 const channelSends = vi.hoisted(() => [] as Array<{ targetSessionId: string; payload: { kind: string; text: string }; meta: { source: string } }>)
@@ -869,7 +869,7 @@ describe('a review request cancelled from another connection (WP2 5b)', () => {
   })
 })
 
-// nubbymong/aicc_planning#446: the asking agent chooses the model and the
+// The asking agent chooses the model and the
 // effort a review runs on, from allow-lists main reads from the model
 // registry when the review runs; anything else is refused with the list,
 // before anything is read, leased or run. Every result names the model and
@@ -1194,14 +1194,14 @@ describe('the caller chooses the review model and effort, and the result names w
   })
 })
 
-// nubbymong/aicc_planning#453: every codex_review used to paste a second copy
+// Every codex_review used to paste a second copy
 // of its findings into the prompt of the session that asked, as
 // "Codex review found 1 issues on #undefined", through the built-in Codex
 // Routing channel rule. That rule was for a review of a pull request, sent to
 // the session that wrote the pull request; a review asked from a session is
 // of no pull request, and its tool result already carries the findings.
 // Nothing made a review of a pull request, so the rule could never fire, and
-// it was removed (nubbymong/aicc_planning#460). The built-in rules that are
+// it was removed. The built-in rules that are
 // left still run for real here, and none of them sends a review anywhere.
 describe('a codex_review pastes nothing into the session that asked', () => {
   let gitCwd: string

@@ -1,4 +1,4 @@
-//! The holder's screen (plan 2.1.3-beta.12 section A3, aicc_planning#342).
+//! The holder's screen (plan 2.1.3-beta.12 section A3).
 //!
 //!  1. Every recording of the screen corpus (helper/fixtures/screens/), its
 //!     chunks fed to the screen as the holder feeds it, gives the rows the
@@ -17,7 +17,7 @@
 //!     and a relay; a resize resizes its screen.
 //!  7. What the screen costs: its memory and its parse rate on the corpus,
 //!     written to the job's summary.
-//!  8. The title (2.1.3-beta.14, aicc_planning#384): every recording leaves
+//!  8. The title (2.1.3-beta.14): every recording leaves
 //!     the screen with the window title xterm.js 6.0.0 has after its last
 //!     chunk (the corpus commits it in each rows file); a holder offers
 //!     `title` and puts the title in `screen.rows` only for a connection that

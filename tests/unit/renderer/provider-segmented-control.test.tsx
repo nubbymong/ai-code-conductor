@@ -45,7 +45,7 @@ describe('ProviderSegmentedControl', () => {
     }
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs over SSH too,
+  // 2.1.3-beta.25 plan phase 2: Codex runs over SSH too,
   // through the session helper; only Codex switched off holds its chip back.
   it('offers Codex for an SSH config, and says how it runs there; Codex switched off still holds it back', () => {
     const picked: string[] = []

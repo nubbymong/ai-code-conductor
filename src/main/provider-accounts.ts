@@ -217,7 +217,7 @@ export function _setAccountsServiceForTest(s: AccountsService | null): void {
 }
 
 // -- 2.1.3-beta.31: the Accounts dashboard's fields on a registry account ----
-// (nubbymong/aicc_planning#534; plan section 3.1, lane L1.) The app's own
+// (plan section 3.1, lane L1.) The app's own
 // profiles keep `throwaway`, `throwawayUntil` and `nameIsDefault` in
 // profiles.json (account-profiles.ts). An account the provider registry
 // manages keeps the same three here, in account-dashboard.json beside the

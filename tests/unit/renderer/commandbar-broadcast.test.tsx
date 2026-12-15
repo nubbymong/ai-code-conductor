@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #399 (2.1.3-beta.16, plan section B4) and aicc_planning#413 (2.1.3-beta.17,
- * plan section C2): a Global prompt button can send to every open agent
+ * #399 (2.1.3-beta.16, plan section B4) and 2.1.3-beta.17
+ * (plan section C2): a Global prompt button can send to every open agent
  * session, and every broadcast press asks first: All, or the sessions picked.
  * The CommandBar's wiring and the chooser (command-bar/BroadcastChooser); the
  * rules themselves are in command-broadcast.test.ts.
@@ -28,7 +28,7 @@
  *  - a broadcast button carries a subtle "all" pill, on the bar and in its
  *    band's overflow list, only while its option is on and it is a simple
  *    prompt.
- *  - 2.1.3-beta.31 (aicc_planning#538, #539): the chooser's sentence names no
+ *  - 2.1.3-beta.31: the chooser's sentence names no
  *    harness, each line puts the tab's host badge before its agent, and
  *    Announce (commandbar-announce.test.tsx) reaches a Codex tab as it does
  *    a Claude Code tab.
@@ -54,7 +54,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
     updateSection: vi.fn(), removeSection: vi.fn(), reorderSections: vi.fn(),
   }),
 }))
-/** Announce's one draft (aicc_planning#538), as the store would hold it. */
+/** Announce's one draft, as the store would hold it. */
 let ANNOUNCE_DRAFT = ''
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
   useCommandBarStore: (sel: any) => sel({ state: { collapsedSectionIds: [] }, toggleSection: vi.fn(), announceDraft: ANNOUNCE_DRAFT, setAnnounceDraft: (t: string) => { ANNOUNCE_DRAFT = t } }),
@@ -170,8 +170,8 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send "Review all" to')
     expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
     expect(byTest('broadcast-chooser-choose')!.textContent).toBe('Choose sessions')
-    // 2.1.3-beta.31 (aicc_planning#539): the sentence names no harness.
-    // 2.1.3-beta.33 (lane V1, finding 13; planning #565): it is no paragraph
+    // 2.1.3-beta.31: the sentence names no harness.
+    // 2.1.3-beta.33 (lane V1, finding 13): it is no paragraph
     // in the chooser any more, only All's hover; the buttons state the choice.
     expect(byTest('broadcast-chooser-body')).toBeNull()
     expect(chooser()!.textContent).not.toContain('All sends it once')
@@ -295,7 +295,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     await press('Review all')
     await click('broadcast-chooser-all')
     expect(submitPrompt).toHaveBeenCalledTimes(3)
-    // planning #553: how many did not get it, as a count (fix round 1: never
+    // How many did not get it, as a count (fix round 1: never
     // "Review all 1", read as a number), and why; it waits, with Send again
     // to that session.
     expect(note()).toBe('Not delivered to 1 session')
@@ -524,7 +524,7 @@ describe('answering the chooser (#413)', () => {
     expect(listed()).toEqual(['s-1', 's-3'])
   })
 
-  // 2.1.3-beta.33 (lane V1, finding 13; planning #565): every listed session
+  // 2.1.3-beta.33 (lane V1, finding 13): every listed session
   // ended: the chooser says the state, the tab toast's words, no sentence.
   it('every session it listed ended: it says No open agent session, and All and Choose sessions are off', async () => {
     await ask()

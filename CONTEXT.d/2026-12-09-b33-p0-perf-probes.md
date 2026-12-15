@@ -105,4 +105,4 @@ installed app on the test VM, on a staging root). The new main-side probe wraps 
 inside that test app for one run and only counts; the profile rewrite refuses any path outside the
 staging root. The cold start's polls of main's inspector now run before the app check, not after
 it: read-only, on the test VM, with both ports seen free first and the check straight after. No
-ADR-009 path is touched, so nothing is added to the aicc_planning #320 list.
+ADR-009 path is touched, so nothing is added to the list.

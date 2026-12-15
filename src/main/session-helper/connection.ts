@@ -17,10 +17,10 @@
  * terminal's connections: a take-over reads the holder's size with it
  * (readScreen; 2.1.3-beta.13, plan section A1). Beside `screen` it asks for
  * `title` (the screen's title in readScreen's answer, 2.1.3-beta.14, plan
- * section B1, aicc_planning#384) only when it is given the `title` option.
+ * section B1) only when it is given the `title` option.
  * The manager gives both to a held agent session's connections when its
  * provider's composer rule reads the holder's screen (deps.screens;
- * 2.1.3-beta.14, plan section B2, aicc_planning#388). A connection asks for
+ * 2.1.3-beta.14, plan section B2). A connection asks for
  * `status` (the session's status line, 2.1.3-beta.18) only when it is given
  * the `status` option, which a tab through the session helper on another
  * machine is (remote-helper/session.ts); it then reports each `status` the
@@ -156,16 +156,16 @@ export interface ConnectionOptions {
   paste?: boolean
   /** This connection answers the session's sudo asks (`sudo.ask`,
    *  answerSudo): `sudo` is acked when the holder offers it (2.1.3-beta.26,
-   *  planning #488; a tab through the session helper on another machine
+   *  a tab through the session helper on another machine
    *  whose launch carries a sudo token only). */
   sudo?: boolean
   /** This connection keeps the session's canvas decisions with its holder
-   *  (inboxPut, inboxTake, inboxList; 2.1.3-beta.31, planning #536): `inbox`
+   *  (inboxPut, inboxTake, inboxList; 2.1.3-beta.31): `inbox`
    *  is acked when the holder offers it. Asked for by the connections of a
    *  session whose provider reads a hook's reply (the manager's, and a helper
    *  tab's on another machine). */
   inbox?: boolean
-  /** 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the added
+  /** 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2): the added
    *  machine the holder runs on, its device id, for the Services overlay's
    *  helper reports (src/main/helper-health.ts). Absent: a holder on this
    *  computer. The remote driver gives it for every connection it opens
@@ -382,7 +382,7 @@ export type HolderConnectionEvents = {
   close: []
 }
 
-/** 2.1.3-beta.32 (lane L17 step L17.2, planning #552): every connection
+/** 2.1.3-beta.32 (lane L17 step L17.2): every connection
  *  open now, from its hello's ack to its close, for the helper reports
  *  (src/main/helper-health.ts), which ask on a connection the app already
  *  has and open none of their own. */
@@ -424,7 +424,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  inbox frames, is the holder's list reported, and do its hook events
    *  carry `spent`, `held` and `refused`. */
   readonly inbox: boolean
-  /** 2.1.3-beta.32 (lane L17 step L17.2, planning #552): true when the holder
+  /** 2.1.3-beta.32 (lane L17 step L17.2): true when the holder
    *  offered `health` (helper 0.3.0): it is acked then, on every connection,
    *  since it allows one read-only request and nothing else (section 15,
    *  "The holder's report"). Only then may readHealth() ask. */
@@ -580,7 +580,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   }
 
   /**
-   * 2.1.3-beta.26 (planning #488; section 15, capability `sudo`): the answer
+   * 2.1.3-beta.26 (capability `sudo`): the answer
    * to the holder's sudo ask `ask`: the password (`secret`), or none, a
    * decline. Resolves on the holder's `sudo.passed`. Rejects on a connection
    * that did not ack `sudo`, a password that may not be passed on (none is
@@ -596,7 +596,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   }
 
   /**
-   * 2.1.3-beta.31 (planning #536; capability `inbox`): give the holder one of
+   * 2.1.3-beta.31 (capability `inbox`): give the holder one of
    * the session's canvas decisions, its key and its line. A key the holder
    * has, in any state, is left as it is. Resolves the holder's whole list
    * (its `inbox.state`, read strictly). Rejects on a connection that did not
@@ -660,7 +660,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   }
 
   /**
-   * 2.1.3-beta.32 (lane L17 step L17.2, planning #552; section 15, "The
+   * 2.1.3-beta.32 (lane L17 step L17.2; section 15, "The
    * holder's report"): one `health.read`, on a connection that acked
    * `health`. Resolves the holder's reply as it came and its size in bytes,
    * unread: the caller reads it strictly (src/main/helper-health.ts
@@ -1044,7 +1044,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   }
 
   /**
-   * aicc_planning#423 (B1f): let go of the terminal with `term.detach`, in
+   * B1f: let go of the terminal with `term.detach`, in
    * place of close(), for an app update. A Windows named pipe has no
    * half-close: after close() the holder keeps this connection attached until
    * the app's handle closes, and each hook event it writes meanwhile leaves

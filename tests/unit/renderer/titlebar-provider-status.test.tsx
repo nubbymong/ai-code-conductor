@@ -126,7 +126,7 @@ describe('title-bar provider status pills', () => {
   })
 })
 
-// planning #567 (the approved sidebar mockup v7's title bar): each
+// The approved sidebar mockup v7's title bar: each
 // provider's status is one cap, its logo in the harness colour and then its
 // parts, each a dot and a word; a part that is not well is tinted in its tone
 // and says how.

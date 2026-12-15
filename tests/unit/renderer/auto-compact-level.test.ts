@@ -1,5 +1,5 @@
 /**
- * planning #525: Claude Code's auto-compact level, worked out from its status
+ * Claude Code's auto-compact level, worked out from its status
  * line (src/renderer/components/terminal/autoCompactLevel.ts).
  *
  * Claude Code 2.1.336 sends context_window.used_percentage as

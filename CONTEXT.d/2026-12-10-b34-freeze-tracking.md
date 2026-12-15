@@ -69,7 +69,7 @@ per item, each with tests that were red before the change and are green after it
   called) and is deleted with its three usage: channels, the preload API, its type, the store
   and the dashboard; git grep finds none of its names beyond the tests pinning it gone.
 
-### For the ADR-009 pass before stable (planning #320)
+### For the ADR-009 pass before stable
 
 Betas skip the adversarial pass; these touches are listed for the one round before stable:
 

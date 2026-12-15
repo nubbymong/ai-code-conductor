@@ -1,6 +1,6 @@
 ## 2026-11-23 -- A Global prompt button can send to every open session
 
-Plan 2.1.3-beta.16, section B4 (aicc_planning#399). Until now a button's scope decided only
+Plan 2.1.3-beta.16, section B4. Until now a button's scope decided only
 where it shows (Global: on every config's bar); a press typed into its own tab only. The owner
 asked for a press that reaches every open terminal, and answered the four open points in chat
 on 2026-11-23: a per-button option, Shift+click as well with a warning in case it was an
@@ -49,5 +49,5 @@ count; and "Broadcasty should onlly be for simple prompts".
   move clears it). Each new case was run red against the code before its commit; mutants run:
   the Enter guard dropped, the scope sentence dropped, the repeat guard dropped, the overflow
   row's Shift dropped, the chip title's broadcast part dropped.
-- **Owed.** ADR-009 pass before stable (aicc_planning #320 list): one press types into many
+- **Owed.** ADR-009 pass before stable: one press types into many
   PTYs. VM line on the frozen head: three tabs (Claude Code, Codex, a shell).

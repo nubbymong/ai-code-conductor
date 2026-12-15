@@ -1,4 +1,4 @@
-// 2.1.3-beta.18 section 4 (aicc_planning#432; ADR-030 component rows 3 and
+// 2.1.3-beta.18 section 4 (ADR-030 component rows 3 and
 // 14): the session input module's doors type a session through the run screen
 // its provider's REAL package offers (SessionProvider.runScreen), and a
 // provider with no member for a door takes nothing there. The door tests
@@ -13,7 +13,7 @@
 //  - Codex: retry, prompt, marker, clipboard and ask.
 // (session-input-ssh.test.ts types a retry through the real Claude Code
 // package, registered, into an SSH session.)
-// Since 2.1.3-beta.22 (ADR-032, aicc_planning#459) neither offers `image`,
+// Since 2.1.3-beta.22 (ADR-032) neither offers `image`,
 // the door member that pasted a saved image's path: it went with the path
 // route, and `clipboard` (2.1.3-beta.21, the CLI's own clipboard paste) is
 // the picture's door. Red with either package's `image` member put back.

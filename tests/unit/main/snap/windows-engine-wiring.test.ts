@@ -2,10 +2,10 @@ import { describe, it, expect, vi } from 'vitest'
 
 /**
  * The new Snap's ports in the app (src/main/snap/windows-engine.ts; plan
- * 2.1.3-beta.16 A1, aicc_planning#401): a press shows the app's own overlay
+ * 2.1.3-beta.16 A1): a press shows the app's own overlay
  * (src/main/snap/overlay.ts, section A2), not a stand-in, and keeps the
  * picture through the keep it is given (in memory: since 2.1.3-beta.32,
- * planning #554, a Snap writes no file). The engine is a stand-in that opens
+ * a Snap writes no file). The engine is a stand-in that opens
  * the overlay once and keeps once; the overlay is a stand-in that records
  * what it was shown.
  * Not checked here: the engine's steps (engine.test.ts) and the overlay's

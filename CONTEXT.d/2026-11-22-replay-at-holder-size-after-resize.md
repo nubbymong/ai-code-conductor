@@ -1,6 +1,6 @@
 ## 2026-11-22 -- A restored terminal whose window changed size gets its replay at the holder's size
 
-Plan 2.1.3-beta.14, section C8 (aicc_planning#392, from #374 P3.1). With "Plain terminals through
+Plan 2.1.3-beta.14, section C8. With "Plain terminals through
 the session helper" on, a restored terminal's replay waits for its tab to reach the holder's size
 (2.1.3-beta.13). When the window changed size between the two runs the tab never gets there: the
 wait ended at its cap and the replay was written at the tab's size, so a Windows console's long

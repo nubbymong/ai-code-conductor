@@ -1,5 +1,5 @@
 /**
- * beta.33 S2.1.1 (planning #307 phase 3, part 1): the teardown ledger.
+ * beta.33 S2.1.1: the teardown ledger.
  *
  * What pty-manager.ts holds for a session, read as real state, after each way
  * the session ends. The 40 facts are its module-level stores (35 since

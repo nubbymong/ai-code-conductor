@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.33 lane L8, review fix round: the Switch Account menu and dialog (planning #550)
+## 2026-12-09 -- beta.33 lane L8, review fix round: the Switch Account menu and dialog
 
 One independent review of the lane's first build found 6 MINOR and 9 NIT items and no blocker.
 Every one was fixed or answered in this round (base of the round: 72ec5f860). Each new case in
@@ -41,7 +41,7 @@ What changed, by finding:
 9. signInHintText (its only reader was the notice dialog this lane replaced) is removed with its
    cases. The notice's other fields (identity, state, machine name, elsewhere, adoptable, signed
    in there) are still built by hostAccountsStore and helperSwitch and are read by nothing in the
-   renderer now; they touch the Adopt path, which waits for planning #520, so they stay. The
+   renderer now; they touch the Adopt path, which waits, so they stay. The
    remote-control field of the provider sign-in words is data nothing reads now, in a shared
    file outside the lane, and stays.
 10. An account the page has no line for is drawn with a neutral dot (the muted text colour), not
@@ -76,7 +76,6 @@ Open points:
 - The strip's account pill still opens its own popup, not the menu's list or the dialog.
 - The kept sessions count only once the page has been shown in a run (above); they can be as
   old as the page's last read.
-- The notice's unread fields and the remote-control words data (finding 9) wait for planning
-  #520.
+- The notice's unread fields and the remote-control words data (finding 9) wait.
 - No IPC, preload or main file is touched, and nothing in the SSH statusline blast radius: no
   ADR-009 note is needed.

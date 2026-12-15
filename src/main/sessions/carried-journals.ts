@@ -1,5 +1,5 @@
 /**
- * aicc_planning#570 (beta.33 lane V5): a Switch Account that carries the
+ * beta.33 lane V5: a Switch Account that carries the
  * conversation keeps its background workflows resumable.
  *
  * The switch restarts the tab on the new account with `--resume <old id>`.
@@ -308,7 +308,7 @@ export class JournalCarries {
   /** Whether a carry is armed for the tab (tests, diagnostics). */
   isArmed(sessionId: string): boolean { return this.armed.has(sessionId) }
 
-  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-tab store
+  /** beta.34 S2.1.2: whether each per-tab store
    *  holds `sessionId`, for the teardown ledger only
    *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
   storesForTest(sessionId: string): Readonly<Record<string, boolean>> {

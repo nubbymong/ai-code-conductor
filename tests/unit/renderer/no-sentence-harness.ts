@@ -1,4 +1,4 @@
-// The no-sentence check (planning #565, owner 2026-12-08: "Fluff UX is
+// The no-sentence check (owner 2026-12-08: "Fluff UX is
 // creeping into the new functionality"): a surface says a state and one to
 // three words of action, never a sentence. This finds every run of words a
 // DOM surface draws that reads as one: more than MAX_WORDS words once the

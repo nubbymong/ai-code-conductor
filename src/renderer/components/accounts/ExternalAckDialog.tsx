@@ -1,6 +1,6 @@
 // The yes the user gives before the Accounts page signs out of, or archives,
-// a provider's own sign-in on this computer (nubbymong/aicc_planning#499,
-// moved from Settings, Accounts; 2.1.3-beta.32 review F3: one line, its
+// a provider's own sign-in on this computer
+// (moved from Settings, Accounts; 2.1.3-beta.32 review F3: one line, its
 // whole reason the hover). That sign-in is
 // shared with other apps on this computer, the provider's own CLI among
 // them, so signing out here signs them out too; archiving it is final (O5):

@@ -1,5 +1,5 @@
 // A request to show one machine on the Machines page (2.1.3-beta.32, lane L6,
-// follow-up round F2n; planning #540): the Accounts page's Machines row names
+// follow-up round F2n): the Accounts page's Machines row names
 // each machine with Open, and the app root turns that press into this request
 // for the page. `did` is the machine's device id, null for This computer.
 // `seq` makes each request new, so opening the same machine twice opens it

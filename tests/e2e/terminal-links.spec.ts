@@ -8,7 +8,7 @@
  *   2. Right-clicking a link offers "Copy link address", which puts the URL on
  *      the OS clipboard (exercises link detection → hover tracking → the context
  *      menu → the copy handler).
- *   3. (aicc_planning#126) The right-click does NOT also open the link: xterm
+ *   3. The right-click does NOT also open the link: xterm
  *      activates a link on the mouseup of any button, and only a plain left
  *      click may open.
  *
@@ -130,7 +130,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
     await page.mouse.click(p.x, p.y, { button: 'right' })
     const copyLink = page.locator('button:has-text("Copy link address")').first()
     await expect(copyLink).toBeVisible({ timeout: 5000 })
-    // aicc_planning#126: the right-click opened the menu and nothing else. Same
+    // The right-click opened the menu and nothing else. Same
     // settle time the left-click test gives the IPC to reach main.
     await page.waitForTimeout(400)
     expect(await openedUrls(), 'a right-click must not open the link').toEqual([])

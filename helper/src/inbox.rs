@@ -1,5 +1,5 @@
 //! The session's canvas decisions (capability `inbox`, from 2.1.3-beta.31;
-//! planning #536, plan section 3.4, steps L13.2 and L13.3). The holder keeps
+//! plan section 3.4, steps L13.2 and L13.3). The holder keeps
 //! each decision the app gives it, one line under one key, until the agent
 //! has it: the hook mode hands the waiting lines to the main agent in its
 //! reply to a `Stop` or a prompt (step L13.3), and the app takes back what it

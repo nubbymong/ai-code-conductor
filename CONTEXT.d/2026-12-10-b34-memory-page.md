@@ -41,7 +41,7 @@ dashboard; its components stay in the tree, unused, for the WP1 inventory),
 Ask Conductor, light mode. The last read time is kept for the run of the
 app, not saved.
 
-Security-sensitive paths this lane touches, for planning #320 (betas skip
+Security-sensitive paths this lane touches (betas skip
 the ADR-009 pass until the pre-stable round):
 
 - IPC, new: `memory:map`, `memory:open`, `memory:reveal`

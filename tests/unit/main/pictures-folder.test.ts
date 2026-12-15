@@ -1,6 +1,6 @@
 /**
  * The pictures folder in main (2.1.3-beta.32, plan v3.3 D17, D18, D21, D22,
- * section 3.2 L2.2, L2.4, L2.5; planning #554): src/main/pictures-sweep.ts and
+ * section 3.2 L2.2, L2.4, L2.5): src/main/pictures-sweep.ts and
  * the names in src/shared/pictures.ts, against a real folder of this file's
  * own in the temp folder (the resources folder is pointed at it).
  *

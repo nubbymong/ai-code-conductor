@@ -20,7 +20,7 @@ export interface UsageSource {
 
 let helpers: HelperHealthCollector | null = null
 
-/** 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the one collector of
+/** 2.1.3-beta.32 (lane L17 step L17.2): the one collector of
  *  the helpers' reports, asking on the holder connections the app has open;
  *  made at the handlers' registration, and asking in the background from then. */
 function helperHealth(): HelperHealthCollector {
@@ -49,7 +49,7 @@ function noAppUsage(): AppUsage {
  *  lists, and a restart goes to whatever owns that row. With hooks off in
  *  Settings the hooks row is still there, and reads stopped.
  *
- *  2.1.3-beta.32 (lane L17 step L17.2, planning #552): and the helpers'
+ *  2.1.3-beta.32 (lane L17 step L17.2): and the helpers'
  *  reports (HELPER_HEALTH_GET), answered by the collector: `true` from the
  *  Services overlay while it is open, which reads every 10 s; anything else
  *  reads as false. A second argument of exactly `false` answers the figures

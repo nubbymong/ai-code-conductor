@@ -1,4 +1,4 @@
-// aicc_planning #544 part 2 (2.1.3-beta.31, plan section 8, S31 to S36; lane
+// 2.1.3-beta.31 (plan section 8, S31 to S36; lane
 // L16.3): what a Claude Code session's accepted extra CLI arguments show, and
 // their words. Pure, so the session dialog (its warning line, S32), the tab
 // and its sidebar row (the channel mark and the tooltip lines, S31 and S36)
@@ -67,7 +67,7 @@ export function extraArgsMark(marks: ExtraArgsMarks | null): { kind: 'left-out' 
 }
 
 /**
- * aicc_planning #544 part 2, review fix round (MINOR): the kind of machine a
+ * Review fix round (MINOR): the kind of machine a
  * Claude Code launch's words are read on, for the rule's path check
  * (ClaudeExtraArgsContext.host), as the launch decides it: an SSH session on
  * a Windows machine (its config says so, or it was added on the Machines

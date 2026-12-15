@@ -210,8 +210,8 @@ function AiUsagePopoverBody({
   // looking at. Both fall back to a quiet "no session this run" line.
   // A terminal-only tab is neither: it runs no agent, and a tab with no provider
   // counts as Claude (useLaunchConfig), so without this it was picked as the
-  // Claude session and its shell text's 5h/7d read as Claude Code's (planning
-  // #508: a session's figures from the wrong source).
+  // Claude session and its shell text's 5h/7d read as Claude Code's
+  // (a session's figures from the wrong source).
   const agentSessions = sessions.filter((s) => !s.shellOnly)
   const active = agentSessions.find((s) => s.id === activeSessionId) || null
   const byRecency = [...agentSessions].sort((a, b) => b.createdAt - a.createdAt)

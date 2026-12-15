@@ -1,6 +1,6 @@
 ## 2026-11-30 -- The built-in Codex Routing channel rule is removed
 
-Plan 2.1.3-beta.23 (aicc_planning#460). Base: origin/beta at 82c146fd (2.1.3-beta.22).
+Plan 2.1.3-beta.23. Base: origin/beta at 82c146fd (2.1.3-beta.22).
 
 - **Why.** The built-in rule `codex-routing` (enabled by default, target `pr-author`) sent a
   Codex review of a pull request to the session that wrote it. Nothing in the app makes a

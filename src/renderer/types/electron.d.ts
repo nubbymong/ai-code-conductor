@@ -203,7 +203,7 @@ export interface ElectronAPI {
     /** Usage track MP3: the labels Claude Code's accounts have reported, from
      *  cached figures only (no network, no credential read). */
     knownLabels: () => Promise<string[]>
-    /** nubbymong/aicc_planning#445: each profile's newest figure, marked
+    /** Each profile's newest figure, marked
      *  stale, for the Account usage page's first drawing. Cached figures only
      *  (no network, no credential read). Optional: an older preload has none. */
     lastKnown?: () => Promise<import('../../shared/usage-types').AccountUsage[]>
@@ -224,7 +224,7 @@ export interface ElectronAPI {
   }
   clipboard: {
     // No saveImage since 2.1.3-beta.22: it answered a saved picture's path,
-    // for the path route only (ADR-032, aicc_planning#459).
+    // for the path route only (ADR-032).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
   }
@@ -252,7 +252,7 @@ export interface ElectronAPI {
       remoteVia?: 'helper'
       /** 2.1.3-beta.20 section 3.1.4: a sign-in tab: the CLI's own sign-in for `profileId` on the SSH config's machine, through the session helper. */
       remoteAccountSignIn?: true
-      /** aicc_planning#458: a sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
+      /** A sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
       localAccountSignIn?: true
       ssh?: {
         host: string
@@ -283,7 +283,7 @@ export interface ElectronAPI {
       configLabel?: string
       loggingEnabled?: boolean
       useResumePicker?: boolean
-      /** 2.1.3-beta.31 (planning #533, plan D32; the main side of PR #651):
+      /** 2.1.3-beta.31 (plan D32; the main side of PR #651):
        *  start a new conversation, resuming none. It can only remove a resume,
        *  never add one. Nothing sends it, and main reads nothing of it until
        *  lane L5. The door's schema only validates the request (the parsed
@@ -339,11 +339,11 @@ export interface ElectronAPI {
        *  `carry` when it went ahead on another account without the
        *  conversation carried whole (main's words, and whether it resumed).
        *  P3.8 round 3: a Codex run says the permissions preset it launched
-       *  with (`launched`). aicc_planning #544 part 2 (S34): a Claude Code
+       *  with (`launched`). S34: a Claude Code
        *  start that left the session's saved extra CLI arguments out says
        *  so (`extraArgsLeftOut`: the lead and the rule's own reason), for
-       *  the tab to show once above its terminal. 2.1.3-beta.35 (planning
-       *  #579, review round 2): a local Claude Code start whose token files
+       *  the tab to show once above its terminal. 2.1.3-beta.35:
+       *  a local Claude Code start whose token files
        *  could not be made started without the app's hooks and tools
        *  (`withoutAppTools`), for the tab to say so with a Restart.
        *  2.1.3-beta.38 (lane PICKM38): a start made while the session helper
@@ -357,19 +357,19 @@ export interface ElectronAPI {
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
     submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
-    /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+    /** 2.1.3-beta.25 plan phase 3: Compact (the status
      *  strip) or the model pill (the command bar) on a Codex session on
      *  another machine through the session helper. Main types the command by
      *  the run screen's rule, reading the holder's screen there; the answer
      *  says whether it was sent, and why not. */
     submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }) => Promise<import('../../shared/types').SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
-    // path (ADR-032, aicc_planning#459).
+    // path (ADR-032).
     resize: (sessionId: string, cols: number, rows: number) => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
     kill: (sessionId: string, reason?: 'restart') => void
-    /** aicc_planning#423: the tabs Resume restored, and a tab shown and
+    /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
      *  with a local agent tab's configured folder, for the canvas roots its
@@ -377,23 +377,23 @@ export interface ElectronAPI {
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
     tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
-    /** aicc_planning#515: the ids of the tabs an after-update restore brings
+    /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored. */
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
     onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
-    /** aicc_planning#392: the tab's next output chunk is its restored replay,
+    /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; read the
      *  notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
      *  Codex session's Plan mode /plan on another machine. */
     onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30 (planning #531): why this SSH tab's start took the
+    /** 2.1.3-beta.30: why this SSH tab's start took the
      *  usual SSH path while the session helper switch is on, as one line. */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
-    /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
+    /** A held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
      *  terminal. */
@@ -707,14 +707,14 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
-    /** 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that
+    /** 2.1.3-beta.31 (RC2): the session's canvas decisions that
      *  have not reached its agent (checked by parseDecisionNotices before use);
      *  Send again; Dismiss after Copy; and the push after a change. */
     decisionNotices: (args: { sessionId: string }) => Promise<unknown>
     decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
     decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
     onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
-    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+    /** Fix round 1: closed tabs' ENDED decisions on this
      *  project's canvases (checked by parseClosedTabDecisionNotices). */
     closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
@@ -788,10 +788,10 @@ export interface ElectronAPI {
     getVersion: () => Promise<string | null>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
-    /** aicc_planning#514: how many of these open local tabs, by kind, an
+    /** How many of these open local tabs, by kind, an
      *  update now would keep running (the update dialog's counts). Counts only. */
     sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
-    /** 2.1.3-beta.34 (lane UH; planning #532): what came of each tab the
+    /** 2.1.3-beta.34 (lane UH): what came of each tab the
      *  restore after an update brought back. Ids, outcomes and reason keys only. */
     restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
     hasSourcePath: () => Promise<boolean>
@@ -833,7 +833,7 @@ export interface ElectronAPI {
     captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
   }
-  /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
+  /** 2.1.3-beta.32 (plan D17, D18): the pictures folder the app kept before this beta. */
   pictures: {
     /** Its count, size and oldest date. */
     summary: () => Promise<import('../../shared/pictures').PicturesSummaryAnswer>
@@ -943,7 +943,7 @@ export interface ElectronAPI {
     get: () => Promise<import('../../shared/service-health').DiagnosticsSnapshot>
     restart: (serviceId: string) => Promise<{ ok: boolean; reason?: string }>
     onUpdate: (callback: (snap: import('../../shared/service-health').DiagnosticsSnapshot) => void) => () => void
-    /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
+    /** 2.1.3-beta.32: the helpers' reports; `true` while the
      *  Services overlay is open. `wait` false: the figures held now, at once. */
     helpers: (watching?: boolean, wait?: boolean) => Promise<import('../../shared/service-health').HelperHealthSnapshot>
     /** 2.1.3-beta.36 (lane SVB): the app's own usage, one read. */
@@ -957,7 +957,7 @@ export interface ElectronAPI {
     runSelfTest: () => Promise<import('../../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
-    /** 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading, by a call of its own. Only a
+    /** 2.1.3-beta.32 (plan D55): This computer's tools reading, by a call of its own. Only a
      *  boolean crosses: `refresh` reads again; otherwise main answers from memory while its reading is under
      *  60 seconds old. */
     tools: (refresh?: boolean) => Promise<import('../../shared/machines').ThisComputerToolsAnswer>
@@ -975,7 +975,7 @@ export interface ElectronAPI {
       sessions: () => Promise<import('../../shared/remote-machines').RemoteSessionsState>
       endSession: (did: string, sid: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       endTab: (sessionId: string, did?: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
-      /** planning #498: the tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
+      /** The tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
       restartProgram: (sessionId: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.20 section 3 (Sign in on this machine): each machine's accounts as its last read found them (no exec). */
       accounts: () => Promise<import('../../shared/host-accounts').HostAccountsState>
@@ -985,15 +985,15 @@ export interface ElectronAPI {
       onAccountsChanged: (cb: (m: import('../../shared/host-accounts').HostMachineAccounts) => void) => () => void
       /** A helper tab's account notice: it started nothing for its account, or a sign-in tab ended. */
       onAccountNotice: (cb: (n: import('../../shared/host-accounts').HostAccountNotice) => void) => () => void
-      /** 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
+      /** 2.1.3-beta.32 (lane L15): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
       onHelperUpdate: (cb: (n: import('../../shared/helper-update').HelperUpdateNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../../shared/host-accounts').HostAdoptRequest) => Promise<import('../../shared/host-accounts').HostAdoptResult>
-      /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
+      /** 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks the user for. */
       onSignInAsk: (cb: (a: import('../../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
       /** The user's answer to one question (null: Cancel); answered once. */
       signInAnswer: (a: import('../../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
-      /** 2.1.3-beta.32 (plan D38, D40; planning #551): Add by the machine itself, step one. A read-only look:
+      /** 2.1.3-beta.32 (plan D38, D40): Add by the machine itself, step one. A read-only look:
        *  its system, its own name, or the machine already added; then Add takes the question's token. */
       connect: (req: import('../../shared/remote-machines').RemoteConnectRequest) => Promise<import('../../shared/remote-machines').RemoteConnectAnswer>
       /** 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key file: the path picked, or null. The
@@ -1258,7 +1258,7 @@ export interface ElectronAPI {
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<ProviderAccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
-     *  The stream starts no read (aicc_planning#509): what it shows is what
+     *  The stream starts no read: what it shows is what
      *  main holds, and an idle account is read by main's background check,
      *  or on the user's Refresh (accounts.refreshUsage, on one account that
      *  says No reading since reset). */

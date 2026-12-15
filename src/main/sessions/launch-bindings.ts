@@ -1,4 +1,4 @@
-// A launch's bindings (S16 step 3, aicc_planning#375): what the app makes
+// A launch's bindings (S16 step 3): what the app makes
 // around a local Claude Code or Codex session's process, and drops when the
 // session ends. Moved here from pty-manager.ts with no change in behaviour: the
 // same calls in the same order and the same log lines, each function called
@@ -6,7 +6,7 @@
 // the same bindings for a CLI that is already running by calling the same
 // functions.
 //
-// 2.1.3-beta.19 section 2 (aicc_planning#439): each provider's own part is its
+// 2.1.3-beta.19 section 2: each provider's own part is its
 // package's lifecycle object (SessionProvider.lifecycle; providers/claude and
 // providers/codex lifecycle.ts): the bind a launch makes once its process has
 // started, the take-over's bindings, the serving while a tab is not shown,
@@ -22,28 +22,28 @@
 // registered. The end of a session: unbindLaunchFiles at its own exit, or at
 // once at a quit's or an update's kill (killAllPty and gracefulExitPty's
 // forced kill: the app may be gone before the exit is reported,
-// aicc_planning#385; a Codex launch's waits for its exit), and in the teardown
+// a Codex launch's waits for its exit), and in the teardown
 // every kill and every exit runs (cleanupSessionResources)
 // unbindLaunchProvider (the session's provider's own unbind),
 // unbindLaunchTelemetry and unbindLaunchRegistrations, each at its own place
 // in that teardown.
 //
-// S16 step 4 (aicc_planning#387, #359): a session an app update keeps running
+// S16 step 4: a session an app update keeps running
 // (kept-launches.ts launchKeptForUpdate) keeps what its launch put on disk
 // through its kill: unbindLaunchFiles leaves its three per-session files, and
-// unbindLaunchTelemetry its Codex hook folder and (aicc_planning#419) its
+// unbindLaunchTelemetry its Codex hook folder and its
 // resume list's pick folder. What the unbinds drop from this
 // run's memory still goes. describeLaunch says what the release records of
 // it, and removeKeptLaunchFiles removes what it left once it is no longer kept.
 //
-// S16 step 5 (2.1.3-beta.17, aicc_planning#412): the next start's restored tab
+// S16 step 5 (2.1.3-beta.17): the next start's restored tab
 // takes such a Claude Code or Codex session over in place of its launch
 // (takeOverKeptLaunch): the session helper shows its terminal again, and its
 // provider's lifecycle object makes the launch's bindings again for the CLI
 // that runs, with no launch. A Codex session's hook file is written again in
 // its kept folder with a token minted for the take-over.
 //
-// aicc_planning#423 (B1d): until then, a session kept for a restored tab that
+// B1d: until then, a session kept for a restored tab that
 // is not shown yet is served its Conductor tool calls (serveKeptLaunchUnseen:
 // the tool host's record and the review and canvas registrations, and a Codex
 // session's hook file written again), with nothing of its account, telemetry
@@ -282,7 +282,7 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
  * session's PTY is this run, and Codex's colour answers. Answers the colour
  * responder, whose filter the run's data handler reads each chunk through.
  *
- * 2.1.3-beta.14 B2 (aicc_planning#388): a run the session helper may hold
+ * 2.1.3-beta.14 B2: a run the session helper may hold
  * (its terminal is a HelperPty) is read from its holder's screen when, at its
  * first byte, that terminal is on a holder whose connection reads the screen
  * and its title (HelperPty.screenRead; the title from 2.1.3-beta.15); then no
@@ -355,7 +355,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // hooks and status line name the transcript after. Each is told to the run part the tab's id reaches (S2.10: no
   // pass-through port of pty-manager.ts between).
   if (claudeRunProvider && effectiveLaunchCwd) runFolderNoted(sessionId, effectiveLaunchCwd)
-  // aicc_planning#570 (beta.33 lane V5): the account this launch runs on and
+  // beta.33 lane V5: the account this launch runs on and
   // the conversation it resumes by id, so a Switch Account that carried the
   // conversation copies its workflow journals under the new id the session
   // reports (carried-journals.ts). Any other launch arms nothing.
@@ -436,7 +436,7 @@ export interface KeptSessionTakenOver {
 }
 
 /**
- * 2.1.3-beta.17 (plan section B1, S16 step 5, aicc_planning#412): the
+ * 2.1.3-beta.17 (plan section B1, S16 step 5): the
  * restored tab of a Claude Code or Codex session the last run's update kept
  * running takes it over, in place of its launch (pty-manager.ts, one entry
  * before the provider branches). Null when the session helper keeps no
@@ -511,7 +511,7 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // Its one token file is written (its status line's address, by the
   // lifecycle's take-over above): the rest of the whole start's set its tab
   // set aside, for a take-over that could be refused, goes back to the store
-  // now, not at the blanks' ten minutes (planning #579 review round 4). A
+  // now, not at the blanks' ten minutes. A
   // start's mark of having gone without its files is kept: its tab says so.
   giveBackSessionTokenFiles(b.sessionId)
   // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
@@ -526,7 +526,7 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
 const unseenServed = new Set<string>()
 
 /**
- * aicc_planning#423 (B1d): the session an update kept for a restored tab
+ * B1d: the session an update kept for a restored tab
  * that is not shown yet is served its Conductor tool calls until its
  * take-over, as the take-over serves them, so its running turn's tool calls
  * do not wait in its relay and get the answer that the app is updating. Only
@@ -572,7 +572,7 @@ export function serveKeptLaunchUnseen(kept: KeptUnseen, cwd: string | undefined)
 const servedTokens = new Set<string>()
 
 /**
- * aicc_planning#423 (B1e): the kill before a launch of the tab (pty-manager.ts
+ * B1e: the kill before a launch of the tab (pty-manager.ts
  * endLiveRun) leaves the gateway token of a session served while its tab was
  * not shown, rather than unregistering it, which would also drop the hook
  * events the Hooks gateway took for the tab: the take-over that follows writes
@@ -618,12 +618,12 @@ export function holdsCodexGatewayToken(sessionId: string): boolean {
 /** The session's own end (its exit, when no newer process has taken the
  *  session over, or a quit's or an update's kill: killAllPty and
  *  gracefulExitPty's forced kill, which the app does not outlive,
- *  aicc_planning#385; a Codex launch's waits for its exit): its gateway
+ *  a Codex launch's waits for its exit): its gateway
  *  token and its per-session files go. A session an app update keeps running
  *  keeps its files (S16 step 4): its CLI still reads them, and
  *  removeKeptLaunchFiles removes them once it is not kept. The token files
  *  its start set aside and did not use go back to the store with them
- *  (planning #579 review round 3: here and at a failed launch, not at a kept
+ *  (here and at a failed launch, not at a kept
  *  session's cleanup). */
 export function unbindLaunchFiles(sessionId: string, heldByNewer: (key: 'gatewayToken' | 'launchFiles') => boolean = () => false): void {
   // (P3.10 round 1, B1: with the record that a Codex launch minted it.) S2.6 H1: each part left when a newer run of
@@ -825,7 +825,7 @@ export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { fol
 }
 
 /**
- * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts, the session
+ * beta.33 S2.1.1: what pty-manager.ts, the session
  * directory and the session registry hold for `sessionId` now, one answer a
  * store, for the teardown ledger (tests/unit/sessions/teardown-ledger.test.ts).
  * Four facts are the tab record's fields since beta.34 S2.2, and are read from
@@ -920,7 +920,7 @@ export function unbindLaunchProvider(sessionId: string): void {
  *  nothing when there is nothing to drop. A session an app update keeps
  *  running keeps its hook folder (S16 step 4): its CLI's hook reads the file
  *  in it at every event, and removeKeptLaunchFiles removes it once it is not
- *  kept. So does its resume list's pick folder (aicc_planning#419). */
+ *  kept. So does its resume list's pick folder. */
 export function unbindLaunchTelemetry(sessionId: string): void {
   const { endSessionNotIndexed } = ports()
   const kept = launchKeptForUpdate(sessionId)
@@ -1023,7 +1023,7 @@ const CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
  * transcript, by its file name), the account (a Codex session's lease, the
  * profile a Claude Code session started under; null for the default
  * account) and its Codex hook folder. Each is null when not known: a session
- * that has not started a conversation yet has none. And (aicc_planning#419)
+ * that has not started a conversation yet has none. And
  * a launch through the resume list's pick, from its watcher, while the pick
  * folder is still the one made.
  */
@@ -1041,10 +1041,10 @@ export function describeLaunch(sessionId: string): KeptLaunchFacts {
  * step 4): the next start ended it, the update did not start, or a quit or a
  * new start of its tab came first. Its three per-session files, as its exit
  * would have removed them, and its hook folder, which its provider removes
- * only from its own hook root. And (aicc_planning#419) its resume list's pick
+ * only from its own hook root. And its resume list's pick
  * folder, which its provider removes only while it is still the one made.
  * It gives back no token files set aside: its tab's start shares the session's
- * id and may be going on as a fresh launch (planning #579 review round 3).
+ * id and may be going on as a fresh launch.
  */
 export function removeKeptLaunchFiles(kept: KeptLaunch): void {
   removeLocalSessionSettings(kept.sessionId)
@@ -1059,7 +1059,7 @@ export function removeKeptLaunchFiles(kept: KeptLaunch): void {
 }
 
 /**
- * aicc_planning#423: a session the next start keeps for its tab, until the
+ * A session the next start keeps for its tab, until the
  * take-over. Its status line's address file, where its launch wrote one,
  * names the last run's address and credential, which this run's Conductor
  * server refuses: each status its CLI sent meanwhile was a refused request
@@ -1073,7 +1073,7 @@ export function holdKeptLaunchFiles(kept: KeptLaunch): void {
 
 setKeptLaunchBindings({ describe: describeLaunch, remove: removeKeptLaunchFiles, hold: holdKeptLaunchFiles, serve: serveKeptLaunchUnseen, unserve: unserveKeptLaunchUnseen })
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether this module's two sets of
+/** beta.34 S2.1.2: whether this module's two sets of
  *  a session served while its tab is not shown hold `sessionId`, for the
  *  teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function servedStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

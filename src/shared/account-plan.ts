@@ -1,5 +1,4 @@
-// account-plan.ts -- the plan pill on a Claude Code account's card
-// (nubbymong/aicc_planning#511).
+// account-plan.ts -- the plan pill on a Claude Code account's card.
 //
 // The pill shows the plan name the account itself reports, read at run time,
 // never a name this build maps from a tier code: plans are renamed (the top

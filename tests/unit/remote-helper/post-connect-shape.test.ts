@@ -1,12 +1,12 @@
 /**
- * 2.1.3-beta.26 (planning #486; ADR-030 D8 and D14): which post-connect
+ * 2.1.3-beta.26 (ADR-030 D8 and D14): which post-connect
  * commands of a CLI tab are read as opening a shell or a session of its own
  * (src/shared/post-connect-shape.ts). Such a tab keeps the usual
  * SSH path, which starts the CLI inside that shell; through the session
  * helper the CLI would start only after that shell ends. Every other command
  * is a step before the CLI, through the helper.
  *
- * planning #488's review: which commands call sudo by that name
+ * Which commands call sudo by that name
  * (callsSudoByName), the only sudo the session helper answers.
  */
 import { describe, it, expect } from 'vitest'
@@ -156,7 +156,7 @@ describe('simpleCommands: the words of each simple command', () => {
   })
 })
 
-// planning #488's review (MAJOR): the helper answers only a sudo the command
+// The helper answers only a sudo the command
 // calls by that name (remote-helper/session.ts SUDO_STEP's function); a config
 // whose command calls none that way, and saves a sudo password, keeps the
 // usual SSH path (route.ts sudoNotByName), which types it at any sudo prompt.

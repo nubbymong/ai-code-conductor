@@ -49,7 +49,7 @@ export interface HostNotice {
   /** Round 1 (MINOR-3): the tab's next start continues its conversation (a
    *  Switch Account's, or a refused start that carried it, or a kept tab). */
   carry?: boolean
-  /** planning #533 (L5.1, L5.2): a Switch Account whose question was answered
+  /** L5.1, L5.2: a Switch Account whose question was answered
    *  "Start a new conversation" (carry is then off): the switch it leads to,
    *  on either of the notice's ways on, starts the tab on a new one. */
   newConversation?: boolean
@@ -89,7 +89,7 @@ export interface HostWaiting {
   profileId: string
   mode: HostRunMode
   carry: boolean
-  /** planning #533: the switch it leads to starts a new conversation (HostNotice.newConversation). */
+  /** The switch it leads to starts a new conversation (HostNotice.newConversation). */
   newConversation?: boolean
   /** Past this it waits no more. */
   until: number
@@ -105,7 +105,7 @@ export interface HostRun {
   profileId: string
   mode: HostRunMode
   carry: boolean
-  /** planning #533: the switch starts a new conversation (HostNotice.newConversation). */
+  /** The switch starts a new conversation (HostNotice.newConversation). */
   newConversation?: boolean
 }
 
@@ -170,7 +170,7 @@ let pruneTimer: ReturnType<typeof setTimeout> | null = null
 /** The tabs whose last start carried their conversation (round 1, MINOR-3;
  *  TerminalView notes each SSH start), by session id. */
 const carriedStarts = new Set<string>()
-/** planning #533 (L5.2): the tabs whose last SSH start asked for a new
+/** L5.2: the tabs whose last SSH start asked for a new
  *  conversation (TerminalView notes each start), by session id: a start main
  *  then refuses for its account is not the conversation's to carry on. */
 const freshStarts = new Set<string>()
@@ -183,7 +183,7 @@ export function noteStartCarried(sessionId: string, carried: boolean, fresh = fa
   else freshStarts.delete(sessionId)
 }
 
-/** planning #533 (L5.2): the tab's last start asked for a new conversation. */
+/** L5.2: the tab's last start asked for a new conversation. */
 export function startedFresh(sessionId: string): boolean {
   return freshStarts.has(sessionId)
 }
@@ -358,7 +358,7 @@ export function noticeOfRefusal(sessionId: string, r: HostLaunchRefusal, label?:
     ...(r.identity ? { identity: r.identity } : {}),
     signedInThere: r.signedInThere.filter((id) => id !== r.profileId),
     ...(more.carry ? { carry: true } : {}),
-    // planning #533: a refused start that asked for a new conversation keeps that ask for the notice's ways on.
+    // A refused start that asked for a new conversation keeps that ask for the notice's ways on.
     ...(more.newConversation ? { newConversation: true } : {}),
     ...(more.elsewhere || adoptable ? { elsewhere: true } : {}),
     ...(adoptable ? { adoptable: true } : {}),
@@ -383,7 +383,7 @@ export function handleHostAccountNotice(n: HostAccountNotice): void {
     const kept = s.remoteVia === 'helper' && s.sshConfig?.detachable !== false
     // 2.1.3-beta.25 phase 4: the read of the tab's own provider's accounts there.
     const acc = hostAccountsOf(store, n.refusal?.provider, n.refusal?.did ?? '')
-    // planning #533 (L5.2): a start that asked for a new conversation and was refused
+    // L5.2: a start that asked for a new conversation and was refused
     // carries none on the notice's ways on, a kept tab included: they start it new again.
     const fresh = startedFresh(n.sessionId)
     const notice = noticeOfRefusal(n.sessionId, n.refusal, m ? machineLabel(m) : undefined, {

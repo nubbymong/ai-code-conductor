@@ -2,8 +2,8 @@
 // its own folder (the PATH finding of the first-run test, 2026-10-10;
 // ADR-024). Anthropic's native installer leaves claude.exe in
 // %USERPROFILE%\.local\bin off PATH, and npm leaves Codex in its own
-// %APPDATA%\npm off the PATH of an account that did not install Node.js
-// (aicc_planning#288); a restart cannot help, so the app says so and, on
+// %APPDATA%\npm off the PATH of an account that did not install Node.js;
+// a restart cannot help, so the app says so and, on
 // Windows, may add exactly that one folder to the user's PATH.
 // PURE: the file system, the registry and the PATH write are stand-ins;
 // nothing is started and the real registry and PATH are never touched.
@@ -82,7 +82,7 @@ describe('what a check that found nothing says (Windows)', () => {
     expect(await pathHintFor('claude', deps({ registry: new Error('no answer') }).d)).toBeUndefined()
   })
 
-  // aicc_planning#190 (F6): a REG_EXPAND_SZ entry such as
+  // A REG_EXPAND_SZ entry such as
   // %NVM_SYMLINK% whose variable was defined after the app started stays
   // unexpanded here, so the tool in it cannot be seen; a restart is what
   // helps, never "not installed". Expanded against this process's
@@ -149,7 +149,7 @@ describe('what a check that found nothing says (Windows)', () => {
   })
 })
 
-// aicc_planning#288 (option A): `npm install -g @openai/codex` on Windows
+// Option A: `npm install -g @openai/codex` on Windows
 // puts codex.cmd in npm's own default folder, %APPDATA%\npm, which the
 // Node.js installer adds to the PATH of the account that ran it only. On
 // another account the check found nothing and the page said the Codex CLI
@@ -354,7 +354,7 @@ describe('what a check that found nothing says (macOS and Linux): the line and t
   })
 })
 
-// aicc_planning#194 (F5): the copied text used to be the bare export
+// The copied text used to be the bare export
 // line, which changes only the terminal it is pasted into, so setup still
 // said "cannot be found". It is now a command run once that appends the line
 // to the file shellProfileFor names: a constant per shell, never a value read

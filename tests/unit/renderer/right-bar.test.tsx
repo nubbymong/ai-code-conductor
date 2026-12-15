@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.31, lane L14 (nubbymong/aicc_planning#534): the shared right
+ * 2.1.3-beta.31, lane L14: the shared right
  * bar's shell and its close, in the three modes the Accounts page opens it in
  * (details, add account, a view's editor), as the approved v3 mockup draws
  * them.

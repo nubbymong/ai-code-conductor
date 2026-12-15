@@ -15,7 +15,7 @@ export function formatInstalledVersion(version: string, channel: UpdateChannel):
  * "Update available", with the offered version when main has said which:
  * `2.1.3-beta.11` -> "Update available -- v2.1.3-beta.11". Main sends the
  * offered version with its prerelease part (update:getVersion), so a beta or
- * an rc offer never reads as the stable release (aicc_planning#369). Settings,
+ * an rc offer never reads as the stable release. Settings,
  * General, Check for Updates and the footer's Update pill both use this.
  */
 export function formatUpdateOffer(offered: string | null | undefined): string {
@@ -57,7 +57,7 @@ export function isPrereleaseVersion(version: string): boolean {
  * The channel in effect is effectiveUpdateChannel (src/shared/build-identity.ts):
  * the user's own choice when they made one, else a saved 'beta', else this. The
  * settings store applies that rule when settings load and main's updater applies
- * the same one (aicc_planning#469), so a beta build checks the beta channel from
+ * the same one, so a beta build checks the beta channel from
  * its first update check. The onboarding Review page shows it and lets the user
  * choose.
  */

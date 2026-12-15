@@ -1,9 +1,9 @@
-## 2026-12-03 -- beta.27 S1 lane 1.2: Settings, Accounts shrinks to providers and defaults (planning #499)
+## 2026-12-03 -- beta.27 S1 lane 1.2: Settings, Accounts shrinks to providers and defaults
 
 Premise open after lane 1.1 (41254c817): the Accounts page existed, but Settings, Accounts still
 held every account row (AccountsPanel.tsx, settings/AccountRow.tsx, settings/AccountWebSession.tsx,
 the All / Active / Inactive filter in accountsFilterStore.ts), so an account was managed in two
-places. Planning #499 (owner): one Accounts page. The rule for this lane: every ability of a
+places. Owner: one Accounts page. The rule for this lane: every ability of a
 Settings row gets a home on the line, each with a test, before the row goes; nothing a user could
 do before is silently lost.
 

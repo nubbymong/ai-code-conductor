@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { openTkDb } from '../../../src/main/tokenomics/tk-db'
 import type { TkEvent } from '../../../src/main/tokenomics/tk-types'
 
-// 2.1.3-beta.5 (aicc_planning#306, item 2): the two methods the worker drops
+// 2.1.3-beta.5: the two methods the worker drops
 // the progress rows of gone transcripts with. Only progress rows go; a stored
 // usage event is never touched.
 

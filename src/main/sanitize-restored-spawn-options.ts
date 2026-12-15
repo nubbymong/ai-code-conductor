@@ -71,7 +71,7 @@ export {
 } from '../shared/extra-args'
 
 /** What the spawn's door knows of the launch for the extra CLI arguments
- *  rule (aicc_planning #544 part 2, review fix round): the kind of machine it
+ *  rule: the kind of machine it
  *  runs on (`host`: the door resolves it before this step, as the launch
  *  does), and where to say why saved arguments were left out (`extraArgsLeftOut`,
  *  the rule's own reason; the door hands it to the tab, S34). */
@@ -158,7 +158,7 @@ export function sanitizeRestoredSpawnOptions<T>(
     // The cap, charset, trailing backslash and the table's rule the schema
     // applies (claudeExtraArgsProblem, src/shared/extra-args.ts), with the
     // kind of machine the launch runs on when the door gives it
-    // (aicc_planning #544 part 2: a drive path is a folder of the session's own on a Mac
+    // (a drive path is a folder of the session's own on a Mac
     // or Linux machine). The log says why, and so does `extraArgsLeftOut`,
     // which the door hands to the tab (S34); the tab's mark reads its saved
     // arguments against the same rule (src/shared/extra-args-marks.ts).

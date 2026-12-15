@@ -5,7 +5,7 @@ import { create } from 'zustand'
  * A terminal that starts while another pane is in front of it (2.1.3-beta.19
  * fix round). A Restart remounts the tab's terminal view, and the view builds
  * its terminal and starts its PTY only once its pane has a size
- * (TerminalView initTerminal and fitAndSpawn, aicc_planning#398). With the
+ * (TerminalView initTerminal and fitAndSpawn). With the
  * Agent Canvas, the logs or the browser in front, the terminal's pane is
  * `display: none` (App.tsx), so a Restart pressed there started nothing until
  * the terminal was shown again (on the Rocky line: pressed 10:23:13.887Z,
@@ -41,7 +41,7 @@ export const useTerminalSizeWaitStore = create<TerminalSizeWaitState>((set) => (
  * (2.1.3-beta.19 fix round, second pass). A terminal that starts behind a
  * pane in front is not active, so it has no WebGL renderer and fits on the
  * DOM renderer's wider cell: 93 columns in an 824 px pane where the shown
- * terminal fits 103 (aicc_planning#374). It starts at the size it last had
+ * terminal fits 103. It starts at the size it last had
  * on screen instead, the size the user comes back to, so it is not resized
  * when it is shown again. Kept here, outside the view, because a Restart
  * remounts the view and keeps the PTY id.
@@ -71,7 +71,7 @@ export function terminalPaneStyle(o: { shown: boolean; startsBehind: boolean }):
 }
 
 /**
- * 2.1.3-beta.34 (lane UH; planning #532): the tabs the restore notice's Start
+ * 2.1.3-beta.34 (lane UH): the tabs the restore notice's Start
  * the rest asked to start now, by id. A tab that is not the one shown starts
  * only once it is shown (its whole tab is `display: none`, App.tsx), so while
  * one of these waits for a size its tab is laid out behind the one shown

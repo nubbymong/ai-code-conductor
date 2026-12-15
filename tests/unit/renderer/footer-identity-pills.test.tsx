@@ -165,7 +165,7 @@ describe('liveIdentityUsage (usage track MP5)', () => {
     }
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex session on
+  // 2.1.3-beta.25 plan phase 2: a Codex session on
   // another machine runs on that machine's own sign-in, so it is counted under
   // no account of this computer: not the default's, nor one a record names.
   it('a Codex session on another machine is counted under no account of this computer', () => {
@@ -542,7 +542,7 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   it('a pill waiting for its first reading says so in its tooltip, only while the status line is on', () => {
     settings({}, false)
     show([claude('a@x.com'), claude('b@x.com', { rateLimitCurrent: 1 })])
-    // planning #533 (L5.5): in the meter's own words, which claim no wait for the status line.
+    // L5.5: in the meter's own words, which claim no wait for the status line.
     const PENDING = 'No reading yet; it shows once the session reports one'
     expect(pillOf('a@x.com').title).toContain(PENDING)
     expect(pillOf('a@x.com').title).not.toContain('Waiting for the status line')

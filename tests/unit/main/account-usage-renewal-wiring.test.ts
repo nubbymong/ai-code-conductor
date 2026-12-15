@@ -1,5 +1,5 @@
-// The Account usage page's start seams are wired into the app
-// (nubbymong/aicc_planning#444): main sets the duplicate / wrong-account check
+// The Account usage page's start seams are wired into the app:
+// main sets the duplicate / wrong-account check
 // to the same cross-check the page's banners read. Since #509 the usage path
 // renews no sign-in: no renewal route is wired at all, and Claude Code's
 // `claude auth status` (readClaudeCliAuth) is not run for the usage page.
@@ -51,7 +51,7 @@ describe('the usage page start seams are wired at start', () => {
     expect(arg.replace(/\s+/g, '')).toBe('(profileId)=>readClaudeSignInProblem(profileId)')
   })
 
-  // nubbymong/aicc_planning#509: the page's pass over every account reads the
+  // The page's pass over every account reads the
   // sign-in files once, through the same cross-check.
   it('the sign-in problem check for a whole pass is the same cross-check, read once', () => {
     const arg = argsOf(index, 'setClaudeSignInProblems')

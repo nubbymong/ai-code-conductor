@@ -63,6 +63,6 @@ was green.
 
 **Owed.** The live SSH matrix at the release PR: an SSH session where the app
 started the CLI gets the quit keys from the new place, bytes unchanged. An
-ADR-009 pass before stable (aicc_planning #320 list): an envelope reaching a
+ADR-009 pass before stable: an envelope reaching a
 respawned terminal, and quit keys into a session the app did not start or a
 tmux-persistent one.

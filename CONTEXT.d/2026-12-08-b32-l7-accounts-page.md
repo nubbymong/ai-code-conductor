@@ -1,6 +1,6 @@
 ## 2026-12-08 -- beta.32 lane L7: the Accounts page as cards, and Sign in on a machine from its bar
 
-Planning #534 and #540 (plan D37, D54; #564 for the order; #565 for the words). Base b8abe4691.
+Base b8abe4691.
 The owner approved the "Accounts page" mockup v1 (canvas 583a78fb501131b78882fb78) on
 2026-12-08 with no notes; where the mockup and the plan differ, the mockup wins (D4). The page
 starts from beta.31's and makes the mockup's eight changes; everything the mockup does not draw

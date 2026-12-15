@@ -81,7 +81,7 @@ const canvasLink = await import('../../src/main/canvas/canvas-session-link')
 // The fake provider's env is what pty-manager extends; mutable so a case can
 // pre-seed it (PATH dedupe, inherited CCC_SESSION_WORKTREE).
 let providerEnv: Record<string, string> = {}
-// 2.1.3-beta.25 (aicc_planning#481 phase 2): registration backs the real
+// 2.1.3-beta.25: registration backs the real
 // package's `session.ssh` by its session's remoteLaunch.launch, so the fake
 // carries the real Claude session's remote launch. Only that: the rest of the
 // real session's declarations (its lifecycle, exit keys, sign-in tab) act on
@@ -488,7 +488,7 @@ describe('C7: setup:isCliReady and setup:spawnCliSetup on the base', () => {
 
   it('isCliReady is true once ~/.claude/projects holds the mangled install folder', async () => {
     const { isCliReady } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
-    // aicc_planning#467: the shared rule (the literal names are pinned in
+    // The shared rule (the literal names are pinned in
     // tests/unit/main/setup-cli-ready.test.ts).
     const { claudeProjectDirName } = await import('../../src/main/logging/transcript-discovery')
     expect(isCliReady()).toBe(false)

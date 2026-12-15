@@ -406,7 +406,7 @@ describe('WatchdogManager — feedData debounce', () => {
     expect(tail).not.toContain('esc to interrupt')
   })
 
-  // 2.1.3-beta.13 B2 (aicc_planning#370): Codex's busy sign while a reply
+  // 2.1.3-beta.13 B2: Codex's busy sign while a reply
   // streams is a braille spinner at the start of its window title. The pane
   // keeps the last title its output set, for Codex's send gate; a restart's
   // new pane starts with none.

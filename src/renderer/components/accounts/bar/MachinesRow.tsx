@@ -1,5 +1,5 @@
 // The account's Machines row in the right bar (2.1.3-beta.32,
-// nubbymong/aicc_planning#540, plan D37 and D54; the approved "Accounts
+// plan D37 and D54; the approved "Accounts
 // page" mockup v1, as the Machines page draws its accounts count): the
 // count of machines the account is signed in on, a button that opens their
 // list (each machine by its own name), and beside it the menu that signs

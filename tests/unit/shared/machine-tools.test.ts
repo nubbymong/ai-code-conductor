@@ -1,4 +1,4 @@
-// 2.1.3-beta.32 (plan v3.2 D31, D32, lane L0; planning #535): the tools
+// 2.1.3-beta.32 (plan v3.2 D31, D32, lane L0): the tools
 // contract between the helper's tools mode (lane L4, Rust) and the app's
 // reader (lane L5). D31's tool set per system, and the field names of the
 // version 1 tools line, are pinned here, so a drift on either side is red in

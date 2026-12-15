@@ -1,6 +1,6 @@
 ## 2026-11-21 -- A restored held terminal's replay waits until the tab is at the holder's size
 
-Plan 2.1.3-beta.13, section A1 (aicc_planning#374, P1.1 to P1.3). The beta.12 VM check of "Plain
+Plan 2.1.3-beta.13, section A1 (P1.1 to P1.3). The beta.12 VM check of "Plain
 terminals through the session helper" saw kept long lines come back broken up in 2 of 6 restores.
 A Windows console's output is right only at the size it was made for, and the replay was written
 at the tab's first size, which can differ for a moment from the one it settles at.

@@ -1,4 +1,4 @@
-## 2026-11-27 -- Claude sign-in renewal: review round 1 (nubbymong/aicc_planning#444)
+## 2026-11-27 -- Claude sign-in renewal: review round 1
 
 2.1.3-beta.20 plan phase 4, the fixes from its independent review, on the
 beta.20 aggregate (with phase 2's Account usage grid).

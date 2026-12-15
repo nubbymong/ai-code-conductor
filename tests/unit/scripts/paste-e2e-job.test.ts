@@ -9,7 +9,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 /**
  * The Paste e2e (os) job of ci.yml (plan 2.1.3-beta.21 phase 3, 3.2 and 3.3;
- * ADR-032; aicc_planning#447). It builds the app and runs real Claude Code
+ * ADR-032). It builds the app and runs real Claude Code
  * and Codex on the GitHub macOS and Ubuntu runners, so it must start ONLY on
  * a dispatch that names its part (`paste_e2e`: probe or readings), never on a
  * pull request or a push, and must not be one of the checks a PR or the

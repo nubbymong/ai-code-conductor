@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): main lays
+ * 2.1.3-beta.31 (plan step L10.2; decision D11): main lays
  * the remote OS of the machine Add recorded over an SSH spawn wherever it
  * builds an SSH target: the spawn's door (its folder and user-name rules),
  * the block bound to the saved config, and the End target rebuilt from the

@@ -1,5 +1,5 @@
-// The Machines page's "Other machines" (2.1.3-beta.32, lane L6; planning
-// #540 and the approved mockup "Accounts and Machines" v3, canvas 0ea53e5e):
+// The Machines page's "Other machines" (2.1.3-beta.32, lane L6;
+// the approved mockup "Accounts and Machines" v3, canvas 0ea53e5e):
 // the section's title and Add a machine, the contexts with their counts
 // (each count only above 0), then each machine as a tile, two to a row (one
 // under 600 px of list). A machine's name is the machine's own (its host's

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan step L6.6; planning #492): a Windows machine keeps a
+ * 2.1.3-beta.30 (plan step L6.6): a Windows machine keeps a
  * session through a quit and attaches to it again by its record's job
  * reading (its last Check: machines.ts logoutCleanUp), and a hold whose own
  * reading (`AICC-JOB inside|outside` on its exec's standard error, helper

@@ -1,4 +1,4 @@
-//! The fake CLI's Claude Code mode (2.1.3-beta.31, planning #536, lane L7r):
+//! The fake CLI's Claude Code mode (2.1.3-beta.31, lane L7r):
 //! with `AICC_FAKE_CLI_AS=claude` it draws Claude Code's prompt box and
 //! footer as the app reads them (src/shared/claude-screen.ts), and runs the
 //! SessionStart, UserPromptSubmit and Stop hooks its `--settings` name, as

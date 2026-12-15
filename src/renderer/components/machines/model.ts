@@ -1,5 +1,5 @@
-// The Machines page's model (2.1.3-beta.32, lane L6; planning #540, #535,
-// #551): what each machine's card and bar say, decided from main's answers
+// The Machines page's model (2.1.3-beta.32, lane L6):
+// what each machine's card and bar say, decided from main's answers
 // and the app's own lists. Pure: no store, no bridge, so each rule is tested
 // on its own (tests/unit/renderer/machines-model.test.ts).
 import type { HostAccountSignIn, HostMachineAccounts } from '../../../shared/host-accounts'

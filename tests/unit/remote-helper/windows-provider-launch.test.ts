@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30, plan lane L6 (planning #492): Claude Code's remote launch on
+ * 2.1.3-beta.30, plan lane L6: Claude Code's remote launch on
  * a Windows machine through the session helper: its status line and hook
  * commands (L5's hand-off 2), and its session files (step L6.3), written as
  * the local Windows launch writes them. Pure: the provider's launch, from the

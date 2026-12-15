@@ -24,8 +24,8 @@
  * "press again at any prompt": it says to sign in first and to press again at
  * the SHELL prompt, and stays up long enough to read. Pinned:
  *
- *   the connecting note says to sign in first, then press again (planning
- *   #553, 2.1.3-beta.32: a state and a few words in the tab's toast,
+ *   the connecting note says to sign in first, then press again
+ *   (2.1.3-beta.32: a state and a few words in the tab's toast,
  *   "Not typed: partner connecting", "sign in, retry")
  *   it stays up 5 s, a paste notice's time
  *   'failed' and 'skipped' say to Restart the partner
@@ -142,7 +142,7 @@ const push = (state: string, info?: string) => { act(() => { listeners.get('s-1-
 const pushNothing = () => { act(() => { listeners.get('s-1-partner')?.forEach((cb) => cb({ state: 'through-helper', nothing: true })) }) }
 const partnerWrites = () => ptyWrite.mock.calls.filter((c) => c[0] === 's-1-partner')
 const noteText = () => usePasteHintStore.getState().hints['s-1'] ?? ''
-/** The few words after the notice's hairline (planning #553). */
+/** The few words after the notice's hairline. */
 const noteHint = () => (usePasteHintStore.getState().notices['s-1']?.hint ?? []).join('')
 
 beforeEach(() => {
@@ -170,7 +170,7 @@ describe('a partner button on an SSH tab whose partner is not at its shell', () 
     expect(onTogglePartner).toHaveBeenCalledTimes(1)
     expect(partnerWrites()).toEqual([])
     expect(ptyWrite).not.toHaveBeenCalled()
-    // planning #553 (2.1.3-beta.32, lane L19): a state and a few words, in
+    // 2.1.3-beta.32, lane L19: a state and a few words, in
     // the tab's toast out of the status line, never a bar in the command bar.
     expect(noteText()).toBe('Not typed: partner connecting')
     expect(noteHint()).toBe('sign in, retry')
@@ -383,7 +383,7 @@ describe("main's claude UI latch on an SSH partner (anything printing a rounded 
   })
 })
 
-// 2.1.3-beta.26 (planning #485): a partner through the session helper on its
+// 2.1.3-beta.26: a partner through the session helper on its
 // machine reports 'through-helper' at its start (its terminal is the login
 // shell there, with no sign-in prompt in it), and never 'shell-only'.
 describe('a partner through the session helper on its machine', () => {

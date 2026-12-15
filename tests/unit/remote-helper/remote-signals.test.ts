@@ -1,7 +1,7 @@
 /**
  * A tab through the session helper on another machine gets its status line,
  * its hook events and every Conductor tool, together (plan 2.1.3-beta.18,
- * section 3.2; aicc_planning#431), against section 3.1's helper contract
+ * section 3.2), against section 3.1's helper contract
  * with a fake holder and a fake ssh:
  *
  * - its own files on the host: the host's settings files are read first (one

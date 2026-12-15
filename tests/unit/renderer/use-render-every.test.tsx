@@ -58,7 +58,7 @@ describe('useRenderEvery', () => {
     expect(vi.getTimerCount()).toBe(1)
   })
 
-  // Planning #518: the Accounts page keeps no clock while it cannot be seen
+  // The Accounts page keeps no clock while it cannot be seen
   // (kept open behind another tab), and passes null for its period then.
   it('null: no timer at all, and a period turned to null clears its timer', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })

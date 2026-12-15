@@ -1,8 +1,8 @@
-## 2026-12-05 -- beta.30 lane L5 part 1: the Windows script table, the Windows probe, the exec's status reader and user name rule, and planning #531 (steps L5.1, L5.2, L5.7, L5.8)
+## 2026-12-05 -- beta.30 lane L5 part 1: the Windows script table, the Windows probe, the exec's status reader and user name rule, and the CLI lookups (steps L5.1, L5.2, L5.7, L5.8)
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas with every section 13 default standing. Lane L5 builds the app side of a Windows host.
-This part is steps L5.1, L5.2, L5.7 and L5.8 (planning #531), in that order. Not here: part 2
+This part is steps L5.1, L5.2, L5.7 and L5.8, in that order. Not here: part 2
 (L5.3 to L5.6: install, commit, the helper's own scripts, the caller that picks a probe, the
 Machines card and Add for Windows), which waits for the S3/S4 mockup v2 build brief.
 
@@ -50,7 +50,7 @@ What changed, and why:
   digits of any script, combining marks, a space and one backslash inside the name, up to 64
   code points, never a dash right after a space (OpenSSH from 9.6 refuses that in a user name
   given on its command line); its refusal says what a name may hold.
-- L5.8 (planning #531) Every CLI lookup of the sh probe, the exec's and the login shell's -il
+- L5.8 Every CLI lookup of the sh probe, the exec's and the login shell's -il
   run's, is `(unalias <cli>; unset -f <cli>; command -v <cli>) 2>/dev/null`, so an rc file's
   function or alias of the name no longer hides the CLI; the version reads run the program
   through `$W` (`command` where there is no timeout). A machine whose Check passed with no
@@ -74,7 +74,7 @@ as before. If the Windows probe gives no answer, the sh refusal stands. The rule
 caller (L5.4): that second exec reuses the first exec's sign-in and never asks the user
 again; one that would ask is not run, and the sh refusal stands.
 
-ADR-009 notes for the security-sensitive parts (planning #320; plan section 9, items 1, 10, 12,
+ADR-009 notes for the security-sensitive parts (plan section 9, items 1, 10, 12,
 14 and 15, and one new main-to-renderer channel): the ssh argv keeps its shape. The command is
 one argument of ssh's; the user name is one argument of its own after `-l`, with `--` before the
 host; ssh starts with no shell. The wider user name rule is still a positive list. It never

@@ -1,6 +1,6 @@
 // HOST QUARANTINE: starts real processes (/bin/sh running the journals script; on Windows powershell.exe running its loaded text) in temporary homes, makes links and junctions there, and makes a device folder in the account's local application data folder. [CI] only -- never run on the owner's machine.
 /**
- * aicc_planning#570 (beta.33 lane V5): the `journals` script on a real sh and
+ * beta.33 lane V5: the `journals` script on a real sh and
  * on the real powershell.exe, as a machine runs it after a Switch Account
  * that carried a conversation (remote-helper/journals.ts):
  *

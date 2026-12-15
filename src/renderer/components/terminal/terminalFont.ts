@@ -1,6 +1,6 @@
 /**
  * The terminal's font: the options xterm is given (family list, size, weights),
- * and the wait for that font before a terminal is built (aicc_planning #313).
+ * and the wait for that font before a terminal is built.
  *
  * One source for both. TerminalView builds xterm from terminalFontOptions, and
  * the wait asks for the faces terminalFontSpecs names from the same options,

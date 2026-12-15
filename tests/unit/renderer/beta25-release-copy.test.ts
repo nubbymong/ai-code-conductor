@@ -1,15 +1,15 @@
 // 2.1.3-beta.25 release copy (the plan's phase 7 sweep). The user-facing
 // surfaces that the changelog guard does not cover must say what the beta
 // makes true, and must not keep what it made false:
-//   - Restart on a helper SSH tab keeps its conversation (aicc_planning#484),
+//   - Restart on a helper SSH tab keeps its conversation,
 //     so the Settings help may not tell a user to type /resume after it;
 //   - Codex runs on a Linux machine through the helper, so no list of what is
 //     "not through the helper yet" may name Codex sessions, and no text may say
 //     Codex there uses only the machine's own sign-in (Codex accounts sign in on
 //     a machine since plan phase 4);
-//   - a Check names the ended sessions' files it removes (aicc_planning#475);
-//   - the tips library gains a Codex-on-a-machine tip and a right-click tip
-//     (aicc_planning#481, #497), and the Feature Guide cards carry both;
+//   - a Check names the ended sessions' files it removes;
+//   - the tips library gains a Codex-on-a-machine tip and a right-click tip,
+//     and the Feature Guide cards carry both;
 //   - release review: the remote sessions preview is in the app on Windows
 //     only (Settings draws its switch there alone), so every surface a Mac or
 //     Linux user also reads names Codex on a Linux machine as a Windows
@@ -69,7 +69,7 @@ describe('the tips library', () => {
     const t = tip('tip.codex-on-machine')!
     expect(t, 'tip.codex-on-machine').toBeDefined()
     expect(t.provider).toBe('codex')
-    // 2.1.3-beta.30 (plan section 7, L9), planning #491: the preview's switch shows on every system, so its tips do too.
+    // 2.1.3-beta.30 (plan section 7, L9): the preview's switch shows on every system, so its tips do too.
     expect(t.platforms).toBeUndefined()
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Hooks need review')
@@ -126,7 +126,7 @@ describe('the Feature Guide cards', () => {
   })
 })
 
-// 2.1.3-beta.30 (plan section 7, L9), planning #491: the remote preview runs in the app on every
+// 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every
 // system, and a Windows machine is taken, so each sentence below names it as a
 // preview, off by default, on another machine; the Windows limit these pins held
 // until beta.29 is gone. From 2.1.3-beta.38 (the remote cutover, ADR-046) there is
@@ -211,7 +211,7 @@ describe('README and the Hello Codex page', () => {
     expect(r).not.toContain("on that machine's own Codex sign-in);")
     expect(r).toContain('a Codex session there takes pictures the same way')
     expect(r).toContain('as does a Claude review asked for from a Codex session there')
-    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself, and Check's toast says Checked with no counts (planning #566, #565)
+    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself, and Check's toast says Checked with no counts
     expect(r).toContain('removes the earlier copies that no session there still uses and the files of ended sessions')
     expect(r).toContain('and so does a Codex config (through the helper only)')
   })

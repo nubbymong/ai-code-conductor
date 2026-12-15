@@ -1,5 +1,5 @@
 // The Accounts dashboard's pure rules (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, plan 3.1): which cards a context shows, a
+// plan 3.1): which cards a context shows, a
 // throwaway's days-left mark, and the add mode's first colour (2.1.3-beta.32:
 // the overview tiles went with the approved "Accounts page" mockup v1;
 // 2.1.3-beta.33 lane V2: the spark went with mockup v2). PURE: the page's

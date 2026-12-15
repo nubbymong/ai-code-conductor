@@ -1,6 +1,6 @@
-## 2026-11-21 -- The update log lines name the offered version in full (aicc_planning#379)
+## 2026-11-21 -- The update log lines name the offered version in full
 
-Follows aicc_planning#369 (see 2026-11-21-update-offer-names-full-version.md),
+Follows the update offer's full version (see 2026-11-21-update-offer-names-full-version.md),
 which fixed what the user sees and left the log lines on the base version.
 Logging only.
 
@@ -31,5 +31,5 @@ a stable release, each on this host and as a Mac; the skip line) and
 tests/unit/main/update-handlers.test.ts (the re-check line for the same three,
 and the fallback to the base version). Five of them fail against the old code.
 
-**Owed.** ADR-009 pass before stable (aicc_planning #320 list), failing closed
+**Owed.** ADR-009 pass before stable, failing closed
 because it edits an IPC handler file: three log strings only.

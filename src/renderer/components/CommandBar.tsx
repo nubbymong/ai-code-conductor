@@ -78,7 +78,7 @@ export function openSettingsTab(tab: string): void {
 }
 
 /** #333: why a prompt button's prompt was not sent, as a state and a few
- *  words (planning #568 and the owner's rule of #565: no explanatory
+ *  words (the owner's rule: no explanatory
  *  sentence), each naming only what was read. `prompt-on-screen` alone is a
  *  question or a picker on the screen; `refused-text` is main refusing the
  *  text itself (empty, over the channel's cap, or holding a control character
@@ -92,7 +92,7 @@ const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'session-gone': 'Not sent: session not running',
 }
 
-/** planning #568 (2.1.3-beta.32, lane L18): a Claude Code session's refusal
+/** 2.1.3-beta.32, lane L18: a Claude Code session's refusal
  *  by what its screen was read as (the why word main's answer carries beside
  *  `prompt-on-screen`; src/main/providers/claude/run-screen.ts promptNotUp):
  *  a question or a picker; the prompt box not found, or nothing read; vim
@@ -113,9 +113,9 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
 }
 
 /** The bar's note for a prompt button's answer, or null when there is nothing
- *  to say. aicc_planning#538 (plan D24): a prompt sent without characters the
+ *  to say. Plan D24: a prompt sent without characters the
  *  session's prompt could not take says how many, as a state (lane L18's
- *  hand-over, planning #565: "Sent without 1 character"). A typed answer says
+ *  hand-over: "Sent without 1 character"). A typed answer says
  *  nothing: since 2.1.3-beta.31 only "Type it only" gives one (lane L11
  *  removed the note for a text left unsent in the prompt, which no prompt
  *  door gives any more: the answer type still allows its reason). */
@@ -130,7 +130,7 @@ function promptButtonNote(result: PromptButtonResult): string | null {
   return null
 }
 
-/** planning #553 (2.1.3-beta.32, lane L19): a refusal Send again cannot
+/** 2.1.3-beta.32, lane L19: a refusal Send again cannot
  *  change: the session is not running, main refused the text itself, or the
  *  text is too tall for the prompt; or one it could make worse: `not-drawn`,
  *  a prompt main could not read back after typing (review MINOR, fix round
@@ -159,7 +159,7 @@ function partnerConnectionKey(session: Pick<Session, 'createdAt' | 'partnerGener
   return `${session?.createdAt ?? ''}/${session?.partnerGeneration ?? 0}`
 }
 
-/** 2.1.3-beta.26 (planning #485, review fix round): the bar's own word for a
+/** 2.1.3-beta.26: the bar's own word for a
  *  partner whose start through the session helper started nothing (main's
  *  flow state SSH_THROUGH_HELPER with `nothing`): not at its shell. */
 const PARTNER_NOTHING_STARTED = 'through-helper-nothing'
@@ -238,7 +238,7 @@ type ConfirmState =
    *  `press`: this press's number, the chooser's key, so each press starts
    *  from the default (design point 2: a button keeps no pick). */
   | { kind: 'broadcast'; commandId: string; listed: string[]; press: number }
-  /** aicc_planning#538: Announce's chooser, "Send announcement to". The text
+  /** Announce's chooser, "Send announcement to". The text
    *  is the app's one draft (commandBarStore), read again at the answer. */
   | { kind: 'announce'; listed: string[]; press: number }
 
@@ -288,7 +288,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
-  // aicc_planning#538: Announce's one draft for the app, and its box's anchor
+  // Announce's one draft for the app, and its box's anchor
   // while it is open (null: closed). A store mocked without them reads as an
   // empty draft.
   const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
@@ -429,7 +429,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // (herePartnerGeneration) and is no part of this key. A ref for the state:
   // it is read only at a press, for the note.
   //
-  // 2.1.3-beta.26 (planning #485): a partner through the session helper on
+  // 2.1.3-beta.26: a partner through the session helper on
   // its machine reports SSH_THROUGH_HELPER instead, at its start, and never
   // a sign-in prompt: the helper signs in by key with no prompt in the
   // terminal, and its terminal is the login shell itself, which takes a line
@@ -465,7 +465,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   /**
    * #333: a prompt button's prompt for the agent in `ptyId`, typed by main's
-   * prompt path, and its answer in this tab's toast (planning #553, 2.1.3-
+   * prompt path, and its answer in this tab's toast (2.1.3-
    * beta.32 lane L19). A refusal keeps lane L18's words and waits (tone
    * needs): it stays until the prompt is sent, it is dismissed or the tab
    * restarts, and offers Send again where an answer on the screen can change
@@ -505,7 +505,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }
 
   /**
-   * #399, planning #553: a send to many sessions' answer in this tab's toast
+   * #399: a send to many sessions' answer in this tab's toast
    * (lib/commandBroadcast broadcastNote). Every session took it: "Sent to 8
    * sessions". A session got nothing: how many did not get it and why
    * ("Not delivered to 2 sessions", "1 busy, 1 ended"), waiting, with the
@@ -839,7 +839,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     !!caps.agent && !caps.isAsk && broadcastBlocker(cmd) === null && typeof window.electronAPI?.pty?.submitPrompt === 'function'
 
   /**
-   * aicc_planning#450: whether this button's prompt can go to all sessions
+   * Whether this button's prompt can go to all sessions
    * ONCE, from its right-click menu's "Send to all sessions…": canBroadcast
    * with broadcastBlocker's Global line left out (oneOffBroadcastBlocker), so
    * a Session prompt can too. The menu's enabled state (layout.ts
@@ -913,7 +913,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }
 
   /**
-   * aicc_planning#538 (2.1.3-beta.31, changes 3 and 4): Announce's Send. The
+   * 2.1.3-beta.31, changes 3 and 4: Announce's Send. The
    * gate is "is there an open agent session" (broadcastTargets), not "is this
    * tab an agent", so a terminal-only tab can announce too. With none, the tab
    * says so, nothing asks and the draft stays; else the chooser asks, All or
@@ -1108,7 +1108,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }
 
   // ---- keyboard (roving focus inside a band; Alt+arrows reorder) --------------
-  // aicc_planning#538 (fix round 1): the arrow keys' stops in a band are its
+  // fix round 1: the arrow keys' stops in a band are its
   // chips, after Announce in the Global band, which is then its one tab stop.
   const BAND_FOCUS_STOPS = '[data-testid="command-announce"], [data-testid="command-chip"]'
   const announceKeyDown = (e: React.KeyboardEvent) => {
@@ -1204,7 +1204,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // scope in its own tooltip/menu. The leading divider still shows for a band
     // that carries commands (or during a drag); an empty idle band shows nothing.
     const bandEmpty = plan.chips.length === 0 && plan.inapplicable.length === 0
-    // aicc_planning#538 change 1: Announce is the Global band's first child on
+    // Announce is the Global band's first child on
     // every bar that has bands (Ask Conductor's has none), so that band is
     // never empty to the eye and its divider always shows.
     const announce = band === 'global'

@@ -38,7 +38,7 @@ const mkSessions = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `s${i}`, label: `Config ${i}` }))
 
 // 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
-// 12; the owner's no-sentence rule, planning #565): the note is no line on
+// 12; the owner's no-sentence rule): the note is no line on
 // the card any more; it is the "Don't open" button's hover.
 describe("ResumeSessionsPrompt: whose conversations stay resumable, by provider (Don't open's hover)", () => {
   const note = (sessions: Array<{ id: string; label: string; provider?: string; shellOnly?: boolean }>) => {

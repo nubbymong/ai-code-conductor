@@ -1,11 +1,11 @@
-// The Machines page's doors plug in password sign-in (2.1.3-beta.26,
-// planning #487): the machine list's ssh runner gets this run's askpass
+// The Machines page's doors plug in password sign-in (2.1.3-beta.26):
+// the machine list's ssh runner gets this run's askpass
 // server (remote-helper/askpass.ts AskpassBroker), whose askpass program is
 // this computer's own session helper (bundledHelperPath) and whose saved
 // password is read from the saved configs and the credential store at each
 // ssh, never kept in the runner's environment; the local ssh's version is
 // read for it while the remote sessions switch is on, and not otherwise. On
-// Windows, macOS and Linux alike from 2.1.3-beta.30 (planning #491; until
+// Windows, macOS and Linux alike from 2.1.3-beta.30 (until
 // then off Windows nothing of it was made), with the short-name lookup
 // (cmd.exe) on Windows only.
 //
@@ -153,7 +153,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     for (const w of h.helperAsked) expect(Object.keys(w as object).sort()).toEqual(['appPath', 'isPackaged', 'resourcesPath'])
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): the runner's key file (the
+  // 2.1.3-beta.32 step L5.5: the runner's key file (the
   // fourth argument, ssh-exec.ts nodeSshRunner), read from the record of
   // the machine added at that user, address and port at each ssh.
   it('the runner\'s key file is the record\'s of the machine added at that user, address and port, read at each ssh; none for any other', () => {
@@ -301,7 +301,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     }
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.2): until then off Windows no
+  // 2.1.3-beta.30 (plan step L2.2): until then off Windows no
   // runner and no askpass server were made, so a machine there saw no saved
   // password and no dialog. The lease below stops at the jump host check,
   // after the saved password is read and before any server starts, so it

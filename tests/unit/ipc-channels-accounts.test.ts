@@ -1,5 +1,5 @@
-// 2.1.3-beta.31, the beta's contract (lane L0; plan section 3.1,
-// nubbymong/aicc_planning#534): the Accounts dashboard's channel names, the
+// 2.1.3-beta.31, the beta's contract (lane L0; plan section 3.1):
+// the Accounts dashboard's channel names, the
 // day format its throwaway write takes, and the rule that keeps a renderer
 // call from reaching one of its channels before main answers it.
 import { describe, it, expect } from 'vitest'

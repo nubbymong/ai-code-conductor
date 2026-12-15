@@ -10,7 +10,7 @@ import { allowanceCreditsOf } from '../components/accounts/usage-parts'
 /**
  * Subscribe to statusline API updates for a session.
  * Updates session store with context, cost, model, rate limit, etc.
- * One listener serves every session (aicc_planning#304): the router hands
+ * One listener serves every session: the router hands
  * this handler only its own session's ticks.
  */
 export function useStatuslineSubscription(sessionId: string) {
@@ -19,11 +19,11 @@ export function useStatuslineSubscription(sessionId: string) {
   useEffect(() => {
     const unsub = statuslineRouter.subscribe(sessionId, (data) => {
       const updates: Record<string, unknown> = {}
-      // planning #508: the share used, the tokens, the window and the
+      // The share used, the tokens, the window and the
       // auto-compact level are one reading, set together or not at all
       // (statusContextReading): the strip's figure, its bar and the card never
       // mix two, and a share with no window keeps the last good reading.
-      // planning #525: the level is worked out from this update and the
+      // The level is worked out from this update and the
       // session's earlier ones (their overlap, autoCompactBounds, kept on the
       // record and cleared by a Restart), and set with the reading it was
       // measured for.
@@ -58,7 +58,7 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.usageBuckets) updates.usageBuckets = data.usageBuckets
       // Usage track MP5: that nothing will report the allowance (D3), for the
       // multi-account footer and the strip. The mark is sent once, and a
-      // reading can still arrive after it (aicc_planning#292: the CLI's own
+      // reading can still arrive after it (the CLI's own
       // session hook can name the session's rollout after the 30 s deadline),
       // so an update that carries a reading clears it. A reading is what the strip's placeholder rule reads: a
       // non-empty bucket list, a 5-hour figure or a weekly figure (2.1.3-beta.19
@@ -78,7 +78,7 @@ export function useStatuslineSubscription(sessionId: string) {
         if (credits) updates.allowanceCredits = credits
         else if (data.allowanceCredits === null) updates.allowanceCredits = undefined
       }
-      // 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
+      // 2.1.3-beta.19 section 3: a tab through the session
       // helper. Main sets why its per-model bars and extra usage are not shown
       // (only main: the sanitiser drops it from every payload); bars that do
       // arrive clear it, as a reading clears usageUnavailable.

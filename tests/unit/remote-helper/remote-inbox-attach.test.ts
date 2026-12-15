@@ -1,6 +1,6 @@
 /**
  * A tab through the session helper on another machine keeps its canvas
- * decisions with its holder (2.1.3-beta.31, planning #536; plan section 3.4,
+ * decisions with its holder (2.1.3-beta.31; plan section 3.4,
  * src/main/remote-helper/session.ts attachInbox), with a fake holder and a
  * fake ssh:
  *

@@ -18,10 +18,10 @@ const shownErrorBoxes: Array<[string, string]> = []
 const exitCalls: number[] = []
 /** The install path's steps, in the order they ran (plan section B2). */
 const steps = vi.hoisted(() => ({ order: [] as string[], releaseThrows: false, releaseDelayMs: 0, choices: [] as unknown[], handOverNotedAt: [] as number[] }))
-/** aicc_planning#514: the update dialog's count, as the session helper's
+/** The update dialog's count, as the session helper's
  *  wiring answers it (what it was asked, and what it says or throws). */
 const kept = vi.hoisted(() => ({ asked: [] as unknown[], answer: { agents: 0, terminals: 0 } as unknown, throws: false }))
-/** 2.1.3-beta.34 (lane UH; planning #532): the restore notice's question, as
+/** 2.1.3-beta.34 (lane UH): the restore notice's question, as
  *  the session helper's wiring, the remote route and the credential store
  *  answer it (what each was asked). */
 const handover = vi.hoisted(() => ({
@@ -769,7 +769,7 @@ describe('update:installAndRestart — reentrancy', () => {
   })
 })
 
-// aicc_planning#369: Settings, General, Check for Updates showed a beta offer
+// Settings, General, Check for Updates showed a beta offer
 // as "v2.1.3", because update:getVersion answered the base version. It answers
 // the offered version with its prerelease part; the release the install path
 // downloads (tagName, installerName) is unchanged.
@@ -802,7 +802,7 @@ describe('update:getVersion names the offered version with its prerelease part',
   })
 })
 
-// aicc_planning#379: the install path's re-check logged the base version
+// The install path's re-check logged the base version
 // ("v2.1.3") for a beta. It names the display version, and the base version when
 // the release has none; the download still reads tagName and installerName.
 describe('update:installAndRestart logs the release it re-checked in full', () => {

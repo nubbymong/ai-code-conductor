@@ -1,6 +1,6 @@
 /**
- * When a machine last answered, and the address its card shows (2.1.3-beta.23,
- * aicc_planning#464; kept by 2.1.3-beta.32 lane L6). The list's filters, sort
+ * When a machine last answered, and the address its card shows (2.1.3-beta.23;
+ * kept by 2.1.3-beta.32 lane L6). The list's filters, sort
  * and accounts line went with the approved mockup v3: its contexts and its
  * accounts count are machines/model.ts, tested in remote-machines-list and
  * remote-machines-accounts.

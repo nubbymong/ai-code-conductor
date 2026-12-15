@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (planning #491, plan step L2.1): the route asks nothing of the
+ * 2.1.3-beta.30 (plan step L2.1): the route asks nothing of the
  * system the app runs on. Until beta.29 every SSH tab of an app on macOS or
  * Linux took the usual SSH path (and a helper-only tab started nothing),
  * because the remote sessions preview ran from the Windows app only. Now

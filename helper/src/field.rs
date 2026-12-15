@@ -1,6 +1,6 @@
 //! The field mode (`aicc-helper field`, from 2.1.3-beta.19): one string from
 //! a JSON file in the user's home folder, for the label of a helper tab (the
-//! account its CLI runs as, aicc_planning#434); from 2.1.3-beta.20 (section
+//! account its CLI runs as); from 2.1.3-beta.20 (section
 //! 3.1.2, Sign in on this machine), several keys of one file at once, as one
 //! JSON object of strings and integers: the account a sign-in names, its plan
 //! and its expiry. Which file and which keys are the provider package's

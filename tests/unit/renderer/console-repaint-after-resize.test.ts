@@ -1,4 +1,4 @@
-// aicc_planning#394: on Windows, a terminal that grows keeps its last lines.
+// On Windows, a terminal that grows keeps its last lines.
 //
 // The console built into Windows paints its whole screen again after each size
 // it is given, from its own top row down. On a grow xterm keeps its cursor on

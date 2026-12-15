@@ -1,5 +1,5 @@
 /**
- * aicc_planning#504: a GitHub sign-in belongs to the window document that
+ * A GitHub sign-in belongs to the window document that
  * started it (ipc/github-handlers.ts).
  *
  * When that document goes (a reload or a navigation commits in its main

@@ -189,7 +189,7 @@ export interface AtomicWriteOptions {
    */
   retry?: boolean
   /**
-   * aicc_planning#466: flush the staged file to the disk (fsync) before the
+   * Flush the staged file to the disk (fsync) before the
    * rename, so a power loss or OS crash just after the write cannot leave the
    * target replaced by an empty or partial file. Off by default: it costs a
    * disk flush per write, so only a file that must survive a hard stop asks

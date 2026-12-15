@@ -62,7 +62,7 @@ const RETIRED_SYMBOLS = new Set([
 const BRIDGE_FILES = new Set(['src/preload/index.ts', 'src/renderer/types/electron.d.ts'])
 const AUTH_FILE_HOME = 'src/main/providers/codex/realm-folders.ts'
 const AUTH_FILE_CONST = 'CODEX_AUTH_FILE'
-/** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the remote launch names the
+/** 2.1.3-beta.25 plan phase 4: the remote launch names the
  *  sign-in file of a Codex account on ANOTHER machine, once, as the one
  *  string of its CODEX_SIGN_IN_FILE constant: the session helper there reads
  *  three claims of its ID token (helper/src/claims.rs), never a token, and

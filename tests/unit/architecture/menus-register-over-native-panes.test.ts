@@ -6,7 +6,7 @@
 // told, through src/renderer/stores/paneOcclusionStore.ts: a dialog holds
 // `useOccludesNativePanes()`, a menu or popover holds
 // `useMenuOccludesNativePanes()`. A menu that forgets is cut off at the pane's
-// edge: the 2026-12-02 report (aicc_planning#501), the sidebar's session menu
+// edge: the 2026-12-02 report, the sidebar's session menu
 // with Switch Account and Close Session hidden behind the artifacts pane.
 //
 // WHAT IS READ: every .tsx file under src/renderer, parsed (a file the parser
@@ -83,7 +83,7 @@
 // The Agent Canvas listeners that heard keys from a canvas in a hidden session
 // (the canvas pane's Escape and ArrowUp, and its zoom chord, the evidence
 // recall's arrow keys, the history menu's Escape) ask useSurfaceOnScreen()
-// since aicc_planning#505 and are listed no more; the library's keys keep
+// and are listed no more; the library's keys keep
 // their own check.
 //
 // What is checked about a KEYS_OUTSIDE_TABS entry, and what is not:
@@ -149,7 +149,7 @@ const PINNED: Record<string, number> = {
  * check; or it is outside the app window (the Snap overlay) or not mounted
  * anywhere (DebugPanel). The canvas library is the one Agent Canvas entry
  * left: its keys act only on its own search box (the other canvas listeners
- * ask useSurfaceOnScreen() since aicc_planning#505).
+ * ask useSurfaceOnScreen()).
  * Keyed `<path from the repo root>#<the component, hook or function that adds
  * it>`, and pinned to how many such listeners it adds, so one added later is
  * looked at too.

@@ -8,7 +8,7 @@
 - Builds on: ADR-029 (remote sessions run through a device helper),
   `docs/remote/helper-protocol.md` (protocol version 1),
   `docs/remote/helper-threat-model.md`
-- Related: ADR-009 (adversarial review), ADR-028 (beta cadence). Amended by ADR-032 (2026-11-28; `2026-11-28-adr-032-images-reach-every-cli-through-its-own-clipboard-paste.md`): every picture goes in through the CLI's own clipboard paste. Each line it changes is marked "ADR-032" in place, with the text it supersedes struck through; line numbers are unchanged. The Watchdog row of the parity table is also amended in place by aicc_planning#506 (2.1.3-beta.26).
+- Related: ADR-009 (adversarial review), ADR-028 (beta cadence). Amended by ADR-032 (2026-11-28; `2026-11-28-adr-032-images-reach-every-cli-through-its-own-clipboard-paste.md`): every picture goes in through the CLI's own clipboard paste. Each line it changes is marked "ADR-032" in place, with the text it supersedes struck through; line numbers are unchanged. The Watchdog row of the parity table is also amended in place in 2.1.3-beta.26.
 - Supersedes in ADR-029: decision 4, decision 10 and the step plan R1 to R14
   (see "What this changes in ADR-029")
 
@@ -145,7 +145,7 @@ Rows are numbered so that "does not own" can name the owner.
     account's own folder on that machine (`~/.aicc/accounts/<profile id>/`,
     owner-only); the sign-in stays on that machine and nothing is copied
     between machines. Lending an account from this computer (the Token kind
-    above, nubbymong/aicc_planning#443) comes next and is not in this beta, so
+    above) comes next and is not in this beta, so
     the Machines card offers one way to sign in and no Lend. Codex accounts do
     not sign in on machines yet. **2.1.3-beta.25 (2026-12-02):** they do, the same way:
     a folder per account under `~/.aicc/accounts` (owner-only), used as the Codex
@@ -157,7 +157,7 @@ Rows are numbered so that "does not own" can name the owner.
   shell, then starts the CLI in the same shell, so the folder, the environment
   and any prompt carry over. The button overlay goes. On failure the tab shows
   the error and offers "Open a plain shell".
-  **2.1.3-beta.26 (2026-12-02; planning #485, planning #486):** built for a Terminal
+  **2.1.3-beta.26 (2026-12-02):** built for a Terminal
   only tab (#485) and for a Claude Code or Codex tab (#486), on a machine whose login
   shell is of the sh family and with no sudo password saved for the command (those
   keep the usual SSH path, and a Codex tab starts nothing and says what to change).
@@ -173,21 +173,21 @@ Rows are numbered so that "does not own" can name the owner.
   and a prompt the command sets without exporting it does not carry over (the shell
   or CLI after it is a new process). The command is not shown before it runs, as on
   the usual path; change 10's "shown on the consent screen" waits for the pre-stable
-  adversarial pass (planning #320). A CLI tab's command read as opening a shell or a
+  adversarial pass. A CLI tab's command read as opening a shell or a
   session of its own (`su`, `sudo -i`, `ssh` on, a tmux attach, a container's or a
   development environment's shell, `exec`; `src/shared/post-connect-shape.ts`) keeps
   the usual path for Claude Code, which starts the CLI inside that shell, and starts
   nothing for Codex, so no saved shape is worse off with the switch on (D14). One not
   read that way runs the CLI only after that shell is left, on this machine as this
   user: a known issue with a workaround in the Feature Guide.
-  **2.1.3-beta.26 (2026-12-02; planning #488):** a sudo password saved for the command
+  **2.1.3-beta.26 (2026-12-02):** a sudo password saved for the command
   no longer keeps the usual path: the command's sudo is answered through the helper
   with it (the parity row Containers and sudo, below), for a Terminal only tab and a
   CLI tab alike, and a Codex tab with one starts as any other. Its review: only a
   sudo the command calls by that name is answered, so a sudo password saved for a
   command that calls none that way (a script, `/usr/bin/sudo`) keeps the usual path
   still, where that path types it at any sudo prompt (sudo-rs's `[sudo: authenticate]
-  Password:` too since planning #488's live check); a Codex tab and a kept tab go
+  Password:` too since the sudo live check); a Codex tab and a kept tab go
   through the helper all the same.
 - **D9 Remote sessions on Logs and Tokenomics.** Included, as the last remote
   slice. The helper forwards the conversation file, and everything a host
@@ -221,7 +221,7 @@ Rows are numbered so that "does not own" can name the owner.
   asks each machine's helper which sessions are running (a short-lived list
   mode, no daemon), and the Machines page shows them with Re-attach and End. A
   host that needs a typed password is asked when the user opens it (as built
-  in 2.1.3-beta.26, planning #487: also when the user presses Add, Check or
+  in 2.1.3-beta.26: also when the user presses Add, Check or
   Remove; an automatic reconnect asks nothing, uses an answer the user asked
   the app to keep for the run, and otherwise says sign-in is needed). A
   session already under tmux at the remote cutover stays on the old path until
@@ -231,21 +231,21 @@ Rows are numbered so that "does not own" can name the owner.
   until-ended holder (S25's second kind, `hold --until-ended`): with nobody
   attached it ends once its program has exited; until an app has attached for
   the first time, no sooner than the default 120 s after its start. It also
-  ends at `term.end`, or with the machine. As built in 2.1.3-beta.26 (planning
-  #489, after P3 on a clean-up host failed): on a machine whose logind ends a
+  ends at `term.end`, or with the machine. As built in 2.1.3-beta.26
+  (after P3 on a clean-up host failed): on a machine whose logind ends a
   login's processes at its end, no holder outlives the exec that started it,
   so every tab's holder there is started by the anchor script (a hold with
   the away clock in an exec that stays open until the holder ended and its
   folder went), and an SSH Persistent tab there is not kept: its session ends
   with the tab, a quit or a lost connection, and its next start carries on
   its conversation by id (claude --resume <id> in the folder it ran in, or
-  codex resume <id>; planning #489's review). Claude Code's id is kept only
+  codex resume <id>). Claude Code's id is kept only
   once its transcript is there: from a turn's hook event, or a start that
   resumed it; the SessionStart of a new start or a /clear names one with no
   transcript yet, so a tab nothing was typed in carries on with --continue
   (the recheck, F4). A machine whose
   logind gave the Check no answer (no loginctl there, or no logind) keeps
-  what it had before (planning #489's review): the one-shot hold, and the
+  what it had before: the one-shot hold, and the
   usual SSH path for an SSH Persistent tab; a Codex tab there, which has no
   usual path, goes through the helper not kept, on the one-shot hold.
 - **D14 Existing users and configs.** Every saved config shape maps to the new
@@ -306,9 +306,9 @@ cut over.
 | Saved session configs | Local, account binding and Codex shapes | SSH with a post-connect field and a persistent option; containers and sudo | Every saved shape maps to a launch spec, nothing re-entered (D14) |
 | Statusline | A Node bridge posts to a loopback port, with a file fallback | A Node shim over a reverse forward, with a terminal-marker fallback | The helper's statusline mode sends a status frame; row 13 owns what it means |
 | Hook event stream and attention indicator | The CLI makes an HTTP call per hook to a gateway in its own utility process | No hook event stream; attention by a marker a small remote hook writes to the terminal | Hook frames. Local keeps the full payload. Remote keeps hook name, tool name, notification text and a short error-kind label on StopFailure, and gets the stream for the first time (D6) |
-| Permission answers from the app | None: the CLI's own prompt decides. The gateway answers every request at once, PreToolUse and PermissionRequest included, and has no hold for an answer (the dormant one was deleted in 2.1.3-beta.14, aicc_planning#358); the per-session settings register no `PermissionRequest`, and a held Claude Code session's PreToolUse runs the helper's hook mode, which answers nothing | None | None planned: the CLI's own prompt, local and remote, the app away or not. `hook.ask` and `hook.answer` (protocol change 3) only if the app answers permissions again |
+| Permission answers from the app | None: the CLI's own prompt decides. The gateway answers every request at once, PreToolUse and PermissionRequest included, and has no hold for an answer (the dormant one was deleted in 2.1.3-beta.14); the per-session settings register no `PermissionRequest`, and a held Claude Code session's PreToolUse runs the helper's hook mode, which answers nothing | None | None planned: the CLI's own prompt, local and remote, the app away or not. `hook.ask` and `hook.answer` (protocol change 3) only if the app answers permissions again |
 | Sleep indicator | Only when the Watchdog is on | The same | The holder reports the last-output time; core shows the state |
-| Watchdog: limit detection and automatic retry | Off by default; a headless terminal in main per watched session | A stricter send check for a remote-drawn screen; no StopFailure | Core detectors read the holder's screen; retry through `submit`; the stricter check stays for every remote machine; StopFailure on remote too (D6). **Amended 2.1.3-beta.26 (2026-12-02, aicc_planning#506):** on a Codex screen the check's model rule names the tab's model only once Codex has reported it after a turn; before that the footer may name any model with one of Codex's levels, and a busy or blocked screen is still read as not ready |
+| Watchdog: limit detection and automatic retry | Off by default; a headless terminal in main per watched session | A stricter send check for a remote-drawn screen; no StopFailure | Core detectors read the holder's screen; retry through `submit`; the stricter check stays for every remote machine; StopFailure on remote too (D6). **Amended 2.1.3-beta.26 (2026-12-02):** on a Codex screen the check's model rule names the tab's model only once Codex has reported it after a turn; before that the footer may name any model with one of Codex's levels, and a busy or blocked screen is still read as not ready |
 | Conductor tools | HTTP on a loopback port with a per-session token | The same server through the reverse forward | A stdio relay in the helper; remote calls pass the default-deny list; a call made while the app is away is held about 30 seconds, then answered "updating" (D1) |
 | Vision screenshots | The tool writes a file into the shared screenshots folder | The same file, fetched by the host transfer tool | Handed to the calling session's paste folder: same cap, deleted with the session |
 | Canvas review markers | Claude: the renderer's terminal reads the prompt and types. Codex: a second headless pane in main (from 2.1.3-beta.14, the holder's screen for a held session) | Claude: the same renderer typing, with no turn boundary | The marker queue calls `submit`; it works with no window attached; the turn boundary comes from hook frames on both (D6) |
@@ -317,17 +317,17 @@ cut over.
 | Canvas rendering of project files | The project folder and the session worktree | None; inline content only | ~~Unchanged (declared exception 3)~~ **ADR-032 (2026-11-28):** remote canvas files come in 2.1.3-beta.28 (planned; declared exception 3 reopened) |
 | Image paste | Focus outside the terminal: the app saves the image and types the path. Focus in the terminal: the CLI pastes it itself | Claude: a prompt asking the agent to call a tool. Plain and partner terminals: a hint only | ~~D5: the app takes the key wherever the focus is; identical local and remote, for every session kind~~ **ADR-032 (2026-11-28):** the CLI's own clipboard paste wherever the focus is: the app writes the clipboard on this computer, the helper serves or writes it on a remote machine; no path anywhere |
 | Snap | A third-party overlay and native add-on; rectangle and window capture | The same capture, then the tool prompt route | The helper's capture mode and our overlay; whole screen or a rectangle (D3, D4); ~~delivered as an image paste~~ **ADR-032 (2026-11-28):** delivered as the CLI's own clipboard paste; the picture stays on this computer's clipboard |
-| Recent images and storyboard | None. The Recent menu was rendered nowhere and it alone sent a storyboard; the menu, its sender and the screenshot:listRecent chain were deleted in 2.1.3-beta.19 (aicc_planning#435) | None | None planned |
+| Recent images and storyboard | None. The Recent menu was rendered nowhere and it alone sent a storyboard; the menu, its sender and the screenshot:listRecent chain were deleted in 2.1.3-beta.19 | None | None planned |
 | Other file kinds and drag and drop | None | None | Not in 2.1.3 (D5) |
 | Partner terminal | A second shell PTY in main | A second ssh terminal that types a `cd` line | A second holder in the session's folder on the same machine; ~~image paste reaches it (D6)~~ **ADR-032 (2026-11-28):** Alt+V reaches it as a key, and no path is typed (D6 as amended) |
 | Ask Conductor hand-off | A one-shot help session on the app machine | Not applicable | A launch spec and `submit`, on the app machine only |
 | Session logging | Claude and Codex sessions | Never | Local unchanged. Remote: the helper forwards the conversation file to row 10's checked intake (D9) |
 | Usage index (Tokenomics) | Cost-only headline and chart; always on; no exclusions | None | Token counts and a tokens or cost switch; on or off in Settings; exclusion per account; counted walks (D11). Remote sessions and exclusion per machine with D9 |
 | Persistence, resume and update | Nothing survives the main process | A tmux ladder on POSIX hosts; Windows hosts have no re-attach | The holder survives an update, a crash and a dropped link on every system; replay by offset; tabs re-open and re-attach; the CLI's own resume only after a machine restart |
-| Restarting the CLI on its machine to apply its update | A Restart starts the CLI again (a held one: its holder ends first) | A plain SSH tab's Restart starts the CLI again; an SSH Persistent tab's re-attaches to tmux, where the CLI that ran goes on | **As built (planning #498):** Restart Claude Code (or Codex) on its machine, for a tab through the helper (the status strip's Restart menu). The tab's next Restart ends its session there whatever its kind (`term.end` over the tab's own connection, as End does, never a let-go), and that Restart's start launches the CLI again in a new holder on the tab's conversation (`--resume <id>`, else `--continue`), with the tab's account, folder, options and partner terminal kept; a holder still running for the tab at that start is ended first and never attached to (`replaceKept`). Not a relaunch inside the same holder: section 15's `term.launch` is once per holder, so that would be a protocol and helper change, and nothing here needs it. Claude Code's footer line "Update installed ... restart to apply" offers the action in one click, read from the tab's screen by the rule its renderer descriptor gives (`updateInstalledOnScreen`: Claude Code's `claudeUpdateInstalled`); Codex's notice asks for an install first, so it gives none and has no offer. The Machines card shows the Claude Code and Codex versions the last Check found (shown only: no install or update). A plain Restart is unchanged, as is a local one. The CI job's live check runs it on a kept tab with a real Claude Code. The ticket asked for the CLI to be relaunched in the same holder, with the attach surviving; this row ends the session and starts a new holder under the same session id, and the tab's own view is mounted again, as a local Restart does (the update applies, and the tab, conversation, account, folder and partner terminal carry on). The owner has not acknowledged that deviation yet: it is asked for when the lane is aggregated |
-| Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines. As built in 2.1.3-beta.26 (planning #489, P3 on a clean-up host): where logind ends a login's processes at its end, every tab's holder is held by an exec kept open for it, SSH Persistent is not kept ("no re-attach") and its next start carries on its conversation; where logind gave the Check no answer, as before (a Codex tab there not kept) |
-| Containers and sudo | Not applicable | A typed entry command and a typed sudo password | Container entry as a helper step; sudo through askpass frames. **As built in 2.1.3-beta.26 (planning #488):** sudo in a post-connect command, by its name, runs as `sudo -A` with the helper's asker mode as its askpass (a fixed step of both post-connect wrappers defines a `sudo` function for the command only, and forgets it after; a form that asks for no password, `sudo -k`, `-K`, `-V` or `-h` alone, runs as typed, as sudo-rs, Ubuntu's sudo from 25.10, refuses it beside `-A`: planning #488's live check); the asker asks the session's holder (capability `sudo`, protocol section 15), which passes the ask to the app's connection; the app answers the first ask carrying its launch's one-time token with the config's saved sudo password, once, before the CLI's first hook event or status line and within 120 s, and declines every other. The password goes over the session's connection only, never in a launch, an argument, a variable or a log line. A Terminal only tab in a container runs its container's entry (the app's composed `exec` or `start`) as a step after its post-connect command, so it goes through the helper too; after the entry it prints one neutral line (`CONTAINER_LEFT`) before its login shell on the machine takes the tab. A CLI tab in a container keeps the usual SSH path (Codex: starts nothing): its CLI would run inside the container, where the helper is not, and placing one there (protocol section 14) is not built. A config that saves a sudo password while its own post-connect command (with a Terminal only tab's entry after it) calls no sudo by that name keeps the usual SSH path, which types the password at any sudo prompt, sudo-rs's `[sudo: authenticate] Password:` included (`ROUTE_WHY.sudoNotByName`, planning #488's review and live check); a Terminal only tab with no command of its own goes through the helper, its composed entry calling sudo by name or none (the recheck at the lane merge, F7); a Codex tab and a kept tab, which have no usual path, go through the helper all the same. Not answered, so asked in the terminal: a sudo inside a script or called by its full path beside one called by name, `su`, `doas`, a sudo typed later. An ask the app declines (every ask after its one answer: a wrong saved password, a second sudo on a machine that asks for every one) is asked in the terminal by the asker itself, as an askpass on a terminal does (`/dev/tty`, echo off, sudo's own prompt), and with no terminal to ask in it fails as before. The CI job's live check runs a real sudo with a password rule and `sudo docker exec -it` into a real container (P5's "not measured" engine step) |
-| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26 (planning #487): the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password for a machine none of whose configs keeps one the app can use, typed in the app's dialog for an ssh the user started (Add, Check, Remove, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
+| Restarting the CLI on its machine to apply its update | A Restart starts the CLI again (a held one: its holder ends first) | A plain SSH tab's Restart starts the CLI again; an SSH Persistent tab's re-attaches to tmux, where the CLI that ran goes on | **As built:** Restart Claude Code (or Codex) on its machine, for a tab through the helper (the status strip's Restart menu). The tab's next Restart ends its session there whatever its kind (`term.end` over the tab's own connection, as End does, never a let-go), and that Restart's start launches the CLI again in a new holder on the tab's conversation (`--resume <id>`, else `--continue`), with the tab's account, folder, options and partner terminal kept; a holder still running for the tab at that start is ended first and never attached to (`replaceKept`). Not a relaunch inside the same holder: section 15's `term.launch` is once per holder, so that would be a protocol and helper change, and nothing here needs it. Claude Code's footer line "Update installed ... restart to apply" offers the action in one click, read from the tab's screen by the rule its renderer descriptor gives (`updateInstalledOnScreen`: Claude Code's `claudeUpdateInstalled`); Codex's notice asks for an install first, so it gives none and has no offer. The Machines card shows the Claude Code and Codex versions the last Check found (shown only: no install or update). A plain Restart is unchanged, as is a local one. The CI job's live check runs it on a kept tab with a real Claude Code. The ticket asked for the CLI to be relaunched in the same holder, with the attach surviving; this row ends the session and starts a new holder under the same session id, and the tab's own view is mounted again, as a local Restart does (the update applies, and the tab, conversation, account, folder and partner terminal carry on). The owner has not acknowledged that deviation yet: it is asked for when the lane is aggregated |
+| Session lifetime and leftover sessions | A session ends with the app | A plain SSH session ends with its tab; a persistent one offers Leave running under tmux | D13: the 2-minute grace, SSH Persistent until ended, list mode at start-up and on demand, Re-attach and End on Machines. As built in 2.1.3-beta.26 (P3 on a clean-up host): where logind ends a login's processes at its end, every tab's holder is held by an exec kept open for it, SSH Persistent is not kept ("no re-attach") and its next start carries on its conversation; where logind gave the Check no answer, as before (a Codex tab there not kept) |
+| Containers and sudo | Not applicable | A typed entry command and a typed sudo password | Container entry as a helper step; sudo through askpass frames. **As built in 2.1.3-beta.26:** sudo in a post-connect command, by its name, runs as `sudo -A` with the helper's asker mode as its askpass (a fixed step of both post-connect wrappers defines a `sudo` function for the command only, and forgets it after; a form that asks for no password, `sudo -k`, `-K`, `-V` or `-h` alone, runs as typed, as sudo-rs, Ubuntu's sudo from 25.10, refuses it beside `-A`); the asker asks the session's holder (capability `sudo`, protocol section 15), which passes the ask to the app's connection; the app answers the first ask carrying its launch's one-time token with the config's saved sudo password, once, before the CLI's first hook event or status line and within 120 s, and declines every other. The password goes over the session's connection only, never in a launch, an argument, a variable or a log line. A Terminal only tab in a container runs its container's entry (the app's composed `exec` or `start`) as a step after its post-connect command, so it goes through the helper too; after the entry it prints one neutral line (`CONTAINER_LEFT`) before its login shell on the machine takes the tab. A CLI tab in a container keeps the usual SSH path (Codex: starts nothing): its CLI would run inside the container, where the helper is not, and placing one there (protocol section 14) is not built. A config that saves a sudo password while its own post-connect command (with a Terminal only tab's entry after it) calls no sudo by that name keeps the usual SSH path, which types the password at any sudo prompt, sudo-rs's `[sudo: authenticate] Password:` included (`ROUTE_WHY.sudoNotByName`, the review and live check); a Terminal only tab with no command of its own goes through the helper, its composed entry calling sudo by name or none (the recheck at the lane merge, F7); a Codex tab and a kept tab, which have no usual path, go through the helper all the same. Not answered, so asked in the terminal: a sudo inside a script or called by its full path beside one called by name, `su`, `doas`, a sudo typed later. An ask the app declines (every ask after its one answer: a wrong saved password, a second sudo on a machine that asks for every one) is asked in the terminal by the asker itself, as an askpass on a terminal does (`/dev/tty`, echo off, sudo's own prompt), and with no terminal to ask in it fails as before. The CI job's live check runs a real sudo with a password rule and `sudo docker exec -it` into a real container (P5's "not measured" engine step) |
+| SSH sign-in: passwords and key passphrases | Not applicable | The saved password typed at ssh's own prompt in the terminal; a passphrase or another password typed by the user there | As built in 2.1.3-beta.26: the app's askpass (the helper's askpass mode). A config's saved password, once per ssh, at ssh's own password prompt for that machine, on a known host key only, not again after a refusal until Check, Add or a new password (until then that machine signs in by key as before, and nothing is asked for it). A key's passphrase, and a password for a machine none of whose configs keeps one the app can use, typed in the app's dialog for an ssh the user started (Add, Check, Remove, a tab opened or re-attached), kept in memory for the steps of that press (its three-minute window, so it is asked once) and for the run only on Keep, and dropped once refused; an automatic step asks nothing and says sign-in is needed. Every other ssh signs in by key as before, and so does a machine reached through a jump host. Not built: keyboard-interactive and one-time-code hosts, confirm prompts |
 | SSH post-connect command | Not applicable | A saved command typed after connect, behind an overlay of buttons | D8: run through the login shell in the session's terminal, then the CLI in the same shell; the overlay is removed |
 | Remote host kinds | Not applicable | Live packs for Linux and macOS hosts and a prototype Windows path | The helper on Linux (x64, arm64, 32-bit ARM), macOS and Windows hosts (D10); anything else is a labelled plain terminal |
 | App accounts | Windows and Linux, by moving the home folder; off on macOS | The host's own login | D7: Token or Standard login per account; remote by Token in the launch frame, or the host's own login by the per-machine switch |
@@ -377,8 +377,7 @@ slice's adversarial pass.
     too. It also ends at `term.end`, or with the machine. Its record carries
     `"away":null` and `"lifetime":"until-ended"` and list mode prints it; a
     clock holder's record is unchanged. The same build adds the field mode,
-    one string from a JSON file under the home, which the account label of
-    aicc_planning#434 reads.
+    one string from a JSON file under the home, which the account label reads.
 15. **Host platforms.** Windows hosts, with the user's local application data
     folder as the install root, PowerShell one-shot commands and a named pipe
     on the host. Not a frame change; numbered so a reference to it is exact.
@@ -392,7 +391,7 @@ slice's adversarial pass.
     and the remote terminal never passes through a console on Windows, which
     is where the SSH status line breaks today. `serve` and `attach` stay
     unbuilt and unchanged.
-17. **The app's own process** (2.1.3-beta.24, aicc_planning#473). Capability
+17. **The app's own process** (2.1.3-beta.24). Capability
     `app`: `appPid` in `term.launch` and `term.attach`, on This computer only.
     A clock holder does not end by its away clock (change 14) while that
     process, by its id and start stamp, runs, so a stalled app finds its
@@ -562,7 +561,7 @@ limited to 8 s, failed at the address on file and the probe recorded "host off",
 also gave a refused connection and a name that does not resolve, so whether the host was
 off is not known; owed to beta.14, where the same probe runs on it. Rocky Linux 10: not
 run; its one 8 s connect failed on 2026-11-22 (host off); owed to beta.15. Rocky Linux
-10 result (2026-11-23, plan 2.1.3-beta.15 C7, aicc_planning#377; Rocky Linux 10.2, kernel
+10 result (2026-11-23, plan 2.1.3-beta.15 C7; Rocky Linux 10.2, kernel
 6.12, key sign-in, bash as the login shell; the `helper-linux-musl` artifact of CI run
 45113319953, SHA-256 5c0cba8ec27548c2d61037bb8891cc921ab1397a34300060995dd1e3f72912af; the probe at the
 beta.15 aggregate): the probe printed "P3 HOLDS - alive at 60 s in 3 of 3 runs of each form"
@@ -579,11 +578,11 @@ reported as not left as found. On 2026-11-21 the host that answered was left as 
 deleted, and `/tmp/aicc-<uid>`, which was not there before, not there after; nothing was
 made on the other. The probe is `helper/probes/p3-p6-linux.cjs`.
 
-Remote step 1 (2.1.3-beta.17, plan sections A1 and A2, aicc_planning#410 and #411) ships off
+Remote step 1 (2.1.3-beta.17, plan sections A1 and A2) ships off
 by default, behind a Settings switch, before P1 and P2 run. P1 (the status line through the
 helper) needs a status frame on the session's one stream, which beta.18 adds (S26: the helper's
 status mode and the `status` capability, section 3.1; routed to the tab's strip, section 3.2);
-P1 still gates any default, and beside it aicc_planning#434: the account label, the per-model
+P1 still gates any default, and beside it a second gate: the account label, the per-model
 weekly buckets and extra usage reach a helper tab before any default. From 2.1.3-beta.19
 (section 3) a helper tab's status line names its account and, where this computer holds that
 account, shows the per-model weekly buckets and extra usage. At every start of the tab, launch or attach, the app reads one
@@ -604,7 +603,7 @@ from 196 ms before it to 8 ms after it. On the owner's Raspberry Pi 5 (arm64) (t
 section's Pi line, four runs): 3,429 to 4,621 ms before it, and Claude Code's own values 250 to
 470 ms after it. P2 (saved passwords through
 askpass) gates password hosts; step 1 takes key sign-in only, so a config with a saved password
-keeps the usual SSH path. (As built in 2.1.3-beta.26, planning #487: password hosts take the
+keeps the usual SSH path. (As built in 2.1.3-beta.26: password hosts take the
 app's askpass, not the in-process SSH library; see the P2 result's as-built note below.) Decided for step 1: a session's terminal and the helper's messages
 ride ONE `ssh -T` exec per session, the helper's `bridge` mode (`bridge --store
 ~/.aicc/<did>/store --session <sid>`), which copies the holder's section 15 connection to ssh's
@@ -641,7 +640,7 @@ helper and the records when it is opened (the first read makes the records file 
 install's id). A machine holding another session
 helper than the app's reads not checked on its card, and its new tabs take the usual SSH path,
 until Check installs the app's helper (from 2.1.3-beta.19 a tab whose session the helper keeps
-there starts nothing and names that step instead). 2.1.3-beta.18 section 2 (aicc_planning#430): the launch
+there starts nothing and names that step instead). 2.1.3-beta.18 section 2: the launch
 of such a tab comes from the tab's provider package (SessionProvider.remoteLaunch,
 providers/types.ts ProviderRemoteLaunch: hostReads, then launch giving the program, arguments,
 the CLI's own variables, the session's files and the status and hook keep-lists), asked through
@@ -650,7 +649,7 @@ shell's -il wrapper, the host account's variables, LANG, TERM and COLORFGBG, and
 flag or variable. The launch is the same, byte for byte (13,000-row characterisation against
 d0be048e).
 
-S25's second session kind (2.1.3-beta.19 section 1.2, aicc_planning#437): an SSH Persistent tab
+S25's second session kind (2.1.3-beta.19 section 1.2): an SSH Persistent tab
 goes through the holder, kept until it is ended (hold --until-ended). The route admits it only
 when the machine's last Check read logind as not cleaning up at logout and the tab is not under
 tmux (its own last start on the usual path, a restored tab with no mark, a registry tmux entry,
@@ -661,12 +660,12 @@ launches nothing; one still waiting for its launch, and a clock holder, are ende
 whose record is of the other kind than asked is ended at once. List mode at start-up and on the
 Machines page lists kept sessions with Re-attach and End, and removes folders whose holder is
 gone (6.3). A Check's sweep removes the earlier helper folders only while the store holds no
-holder's record (from 2.1.3-beta.24, aicc_planning#442: each earlier folder that no held
+holder's record (from 2.1.3-beta.24: each earlier folder that no held
 session's own files name, and the Check's answer names what it removed and kept). The tab's
 first attach to its holder, launched or kept, arms its Session
 Watchdog (the fix round after the host line).
 
-Beta.18 (plan section 3.1, aicc_planning#431 and #433): the helper gains a status mode
+Beta.18 (plan section 3.1): the helper gains a status mode
 (`aicc-helper status`, a CLI's status line command) and a `status` capability: the holder keeps
 the newest status in one slot and sends it as `status` to each app connection that acked it, at
 most 10 a second, so a tab through the helper can have a status line (P1 still gates any
@@ -675,7 +674,7 @@ another CLI's hook events can go through its holder (S12's remaining step, secti
 and status modes read their store and session from `AICC_HELPER_STORE` and
 `AICC_HELPER_SESSION` when the command line leaves them out.
 
-2.1.3-beta.18 section 3.2 (aicc_planning#431) carries them, together and still off by default:
+2.1.3-beta.18 section 3.2 carries them, together and still off by default:
 a tab through the helper gets its status line (its CLI's status line command is the helper's
 status mode, which posts `status.set` to the holder; the holder sends the newest as a `status`
 frame on the tab's one stream to its connection, which acks `status`), its hook events (the
@@ -689,13 +688,13 @@ user's own file is read as Claude Code reads it, a link followed) and go at its 
 next Check. Each status and hook payload is cut to the provider's keep-list; a remote path in
 it is display text, never handed to the transcript binder or the usage sink.
 
-2.1.3-beta.18 section 4 (aicc_planning#432; seam audit S3; component rows 3 and 14): the five
+2.1.3-beta.18 section 4 (seam audit S3; component rows 3 and 14): the five
 input doors (Watchdog retry, prompt button, image, canvas marker, Ask hand-off) type through the
 run screen of the session's own provider (SessionRunScreen's retry, prompt, marker, image and ask
 members); Claude Code's typing rules moved into the Claude Code package unchanged; a provider
 with no member for a door takes nothing there; codexRunScreen is gone.
 
-2.1.3-beta.19 section 6.2 (aicc_planning#440; component rows 3 and 14): a held terminal's lone
+2.1.3-beta.19 section 6.2 (component rows 3 and 14): a held terminal's lone
 Enter typed while it was detached waits behind the frame before it at the attach again only
 when the run's provider's run screen declares that wait (SessionRunScreen.heldEnterWaitMs;
 Claude Code's and Codex's declare 300 ms, PROMPT_ENTER_DELAY_MS). HelperPty is told the
@@ -703,7 +702,7 @@ provider whose CLI it runs (the manager's agent sessions and take-overs, a remot
 launch plan) and asks the registry; a plain terminal and a provider that declares none send
 what was queued at once.
 
-2.1.3-beta.19 section 2 (aicc_planning#439; seam audit S1's local half and S2; component rows 3
+2.1.3-beta.19 section 2 (seam audit S1's local half and S2; component rows 3
 and 14): a local session of a provider whose CLI is the terminal's own program starts by its
 package's local launch group (SessionProvider.localLaunch). The Codex package holds the launch
 the PTY manager's direct branch held, moved unchanged; the PTY manager names no provider,
@@ -835,7 +834,7 @@ folder is too long; the earlier dispatch on 0c49af32, run 44532520348, ran Codex
 server on ubuntu-latest and read REPAINTS there too, 3 of 3 at every state), and any size
 but 120 by 40. The probe is `helper/probes/p19-record.cjs`.
 A shell at its prompt, which P19 gave no verdict, is what the nudge moves (2.1.3-beta.13, plan
-section A4, aicc_planning#382): the console built into Windows, one row shorter, drops its top
+section A4): the console built into Windows, one row shorter, drops its top
 row, so the tab loses a row and the shell writes a row low; on that console the redraw is now one
 resize at the tab's own size, which P19 found enough there.
 
@@ -878,13 +877,13 @@ session that ended there by itself left its console host running until the app q
 on the published beta.13). The cause is in node-pty 1.2.0-beta.15 (`src/win/conpty.cc`): its
 exit thread drops the pseudoconsole, unclosed, when the program exits, so the kill after it
 closes nothing. From 2.1.3-beta.14 the app ends that host through the helper's
-`end-console-host` mode once node-pty reports the exit (aicc_planning#363; protocol 15, "A
+`end-console-host` mode once node-pty reports the exit (protocol 15, "A
 terminal's console host after its program has ended"). Codex started with its background server
 (no `--no-daemon`) in the test machine's elevated SSH session: 0.157.1 FAILS on both ConPTYs,
 printing "Error: start the Windows daemon from a non-elevated terminal; shared clients must
 not inherit administrator privileges" and exiting with code 1 before its composer; 0.170.0
 RUNS A TURN on both and leaves no server process. What a Codex tab does when the app itself
-runs elevated is aicc_planning#364, sized for beta 13. The hint rows (the row under Codex's
+runs elevated is sized for beta 13. The hint rows (the row under Codex's
 footer; a left arrow, a warning sign and a middle dot are written here as `<left arrow>`,
 `<warning sign>` and `.`): for 0.170.0 all four RECORDED: its ready row is `<left arrow> for
 agents . ? for shortcuts` (the agents form is drawn by default), the queue hint `tab to queue
@@ -906,11 +905,11 @@ As these runs left the corpus, Codex's screen reader read all 33 unrecognised: i
 under the footer, exactly `? for shortcuts`, and each of them ends in another row. No mid-reply
 or queue-hint screen holds an `esc to interrupt` row, the reader's only sign of busy: Codex drew
 its working row once, right after Enter, and not while the reply streamed. The reader fix in the
-same beta (aicc_planning#357, plan 2.1.3-beta.12 C3) reads 12 of the 33; the other 21, a footer
+same beta (plan 2.1.3-beta.12 C3) reads 12 of the 33; the other 21, a footer
 wrapped onto two rows (8) or a warning count at the right of the hint row (13), still read
 unrecognised and are listed in the corpus test as known misreads. Since 2.1.3-beta.17 C7
-(aicc_planning#371) the reader takes the warning count as well, and since 2.1.3-beta.19 section
-4 (aicc_planning#436) the footer wrapped onto two rows as recorded; the corpus test now lists 2
+the reader takes the warning count as well, and since 2.1.3-beta.19 section
+4 the footer wrapped onto two rows as recorded; the corpus test now lists 2
 known misreads: Codex 0.157.1's and Codex 0.170.0's macOS mid-reply, which read ready (#370).
 Not measured: a signed-in account's
 screens (whether a real model gives the warning, or a hint row A2 could not reach without an
@@ -965,7 +964,7 @@ path (the probe writes the same entries), a settings file written in place, Clau
 hook events, macOS and Linux, Codex below 0.157.1 (the tested range starts at 0.153.4). The
 probe is `helper/probes/p20-probe.cjs`.
 
-S16 steps 5 and 6 (2.1.3-beta.17, plan section B1, aicc_planning#412), Windows, behind the
+S16 steps 5 and 6 (2.1.3-beta.17, plan section B1), Windows, behind the
 agent sessions' setting. The start after an update keeps each recorded session whose provider's
 take-over is wired (Claude Code and Codex), whose holder's record is in the store and whose tab
 is in the saved file, for that tab, and a keeper stops its away clock while the session waits
@@ -980,7 +979,7 @@ from the recorded launch folder; for Codex, only on the account the tab's launch
 its hook.json rewritten in the kept folder with this run's port and a new token, the lease, the
 pane and live-only colour answers, and the telemetry by the saved conversation id, or, for a
 session started through the resume list, by its pick file, which an update that keeps the
-session keeps with its folder (aicc_planning#419): the release records the file, the folder's
+session keeps with its folder: the release records the file, the folder's
 identity as made and the decision read last, the take-over binds them as the launch did, seeded
 with the conversation the session is on, so the list's next decision is read, and the folder
 goes with the session's other files once it is kept no longer. An update from 2.1.3-beta.16
@@ -988,12 +987,12 @@ still removes it at the release. Step 6 sends `notifications/tools/list_changed`
 stream for Claude Code only, per P20 (c). Any other recorded session is ended at the start as
 before. Step 7 (macOS and Linux, P8) is not built.
 
-B1c (aicc_planning#423): a restored tab not on screen starts, and takes its session over, only
+B1c: a restored tab not on screen starts, and takes its session over, only
 when it is shown. The renderer says which tabs Resume restored (pty:tabsRestored) and which tab
 is shown (pty:tabShown), so the 5-minute limit stops from Resume until the tab is shown, and a
 closed tab ends its session at once. The start empties the session's status line address file,
-which names the last run's address and credential, until the take-over writes it again. B1d
-(aicc_planning#423): while a restored tab is not shown, the session kept for it is served its
+which names the last run's address and credential, until the take-over writes it again. B1d:
+while a restored tab is not shown, the session kept for it is served its
 Conductor tool calls from 3 s after Resume. The launch bindings make the tool host's record with
 no credential, and the review and canvas registrations from the tab's configured folder, which
 pty:tabsRestored now carries. A keeper that acks mcp is given the kept tool streams. A Codex
@@ -1001,7 +1000,7 @@ session's hook file is written again with a new token, and no transcript is clai
 take-over. A kept session whose CLI ends by itself is ended with its record, and its tab
 resumes by itself.
 
-B1e (aicc_planning#423): from the serving's wait after Resume, the keeper of a Claude Code
+B1e: from the serving's wait after Resume, the keeper of a Claude Code
 session kept for its restored tab acks `hooks`, served or not, so its hook events reach the tab
 at once; the take-over goes on from the last `seq` that keeper took. While a session waits for
 its tab's take-over, no transcript is bound from its hook events or its status line
@@ -1010,7 +1009,7 @@ kill before its take-over and replaced by the take-over's own, so the Hooks gate
 tab's hook record; any other end drops it.
 
 At an update the app lets go of each connection that takes hook events with `term.detach` and
-waits for the answer (B1f, aicc_planning#423), so a Claude Code session's hook events made after
+waits for the answer (B1f), so a Claude Code session's hook events made after
 the let-go reach the next start. A Codex session's made from the let-go until the next run
 writes its hook file again were lost (P20 (a)). From 2.1.3-beta.18 (S12's remaining step, plan
 section 5), a held Codex session's launch names the helper's hook mode in its environment
@@ -1086,7 +1085,7 @@ Windows runner, windows-2025, one 1024 by 768 display at 100%):
 Not measured: a Medium-level (not elevated) signed-in session, Windows 11, a second scale, more
 than one display.
 
-P11 result (2026-11-23, plan 2.1.3-beta.16 X1, aicc_planning#405; the Windows test machine,
+P11 result (2026-11-23, plan 2.1.3-beta.16 X1; the Windows test machine,
 build 22621, on node-pty's bundled ConPTY, as the app gives a local session's PTY; Claude Code
 2.1.330, and Codex 0.157.1 started with gpt-5.5, the model the app's Codex tab there starts
 with; each with no account and a made-up key, in a fresh environment whose home, app data and
@@ -1117,7 +1116,7 @@ line ends: e3cbf104113c4f46af357449276c8f6c431f694b15694b870c3dcedba67eaa8b and
 58594bda5ceb37617630c1350c0cfbf0bcadb5fac7d0ed5b4bf3f5045e03a5cd; the probe file as of
 fec8023d).
 
-C6 reading and build (2026-11-24, plan 2.1.3-beta.17 C6, aicc_planning#415; P11's stand-in,
+C6 reading and build (2026-11-24, plan 2.1.3-beta.17 C6; P11's stand-in,
 Codex 0.157.1 with GPT-5.5, the Windows test machine, bundled ConPTY, 120 by 40, no build): with
 "[Image #1]" in the composer, Codex's screen reads ready but not empty, so the submit primitive
 alone never types the sentence; read past the placeholder it reads ready and empty, and the
@@ -1129,14 +1128,14 @@ gets a saved image as a bracketed paste of its path, its placeholder read on the
 composer rule reads (the holder's for a held session, main's pane otherwise), then the sentence
 through the submit primitive read past the placeholder, confirmed, then Enter; what it cannot
 paste it takes back with Ctrl+U, only while the composer holds nothing but the paste, and the
-renderer types the old line by its Codex rule. Since C9 (aicc_planning#420) the image rule reads
+renderer types the old line by its Codex rule. Since C9 the image rule reads
 Codex's warning count as C7's readers do, so an image goes in as Codex's own paste while the
 count shows. Since 2.1.3-beta.18 section 7.5 (snap-e2e run 45582381926, Codex 0.157.1 on GitHub's
 Windows Server 2025 runner), Snap pictures of 200 by 120 and 1024 by 768 pressed while the count
 shows went from the saved file to Codex's turn in 1.1 to 1.2 s, inside the 5 s wait. Not measured:
 a picture larger than 1024 by 768, a held session on the real CLI, macOS and Linux.
 
-Results of the 2.1.3-beta.25 probe pack (plan phase 1, aicc_planning#483, 1 Dec 2026). Each
+Results of the 2.1.3-beta.25 probe pack (plan phase 1, 1 Dec 2026). Each
 probe is a script under `helper/probes/` named `b25-<probe>-...`, committed with its question and
 decision line in its header before it ran; a fix to a probe's mechanics is its own later commit,
 and the probe ran again after it. The lines owed at the end of the pack (PR3, P14 and P13's
@@ -1164,7 +1163,7 @@ ssh client starts a non-ASCII askpass path, which an askpass path of ASCII lette
 short path, or an ASCII install folder) avoids; taking that route instead is the owner's
 decision, open until beta.26's askpass part is built.
 
-As built in 2.1.3-beta.26 (planning #487), on the ASCII-path route, which still awaits the
+As built in 2.1.3-beta.26, on the ASCII-path route, which still awaits the
 owner's confirmation (the in-process SSH library stays the fallback if it is not confirmed):
 password hosts take the app's askpass, the session helper's own askpass mode. An app folder
 whose name has a letter outside ASCII is given to ssh by its 8.3 short name, looked up once at
@@ -1230,7 +1229,7 @@ stays. The host was put back as found at once: no drop-in and no drop-in folder,
 KillUserProcesses no as logind reports it, the same running user units and listening sockets;
 the user manager is a new instance after the linger change.
 
-The fallback as built (2.1.3-beta.26, planning #489). The result above also meant that no tab of
+The fallback as built (2.1.3-beta.26). The result above also meant that no tab of
 any kind could go through the helper on such a host: a plain SSH tab's holder, a Terminal only
 tab's and a Codex session's were each gone 10 s after the one-shot hold exec ended, so their
 start failed. Now every tab's holder on a machine whose logind reads on (KillUserProcesses yes,
@@ -1243,7 +1242,7 @@ log say why. Nothing moves the holder out of its login: no systemd-run, no linge
 clock, no saved mark), where it used to keep the usual SSH path (a Codex one started nothing);
 its next start carries on its conversation once it showed it, was restored or is a Re-attach
 (Claude Code by --resume and the conversation id its hook events named, in the folder it ran in,
-and --continue only with none known; Codex by its conversation id; planning #489's review: it used
+and --continue only with none known; Codex by its conversation id; it used
 to be --continue for Claude Code, the newest in the folder, which could be another tab's). A
 restored tab with no mark goes
 through the helper there too, since no session under tmux the app started there outlived its
@@ -1251,8 +1250,8 @@ connection; only a tab of the config that started on the usual path in this run 
 there. The machine's card says SSH Persistent tabs are not kept there, and why. A record no Check
 of 2.1.3-beta.19 or later wrote keeps the usual path until a Check. A machine whose logind gave
 the Check no answer (unread: no loginctl there, or no logind, where processes outlive a logout)
-is not such a host, and nothing measured it, so it keeps what it had before (planning #489's
-review): the one-shot hold for every tab, and the usual SSH path, where tmux keeps it, for an
+is not such a host, and nothing measured it, so it keeps what it had before:
+the one-shot hold for every tab, and the usual SSH path, where tmux keeps it, for an
 SSH Persistent one; a Codex tab, which has no usual path and started nothing there, goes through
 the helper not kept, on the one-shot hold. The Check reads the logind manager's own settings
 (`loginctl show-session` with no session named), not the ssh login's session, so an sshd's
@@ -1330,8 +1329,8 @@ Raspberry Pi arm64 test login.
 |---|---|---|
 | PR2 (Codex pastes from a private data-control socket) | PASS on the Linux x86-64 host: the picture attached with the same pixels in 3 of 3 runs. The Pi leg and the CI leg did not run | The holder serves the socket (built in 2.1.3-beta.25) |
 | P5 (sudo answered without a terminal) | PASS | Sudo through askpass frames is unblocked for 2.1.3-beta.26 |
-| P2 (Windows ssh asks the app's askpass) | FAIL on one cause: an askpass in a folder with a non-ASCII letter is never started; a space, a UNC path and the 8.3 short path all work | Built in 2.1.3-beta.26 (planning #487) on the ASCII-path askpass (the 8.3 short name), awaiting the owner's confirmation; the in-process SSH library stays the fallback. Not built: keyboard-interactive and one-time-code hosts (a machine reached through a jump host signs in by key as before) |
-| P3 on a clean-up host (Linux) | FAIL: no holder survives KillUserProcesses=yes without linger; with linger only a holder in a user scope of its own does | The fallback, built in 2.1.3-beta.26 (planning #489): every tab's holder there is held by an exec kept open for it, and SSH Persistent goes through the helper not kept ("no re-attach"), resuming by conversation |
+| P2 (Windows ssh asks the app's askpass) | FAIL on one cause: an askpass in a folder with a non-ASCII letter is never started; a space, a UNC path and the 8.3 short path all work | Built in 2.1.3-beta.26 on the ASCII-path askpass (the 8.3 short name), awaiting the owner's confirmation; the in-process SSH library stays the fallback. Not built: keyboard-interactive and one-time-code hosts (a machine reached through a jump host signs in by key as before) |
+| P3 on a clean-up host (Linux) | FAIL: no holder survives KillUserProcesses=yes without linger; with linger only a holder in a user scope of its own does | The fallback, built in 2.1.3-beta.26: every tab's holder there is held by an exec kept open for it, and SSH Persistent goes through the helper not kept ("no re-attach"), resuming by conversation |
 | P3 on macOS | PASS: the holder outlives the ssh logout | None needed |
 | P6 on macOS | FAIL: an exec's PATH lacks what zsh -l adds | CLI paths come from the Check's login-shell lookup |
 | P13 (Claude Code's account folder on macOS) | FAIL on the third part: the login keychain refuses an ssh session. The account file and the keychain item name follow the config folder | Unlocking the keychain from the ssh session is not yet tried (owed); the owner decides before 2.1.3-beta.27 |
@@ -1339,7 +1338,7 @@ Raspberry Pi arm64 test login.
 | P15 (a Windows console terminal outlives ssh) | PASS with job breakaway; an exec's shell is cmd.exe | The holder makes the console terminal itself on a Windows host |
 | The macOS prompt list, PR3, PV1, PV2, P14 | Owed: the Pi's test login did not accept the VM's key, and the Mac screen checks need the owner | Scripts are committed with their decision lines and have not run |
 
-Codex sessions as built (2.1.3-beta.25, 2026-12-02; aicc_planning#481 and aicc_planning#482). The Codex package
+Codex sessions as built (2.1.3-beta.25, 2026-12-02). The Codex package
 has a remote launch beside Claude Code's, marked helper-only: a Codex config on another machine runs
 through the helper and never on the usual SSH path, and where the helper cannot take it nothing starts
 and the tab says what to change. Linux hosts only. The launch is the local launch's arguments less its
@@ -1364,7 +1363,7 @@ arm64 is refused until PV1 and PV2 have run. Not built: a reviewer account for e
 for Codex (P14), Windows and macOS hosts, and remote canvas files (2.1.3-beta.28). Not tried: Codex on
 arm64 (PR3 owed); a whole Codex session on a real host belongs to the host lines of plan phase 7.
 
-Mac hosts as built (2.1.3-beta.29, 2026-12-04; aicc_planning#490). Add takes a Mac, Apple silicon
+Mac hosts as built (2.1.3-beta.29, 2026-12-04). Add takes a Mac, Apple silicon
 or Intel, through the same host table as Linux: `uname -s` and `uname -m` select one row together,
 each by equality (Darwin with `arm64`: darwin-arm64; Darwin with `x86_64`: darwin-x64), and the
 Windows installer carries both files in the manifest after the Linux ones. Each is built on GitHub's
@@ -1405,9 +1404,9 @@ Darwin entry, so a review there is refused as arm64 is). Not proven: the first r
 signed helper on a user's own Mac, a Claude Code sign-in with a real account on a Mac, and a whole
 Codex session on a Mac.
 
-Windows hosts as built (2.1.3-beta.30, 2026-12-06; aicc_planning#492 and aicc_planning#530; lanes
+Windows hosts as built (2.1.3-beta.30, 2026-12-06; lanes
 L4 to L8). Add takes a Windows machine, x64 or Arm64 (Windows 10 version 1809, Windows Server 2019
-or later, its OpenSSH server on), from the app on every system (aicc_planning#491). Add asks the
+or later, its OpenSSH server on), from the app on every system. Add asks the
 question for the system its config's Remote OS names, and asks again, before anything is sent,
 when the probe reads the other kind. No control in the session dialog sets a config's remote OS
 yet, so a config made in the app names none: its Add asks for the sh files first and asks again
@@ -1442,7 +1441,7 @@ code reviews are refused (`REMOTE_REVIEW_PROVEN` has no Windows entry); a contai
 entered. User names follow the one shared rule, and a name the ssh on this computer refuses on its
 command line (an apostrophe, a backtick, `& ( ) { }`; a backslash or `$` from OpenSSH 10.6) is
 said at Add and Check before connecting (helper-protocol.md section 2; the apostrophe login is
-tracked as aicc_planning#541). Each account folder there holds a copy of the user's CLAUDE.md and
+still open). Each account folder there holds a copy of the user's CLAUDE.md and
 AGENTS.md with a hash record, refreshed at each launch until the account's CLI changes its copy.
 Proven on GitHub's runners only. On windows-2025 x64: the module checks under all four shells;
 real Claude Code turns under cmd.exe, also with Git for Windows hidden; an account name with a
@@ -1507,7 +1506,7 @@ slice named.
 - **Q6** What replaces the shared screenshots folder for vision screenshots?
   Default: per session only, deleted when the session ends. (Before local image
   paste.) Recent images and storyboards left this question in 2.1.3-beta.19:
-  the menu behind both was deleted (aicc_planning#435).
+  the menu behind both was deleted.
 - **Q7** Is Codex on remote machines part of 2.1.3? ~~Default: no. The helper is
   the same for every CLI, so it is one provider slice later.~~ (Before remote
   sessions through the helper.) **Answered by the owner, 2026-11-28 (ADR-032):** yes, "it is all 2.1.3". Codex remote sessions are planned for 2.1.3-beta.24, and declared exceptions 2 and 3 are reopened; their builds come in their own betas.

@@ -1,7 +1,7 @@
 ## 2026-12-11 -- beta.34 lane DS: Discord release notifications from the release workflow
 
 Lane base 802fd8e10 (the beta.34 integration tip), branch feat/b34-discord-release-notify,
-aicc_planning#575. The owner, 2026-12-11, is setting up a Discord server for AICC and asked for
+The owner, 2026-12-11, is setting up a Discord server for AICC and asked for
 automatic release notifications: two repository Actions secrets (DISCORD_STABLE_WEBHOOK_URL,
 DISCORD_BETA_WEBHOOK_URL), wired into the existing release workflow's successful publication
 path, routed by the selected channel, dev builds, dry runs and failed publications skipped,
@@ -158,7 +158,7 @@ the unsaved record. Mutants, all red in the test that owns the pin: a literal U+
 U+2060 and U+FEFF in the script, a different zero-width character, and the unsaved-record
 warning reworded.
 
-### ADR-009 note for planning #320 (betas skip the pass; one round before stable)
+### ADR-009 note (betas skip the pass; one round before stable)
 
 This lane touches a security-sensitive neighbourhood: release.yml's `release` job, which holds
 contents: write and the publish path. What it adds there: one step after the publish, with two

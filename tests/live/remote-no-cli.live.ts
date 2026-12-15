@@ -1,6 +1,6 @@
 /**
  * A machine with no assistant CLI on it (2.1.3-beta.29 plan, decision D7 and
- * section 5.7, steps L5.5 and L5.10; aicc_planning#490, #519). The app's own
+ * section 5.7, steps L5.5 and L5.10). The app's own
  * remote-helper code under Node, over real ssh with key sign-in only, as
  * tests/live/remote-helper-device.live.ts runs it, against a host whose
  * login shell finds neither vendor CLI on its PATH.

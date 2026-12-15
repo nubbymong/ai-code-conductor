@@ -56,7 +56,7 @@ own screen notice ("Update installed / restart to apply", and now "Restart to
 update").
 
 ### Security-sensitive touches (ADR-009; betas skip the pass, for the
-### pre-stable round, planning #320)
+### pre-stable round)
 
 1. Remote install step: main/remote-helper/program-update.ts runs a
    provider's update argv on the machine through the session helper's run

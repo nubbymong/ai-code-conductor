@@ -1,6 +1,6 @@
 // src/renderer/components/RemoteSignInDialog.tsx
 //
-// 2.1.3-beta.26 (planning #487): the session helper's ssh asks for a key
+// 2.1.3-beta.26: the session helper's ssh asks for a key
 // passphrase, or a password for a machine none of whose configs keeps a saved
 // password the app can use, while the user is at that machine (they pressed
 // Add, Check or Remove on the Machines page, or opened a tab there). Main
@@ -11,7 +11,7 @@
 // rest of the run, so a reconnect can use it; nothing is written anywhere. A
 // question closes by itself when its wait runs out, counted from when it
 // arrived, as main's is from when it was sent: one queued behind another is
-// not left open after main stopped waiting (the recheck of planning #487, F6).
+// not left open after main stopped waiting.
 //
 // Mounted once at the app root.
 import React, { useEffect, useRef, useState } from 'react'

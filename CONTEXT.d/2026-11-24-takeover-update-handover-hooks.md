@@ -1,6 +1,6 @@
 ## 2026-11-24 -- At an update, the hook events a kept Claude Code session makes after the let-go reach the next start
 
-Plan 2.1.3-beta.17, section B1f (aicc_planning#423; vm:B1e's note 2), on B1e (ba559fb5).
+Plan 2.1.3-beta.17, section B1f (vm:B1e's note 2), on B1e (ba559fb5).
 Windows, behind the agent sessions' switch. This fragment adds to B1e's
 (2026-11-24-takeover-hidden-tab-hooks-status.md), which is not edited.
 

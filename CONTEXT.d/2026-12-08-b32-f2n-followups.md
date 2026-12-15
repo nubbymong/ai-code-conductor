@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 round F2n, the independent recheck of F2 (lanes L6 and L7): eight findings (planning #540, #534, #550, #565)
+## 2026-12-08 -- beta.32 round F2n, the independent recheck of F2 (lanes L6 and L7): eight findings
 
 Branch fix/b32-f2-followups, base a55f91770. The owner approved the beta.32 scope on 2026-12-08
 ("Yes") and said "Dont worry just get on with it i trust your judgement" to the build. The

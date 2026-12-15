@@ -1,5 +1,5 @@
 /**
- * planning #498: Claude Code's notice that it installed an update of itself,
+ * Claude Code's notice that it installed an update of itself,
  * which applies once it is started again ("Update installed", a middle dot,
  * "/restart to apply"), read from the tab's live screen by the one screen
  * reader's rule (src/shared/claude-screen.ts claudeUpdateInstalled). The

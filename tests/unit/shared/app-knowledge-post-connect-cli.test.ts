@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.26 (planning #486, its review fix round): what the user-facing
+ * 2.1.3-beta.26: what the user-facing
  * text says about a Claude Code or Codex tab's post-connect command through
  * the session helper.
  *
@@ -40,7 +40,7 @@ describe('a post-connect command that fails for a harmless reason', () => {
 })
 
 describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path', () => {
-  // planning #488's review: a saved sudo password no longer stops a Codex
+  // A saved sudo password no longer stops a Codex
   // session. 2.1.3-beta.38 (the remote cutover): nor any tab: a sudo not
   // called by name goes through the helper all the same for every tab.
   it('a login shell outside the sh family: a Codex session starts nothing and says what to change; a sudo not called by name asks in the terminal, for every tab', () => {

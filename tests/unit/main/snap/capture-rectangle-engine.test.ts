@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * captureRectangle with the new Snap (plan 2.1.3-beta.16 A1,
- * aicc_planning#401): the new engine runs first; the key of a picture it kept
+ * captureRectangle with the new Snap (plan 2.1.3-beta.16 A1):
+ * the new engine runs first; the key of a picture it kept
  * (in memory, since 2.1.3-beta.32) is the answer; Escape and exit 3 answer nothing; anything it hands on (or a throw)
  * starts the previous Snap, electron-screenshots, for that same press. The
  * package is a stand-in that counts its starts and answers Cancel.

@@ -1,4 +1,4 @@
-## 2026-11-15 -- Snap checks the Screen Recording permission on macOS, and a failed capture answers nothing (planning #307)
+## 2026-11-15 -- Snap checks the Screen Recording permission on macOS, and a failed capture answers nothing
 
 **Problem.** Snap on a Mac closes the app with no error (#307, known bugs). The cause is not known and this change does not claim one. Two things in the code were open at 64dec172: nothing asked macOS whether the app may record the screen before a capture started (no `systemPreferences` use anywhere in `src/`), and only the rejection of `startCapture()` was caught in `captureRectangle` (`src/main/screenshot-capture.ts`). The capture library is created lazily inside the promise and its start call sat outside any guard of its own, so a throw there rejected the whole IPC call, and the module's `captureInProgress` flag was never cleared by it, so Snap would then answer nothing for the rest of the run. The global uncaught-exception handler logs and rethrows other errors (`debug-logger.ts`).
 

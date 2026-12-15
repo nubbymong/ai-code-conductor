@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (planning #536, lane L7): canvas:agentMarker carries the
+ * 2.1.3-beta.31 (lane L7): canvas:agentMarker carries the
  * decision its line tells (`ref`: a review id, or a version id with its
  * verdict), so the app's decision record keys it by its canvas and review
  * rather than by the line's words; and a line that names a canvas must name

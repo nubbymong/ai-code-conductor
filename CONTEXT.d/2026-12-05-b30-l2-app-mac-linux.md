@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 remote lane L2: remote tabs from a macOS or Linux app machine
 
-Lane L2 of the beta.30 remote plan (planning #491), which the owner approved on 5 Dec 2026 as
+Lane L2 of the beta.30 remote plan, which the owner approved on 5 Dec 2026 as
 version 1 of the plan page on the Agent Canvas, with no notes, so every open question kept its
 default. Base: the beta.30 aggregate after L1, L4 and L7 part 1 (a4b723846). Until this lane the
 remote sessions preview ran from the app on Windows only; six rules and their texts kept it

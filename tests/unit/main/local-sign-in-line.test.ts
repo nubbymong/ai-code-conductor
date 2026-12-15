@@ -1,5 +1,5 @@
-// localSignInLine on its own (src/main/local-sign-in-tab.ts,
-// nubbymong/aicc_planning#458): the line a sign-in tab on this computer types.
+// localSignInLine on its own (src/main/local-sign-in-tab.ts):
+// the line a sign-in tab on this computer types.
 //
 // pty-manager's account checks refuse a sign-in tab with no account home
 // before this is reached (signInTabAccountRefusal), so the tests that drive

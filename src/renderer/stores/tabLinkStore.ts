@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (lane L15; planning #566; the approved "Notices and dialogs"
+ * 2.1.3-beta.32 (lane L15; the approved "Notices and dialogs"
  * mockup v1, its re-attaching): each terminal's link to its session while
  * it is not live, by its pty id (a tab's, or its partner's). `attaching`: a
  * start that attaches to a kept session (a tab the session helper keeps,

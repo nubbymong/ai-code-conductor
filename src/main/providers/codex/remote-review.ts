@@ -1,4 +1,4 @@
-// 2.1.3-beta.21 (nubbymong/aicc_planning#446): a Codex review on another
+// 2.1.3-beta.21: a Codex review on another
 // machine, the one a remote session runs on (core's ProviderRemoteReview).
 // Pure: it starts nothing and reads no file. Core runs Codex there through
 // the session helper's one-shot run mode, on that machine's own sign-in

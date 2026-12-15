@@ -252,7 +252,7 @@ const CUSTOM_TEXT = JSON.stringify(customSeed(), null, 2)
 
 const mainFrame = { name: 'main' }
 // An event emitter with an id, as a webContents is: a sign-in is tied to the
-// webContents that starts it (aicc_planning#504, github-oauth-flow-owner.test.ts).
+// webContents that starts it (github-oauth-flow-owner.test.ts).
 const webContents = Object.assign(new EventEmitter(), { id: 1, mainFrame, send: () => {}, isDestroyed: () => false })
 const win = { isDestroyed: () => false, webContents }
 const APP = { sender: webContents, senderFrame: mainFrame }

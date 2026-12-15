@@ -3,7 +3,7 @@ import { resumeWarningText } from '../../shared/canvas-decision-notice'
 import type { CanvasLibraryRow } from '../../shared/canvas'
 
 /**
- * 2.1.3-beta.31 (planning #536 fix 3; plan section 3.4, fix round 1, review
+ * 2.1.3-beta.31 (plan section 3.4, fix round 1, review
  * MAJOR 4): Resume's warning, read at click time for a surface that does not
  * hold the project's Library rows itself (the Agent Canvas button's queue
  * popover). The front page reads the same two facts from the rows it already

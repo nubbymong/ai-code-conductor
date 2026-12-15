@@ -1,6 +1,6 @@
 ## 2026-11-21 -- What each account folder links, copies and keeps, and one rule for it (S41, paired with S22)
 
-Plan 2.1.3-beta.13, section C5 (aicc_planning#380). Docs and measurement only: no code changes
+Plan 2.1.3-beta.13, section C5. Docs and measurement only: no code changes
 here. Every `file:line` is at origin/beta 9aa4b704 (v2.1.3-beta.12). Measured on one Windows 11 PC
 with 12 Claude accounts whose resources folder is on a different drive from the user's home. Only
 folder names, sizes and dates were read: no file was opened. Linux is read from the code; macOS
@@ -226,7 +226,7 @@ folder.**
 About 15 h. S41.1, S41.3 and S41.4 can ride any beta before S22. S41.2 is the one S22 depends
 on. ADR-009 by path (fail closed): S41.2 and S41.5 edit account-profiles.ts, which holds the
 sign-in and credential code, and S41.3 and S41.4 add IPC; each of the four carries "ADR-009 pass
-owed before stable (aicc_planning #320 list)". S41.1 (text, and one line removed in each of
+owed before stable". S41.1 (text, and one line removed in each of
 data-paths.ts and build/installer.nsh, neither an ADR-009 path) and S41.6 (text) owe none.
 
 ### 7. Not in S41

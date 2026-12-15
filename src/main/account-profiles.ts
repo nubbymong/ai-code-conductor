@@ -3,7 +3,7 @@
 // launch removes any CLAUDE_CONFIG_DIR it inherited and makes the profile home
 // Claude Code's home (USERPROFILE on Windows, HOME on Linux; not on macOS,
 // where HOME stays the real home), so on Windows and Linux Claude Code's config
-// folder is <profile home>/.claude (profileClaudeConfigDir, aicc_planning#465). Identity
+// folder is <profile home>/.claude (profileClaudeConfigDir). Identity
 // files are private per profile; projects/memory/etc are junctioned back to the
 // shared ~/.claude. SAFETY: this module only ever copies into / links from the shared
 // root; it never moves or recursive-deletes through a junction. All path roots
@@ -80,7 +80,7 @@ export function getProfilesRoot(): string { return path.join(resourcesDir(), PRO
 //
 // Despite its name, this returns the profile HOME, not Claude Code's config
 // folder: the files Claude Code reads (keybindings.json, settings.json) are in
-// the folder profileClaudeConfigDir(id) names (aicc_planning#465).
+// the folder profileClaudeConfigDir(id) names.
 export function getProfileConfigDir(id: string): string {
   if (!isValidProfileId(id)) throw new Error('invalid profile id')
   return path.join(getProfilesRoot(), id)
@@ -168,7 +168,7 @@ export function hardenCredentialFile(file: string): void {
 //     deny entry of theirs is (`/remove:d`), and so are their allow entries
 //     when one of them carries other flags, which `/grant:r` leaves in place
 //     (`/remove:g`, only in a write that grants them, ahead of the grants;
-//     aicc_planning#103, 2.1.1-beta.3; see `hardenDirAclWindows`).
+//     2.1.1-beta.3; see `hardenDirAclWindows`).
 //   * `/grant:r` replaces only the principal's entries with the same
 //     inheritance flags as the grant. Measured on a Windows 11 VM
 //     (2026-10-11): a folder made under a parent that hands nothing down
@@ -213,7 +213,7 @@ export function hardenCredentialFile(file: string): void {
 //     `NT AUTHORITY\LogonSessionId_0_411756:(RX)`, and no `/remove` of that
 //     printed name could take it off (exit 1332 every time), so a fully
 //     hardened directory read back as THREE. A read now names that entry by
-//     its SID (aicc_planning#474), which icacls takes back (measured with
+//     its SID, which icacls takes back (measured with
 //     `/findsid` on a VM, 2026-12-01), so the single replace may remove it and
 //     the folder settle at two; the un-removable memo still covers any SID
 //     icacls refuses with 1332. At the other end, a process running as SYSTEM
@@ -257,7 +257,7 @@ export function hardenCredentialFile(file: string): void {
 //   * Children need no pass of their own. Windows resolves inheritance live, so
 //     existing and future subdirectories/files reflect the new DACL at once.
 //
-// Every read names its principals by SID (aicc_planning#474). The read used
+// Every read names its principals by SID. The read used
 // to be icacls' printed list, and icacls prints in the console's OEM code
 // page, which cannot hold most names. Measured on a Windows 11 VM (OEM code
 // page 437, 2026-12-01), for a folder named with an e-acute, an L-stroke, a
@@ -527,7 +527,7 @@ const ACL_MAX_REMOVALS = 32
 /**
  * `/remove <principal>` arguments for every principal on `entries`, each as a
  * read names it: a SID, or SDDL's two-letter abbreviation for an account
- * (aclEntriesFromSddl; aicc_planning#474), handed back with the `*` prefix
+ * (aclEntriesFromSddl), handed back with the `*` prefix
  * that makes icacls read it as a SID instead of a name. icacls takes both
  * back that way (measured: `*SY`, `*BA` and `*LA` are read as their accounts;
  * a SID or abbreviation no account answers to is refused with 1332).
@@ -546,7 +546,7 @@ const ACL_MAX_REMOVALS = 32
  *
  * `granted` names the principals the same call grants (upper-cased, as a
  * read names them; aclPrincipalKey): those are not removed outright
- * (aicc_planning#103, 2.1.1-beta.3). `/grant:r` replaces their entries that
+ * (2.1.1-beta.3). `/grant:r` replaces their entries that
  * carry the grant's flags, so all a removal of those could add is a moment
  * with no entry of theirs. A deny entry of theirs is still taken off, alone
  * (`/remove:d`). With `takeLeftInPlace`, an allow entry of theirs that
@@ -683,7 +683,7 @@ function icaclsStatus(args: string[]): number | null {
   }
 }
 
-// ── One sequence, two ways to start icacls (aicc_planning#451) ─────────────
+// ── One sequence, two ways to start icacls ─────────────
 // The hardening below is written ONCE, as a sequence that asks for icacls
 // runs (AclStep) and is handed back what each one answered. hardenDirAclWindows
 // runs it on the main thread with execFileSync, exactly as it always ran.
@@ -968,7 +968,7 @@ function noteUnremovableAclPrincipal(named: string, status: number | null): bool
  * It is LEARNED, read back rather than taken from the grant arguments: the
  * user is granted `DOMAIN\user` or a bare account name, and the read gives the
  * SID that name RESOLVED to, or LA for the computer's built-in Administrator
- * (aclEntriesFromSddl; aicc_planning#474). When the reads named principals
+ * (aclEntriesFromSddl). When the reads named principals
  * by their printed names, SYSTEM's came back localized too. Until a write
  * has been read back, nothing is recognised and every call writes -- the
  * same cost the single strip-and-grant always paid, so the unlearned state
@@ -1160,7 +1160,7 @@ function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: bo
 
 /**
  * What `hardenDirAclWindows` logs when its fallback stops before removing
- * anything (aicc_planning#103, 2.1.1-beta.3): fixed words, never a path. Once
+ * anything (2.1.1-beta.3): fixed words, never a path. Once
  * per folder per process (logFallbackUnproven): the step runs on every config
  * write, and a folder that answers so once answers so every time.
  */
@@ -1209,7 +1209,7 @@ export function grantedUserEntryPrincipal(now: readonly string[], userSid: strin
  * its SID -- so each resolves exactly when its grant does, and none adds a
  * way for that write to fail. Which entries are whose is read by SID: the
  * user's by `userSid` (userSidStep) and whatever else a read may name the
- * user by (userAclPrincipals), SYSTEM's by its own (aicc_planning#474).
+ * user by (userAclPrincipals), SYSTEM's by its own.
  * The user's may be written where it takes nothing (the spelling resolving
  * to another account than the process's), which costs nothing: it takes only
  * the named principal's entries, in the write that grants it again.
@@ -1260,10 +1260,10 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * was applied.
  *
  * Never an empty DACL, and never one without the user's own full control
- * (aicc_planning#103, 2.1.1-beta.3). Every removal is written in the same
+ * (2.1.1-beta.3). Every removal is written in the same
  * invocation as the grants (remove, then grant). A principal the call grants
  * is not removed outright: the user and SYSTEM, each by SID (a read names
- * every principal by SID, aicc_planning#474; the user's comes from whoami.exe,
+ * every principal by SID; the user's comes from whoami.exe,
  * and also by LA for the computer's built-in Administrator, userAclPrincipals).
  * Without the user's SID nothing is written: the call logs
  * ACL_NO_USER_SID_LOG (once per process) and answers false. A deny entry of
@@ -1351,7 +1351,7 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
       return true
     }
 
-    // Before anything is removed one at a time (aicc_planning#103): the user's
+    // Before anything is removed one at a time: the user's
     // own explicit full-control entry, read back, by the principals a read
     // names the user by (already in `granted`). None of the calls below
     // removes it, so through it the process keeps the right to write this
@@ -1426,7 +1426,7 @@ export function hardenCredentialDir(dir: string): boolean {
 const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: boolean }>()
 
 /**
- * hardenCredentialDir without holding the main thread (aicc_planning#451): on
+ * hardenCredentialDir without holding the main thread: on
  * Windows the same sequence hardenDirAclWindows runs, with every icacls run
  * started by execFile and awaited (runAclStepsOffThread), the same answer and
  * the same memo; on POSIX the same chmod, which starts nothing.
@@ -1437,7 +1437,7 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  * profile's folders at a session start, and the folder of the app's own that a
  * session's token files are made in (hooks/session-token-files.ts, which reads
  * the memo through credentialDirHardeningStartsIcacls and runs no icacls
- * itself). Since 2.1.3-beta.35 (planning #579) a session start's steps, once
+ * itself). Since 2.1.3-beta.35 a session start's steps, once
  * main has armed them (start-off-thread.ts), never harden a folder on the main
  * thread: one this could not prove is not written through (the token files),
  * or goes without what it was for this once (the plugin, the mod), or is
@@ -1525,7 +1525,7 @@ export function credentialDirHardeningStartsIcacls(dir: string): boolean {
   return windowsAclPrincipals().length > 0 && !isProvenOwnerOnly(dir)
 }
 
-// ── Files with an access list of their own (2.1.3-beta.35, planning #579) ──
+// ── Files with an access list of their own (2.1.3-beta.35) ──
 // A session's token-bearing files sit in ~/.claude, the user's own Claude
 // Code folder, whose access list the app no longer sets. A file there that
 // takes its list from its folder takes whatever another tool later passes
@@ -1658,8 +1658,8 @@ function hasPassingVerdict(dir: string): boolean {
 /**
  * hardenCredentialDir for a profile's own folders as a session start
  * refreshes them (setupProfileLinks, buildHomeLinks), with no icacls run on
- * the main thread once main has armed it (start-off-thread.ts, Windows;
- * planning #579). A folder this run already knows owner-only (a passing
+ * the main thread once main has armed it (start-off-thread.ts, Windows).
+ * A folder this run already knows owner-only (a passing
  * verdict of the sign-in folder rule, which a launch in the profile is gated
  * on, or the ten-minute memo) needs nothing; any other is made owner-only off
  * the thread (hardenCredentialDirOffThread, with its proving read), and the
@@ -3504,7 +3504,7 @@ function buildHomeLinks(home: string): void {
   // 0700 (POSIX): it holds .credentials.json + the settings copy; the umask
   // default (0755) left the credential filenames enumerable by other local users.
   // On Windows, once main has armed it, never on the main thread at a session
-  // start (hardenProfileFolder, planning #579).
+  // start (hardenProfileFolder).
   hardenProfileFolder(claudeDir)
   // The per-realm Anthropic profile store (profileRealmConfigRoot). Created
   // eagerly, and AFTER the harden above, for one reason: it then sits under a
@@ -3564,7 +3564,7 @@ export function setupProfileLinks(id: string): void {
   // The per-account fake HOME holds the token-bearing .claude.json; keep it
   // owner-only (POSIX) rather than the 0755 umask default. On Windows, once
   // main has armed it, never on the main thread at a session start
-  // (hardenProfileFolder, planning #579).
+  // (hardenProfileFolder).
   hardenProfileFolder(home)
   buildHomeLinks(home)
 }
@@ -4598,7 +4598,7 @@ export function claudeConfigDirOfLaunch(
 
 /**
  * The folder Claude Code reads its own files from in a session on this
- * profile (aicc_planning#465): `<profile home>/.claude` on Windows and Linux,
+ * profile: `<profile home>/.claude` on Windows and Linux,
  * the real `~/.claude` on macOS, where HOME is not redirected. It is worked
  * out from the realm selector a launch under the profile applies last
  * (profileRealmSet, through withProfileHome and profileRealmLaunch), after

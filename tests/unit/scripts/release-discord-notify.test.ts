@@ -37,7 +37,7 @@ import {
 import { macosFloorForTag as gateFloorForTag } from '../../../scripts/release-gate.mjs'
 
 /**
- * aicc_planning#575: release.yml announces a verified, published release on
+ * Release.yml announces a verified, published release on
  * Discord, on the webhook of its channel, once per tag and built commit.
  * Everything external is injected: GitHub and Discord are one fake fetch, and
  * nothing here touches the network. The workflow step is read as the workflow

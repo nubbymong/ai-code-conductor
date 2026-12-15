@@ -1,4 +1,4 @@
-// [host] 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section
+// [host] 2.1.3-beta.31, lane L1 (plan section
 // 3.1): the app's own accounts (profiles.json) take the Accounts dashboard's
 // three fields. An account added with no name takes the default name (the
 // provider's name and the next number) marked `nameIsDefault`, which a rename

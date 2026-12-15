@@ -304,7 +304,7 @@ export interface TranscriptsDb {
    * #480: upsert the durable session -> conversation record. Called on every
    * EXACT bind. Last write wins (a /clear rotation updates the row to the new
    * uuid). `updatedAt` is supplied by the caller (main-process clock).
-   * aicc_planning#466: committed with synchronous=FULL (the rest of the
+   * Committed with synchronous=FULL (the rest of the
    * database stays NORMAL), so the row survives an OS crash or power loss
    * right after the bind; it is a rare write, so the disk flush costs little.
    */
@@ -318,8 +318,8 @@ export interface TranscriptsDb {
    * row's conversation when the row is newer than session-state.json's
    * last write (its resumeTargetsAt, or its savedAt when an older version
    * wrote it), or names the conversation that file saved the tab as bound to
-   * before its transcript was written (aicc_planning#466,
-   * session-restore-newest.ts). Otherwise a restored tab resumes the
+   * before its transcript was written
+   * (session-restore-newest.ts). Otherwise a restored tab resumes the
    * conversation session-state.json names.
    */
   getSessionConversation(sessionId: string): { uuid: string; path: string; updatedAt: number } | null
@@ -1144,7 +1144,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     upsertSessionConversation(row) {
-      // aicc_planning#466: a synced commit. With WAL and synchronous=NORMAL a
+      // A synced commit. With WAL and synchronous=NORMAL a
       // commit is safe from an app crash but not from an OS crash or power
       // loss; FULL syncs the WAL at this commit. Set before the transaction
       // begins, and put back after it ends.

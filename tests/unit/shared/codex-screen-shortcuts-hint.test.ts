@@ -1,10 +1,10 @@
-// 2.1.3-beta.10 section C5 (aicc_planning #349): Codex 0.157.1 draws its
+// 2.1.3-beta.10 section C5: Codex 0.157.1 draws its
 // shortcuts hint, "? for shortcuts", on the row under the footer of an empty
 // composer. The reader takes exactly that one row as part of the footer's
 // place, so the footer stays its anchor; any other row under the footer, a
 // second hint row, or a footer wrapped inside its folder still reads
 // unrecognised (round 2, WW; the one wrap the reader takes, the thread's title
-// wrapped onto a second row, is aicc_planning#436's,
+// wrapped onto a second row, is pinned in
 // tests/unit/shared/codex-screen-wrapped-footer.test.ts).
 //
 // Where the row comes from (Codex's TUI source at the rust-v0.157.1 tag):
@@ -84,7 +84,7 @@ describe("Codex 0.157.1's shortcuts hint under the footer (C5, #349)", () => {
     expect(codexComposerState(busy)).toBe('busy')
   })
 
-  // 2.1.3-beta.12 C3 (aicc_planning #357): the queue hint and Codex 0.170.0's
+  // 2.1.3-beta.12 C3: the queue hint and Codex 0.170.0's
   // "<left arrow> for agents . ? for shortcuts" were in this list until probe
   // P19's second run recorded them; they are read now, and pinned with the
   // other recorded rows in codex-screen-hint-rows.test.ts.

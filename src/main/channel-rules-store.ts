@@ -46,8 +46,7 @@ function read(): RulesFile {
 
 // Built-ins this app shipped and no longer does. Codex Routing sent a Codex
 // review of a pull request to the session that wrote it, and nothing in the
-// app ever made such a review, so it could never fire
-// (nubbymong/aicc_planning#460).
+// app ever made such a review, so it could never fire.
 const RETIRED_BUILTIN_IDS = ['codex-routing']
 
 // The app's own save of a built-in (saveRule) holds only enabled, cooldownMs,

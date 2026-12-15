@@ -1,6 +1,6 @@
 ## 2026-12-08 -- beta.31 lane L7f: a picture the user already sent is never reported as not shown
 
-Premise: planning #536 (beta.31). The owner, on beta.30, in a Claude Code tab on this computer:
+For beta.31. The owner, on beta.30, in a Claude Code tab on this computer:
 Ctrl+V showed `[Image #N]`, they pressed Enter, the picture reached the model, and the tab then
 said "The picture is on the clipboard, but the session did not show it. Press Alt+V in the
 session to paste it." The paste watch (`src/main/providers/claude/run-screen.ts`

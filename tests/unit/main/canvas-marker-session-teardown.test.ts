@@ -120,7 +120,7 @@ describe('the cleanup rows drop the session`s queued canvas markers', () => {
     expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: APPROVAL, reason: 'session-gone' }])
   })
 
-  // 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 2): the same
+  // 2.1.3-beta.31 fix round 1: the same
   // invariant with the app's decision record running, as it does at boot
   // (index.ts starts it before the queue). The record keeps the decision,
   // ENDED, for the user's Send again; nothing hands it to the new

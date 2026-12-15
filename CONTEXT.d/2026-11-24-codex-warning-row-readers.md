@@ -1,6 +1,6 @@
 ## 2026-11-24 -- Codex's screen reader takes the warning count, so the app types into a Codex session while it shows
 
-Plan 2.1.3-beta.17, section C7 (aicc_planning #371, its reader steps). One file of product code:
+Plan 2.1.3-beta.17, section C7. One file of product code:
 src/shared/codex-screen.ts. composer-submit.ts, the renderer's typing, the Watchdog and
 pty-manager.ts are unchanged; they read the screen through it.
 
@@ -34,7 +34,7 @@ pty-manager.ts are unchanged; they read the screen through it.
   popup with the count under it (none recorded).
 - **Result.** Of the 14 recordings in KNOWN_MISREADS, the 8 that ended in the count at the right of the
   hint row read their state now (ready). Codex 0.157.1's macOS mid-reply now reads ready, not
-  unrecognised: it shows no busy row and, on macOS, no title spinner (aicc_planning#370, the known
+  unrecognised: it shows no busy row and, on macOS, no title spinner (the known
   issue about macOS that ships already); it stays listed, on #370, reading ready. The 5 with Codex
   0.170.0's wrapped footer (#357) stay unrecognised. Mutants each seen failing a test: the count check
   dropped, the right-edge check dropped, the empty-composer rule dropped, any row taken by the confirm

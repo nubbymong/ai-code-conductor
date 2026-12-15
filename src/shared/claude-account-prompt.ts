@@ -1,6 +1,6 @@
 /**
  * Claude Code's "This session belongs to another account" prompt
- * (nubbymong/aicc_planning#533; plan section 3.3, step L5.3): what the app
+ * (plan section 3.3, step L5.3): what the app
  * reads of it from a tab's screen rows, so the tab can say what each answer
  * does. The app never types into the prompt and never edits Claude Code's own
  * record of the account a conversation started under.

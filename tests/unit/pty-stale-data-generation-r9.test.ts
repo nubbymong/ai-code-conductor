@@ -1,4 +1,4 @@
-// rc.15 review R9 (Codex, 2026-09-06; aicc_planning#52 adjacent): the
+// rc.15 review R9 (Codex, 2026-09-06): the
 // reviewer's characterization (evidence/lifecycle-source-callbacks.review.test.ts,
 // "stale local onData delivery") flipped into the desired behaviour, credit
 // Codex rc.15 stability review; RED against 7ef62a2e before this change.

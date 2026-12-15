@@ -1,6 +1,6 @@
 // Lane: linuxRocky host (RHEL-family) — password combos T9–T11, key combos
 // T12–T13 (linuxRockyKey). T8 is RESERVED in the shared Master Test Process
-// (aicc_planning discussion #20) for the auto-tmux-profile host scenario
+// for the auto-tmux-profile host scenario
 // ([ -z "$TMUX" ] && exec tmux new -A), which is a different host role and
 // still unfilled. See statusline-harness.ts.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'

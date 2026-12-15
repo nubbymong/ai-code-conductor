@@ -1,4 +1,4 @@
-// The logging service on the one supervisor (planning #307, B9): the restart
+// The logging service on the one supervisor (B9): the restart
 // budget is given back after a period of stable running, so a few unrelated
 // crashes over days no longer leave session logging degraded for the run.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// rc.15 review R6 + R7 (Codex, 2026-09-06; aicc_planning#53 and adjacent): the
+// rc.15 review R6 + R7 (Codex, 2026-09-06): the
 // reviewer's characterizations (evidence/lifecycle-source-callbacks.review.test.ts,
 // the macOS discard case and the F9 attached+detached startup case) flipped into
 // the desired behaviour, credit Codex rc.15 stability review. Codex executed the

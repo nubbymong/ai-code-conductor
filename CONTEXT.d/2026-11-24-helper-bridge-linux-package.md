@@ -1,6 +1,6 @@
 ## 2026-11-24 -- The helper's bridge mode, and the Windows installer carries the static Linux helper
 
-**Remote step 1, the helper half (2.1.3-beta.17 A1, aicc_planning#410).** The
+**Remote step 1, the helper half (2.1.3-beta.17 A1).** The
 app side (A2) needs two things from the helper before it can add a Linux
 machine and run a Claude Code SSH tab through a holder there: a file to upload,
 and a way to reach a holder's socket over one `ssh -T` exec.
