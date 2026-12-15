@@ -1,4 +1,4 @@
-import { Activity, memo, type ReactElement, type ReactNode } from 'react'
+import { Activity, memo, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { ViewType } from '../types/views'
 import { PageCloseScope, TabOnScreen } from '../stores/paneOcclusionStore'
 import SettingsPage, { type SettingsTab } from './SettingsPage'
@@ -33,20 +33,29 @@ import type { GuideCardRequest } from '../utils/openGuide'
  *    sign-in the user started) is not a plain cleanup: it uses
  *    usePageCloseEffect (stores/paneOcclusionStore.ts), which does not run at a
  *    hide.
- *  - What a page portals onto document.body is not hidden with it (React hides
- *    the page's own boxes), though its effects are let go. The tab chords
- *    therefore do nothing while an overlay is held (useKeyboardShortcuts), so a
- *    page is not hidden under a modal by a key.
+ *  - What a page portals onto document.body is not hidden with it by React (it
+ *    hides the page's own boxes), though its effects are let go. So a page's
+ *    body portals are drawn in a box that goes with the page (PortalOnScreen's
+ *    PageLayer, stores/paneOcclusionStore.ts): a dialog is hidden when the
+ *    page is and back with it, what was typed in it kept; and a menu or popover
+ *    closes by its own rule (below).
  *
- * TabOnScreen stays inside: the menu, overlay and key rules read it.
+ * TabOnScreen stays inside: the menu, overlay and key rules read it. A hide takes
+ * two steps, so those rules run before the effects are let go: the tab leaves the
+ * screen first (a menu open on the page closes, its hold on the native panes is
+ * released), and the Activity is hidden in the step after. A show is one step.
  */
 export function PageHost({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
+  // False for the one render that follows a hide: the page is off screen and its
+  // layers have heard it, but its effects are still set up.
+  const [settled, setSettled] = useState(!shown)
+  useEffect(() => { setSettled(!shown) }, [shown])
   return (
     // display: none here as well as in the Activity, so a hidden page takes no
     // room in the column (the Activity hides the page's own boxes only).
     <div className="flex-1 flex flex-col min-h-0" style={{ display: shown ? 'flex' : 'none' }}>
       <PageCloseScope shown={shown}>
-        <Activity mode={shown ? 'visible' : 'hidden'}>
+        <Activity mode={shown || !settled ? 'visible' : 'hidden'}>
           <TabOnScreen shown={shown}>{children}</TabOnScreen>
         </Activity>
       </PageCloseScope>

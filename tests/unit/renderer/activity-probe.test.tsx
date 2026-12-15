@@ -13,7 +13,9 @@
 //      store changes (useSyncExternalStore subscribes in an effect);
 //   3. what a page portals onto document.body is NOT hidden with it: it stays
 //      visible with its effects torn down (the answer is the opposite of the one
-//      wished for; the chords' overlay guard is the consequence).
+//      wished for; the host draws a page's body portals in a layer that goes with
+//      the page: PortalOnScreen's PageLayer, which relies on a layout effect's
+//      cleanup running in the commit that hides the page, fact 1).
 import React, { Activity, Profiler, useEffect, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
@@ -108,9 +110,8 @@ describe('React Activity, as the page host relies on it', () => {
     // portal's effects are cleaned up all the same (a dialog's Escape, its
     // focus trap, its hold on the native panes). So a page hidden while a
     // modal it portaled is open would leave a dialog on screen that hears
-    // nothing. The tab chords therefore do nothing while an overlay is held
-    // (useKeyboardShortcuts; keyboard-tab-cycle.test.tsx), and a page is
-    // never hidden under a modal by a key.
+    // nothing. The page host therefore draws a page's body portals in a box
+    // that goes with the page (PortalOnScreen's PageLayer; page-host-layers.test.tsx).
     const log: string[] = []
     function Page() {
       return (

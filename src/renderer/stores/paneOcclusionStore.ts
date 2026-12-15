@@ -186,15 +186,40 @@ export function usePageCloseEffect(fn: () => void): void {
 
 /**
  * Wraps the content of a portal onto document.body. A portal leaves its tab's
- * box, so hiding the tab does not hide it: it stays on screen (an account
- * dialog opened from Settings still covers the window after Ctrl+Tab), and a
- * registration inside it keeps holding whatever its tab does, as it did
- * before tabs were taken into account. A component that registers itself and
- * portals what it draws says so with `{ onBody: true }` instead (the Restart
- * warning, components/RestartControl.tsx).
+ * box, so hiding the tab does not hide it: a session's or the sidebar's stays
+ * on screen (an account dialog opened from the sidebar still covers the window
+ * after Ctrl+Tab), and a registration inside it keeps holding whatever its tab
+ * does, as it did before tabs were taken into account. A component that
+ * registers itself and portals what it draws says so with `{ onBody: true }`
+ * instead (the Restart warning, components/RestartControl.tsx).
+ *
+ * A PAGE's is different: it leaves with the page (PageLayer). A page that is
+ * not on screen has every effect let go (PageHost), so a dialog left on the
+ * body would stay there hearing nothing: no Escape, no focus trap, the native
+ * panes free to paint over it.
  */
 export function PortalOnScreen({ children }: { children?: ReactNode }): ReactElement {
-  return createElement(TabOnScreenContext.Provider, { value: true }, children)
+  const page = useContext(PageCloseContext)
+  return createElement(TabOnScreenContext.Provider, { value: true }, page ? createElement(PageLayer, null, children) : children)
+}
+
+/**
+ * What a page drew on the body, in a box of its own that goes with the page: it
+ * is hidden when the page is (a layout effect's cleanup runs in the commit that
+ * hides the page, before the browser paints) and shown when the page is. Its
+ * state is the page's, so what was typed in a dialog is there when the page
+ * comes back. `display: contents` leaves its children placed as they always
+ * were (a fixed layer is placed by the window).
+ */
+function PageLayer({ children }: { children?: ReactNode }): ReactElement {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.display = 'contents'
+    return () => { el.style.display = 'none' }
+  }, [])
+  return createElement('div', { ref: box, style: { display: 'contents' } }, children)
 }
 
 /** Where the surface that registers is drawn. */
