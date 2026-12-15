@@ -53,7 +53,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the save door, and the map; a config's longer name is refused in the map).
 - The answer: `RemoteMachineView.containers`
   (`src/shared/remote-machines.ts`), set in `views()`
-  (`machines.ts` :1708): name, engine, sudo, mode, shell, image; never the
+  (`machines.ts` :1719, inside `views()` at :1695): name, engine, sudo, mode, shell, image; never the
   time, an id or a secret. Sudo is in it (the brief's list left it out)
   because today's editor shows it.
 - Picker rows: `pickerRows` (`src/shared/container-rows.ts` :45), with
@@ -104,7 +104,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   (`container-entries.ts`: the name as written, nothing trimmed, 255 at most)
   by the route and the badge; the sign-in config pick and the usual-path
   guard treat any value but undefined as a container config. It is read by:
-  the type (`src/shared/types.ts` :86, and `ssh-options.ts`), the launch binding (taken from the SAVED config, never
+  the type (`src/shared/types.ts` :88, and `ssh-options.ts`), the launch binding (taken from the SAVED config, never
   the request, and not by the partner's plain shell,
   `spawn-credential-binding.ts` :128), the update handover
   (`update-handover.ts` :233), the route (`route.ts` :569: a name that reads
@@ -198,7 +198,9 @@ security-sensitive path PR 1 touches, as what the code does:
   exactly six fields read by one reader before anything else, and writes the
   machine's record. The preload sends only those six fields, whatever the
   caller adds. A stranger's call starts no ssh and writes nothing (held by
-  tests, red under a mutant that drops the check).
+  tests, red under a mutant that drops the check). The update's own handler
+  (`upgrade-move-handlers.ts`) reads the app's own mark file, beside
+  remote-machines.json, for the engine.
 - Credentials: the sudo password is never copied to a machine record. An
   entry holds the yes or no of "the engine needs sudo" (kept on where any
   config that names the container has it); the saved sudo password stays the
@@ -209,7 +211,9 @@ security-sensitive path PR 1 touches, as what the code does:
   now carries `containerRef` from the SAVED config only, never from the
   request, and not into the partner's plain shell. A config that names a
   container under its machine starts nothing on the usual SSH path (which
-  would run it on the machine itself). Nothing in the remote launch is
+  would run it on the machine itself). The update handover
+  (`update-handover.ts`, `savedSshOf`) carries `containerRef` from the SAVED
+  config only, as the binding does. Nothing in the remote launch is
   constructed from an entry yet: that is PR 2's.
 - The update runs nothing on a machine or in a container.
 
@@ -257,5 +261,7 @@ The proof is for: the 2.1.2 stable seed and the beta.38 seed's SSH configs
 fake machines of the upgrade harness, and the engine over a memory store. Not
 proved here: a live machine (no live SSH matrix was run; none of the
 SSH statusline blast radius is touched), a Windows machine, a real engine,
-the packaged app. A separate reviewer's two passes (spec compliance, then
-code quality) are owed: this PR was built by one agent and has had neither.
+the packaged app. The independent passes that ran: a separate review of the
+build and its fix round (its findings are above), then the recheck of that fix
+round, folded at the beta.39 merge. None is still owed. No adversarial pass was
+run: betas skip it (the ADR-009 note above).
