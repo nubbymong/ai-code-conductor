@@ -36,15 +36,15 @@ alpine container and a stopped one made for it). Run 49504329451 at
   Runtime container is the machine's entry of that name else an entry made
   from the Runtime, and a docker or podman exec line is read only when the
   config has no Runtime and is the way in, not a command (never run).
-- `routeSshTab` (`route.ts` :551; its rules are `routeOf` :565, the container's
-  return :740): a container tab is `via helper`, kind away
+- `routeSshTab` (`route.ts` :548; its rules are `routeOf` :562, the container's
+  return :736): a container tab is `via helper`, kind away
   (SSH Persistent CLI tab: `noReattach`), after the machine's own checks
   (added, checked, helper, password) and after the tmux return (a container
   config under a tmux standing is attached to on its machine first: see "The
   merge into the beta.39 aggregate"), before the logind rules (the machine's
-  login shell is not the tab's). A Windows machine's container stays on the
-  NOT-YET list as `windowsContainer` (rule :677, `ROUTE_WHY` text :374, lift line
-  `CON39: PR 4 ...`). The machine's own helper hash mismatch (`otherHelper`)
+  login shell is not the tab's). A Windows machine's container stayed on the
+  NOT-YET list as `windowsContainer` in PR 2 (PR 4 lifted it and took its rule,
+  its `ROUTE_WHY` text and its lift line out: see its fragment). The machine's own helper hash mismatch (`otherHelper`)
   does not hold a container tab: it uses a helper placed in the container.
 - Four new reasons, each in `REMOTE_ROUTE_STATES` with existing actions only:
   containerStopped (Stopped, Retry), containerNotFound (Not found, Edit
@@ -56,15 +56,15 @@ alpine container and a stopped one made for it). Run 49504329451 at
 
 ### The start
 
-- `openContainer` (`container.ts` :300): one lock for each container, one
-  machine-side read (the `container` script, `scripts.ts` :919), the engine's
+- `openContainer` (`container.ts` :301): one lock for each container, one
+  machine-side read (the `container` script, `scripts.ts` :957), the engine's
   state (a container the entry only joins is not started; one it starts is),
   the container's own probe, the helper placed (install, hash against the
   manifest, commit, version, self-test; a hash mismatch discards it) or the
-  one there used, a derived record for the tab (`containerDidOf` :103: the
+  one there used, a derived record for the tab (`containerDidOf` :104: the
   hash of the host's id and the name; the container's own system, home,
   shell, PATH, CLI paths; never saved), and a release the tab calls at its end.
-- The exec seam: `containerExecCommand` (`host-scripts.ts` :70) wraps a fixed
+- The exec seam: `containerExecCommand` (`host-scripts.ts` :79) wraps a fixed
   script as `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`;
   the id is 64 hex the machine gave at that start, never a name or an image
   (`ssh-exec.ts` writes the password line first for the `stdin` policy).
@@ -75,10 +75,10 @@ alpine container and a stopped one made for it). Run 49504329451 at
   `index.ts` `containerStartOf` :1480; the Terminal-only path is in
   `plainTerminalPty` :1575. Container tabs skip the host's account choice,
   review-on-machine, journal carry and the sweep of earlier helpers.
-- Removal: `tabEnded` (`container.ts` :401). When the last tab ends: `list`
+- Removal: `tabEnded` (`container.ts` :408). When the last tab ends: `list`
   until none (1 s polls, 20 s at most), then `remove`. A container stopped or
-  silent then is named as left (`leftoverContainers` :156, in memory), and
-  `sweepContainers` :459 runs at a machine's Check and Remove
+  silent then is named as left (`leftoverContainers` :157, in memory), and
+  `sweepContainers` :486 runs at a machine's Check and Remove
   (`remote-machines-handlers.ts` :116, :491, :621), the same `list` then
   `remove`, never failing the action.
 

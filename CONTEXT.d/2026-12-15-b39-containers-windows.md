@@ -14,7 +14,7 @@ pieces: the facts script on the closed script list, and a fixed exec wrapper
 around the closed list's scripts (a fixed spec of its own beside the list):
 
 - The machine-side `container` script has a Windows row
-  (`scripts-windows.ts` :1635 `container`, its body :950): operation, engine,
+  (`scripts-windows.ts` :1637 `container`, its body :950): operation, engine,
   policy and name, each checked as the sh table checks them, the policy `plain`
   alone. The engine is found by name (`docker.exe`, `podman.exe`) in the
   absolute drive folders of `Path` and in Docker Desktop's own folder, never
@@ -22,19 +22,19 @@ around the closed list's scripts (a fixed spec of its own beside the list):
   `id`, `state`, `platform`, `sudo plain` and `end ok` lines, or `no-engine`,
   `no-container`, `cannot-start`. Measured length 2379 characters (2626 with a
   255 character name), under the 2900 budget.
-- The exec is one fixed PowerShell wrapper (:1665 `WINDOWS_CONTAINER_EXEC`,
+- The exec is one fixed PowerShell wrapper (:1667 `WINDOWS_CONTAINER_EXEC`,
   form 2 always, because form 1 does not escape a double quote under Windows
   PowerShell 5.1) that starts `<engine>.exe exec -i <id> /bin/sh -c
-  'IFS= read -r t; eval "$t"' aicc <values>` (:1646). The sh scripts do not fit
+  'IFS= read -r t; eval "$t"' aicc <values>` (:1648 `WINDOWS_CONTAINER_FRAME`). The sh scripts do not fit
   a Windows command, so their text is the FIRST LINE of the exec's standard
-  input (`stdinHead`, `host-scripts.ts` :99; written by `ssh-exec.ts` :830 and
+  input (`stdinHead`, `host-scripts.ts` :116, in `hostScriptCommand` :100; written by `ssh-exec.ts` :830 and
   :1065), in the place the sudo password's line takes on a POSIX machine. The
   container's shell reads that one line byte by byte and runs it; the rest
   (the upload, the bridge frames) reaches the script untouched. Longest exec
   2243 characters.
-- `container.ts`: `windowsHostOf` :445 and `containerWays` :454 pick the Windows
+- `container.ts`: `windowsHostOf` :448 and `containerWays` :458 pick the Windows
   ways (`via`) or the Mac's folders; `openContainer` :301 forces the policy
-  `plain` on a Windows machine and makes no `sudoLine`; `provisionalRecord` :542
+  `plain` on a Windows machine and makes no `sudoLine`; `provisionalRecord` :546
   strips the Windows machine's own fields from the record a tab launches from.
 - `route.ts`: `windowsContainer` is gone from the NOT-YET list, `ROUTE_WHY`,
   `HELPER_ONLY_STEP`, the route's rule (was :677), `REMOTE_ROUTE_REASONS`,
@@ -48,12 +48,12 @@ around the closed list's scripts (a fixed spec of its own beside the list):
   (`scripts.ts` :101, five fixed folders) are appended after the machine's own
   `PATH` (:106 `ENGINE_PATH_WORDS`), as the first statement of the
   `container` script, behind a test that `uname -s` says Darwin
-  (`ENGINE_FOLDERS_STEP`: the script is one text for every POSIX machine, and a
+  (`ENGINE_FOLDERS_STEP` :126: the script is one text for every POSIX machine, and a
   Linux machine's execs carry no folders, so its facts must not find an engine
   its execs could not run), and before the engine in the container exec of a Mac
   only (`containerExecCommand`; `engineFolders`), as a head
-  (`ENGINE_PATH_HEAD`: `/bin/sh -c 'PATH="$PATH:..."; export PATH; exec "$@"'
-  aicc ` before the sudo words and the engine). The account's login shell reads
+  (`ENGINE_PATH_HEAD`, `scripts.ts` :118: `/bin/sh -c 'PATH="$PATH:..."; export PATH;
+  exec "$@"' aicc ` before the sudo words and the engine). The account's login shell reads
   the exec line (ssh runs `$SHELL -c <line>`), and a single-quoted word is
   literal in sh, csh, tcsh and fish alike, so the line leaves the login shell
   only plain words (see "The recheck of this PR" for the two forms this
