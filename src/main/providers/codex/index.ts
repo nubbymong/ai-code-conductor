@@ -7,6 +7,7 @@ import type { AllowanceReading } from '../../../shared/usage-types'
 import type { ProviderCapabilities, AuthRealm, RealmUse } from '../../../shared/providers'
 import type { ProviderPackage, ProviderPricingOperations, RealmRef } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
+import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
@@ -643,12 +644,15 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
 }
 
 /** S2.7.3, the harness contract: what Codex owes the app, against the one
- *  checklist (src/shared/providers/harness.ts), item by item at each place:
- *  this package's own members (the realm folders, the launch and the usage
- *  port as the composition root wires them; Sentinel reads its supported
- *  range and its analysis runner from the package, and the check itself is
- *  the app's), a built-in row where the app's own code still does it (its
- *  icon), or a known gap by name where Codex does not do a Full item the way
+ *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  place: this package's own members (and its window's, `descriptor.<path>`; the
+ *  realm folders, the launch and the usage port as the composition root wires
+ *  them; Sentinel reads its supported range and its analysis runner from the
+ *  package, and the check itself is the app's), a built-in row where the app's
+ *  own code still does it (its icon), the seam gap `doneInAppCode` where the
+ *  app's own code does an item added to the checklist later and the package has
+ *  no member yet (its config options), or a known gap by name where Codex does
+ *  not do a Full item the way
  *  Claude Code does (parity = the same as Claude Code; the gaps are where
  *  S2.11 starts). A gap may sit on a cell where the members exist: the status
  *  line on a machine has its remote status line, which reads the model and the
@@ -662,6 +666,16 @@ const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
 const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
+/** The seam gap: the app's own code does it, and this package has no member that does (the config editor's rows
+ *  and the launch's fields are the app's). */
+const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
+/** The models and effort levels, and how a pick applies: the window part's model control, the same at every place. */
+const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** An image reaches the program by its own clipboard paste (ADR-032); a machine's tab takes the same rule through
+ *  the app's remote route. */
+const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
+/** Sign in: the account's sign-in status, sign-in and sign-out in its realm, and the window's methods. */
+const CODEX_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'] }
 export const CODEX_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
@@ -669,6 +683,7 @@ export const CODEX_HARNESS: HarnessClaim = {
     name: { members: ['displayName', 'session.displayName'] },
     icon: { builtIn: { file: 'src/renderer/components/sidebar/Badges.tsx', export: 'harnessGlyph' } },
     launchLine: { members: ['session.buildSpawnCommand', 'setup.discover'] },
+    options: CODEX_IN_APP_CODE,
     tab: {
       local: { members: ['session.localLaunch.start', 'session.lifecycle.bind', 'session.lifecycle.unbind', 'session.lifecycle.describe'] },
       helperHere: { members: ['session.heldToolLaunch', 'session.heldHookKinds', 'session.lifecycle.takeOver', 'session.lifecycle.serveUnseen'] },
@@ -682,8 +697,17 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
     },
     statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL },
+    modelEffort: { local: CODEX_MODEL_EFFORT, helperHere: CODEX_MODEL_EFFORT, helperThere: CODEX_MODEL_EFFORT },
+    imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE },
+    agentTools: {
+      local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] },
+      helperHere: { members: ['session.heldToolLaunch'] },
+      helperThere: { members: ['session.remoteLaunch.launch'] },
+    },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
+    tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
     resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf'] } },
     sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },

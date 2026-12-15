@@ -368,11 +368,40 @@ export type ProviderAccountUsageStatus = 'ok' | 'no-session-yet' | 'per-token' |
  *  figure in the account's own session history, as of `readingAt`. */
 export type ProviderAccountUsageSource = 'live' | 'read' | 'last-seen'
 
+/** The kinds of allowance an account has (the weeklyUsage item of the harness
+ *  checklist, src/shared/providers/harness.ts):
+ *  - `windows`: a share used of windows that reset (the 5-hour and weekly
+ *    windows), as every reading is today. A view with no kind is this one.
+ *  - `budget`: a money budget or a monthly allowance, an amount used of an amount
+ *    allowed (`budget`).
+ *  - `none`: no allowance (a key paid per use, a local model): nothing to draw.
+ *  A view draws only the kinds it knows and never shows a kind it does not know
+ *  as zero (ADR-042, an unknown window is never zero). Drawing `budget` is not
+ *  built: no harness gives one yet. */
+export const PROVIDER_USAGE_KINDS = ['windows', 'budget', 'none'] as const
+export type ProviderUsageKind = (typeof PROVIDER_USAGE_KINDS)[number]
+
+/** A money budget or monthly allowance: an amount used of an amount allowed. */
+export interface ProviderUsageBudget {
+  /** ISO-4217 currency (e.g. "USD"), or the allowance's own unit word. */
+  currency: string
+  /** Used so far, in major units. */
+  used: number
+  /** The amount allowed, or null when the program reports none. */
+  limit: number | null
+  /** When the budget resets, epoch ms, when the program says. */
+  resetsAt?: number
+}
+
 export interface ProviderAccountUsageView {
   accountId: string
   providerId: ProviderId
   status: ProviderAccountUsageStatus
   source?: ProviderAccountUsageSource
+  /** The kind of allowance this reading is. Absent: `windows`. */
+  kind?: ProviderUsageKind
+  /** With `kind: 'budget'`: the budget. Never with any other kind. */
+  budget?: ProviderUsageBudget
   buckets: UsageBucket[]
   /** When the shown figure was reported, epoch ms. */
   readingAt?: number
