@@ -135,11 +135,29 @@ function snapshotOf(canvasId: string) {
   return reviews.getReviewSnapshotForCanvas(canvasId) ?? undefined
 }
 
-/** The derived state of one canvas, as the given session sees it. */
-function stateAs(sessionId: string, canvasId: string): CanvasRowState | undefined {
+/**
+ * The derived state of one canvas, as the given session sees it.
+ *
+ * QUEUE PARITY, on every read of a canvas the asking session OWNS: the row says
+ * needs-you exactly when the record carries the `awaitingReview` slot, which is
+ * what the Canvas button's queue counts (canvasTotalsStore: `if (e.awaitingReview)
+ * t.queue++`). The slot is set and cleared by the REAL store in the edges below
+ * (a ready render sets it, a verdict on that version clears it), so this is a
+ * comparison of two independent derivations, not of a value the test wrote. The
+ * one canvas shape where they part is pinned by name in "the Canvas button's
+ * count and the row's needs-you" and read with `queue: false`.
+ */
+function stateAs(sessionId: string, canvasId: string, o: { queue?: false } = {}): CanvasRowState | undefined {
   const record = recordOf(canvasId)
   if (!record) return undefined
-  return deriveRowState(record, snapshotOf(canvasId), askingOf(sessionId), (s) => running.has(s))
+  const state = deriveRowState(record, snapshotOf(canvasId), askingOf(sessionId), (s) => running.has(s))
+  if (o.queue !== false && state.kind !== 'not-listed' && record.sessionId === sessionId) {
+    expect(
+      state.kind === 'needs-you',
+      `queue parity: the row reads ${state.kind} and the record's awaitingReview slot is ${record.awaitingReview ? 'set' : 'empty'}`,
+    ).toBe(!!record.awaitingReview)
+  }
+  return state
 }
 
 /** Every canvas file of the store, byte for byte. */
@@ -158,8 +176,13 @@ function disk(): Record<string, string> {
 
 /** Run a call that must be refused and assert it changed NOTHING: the files, the
  *  in-memory record and the derived state are all what they were. */
-async function refused<T>(sessionId: string, canvasId: string, run: () => T | Promise<T>): Promise<{ result: T | { threw: string } }> {
-  const before = { disk: disk(), record: recordOf(canvasId), state: stateAs(sessionId, canvasId) }
+async function refused<T>(
+  sessionId: string,
+  canvasId: string,
+  run: () => T | Promise<T>,
+  o: { queue?: false } = {},
+): Promise<{ result: T | { threw: string } }> {
+  const before = { disk: disk(), record: recordOf(canvasId), state: stateAs(sessionId, canvasId, o) }
   let result: T | { threw: string }
   try {
     result = await run()
@@ -168,7 +191,7 @@ async function refused<T>(sessionId: string, canvasId: string, run: () => T | Pr
   }
   expect(disk(), 'the files changed').toEqual(before.disk)
   expect(recordOf(canvasId), 'the record changed').toEqual(before.record)
-  expect(stateAs(sessionId, canvasId), 'the derived state changed').toEqual(before.state)
+  expect(stateAs(sessionId, canvasId, o), 'the derived state changed').toEqual(before.state)
   return { result }
 }
 
@@ -734,6 +757,51 @@ describe('X7 not-listed is shown to nobody else: the privacy rule, and a draft-o
     expect(model.facts.draftOnly).toBe(1)
     expect(model.facts.visible).toBe(0)
     expect(model.inProgress.items.length + model.signedOff.rows + model.noProject.rows).toBe(0)
+  })
+})
+
+describe('the Canvas button\'s count and the row\'s needs-you', () => {
+  // The Canvas button counts the `awaitingReview` slot of each canvas the session
+  // owns; the row reads the open versions of every live run (the same definition
+  // the completion guard and the resume gate read). stateAs() above compares the
+  // two on every edge of this file. They part on exactly one shape, which is
+  // PINNED here so that a change on either side is a decision made on purpose:
+  // the open version of an earlier run still owes the user a verdict, but the slot
+  // follows the newest ready render, and a verdict on that render clears it.
+  it('PINNED DIVERGENCE: a mockup still open under a plan the user approved: the row says needs-you, the queue says nothing', async () => {
+    const mockup = needsYou(A)
+    const plan = store.renderVersion(A, { mode: 'plan', html: page('plan'), title: TITLE, ready: true })
+    expect(plan.canvasId).toBe(mockup.canvasId)
+    expect(plan.superseded ?? []).toEqual([])
+    // The slot follows the newest ready render, the plan.
+    expect(recordOf(mockup.canvasId)!.awaitingReview?.versionId).toBe(plan.versionId)
+    const approved = await invoke(IPC.CANVAS_VERSION_VERDICT, { sessionId: A, versionId: plan.versionId, state: 'approved' })
+    expect(approved.error).toBeUndefined()
+
+    const record = recordOf(mockup.canvasId)!
+    expect(record.completed, 'the approval did not sign off: the mockup is still owed').toBeUndefined()
+    // The queue: nothing waiting.
+    expect(record.awaitingReview).toBeUndefined()
+    // The row: the mockup is the user's to decide.
+    expect(stateAs(A, mockup.canvasId, { queue: false })).toEqual({ kind: 'needs-you', versionId: mockup.versionId, openQuestions: 0 })
+    // And the completion guard agrees with the row, not with the queue.
+    const { result } = await refused(A, mockup.canvasId, () => completion.completeCanvasGuarded(mockup.canvasId, 'agent', A), { queue: false })
+    expect(result).toMatchObject({ error: expect.stringMatching(/not everything is settled/) })
+  })
+
+  it('a canvas of one run agrees with the queue through render, reject, rework, approve and reopen', async () => {
+    const v1 = needsYou(A)
+    expect(stateAs(A, v1.canvasId)?.kind).toBe('needs-you')
+    await invoke(IPC.CANVAS_VERSION_VERDICT, { sessionId: A, versionId: v1.versionId, state: 'rejected', note: 'no' })
+    expect(stateAs(A, v1.canvasId)?.kind).toBe('with-agent')
+    const v2 = render(A, { ready: true })
+    expect(stateAs(A, v2.canvasId)?.kind).toBe('needs-you')
+    store.setVersionVerdict(A, v2.versionId, { state: 'approved' }, 'agent-chat')
+    expect(stateAs(A, v2.canvasId)?.kind).toBe('nothing-owed')
+    const v3 = render(A, { ready: true })
+    expect(stateAs(A, v3.canvasId)?.kind).toBe('needs-you')
+    await invoke(IPC.CANVAS_VERSION_VERDICT, { sessionId: A, versionId: v3.versionId, state: 'approved' })
+    expect(stateAs(A, v3.canvasId)?.kind).toBe('signed-off')
   })
 })
 

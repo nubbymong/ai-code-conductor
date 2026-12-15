@@ -10,27 +10,35 @@
 //  - one case per member of CanvasRowState, from hand-made records;
 //  - one table case per row of the plan's inventory (1 to 45), asserting the
 //    member or field it folds into;
-//  - rowWordOf gives each member its word and tone;
-//  - the owned row's needs-you equals the queue's for the same canvas;
+//  - rowWordOf gives each member its word and tone, and a joined part its three;
+//  - the row's needs-you equals the pane's (artifactPhaseOf) on one-run canvases;
+//  - the three upstream unions the derivation folds (a note's state, a decision's
+//    state, an artefact phase) are each folded through ONE exhaustive switch;
 //  - a show-only canvas reads nothing-owed (shown), not empty;
 //  - a rejection not signed off and a live round both read with-agent.
 //
+// What is NOT here: the QUEUE'S needs-you (the Canvas button counts the store's
+// `awaitingReview` slot). A hand-made record cannot say what that slot holds, so
+// a comparison here could only be circular; it is proved in
+// canvas-state-transitions.test.ts, where the real store sets and clears the
+// slot ("the Canvas button's count and the row's needs-you").
+//
 // Mutants this file must catch: one case deleted from a switch (typecheck red,
-// proved by the deletion run recorded in the CONTEXT.d fragment); a show-only
-// canvas read as not-listed; with-agent derived from the live round only (a
-// rejection not signed off reads nothing-owed); a render waking a settled round
-// (canvas-state-transitions.test.ts); the queue's needs-you and the model's
-// disagreeing.
+// proved by the deletion runs recorded in the CONTEXT.d fragment, one per
+// switch); a show-only canvas read as not-listed; with-agent derived from the
+// live round only (a rejection not signed off reads nothing-owed); a render
+// waking a settled round (canvas-state-transitions.test.ts); a dismissed or
+// superseded anchor read as Approved.
 
 import { describe, it, expect } from 'vitest'
-import { artifactPhaseOf, artifactRuns, type CanvasRowState } from '../../../src/shared/canvas'
-import { deriveRowState, rowWordOf, type ModelReviews } from '../../../src/main/canvas/library-model'
+import { artifactPhaseOf, artifactRuns, type AnnotationState, type CanvasRowState } from '../../../src/shared/canvas'
+import { deliveredOf, deriveRowState, noteBucketOf, rowWordOf, type ModelReviews } from '../../../src/main/canvas/library-model'
 import { isDelivered, type DecisionState } from '../../../src/main/canvas/decision-inbox'
 import { ASKING, DAY, GONE, HOUR, LIVE, ME, OTHER_PROJECT, canvas, iso, note, open, rejected, review, signed, ver } from './model-builders'
 
 const live = (s: string) => s === ME
-const stateOf = (record: ReturnType<typeof canvas>, reviews?: ModelReviews, undelivered?: ReadonlySet<string>): CanvasRowState =>
-  deriveRowState(record, reviews, ASKING, live, undelivered)
+const stateOf = (record: ReturnType<typeof canvas>, reviews?: ModelReviews, decisions?: ReadonlyMap<string, DecisionState>): CanvasRowState =>
+  deriveRowState(record, reviews, ASKING, live, decisions)
 
 const snapshot = (reviews: ReturnType<typeof review>[], annotations: ReturnType<typeof note>[] = []): ModelReviews => ({ reviews, annotations })
 
@@ -53,7 +61,8 @@ describe('each member of CanvasRowState, from hand-made records', () => {
       [note({ id: 'a1', reviewId: 'R1', versionId: 'v1', state: 'open' }), note({ id: 'a2', reviewId: 'R1', versionId: 'v1', state: 'addressed' })],
     )
     expect(stateOf(c, reviews)).toEqual({ kind: 'with-agent', versionId: 'v1', openNotes: 1, answeredNotes: 1, delivered: true })
-    expect(stateOf(c, reviews, new Set(['R1']))).toMatchObject({ kind: 'with-agent', delivered: false })
+    expect(stateOf(c, reviews, new Map([['R1', 'waiting' as DecisionState]]))).toMatchObject({ kind: 'with-agent', delivered: false })
+    expect(stateOf(c, reviews, new Map([['R1', 'typed' as DecisionState]]))).toMatchObject({ kind: 'with-agent', delivered: true })
   })
 
   it('nothing-owed: approved and not signed off, show-and-tell only, archived only', () => {
@@ -100,6 +109,7 @@ describe('rowWordOf: every member its word and tone, in one place', () => {
     expect(rowWordOf({ kind: 'nothing-owed', versionId: 'v1', anchor: 'approved' })).toEqual({ word: 'Approved', tone: 'quiet' })
     expect(rowWordOf({ kind: 'nothing-owed', versionId: 'v1', anchor: 'shown' })).toEqual({ word: 'Shown', tone: 'quiet' })
     expect(rowWordOf({ kind: 'nothing-owed', versionId: 'v1', anchor: 'archived' })).toEqual({ word: 'Archived', tone: 'quiet' })
+    expect(rowWordOf({ kind: 'nothing-owed', versionId: 'v1', anchor: 'closed' })).toEqual({ word: 'Closed', tone: 'quiet' })
     expect(rowWordOf({ kind: 'paused', was: 'with-agent', openQuestions: 0, canResume: true })).toBeNull()
     expect(rowWordOf({ kind: 'paused', was: 'with-agent', openQuestions: 6, canResume: true })).toEqual({ word: '6 open', tone: 'attention' })
     expect(rowWordOf({ kind: 'signed-off', by: 'user', onRejection: false, viewOnly: true })).toBeNull()
@@ -109,12 +119,29 @@ describe('rowWordOf: every member its word and tone, in one place', () => {
   })
 })
 
-describe('the owned row\'s needs-you is the queue\'s for the same canvas', () => {
-  // The queue (the Canvas button) counts a canvas when it carries awaitingReview,
-  // the slot the store sets at a ready render and clears at a verdict; the pane's
-  // status reads artifactPhaseOf over the canvas's live run. The model reads both
-  // ways of saying it and must never disagree with either.
-  const withAwaiting = (c: ReturnType<typeof canvas>) => ({ ...c, awaitingReview: { versionId: c.versions[c.versions.length - 1].id, at: iso(HOUR) } })
+describe('only an approval is worded Approved: the anchor of a nothing-owed canvas', () => {
+  const only = (verdict: 'approved' | 'dismissed' | 'superseded', by: 'user' | 'agent-chat' | 'system' = 'user') =>
+    canvas({ owner: ME, title: 'Anchor', completed: null, versions: [ver('v1', { ago: DAY, verdict, by })] })
+
+  it('an approval, by you or recorded from chat, reads Approved', () => {
+    expect(stateOf(only('approved'))).toMatchObject({ kind: 'nothing-owed', anchor: 'approved' })
+    expect(stateOf(only('approved', 'agent-chat'))).toMatchObject({ kind: 'nothing-owed', anchor: 'approved' })
+  })
+
+  it('a dismissed anchor (a canvas reopened after a forced Mark complete) reads Closed', () => {
+    expect(stateOf(only('dismissed'))).toMatchObject({ kind: 'nothing-owed', anchor: 'closed' })
+  })
+
+  it('a superseded anchor (a version replaced by nothing that stayed) reads Closed', () => {
+    expect(stateOf(only('superseded', 'system'))).toMatchObject({ kind: 'nothing-owed', anchor: 'closed' })
+  })
+})
+
+describe('the row\'s needs-you is the pane\'s (artifactPhaseOf) on a one-run canvas', () => {
+  // The pane's status reads artifactPhaseOf over the canvas's live run; the
+  // model reads the open versions of every live run. On a canvas of one run the
+  // two must say the same. (The queue, which counts a slot the store sets, is
+  // compared in canvas-state-transitions.test.ts against the real store.)
   const phaseOfLastLiveRun = (c: ReturnType<typeof canvas>, reviews: ModelReviews) => {
     const runs = artifactRuns(c.versions).filter((r) => !r[0]?.archived)
     const snap = reviews && reviews !== 'unreadable' ? reviews : { reviews: [], annotations: [] }
@@ -122,12 +149,12 @@ describe('the owned row\'s needs-you is the queue\'s for the same canvas', () =>
   }
 
   const cases: Array<[string, ReturnType<typeof canvas>, ModelReviews, boolean]> = [
-    ['an open version', withAwaiting(open('Open', HOUR, { owner: ME })), undefined, true],
+    ['an open version', open('Open', HOUR, { owner: ME }), undefined, true],
     ['a rejection with nothing sent', rejected('Rejected', HOUR, { owner: ME }), undefined, false],
     ['an approval', canvas({ owner: ME, title: 'A', completed: null, versions: [ver('v1', { ago: HOUR, verdict: 'approved' })] }), undefined, false],
     [
       'an open version with a live round beneath it',
-      withAwaiting(canvas({ owner: ME, title: 'B', completed: null, versions: [ver('v1', { ago: 3 * HOUR, verdict: 'superseded' }), ver('v2', { ago: HOUR })] })),
+      canvas({ owner: ME, title: 'B', completed: null, versions: [ver('v1', { ago: 3 * HOUR, verdict: 'superseded' }), ver('v2', { ago: HOUR })] }),
       snapshot([review({ id: 'R1', versionId: 'v1', status: 'submitted' })], [note({ id: 'a1', reviewId: 'R1', versionId: 'v1' })]),
       true,
     ],
@@ -137,7 +164,43 @@ describe('the owned row\'s needs-you is the queue\'s for the same canvas', () =>
       const isNeedsYou = stateOf(record, reviews).kind === 'needs-you'
       expect(isNeedsYou).toBe(owed)
       expect(isNeedsYou).toBe(phaseOfLastLiveRun(record, reviews) === 'needs-you')
-      expect(isNeedsYou).toBe(!!(record as { awaitingReview?: unknown }).awaitingReview)
+    })
+  }
+})
+
+describe('the three upstream unions the derivation folds are each folded through ONE exhaustive switch', () => {
+  // A table keyed by the upstream union: a member added upstream is a type error
+  // here as well as in the model's switch.
+  const NOTE_BUCKETS: Record<AnnotationState, 'open' | 'answered' | 'closed'> = {
+    open: 'open',
+    addressed: 'answered',
+    approved: 'closed',
+    reannotated: 'closed',
+    dismissed: 'closed',
+    stale: 'closed',
+    observation: 'closed',
+  }
+  for (const [state, bucket] of Object.entries(NOTE_BUCKETS) as Array<[AnnotationState, 'open' | 'answered' | 'closed']>) {
+    it(`a note that is ${state} counts as ${bucket}`, () => {
+      expect(noteBucketOf(state)).toBe(bucket)
+    })
+  }
+
+  it('the model\'s note counts on a live round equal the phase\'s, whatever the notes\' states', () => {
+    const c = canvas({ owner: ME, title: 'Counts', completed: null, versions: [ver('v1', { ago: DAY, verdict: 'rejected' })] })
+    const states = Object.keys(NOTE_BUCKETS) as AnnotationState[]
+    const reviews = snapshot(
+      [review({ id: 'R1', versionId: 'v1', status: 'submitted' })],
+      states.flatMap((s, i) => [note({ id: `a${i}`, reviewId: 'R1', versionId: 'v1', state: s }), note({ id: `b${i}`, reviewId: 'R1', versionId: 'v1', state: s })]),
+    )
+    const phase = artifactPhaseOf(artifactRuns(c.versions)[0], (reviews as { reviews: never[] }).reviews, (reviews as { annotations: never[] }).annotations)
+    expect(phase).toMatchObject({ kind: 'with-agent', openNotes: 2, addressedNotes: 2 })
+    expect(stateOf(c, reviews)).toMatchObject({ kind: 'with-agent', openNotes: 2, answeredNotes: 2 })
+  })
+
+  for (const decision of ['waiting', 'offered', 'handed', 'typed', 'pulled'] as DecisionState[]) {
+    it(`a decision that is ${decision}: the model's delivered is the inbox's own`, () => {
+      expect(deliveredOf(decision)).toBe(isDelivered(decision))
     })
   }
 })
@@ -233,9 +296,11 @@ const INVENTORY: Array<[number, string, Check]> = [
     const c = canvas({ owner: ME, title: 'x', completed: null, versions: [ver('v1', { ago: 2 * DAY }), ver('v2', { ago: DAY, verdict: 'withdrawn' })] })
     expect(stateOf(c)).toMatchObject({ kind: 'needs-you', versionId: 'v1' })
   }],
-  [19, 'Dismissed (closed unreviewed): history, nothing is owed', () => {
+  [19, 'Dismissed (closed unreviewed): history, nothing is owed, and it is not "Approved"', () => {
     const c = canvas({ owner: ME, title: 'x', completed: null, versions: [ver('v1', { ago: DAY, verdict: 'dismissed' })] })
-    expect(stateOf(c).kind).toBe('nothing-owed')
+    expect(stateOf(c)).toEqual({ kind: 'nothing-owed', versionId: 'v1', anchor: 'closed' })
+    // Nobody approved it: the word must not say so.
+    expect(rowWordOf(stateOf(c))).toEqual({ word: 'Closed', tone: 'quiet' })
   }],
   // ROUND
   [20, 'Draft round: the composer only, the row is unchanged', () => {
@@ -288,8 +353,8 @@ const INVENTORY: Array<[number, string, Check]> = [
       36 + i,
       `Decision ${decision}: with-agent, delivered ${isDelivered(decision)}`,
       () => {
-        const undelivered = isDelivered(decision) ? undefined : new Set(['R1'])
-        expect(stateOf(decided('rejected'), roundOf('open'), undelivered)).toMatchObject({ kind: 'with-agent', delivered: isDelivered(decision) })
+        const decisions = new Map([['R1', decision]])
+        expect(stateOf(decided('rejected'), roundOf('open'), decisions)).toMatchObject({ kind: 'with-agent', delivered: isDelivered(decision) })
       },
     ],
   ),

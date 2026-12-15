@@ -205,3 +205,17 @@ describe('the Library model on the committed fixture: the numbers of the real st
     expect(n.viewB).toEqual(EXPECTED.viewB)
   })
 })
+
+describe('the local real-store check reads the copy and writes nothing', () => {
+  // The plan: "It reads the copy with readFileSync only and writes nothing." A
+  // switch that names an output file is a way to write beside (or into) a live
+  // resources folder, so the file may not hold one.
+  const source = fs.readFileSync(path.resolve(__dirname, 'library-model.real-store.test.ts'), 'utf8')
+
+  it('has no output switch and no call that writes, appends, creates or removes', () => {
+    expect(source).not.toMatch(/CCC_CANVAS_REAL_OUT/)
+    for (const call of ['writeFileSync', 'writeFile(', 'appendFileSync', 'appendFile(', 'createWriteStream', 'mkdirSync', 'rmSync', 'unlinkSync', 'renameSync', 'copyFileSync']) {
+      expect(source.includes(call), call).toBe(false)
+    }
+  })
+})

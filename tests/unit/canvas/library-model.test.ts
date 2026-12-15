@@ -14,6 +14,8 @@
 // re-derived without the review debt.
 
 import { describe, it, expect } from 'vitest'
+import * as fs from 'fs'
+import * as path from 'path'
 import {
   ageLabelOf,
   cleanTitle,
@@ -311,6 +313,35 @@ describe('R8 subject: canvases of one project that share a subject key', () => {
     expect(m.facts.joinedCanvases).toBe(3)
   })
 
+  it('the facts about joined subjects count every listed subject, whatever the query', () => {
+    const first = signed('Thread', 5 * DAY)
+    const second = signed('Thread', 3 * DAY)
+    const other = signed('Something else', 4 * DAY)
+    const everything = model([first, second, other])
+    const searched = model([first, second, other], { query: 'something' })
+    expect(allRows(searched).map((r) => r.canvasId)).toEqual([other.canvasId])
+    expect(everything.facts.joinedSubjects).toBe(1)
+    expect(everything.facts.joinedCanvases).toBe(2)
+    expect(searched.facts.joinedSubjects).toBe(everything.facts.joinedSubjects)
+    expect(searched.facts.joinedCanvases).toBe(everything.facts.joinedCanvases)
+  })
+
+  it('PINNED (R10 as written): this session\'s own unfinished canvas that is not the head sits inside the Signed off row', () => {
+    // The plan says an unfinished canvas that is not its subject's head joins the
+    // head's row and counts where the head counts, this session's own included.
+    // Whether an owned Needs you canvas should rather lead its subject is an open
+    // question for the designer and the owner (CONTEXT.d fragment, open points);
+    // this pins what R10 says today so a change is a decision, not an accident.
+    const older = open('Redone', 5 * DAY, { owner: ME })
+    const newer = signed('Redone', DAY)
+    const m = model([older, newer])
+    expect(m.inProgress.items).toEqual([])
+    expect(m.signedOff.rows).toBe(1)
+    const row = allRows(m)[0]
+    expect(row.canvasId).toBe(newer.canvasId)
+    expect(row.parts.find((p) => p.canvasId === older.canvasId)).toMatchObject({ owned: true, state: { kind: 'needs-you' } })
+  })
+
   it('the head is chosen by last activity, not by when the canvas was made', () => {
     const olderMadeButTouchedLast = canvas({
       title: 'Same subject',
@@ -381,6 +412,39 @@ describe('R10 joined history: an unfinished non-head joins the head\'s row', () 
     expect(row.parts[1].outcome).toBe('rejected')
     expect(row.parts[1].word).toBe('Rejected')
     expect(row.parts[0].word).toBe('Approved')
+  })
+
+  it('a part\'s word comes from its state: a signed-off canvas is Approved or Rejected, never Open', () => {
+    const forced = canvas({
+      title: 'Forced thread',
+      createdAgo: 6 * DAY,
+      versions: [ver('v1', { ago: 6 * DAY, verdict: 'dismissed' })],
+    })
+    const rejectedThenSigned = canvas({
+      title: 'Forced thread',
+      createdAgo: 4 * DAY,
+      versions: [ver('v1', { ago: 4 * DAY, verdict: 'rejected' })],
+    })
+    const approved = signed('Forced thread', 2 * DAY)
+    const row = allRows(model([forced, rejectedThenSigned, approved]))[0]
+    expect(row.parts.map((p) => [p.canvasId, p.state.kind, p.word])).toEqual([
+      [approved.canvasId, 'signed-off', 'Approved'],
+      [rejectedThenSigned.canvasId, 'signed-off', 'Rejected'],
+      [forced.canvasId, 'signed-off', 'Approved'],
+    ])
+  })
+
+  it('an unfinished part is worded by what it came to: Open, Approved or Rejected', () => {
+    const open1 = open('Unfinished thread', 8 * DAY, { owner: ME })
+    const rejected1 = rejected('Unfinished thread', 6 * DAY)
+    const approved1 = canvas({ title: 'Unfinished thread', createdAgo: 5 * DAY, completed: null, versions: [ver('v1', { ago: 5 * DAY, verdict: 'approved' })] })
+    const head = signed('Unfinished thread', DAY)
+    const row = allRows(model([open1, rejected1, approved1, head]))[0]
+    const words = Object.fromEntries(row.parts.map((p) => [p.canvasId, p.word]))
+    expect(words[open1.canvasId]).toBe('Open')
+    expect(words[rejected1.canvasId]).toBe('Rejected')
+    expect(words[approved1.canvasId]).toBe('Approved')
+    expect(words[head.canvasId]).toBe('Approved')
   })
 
   it('counts where the head counts, and can still be taken over', () => {
@@ -607,6 +671,22 @@ describe('R15 view only: completed and not the asking session\'s', () => {
     expect(row.parts.find((p) => p.canvasId === first.canvasId)?.canResume).toBe(true)
   })
 
+  it('a Paused head is acted on by Resume and is not read-only; only the joined history behind it is', () => {
+    const alone = rejected('Paused alone', 3 * DAY)
+    const row = allRows(model([alone]))[0]
+    expect(row.canResume).toBe(true)
+    expect(row.viewOnly).toBe(false)
+    const older = rejected('Paused thread', 6 * DAY)
+    const head = rejected('Paused thread', 3 * DAY)
+    const joined = allRows(model([older, head]))[0]
+    expect(joined.canvasId).toBe(head.canvasId)
+    expect(joined.viewOnly).toBe(false)
+    expect(joined.parts.map((p) => [p.canvasId, p.viewOnly])).toEqual([
+      [head.canvasId, false],
+      [older.canvasId, true],
+    ])
+  })
+
   it('a joined history canvas that is the session\'s own is not read-only', () => {
     const first = rejected('Redone', 4 * DAY, { owner: ME })
     const second = signed('Redone', DAY)
@@ -691,6 +771,28 @@ describe('R18 version: quiet at v1 and build 1', () => {
   })
 })
 
+describe('format controls in any label sent to the screen', () => {
+  const BIDI = '\u202e'
+  const ZERO_WIDTH = '\u200b'
+
+  it('a test pack\'s build label is cleaned, as the title and the path are', () => {
+    const pack = canvas({ title: 'Pack', versions: [ver('v1', { mode: 'uat', ago: 3 * DAY, verdict: 'approved', buildLabel: `7${BIDI}${ZERO_WIDTH}` })] })
+    const row = allRows(model([pack]))[0]
+    expect(row.versionLabel).toBe('build 7')
+    expect(row.versionUp).toBe(true)
+  })
+
+  it('a config name, resolved or from the stored session label, is cleaned', () => {
+    const other = signed('Other', 3 * DAY, { configId: 'cfg-b', label: `Tile${BIDI} name` })
+    const resolved = model([other], { configNameOf: (id) => (id === 'cfg-b' ? `Alerts${BIDI}setup` : 'Config One') })
+    expect(allRows(resolved)[0].configName).toBe('Alertssetup')
+    const labelled = model([other])
+    expect(allRows(labelled)[0].configName).toBe('Tile name')
+    const asking = model([signed('Same', 3 * DAY, { label: `Mine${ZERO_WIDTH} tile` })])
+    expect(asking.scope.configName).toBe('Mine tile')
+  })
+})
+
 describe('R19 age', () => {
   it('now, hours, days, then a calendar date', () => {
     expect(ageLabelOf(NOW - 30 * 60_000, NOW, 'UTC')).toBe('now')
@@ -758,9 +860,10 @@ describe('the model at size', () => {
         : signed(`Subject ${i % 400}`, (1 + (i % 300)) * DAY, { owner: i % 7 === 0 ? ME : GONE }),
     )
     const started = performance.now()
+    let reads = 0
     const m = deriveLibraryModel({
       records,
-      reviewOf: () => undefined,
+      reviewOf: () => (reads++, undefined),
       asking: ASKING,
       isSessionLive: (s) => s === ME,
       now: NOW,
@@ -768,6 +871,27 @@ describe('the model at size', () => {
     })
     const took = performance.now() - started
     expect(m.facts.visible).toBe(2000)
-    expect(took).toBeLessThan(2000)
+    // R20 at size: the rounds of the unfinished canvases are read, never of the
+    // other ~1,800. (Counted, not timed: a wall-clock bound flakes on a slow
+    // runner. The generous ceiling below only catches something pathological.)
+    const unfinished = records.filter((r) => !r.completed).length
+    expect(reads).toBe(unfinished)
+    expect(took).toBeLessThan(20_000)
   })
+})
+
+describe('every rule is written where it is applied, with the field and the fact it rests on', () => {
+  // The plan: "Each rule below is a doc comment in the module citing the store
+  // field and the data story fact it rests on." A rule with no such comment is a
+  // rule nobody can check against the data, so each of R1 to R20 must be named in
+  // a comment block that also says what it rests on.
+  const source = fs.readFileSync(path.resolve(__dirname, '../../../src/main/canvas/library-model.ts'), 'utf8')
+  const blocks = source.match(/\/\*[\s\S]*?\*\/|(?:^[ \t]*\/\/.*(?:\r?\n|$))+/gm) ?? []
+  for (let n = 1; n <= 20; n++) {
+    it(`R${n} has a comment that says what it rests on`, () => {
+      const named = new RegExp(`\\bR${n}\\b`)
+      const carrying = blocks.filter((b) => named.test(b) && /Rests on/.test(b))
+      expect(carrying.length, `R${n}: no comment block names it and says what it rests on`).toBeGreaterThan(0)
+    })
+  }
 })
