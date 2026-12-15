@@ -454,6 +454,15 @@ describe('the closed lists', () => {
     for (const row of ROWS) if (row.want.via === 'today') expect(REMOTE_NOT_YET, label(row)).toContain(row.want.reason)
   })
 
+  // The old path's deletion waits for the NOT-YET list to be empty, so each key names the PR that lifts it ("a later step" gives it no owner).
+  it('each container key on the NOT-YET list names the PR that lifts it, and containerPostCommand is lifted by containers PR 3', () => {
+    for (const k of REMOTE_NOT_YET) {
+      const lift = REMOTE_ROUTE_REASONS[k].lift ?? ''
+      if (lift.startsWith('CON39:')) expect(lift, k).toMatch(/\bPR [0-9]+\b/)
+    }
+    expect(REMOTE_ROUTE_REASONS.containerPostCommand.lift).toMatch(/^CON39: PR 3\b/)
+  })
+
   it('a reason no rule gives is never a NOT-YET one; the three the old path once took are of the helper class', () => {
     for (const k of GIVEN_BY_NO_RULE) expect(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class, k).not.toBe('notYet')
     for (const k of ['sudoNotByName', 'windowsSudo', 'cleanUpUnread'] as const) expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
