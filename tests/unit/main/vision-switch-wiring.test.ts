@@ -14,8 +14,12 @@ describe('the Vision switch reaches the browser: main start-up wiring', () => {
   it('onSettingsSaved applies the switch, in its own try', () => {
     const start = indexSource.indexOf('onSettingsSaved:')
     expect(start).toBeGreaterThan(-1)
-    // The hook's body: up to the end of the registerConfigHandlers call.
-    const body = indexSource.slice(start, indexSource.indexOf('})', start))
+    // The hook's body: up to the next hook, onConfigsSaved (the first '})' after
+    // the start is the end of the next hook too, which would let a call that was
+    // moved into onConfigsSaved pass).
+    const end = indexSource.indexOf('onConfigsSaved:', start)
+    expect(end, 'onConfigsSaved follows onSettingsSaved').toBeGreaterThan(start)
+    const body = indexSource.slice(start, end)
     expect(body).toMatch(/try \{ void applyVisionSwitch\(getWindow\) \} catch \(err\) \{ logError\(/)
   })
 
