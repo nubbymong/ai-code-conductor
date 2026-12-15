@@ -47,10 +47,10 @@ row reading "1 breaking" on 2.1.3-beta.38. ADR-054 has the decision.
   (`svc-exp`, labelled Details, turning at aria-expanded): no word reads Close.
 - Surfaces: Feature Guide (the Sentinel reference), the tour step, and the
   2.1.3-beta.39 changelog entry (a fix line and an improvement line) with
-  CHANGELOG.md. No known-issues line (nothing ships with a workaround). Tips,
-  the guided tour's cards, README and USER_GUIDE needed nothing (red for
-  breaking and amber for warnings are still true; the tested version does not
-  move).
+  CHANGELOG.md. No known-issues line (nothing ships with a workaround). The
+  count tip (`tip.sentinel-mark`) is reworded in the review round below. The
+  guided tour's cards, README and USER_GUIDE needed nothing (the tested version
+  does not move).
 
 ### Defaults taken for the three open owner questions
 
@@ -58,7 +58,10 @@ row reading "1 breaking" on 2.1.3-beta.38. ADR-054 has the decision.
    own checks. (The other reading: the model grades each finding from a closed
    set; rejected, see ADR-054.)
 2. Dismiss: on every finding row, one press, no confirm and no undo (Mute is the
-   reversible one). (The other reading: on analysis findings only.)
+   reversible one). (The other reading: on analysis findings only. The review
+   asked for it; the brief's default is kept as the owner's call, and the
+   Feature Guide now says that dismissing one of the app's own checks silences
+   it for that version. See the review round.)
 3. The tested Codex version stays 0.177.1.
 
 ### The tested version, why it waits
@@ -85,6 +88,77 @@ anyway: a Codex newer than tested raises nothing; this finding is the analysis's
 - `src/shared/sentinel-result.ts` has a comment that says "an earlier update's
   break"; it is not in this lane's files and was left (the words are the
   analysis's own, and the code beside it does not depend on them).
+
+### Review round (one round, new commits on top)
+
+An independent review of the build (spec compliance and UX) found 17 points.
+What each became:
+
+- **Ledger rows (MAJOR)**: not done here, by the rule of this round (the
+  orchestrator owns `tests/wp1/legacy-codex-ledger.json` and
+  `docs/wp1/legacy-codex-manifest.json`; nobody else edits them). Still owed;
+  see below.
+- **The proof guard (MAJOR)**: it read the case title with `includes`, and the
+  conformance test holds those words twice (a comment and the title), so the
+  guard stayed green with the case deleted. It now needs an `it(` or `test(` at
+  the start of a line whose title starts with the case; a comment, a skipped or
+  pending case and a commented-out case are not one. Proved red two ways: the
+  in-memory cases fail under the old `includes`, and renaming the real case's
+  title fails the guard. The file check is named `exists` (CI's checkout holds
+  tracked files only).
+- **The service case (MINOR)**: two cases in
+  `tests/unit/main/sentinel-codex-service.test.ts` cover how `analyzeUpdates`
+  treats a handled finding (nothing stored, the version recorded as checked, no
+  unmatched tries, the one log line once; beside another finding of the same
+  reply only that one is raised). The log line removed, and a handled finding
+  counted as unmatched, each fail both.
+- **Focus and a word after Dismiss (MINOR, UX)**: the pressed button goes with
+  its row, so the focus moves first, as Use moves it to Re-run: to the next
+  finding's Dismiss, else the previous one's, else the assistant's row (only
+  when the press is on the focused button). The head's note says Dismissed, or
+  Not dismissed when the call fails, as Copy says Copied.
+- **The prompt key check (NIT)**: it read the whole prompt, where
+  `windows.sandbox` is named again further on; it now cuts out the sentence
+  about `-c` first. The mutant that drops the key from that sentence fails it.
+- **One list-mark rule (NIT)**: the quote check's helper is exported as
+  `withoutListMark` and `handledBy` uses it; the cases pin every mark (dash,
+  asterisk, plus, heading) and a helper that strips nothing fails six. A mark
+  inside quotation marks stays, so that quote is not matched and stays a finding
+  (it fails safe).
+- **Severity of a closed finding (NIT)**: the handled close now also sets
+  warn, so no analysis finding is left stored as breaking; the e2e reads it back.
+- **The name cut to about 24 characters (MAJOR, UX)**: while a finding's details
+  are open its name wraps and its line grows (`.sen-find[data-open]`), the same
+  rule the evidence follows ("read whole"); closed, it stays one cut line. Taken
+  instead of moving Dismiss into the details: the brief's row (dot, name, Mute,
+  Dismiss, chevron) stays. A press on the name opens the details too (a pointer
+  convenience; the chevron stays the one keyboard control), unless the press ends
+  a text selection.
+- **Dismiss on the app's own checks (MINOR, UX)**: kept on every row, as the
+  brief's owner-question default says ("each finding row gets Dismiss"); the
+  other reading (analysis findings only) is the owner's to switch. As the review
+  asked for that case, the Feature Guide says that dismissing one of the app's
+  own checks, such as a Codex older than the app supports, silences it for that
+  version (the id of a version check holds the Codex version; a Claude Code
+  minimum's holds the manifest entry, so it stays quiet below that floor).
+- **Screen reader (MINOR, UX)**: a finding row is a group named by its title, so
+  Mute, Dismiss and Details read with the finding they act on.
+- **Dismiss is for good (MINOR, UX)**: the button's tip says Remove for good; the
+  Feature Guide and the changelog say Re-run does not bring it back and Mute can
+  be undone.
+- **Busy rows (NIT, UX)**: while an assistant is checking, its dimmed findings
+  are inert, so the keyboard cannot dismiss a row drawn as off.
+- **The open state in a shot (NIT, UX)**: the Snap spec opens one finding before
+  the existing dismissed shot (no new shot, so the shot and test counts hold)
+  and reads the name's wrapping closed and open.
+- **The count tip (NIT, UX)**: `tip.sentinel-mark` said red is for findings "in
+  that assistant's new version"; a new version's analysis gives amber and red
+  comes from the app's own checks. Reworded. `src/renderer/tips-library.ts`,
+  `src/renderer/components/sentinel/sentinelCss.ts` and
+  `src/main/sentinel/sentinel-quote.ts` are outside the brief's first list; each
+  was touched for the reason above.
+- **ADR-009 wording (NIT)**: the residual case is named (below) and the control
+  key is no longer called the thing that fails.
 
 ### Owed to the orchestrator
 
@@ -138,8 +212,13 @@ listed upstream line for its assistant. Hostile release notes cannot widen it:
 the lines live in code, nothing is read from the network or a file, and the match
 is containment within them, after the analysis's own quote check against the
 notes sent. Residual risk: a real break whose quote is a passage of a listed line
-(an upstream reversal worded like the original). The guard ties each entry to a
-named CI proof, and the conformance case's control key fails CI if Codex stopped
-taking `-c`. Also: an analysis finding no longer shows red, so a real break the
+(an upstream reversal worded like the original). The concrete case: the highlight
+line's second sentence, "Use dedicated flags or `config.toml` for other
+settings. (#65357)", is generic and longer than the 16 characters a quote needs;
+a later release that dropped `-c` and reused that sentence, with the model
+quoting only it, would be suppressed. The guard ties each entry to a named CI
+proof, and the conformance case (the app's own keys loading on the newest Codex)
+fails CI if Codex stopped taking them; the control key expects a refusal and is
+the check that the list was really read. Also: an analysis finding no longer shows red, so a real break the
 analysis finds is amber until the app's own checks or CI see it. SSH statusline
 blast radius: none of its files is edited.

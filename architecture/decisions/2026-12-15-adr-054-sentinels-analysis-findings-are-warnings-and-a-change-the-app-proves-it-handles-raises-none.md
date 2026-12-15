@@ -59,7 +59,13 @@ on it.
    Mute's own style: one press, on the channel and value main already takes (no
    IPC change); no confirm and no undo, since Mute is the reversible one. The
    evidence toggle becomes the row's own chevron (Details), with no word that
-   reads as closing the finding.
+   reads as closing the finding. Dismiss is on every row, the app's own checks
+   included (the brief's default; the other reading is analysis findings only):
+   a dismissed check stays quiet for its id (a Codex version for the too-old
+   check; the manifest entry for a Claude Code minimum), which the Feature Guide
+   says. The button says Remove for good on hover, moves the focus to a
+   neighbour before its row goes, and the head's note says Dismissed. An open
+   finding's name is read whole (it wraps).
 
 ## Rejected
 
@@ -82,8 +88,13 @@ on it.
 - A real break the analysis finds shows amber, not red, until the app's own
   checks or CI see it. The deterministic checks keep red.
 - Residual risk of the list: a real break whose quote is a passage of a listed
-  line (an upstream reversal worded like the original) is not raised. Each entry
-  ties to a named CI proof, and the conformance case's control key fails CI if
-  Codex stopped taking `-c`.
+  line (an upstream reversal worded like the original) is not raised. The
+  concrete case is the highlight line's second sentence, "Use dedicated flags or
+  `config.toml` for other settings. (#65357)": generic, and longer than the 16
+  characters a quote needs, so a later release that dropped `-c` and reused it,
+  with the model quoting only that sentence, would be suppressed. Each entry ties
+  to a named CI proof, and the conformance case (the app's own keys loading on the
+  newest Codex) fails CI if Codex stopped taking them; its control key expects a
+  refusal, and shows the list was really read.
 - One repair serves a beta's state file and a stable upgrader's alike (one file).
 - The next handled change is one entry and its proof, in one reviewed diff.
