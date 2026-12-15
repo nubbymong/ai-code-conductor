@@ -56,8 +56,8 @@ ten PRs, with no screen change and no user-visible change. Branch
 - The variables a terminal tab carries for a harness (Claude Code's four mouse,
   alternate-screen, mouse-click and background flags, stamped on a shell tab and
   a sign-in tab too) come from each registered package:
-  `SessionProvider.terminalTabEnv` (`types.ts:1081`, optional, Claude Code's at
-  `claude/index.ts:127`) and `terminalTabEnvOf` (`core/spawn-part.ts:41`) merge
+  `SessionProvider.terminalTabEnv` (`types.ts:1092`, optional, Claude Code's at
+  `claude/index.ts:138`) and `terminalTabEnvOf` (`core/spawn-part.ts:41`) merge
   them in the registry's order. The shared part names none. The second harness
   offers none, because a tab of it carries none today. `buildSpawnCommand` takes
   them as its second argument so an elevated shell's kept variables still see
