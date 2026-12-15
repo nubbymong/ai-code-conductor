@@ -954,6 +954,17 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     }
   })
 
+  // 2.1.3-beta.39 (CON39 PR 4, the fix round): the head before a Mac's container exec is run by each login shell the runner has
+  // (container-exec-head-sh.test.ts), and a runner has no tcsh by default, which is the shell that reads `$PATH:/` as a modifier:
+  // the sshd step installs it (tcsh brings csh with it where its package gives one), before the rows run.
+  it('installs tcsh in the provisioning step of every Linux entry, before the container scripts\' real-shell rows, so the login-shell rows for tcsh and csh have a shell to find', () => {
+    const ids = job.steps.map(stepId)
+    const prov = ids.indexOf('Provision an ephemeral key-auth sshd')
+    expect(prov).toBeGreaterThan(-1)
+    expect(String(job.steps[prov].run)).toMatch(/apt-get install -y -qq [^\n]*\btcsh\b/)
+    expect(prov).toBeLessThan(ids.indexOf("Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)"))
+  })
+
   // 2.1.3-beta.39 (containers under machines, PR 2): the probes of the session
   // helper inside a container, after the sudo check and its verdict, before the
   // logind check and the upload.

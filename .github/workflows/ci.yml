@@ -3542,7 +3542,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd tmux
+          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd tmux tcsh
           # Unlock the password-locked runner account for key sign-in (sshd with
           # UsePAM no refuses a locked account); password sign-in stays off.
           echo "$(whoami):ci-remote-helper-$(date +%s)" | sudo chpasswd
