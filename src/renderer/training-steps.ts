@@ -416,7 +416,7 @@ export const trainingSteps: TrainingStep[] = [
       'Ask your agent "open the dev server in the browser and click around to verify the layout" -- it\'ll drive vision tools to do exactly that and report back.',
     bullets: [
       '**Browser automation** via a global MCP server -- all sessions share one browser',
-      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
+      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
       '18 vision tools for Claude and Codex sessions: **screenshot, navigate, click, type** and more',
       'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
     ],
@@ -434,7 +434,7 @@ export const trainingSteps: TrainingStep[] = [
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
-        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
+        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
         '18 vision tools for Codex sessions: **screenshot, navigate, click, type** and more',
       ],
     },
