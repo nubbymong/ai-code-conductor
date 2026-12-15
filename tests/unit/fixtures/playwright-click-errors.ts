@@ -1,14 +1,23 @@
 /**
- * What Playwright 1.63.0 throws, captured as it came in a `playwright test` worker (the runner sets FORCE_COLOR=1 for every worker, so the
+ * What Playwright 1.66.0 throws, captured as it came in a `playwright test` worker (the runner sets FORCE_COLOR=1 for every worker, so the
  * message is coloured), against a scratch page in Electron 45.6.1 on Windows. Not hand-written: each `message` is the error's message, byte for byte, and
  * each `log` is the uncoloured call log Playwright attaches to the same error (`err.log`; none for an expect() failure).
  *
- * Used by tests/unit/e2e-snap-steady.test.ts for clickOrRead (tests/e2e/helpers/launch-stall.ts). Replace these with a fresh capture when
- * Playwright is upgraded and a line of its call log reads differently; the test that checks them against the helper then says so.
+ * Used by tests/unit/e2e-snap-steady.test.ts for clickOrRead (tests/e2e/helpers/launch-stall.ts). Nothing here is compared with the installed Playwright's
+ * version: the test that guards Playwright's own wording reads its source (PLAYWRIGHT_WORDING in launch-stall.ts), so a bump that leaves the lines as
+ * they are changes nothing, and one that rewords one fails there and these are captured again.
  *
- * Captured 2026-12-15 (SNAP39 round 2). Recipe: a scratch spec outside the repo, launched with node_modules/@playwright/test/cli.js, that opens
- * node_modules/electron/dist/electron.exe on a one-button page and catches `locator.click({ timeout })` for each shape below. Nothing in the
- * data names a path, a user or a machine.
+ * Captured 2026-12-15 (SNAP39 round 3) from Playwright 1.66.0, the version package-lock.json pins and CI installs with `npm ci`. The same eight
+ * shapes were captured in round 2 from 1.63.0 (the copy a local checkout can hold when its node_modules is old): the eight messages and call logs
+ * were identical, byte for byte, to this capture (one number varies from run to run: how often an expect() polls, "15 x locator resolved to 0 elements" here and in 1.63.0, "7 x" in another run of 1.66.0).
+ *
+ * Recipe (nothing here is installed in the repo or on the PC): `npm pack @playwright/test@<lock's version> playwright@<same> playwright-core@<same>` into an
+ * empty scratch folder, check each tarball's sha512 against package-lock.json's `integrity`, extract the three under one scratch `node_modules`
+ * (@playwright/test, playwright, playwright-core), and run a scratch spec outside the repo with that `@playwright/test/cli.js test` (NODE_PATH at the
+ * scratch node_modules). The spec opens node_modules/electron/dist/electron.exe (bare, on a one-button scratch page; this repo's app is not
+ * started) and catches `locator.click({ timeout })` for each shape below, and the expect() count timeout. Nothing in the data names a path, a user
+ * or a machine. A shape that did not come out as its `shape` says is not kept: one run of 1.66.0 gave "Target page, context or browser has been
+ * closed" for the navigation click (the scratch window was gone before the click, cause not found) and was captured again.
  */
 export interface CapturedPlaywrightError {
   /** Why the shape is what it is. */
@@ -21,7 +30,7 @@ export interface CapturedPlaywrightError {
   readonly log: readonly string[] | null
 }
 
-export const PLAYWRIGHT_VERSION = "1.63.0"
+export const PLAYWRIGHT_VERSION = "1.66.0"
 export const ELECTRON_VERSION = "45.6.1"
 /** The environment the worker had when it captured these. */
 export const WORKER_ENV = {"FORCE_COLOR":"1","NO_COLOR":null} as const

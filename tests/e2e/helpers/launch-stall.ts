@@ -230,8 +230,8 @@ const COLOUR_CODES = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 /**
  * The colour codes of an error's text taken out. Playwright colours an error thrown in a test worker: the runner starts every worker with
  * FORCE_COLOR=1 (over whatever the job set), and `colors.dim(log.join('\n'))` wraps EACH line of a call log in a pair of its own, so the line reads
- * `ESC[2m    - performing click action ESC[22m` and never equals `performing click action`. Captured from Playwright 1.63 in a worker:
- * tests/unit/fixtures/playwright-1.63-click-errors.ts. Text that is matched, or kept in a reading, goes through this first: it is the one strip
+ * `ESC[2m    - performing click action ESC[22m` and never equals `performing click action`. Captured from Playwright 1.66 (the version the lock pins) in a worker:
+ * tests/unit/fixtures/playwright-click-errors.ts. Text that is matched, or kept in a reading, goes through this first: it is the one strip
  * of this module's error text (oneLine, isClickTimeout, callLogOf), and the specs' own readings use it too.
  */
 export function stripColour(text: string): string {
@@ -530,7 +530,7 @@ export async function settleStall(err: LaunchStallError, keep: StallCalls['keep'
  * The call log is read from the error's message after its colour codes are taken out (stripColour): in a test worker Playwright colours every
  * line of it, and a line read with its codes would never be `performing click action`, so the stall would be taken for a click still waiting and
  * retried until CLICK_ACTIONABLE_MS with no reading (round 2 of the lane found this; the first round's unit tests had plain-text errors). The unit
- * tests now use errors captured from Playwright in a worker (tests/unit/fixtures/playwright-1.63-click-errors.ts).
+ * tests now use errors captured from Playwright in a worker (tests/unit/fixtures/playwright-click-errors.ts).
  *
  * What the DevTools input path does is not changed or explained here: the stall itself stays an open upstream behaviour. This only stops it
  * from deciding a test, and leaves the reading each time. */
@@ -542,6 +542,33 @@ export const CLICK_LIMIT_MS = 10_000
 export const CLICK_ACTIONABLE_MS = 60_000
 /** The call log's line of a click whose input was sent: a stall here is the input stall. */
 const CLICK_SENT = 'performing click action'
+/** One line of Playwright's own source that clickOrRead's reading depends on: what it says, and the pattern that finds it in the source text. */
+export interface PlaywrightWording {
+  readonly what: string
+  readonly pattern: RegExp
+}
+
+/**
+ * What clickOrRead reads of Playwright, as Playwright's SOURCE writes it (playwright-core/lib, the names in it minified, the text as it is).
+ * A bump of Playwright is judged on these lines and never on its version number: the unit suite looks each one up in the installed
+ * playwright-core (tests/unit/e2e-snap-steady.test.ts), so a release that leaves them as they are changes nothing here, and one that rewords
+ * a line fails that test, naming it. Found in 1.63.0 and 1.66.0 (the lock's, which CI installs).
+ *   1. `performing <action> action`, logged when the input is sent: where a stalled click's call log stops (CLICK_SENT).
+ *   2. `waiting for scheduled navigations to finish`, logged right after `<action> action done`: a click that was delivered (never clicked twice).
+ *   3. An error's message is `Call log:`, a newline and the call log's lines joined by newlines and dimmed (colors.dim(log.join("\n"))): the
+ *      coloured message callLogOf strips and reads.
+ */
+export const PLAYWRIGHT_WORDING: readonly PlaywrightWording[] = [
+  { what: 'the click logs `performing <action> action` when it sends its input', pattern: /`\s*performing \$\{[^}]+\} action`/ },
+  { what: 'the click logs `waiting for scheduled navigations to finish` right after `<action> action done`', pattern: /\$\{[^}]+\} action done`\);\s*\w+\.log\("\s*waiting for scheduled navigations to finish"\)/ },
+  { what: 'an error\'s message is `Call log:` and a newline, then the dimmed, newline-joined call log', pattern: /Call log:\r?\n\$\{\w+\.dim\(\w+\.join\("\\n"\)\)\}/ },
+]
+
+/** The lines of PLAYWRIGHT_WORDING that `source` (Playwright's source text) does not say, as they read: none when it says them all. */
+export function playwrightWordingMissing(source: string): string[] {
+  return PLAYWRIGHT_WORDING.filter((w) => !w.pattern.test(source)).map((w) => w.what)
+}
+
 /** What a click stall's line says it is the same as. */
 export const CLICK_SIGHTINGS = 'the same input class as the escape-stall sightings (CONTEXT.d/2026-12-13-b38-escape-stall.md: CI runs 49179581682 and 49182963557, then 49266003946, 49286116892, 49468174757 and 49615652130)'
 

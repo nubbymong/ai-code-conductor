@@ -17,14 +17,14 @@
  * clock is vitest's.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
+import { readFileSync, readdirSync } from 'fs'
+import { join, resolve } from 'path'
 import {
   CLICK_ACTIONABLE_MS, CLICK_LIMIT_MS, FRAME_WINDOW_MS, READING_LIMIT_MS,
-  bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, readClickPage, stripColour,
+  PLAYWRIGHT_WORDING, bounded, clickKept, clickOrRead, clickWords, countFrames, domClick, playwrightWordingMissing, readClickPage, stripColour,
   type ClickKeep, type ClickReadings, type ClickTarget,
 } from '../e2e/helpers/launch-stall'
-import { CAPTURED, ELECTRON_VERSION, PLAYWRIGHT_VERSION, WORKER_ENV } from './fixtures/playwright-1.63-click-errors'
+import { CAPTURED, ELECTRON_VERSION, PLAYWRIGHT_VERSION, WORKER_ENV } from './fixtures/playwright-click-errors'
 import {
   QUIT_EVENT_BOUND_MS, QUIT_EXIT_CEILING_MS, QUIT_STAMP_LINE, QUIT_STUCK_BOUND_MS, appLogFromQuit, armQuitStamp, cpuBusyPct, cpuTimesOf, parseQuitStamp, quitProblems, quitReading,
 } from '../e2e/helpers/quit-reading'
@@ -39,7 +39,7 @@ const never = <T>(): Promise<T> => new Promise<T>(() => {})
 const ESC = String.fromCharCode(27)
 
 /**
- * An error as Playwright threw it in a test worker (captured: tests/unit/fixtures/playwright-1.63-click-errors.ts): the message with the colour
+ * An error as Playwright threw it in a test worker (captured: tests/unit/fixtures/playwright-click-errors.ts): the message with the colour
  * codes the worker puts in it, the name, and `log`, as captured. The call log's last line says how far a click got. NOT hand-written text: the first
  * round's invented errors were plain, and a helper that matched them failed on the real ones (every call-log line is coloured in a worker).
  */
@@ -277,14 +277,11 @@ describe('clickOrRead: a click that does not finish', () => {
 describe('the captured errors: what Playwright throws in a test worker (colour on)', () => {
   const clickShapes = ['stallAtInput', 'coveredByOverlay', 'hiddenNeverVisible', 'disabled', 'noSuchElement', 'deliveredThenNavigation'] as const
 
-  it('are captured, not written: from the Playwright this repo has (minor version), in a worker that had FORCE_COLOR=1, every message coloured', () => {
+  it('are captured, not written: from a worker that had FORCE_COLOR=1, every message coloured, and no version number of the installed Playwright is compared here', () => {
     expect(WORKER_ENV.FORCE_COLOR).toBe('1')
     expect(ELECTRON_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(PLAYWRIGHT_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
     for (const [shape, c] of Object.entries(CAPTURED)) expect(c.message, shape).toContain(ESC)
-    // Playwright's own wording changes between minor versions (the call log is what clickOrRead reads): a newer one says so here, and is captured again.
-    const installed = (JSON.parse(readFileSync(resolve(__dirname, '../../node_modules/@playwright/test/package.json'), 'utf8')) as { version: string }).version
-    const minor = (v: string): string => v.split('.').slice(0, 2).join('.')
-    expect(minor(installed), `@playwright/test is ${installed}, the fixture was captured from ${PLAYWRIGHT_VERSION}: capture the errors again (tests/unit/fixtures/playwright-1.63-click-errors.ts says how) and read the call-log lines clickOrRead matches`).toBe(minor(PLAYWRIGHT_VERSION))
   })
 
   it('the stall\'s last call-log line is, as Playwright wrote it, wrapped in a colour pair of its own (the shape the first round never saw): it does NOT equal the plain line', () => {
@@ -832,5 +829,45 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     for (const text of ['180 control quits', 'median 205 ms', '11 above 1 s, 3 above 5 s', '49590286151', '471, 6617 and 6081 ms', '58 runs', 'under 5000 ms', 'under 15000 ms', '49585253244', '49544405308']) {
       expect(hang.slice(0, hang.indexOf("import fs from 'node:fs'")).replace(/\s*\n \* ?/g, ' '), text).toContain(text)
     }
+  })
+})
+
+describe('the wording clickOrRead reads, checked against Playwright\'s source and never against a version number', () => {
+  // The three lines of Playwright's own source the helper depends on, as that source writes them (the names minified, the text as it is).
+  const SENT = 'progress3.log(`  performing ${action.name} action`);'
+  const DONE = 'progress3.log(`  ${options.trial ? "trial " : ""}${action.name} action done`);\n          progress3.log("  waiting for scheduled navigations to finish");'
+  const CALL_LOG = 'return `\nCall log:\n${colors3.dim(log2.join("\\n"))}\n`;'
+  const SOURCE = ['await action.perform(progress3, point);', SENT, 'if (hit) return hit;', DONE, CALL_LOG].join('\n')
+
+  it('a source that says all three lines names none', () => {
+    expect(PLAYWRIGHT_WORDING).toHaveLength(3)
+    expect(playwrightWordingMissing(SOURCE)).toEqual([])
+  })
+
+  it.each([
+    ['the line logged when the input is sent', SENT, 0],
+    ['the navigation wait after the action', DONE, 1],
+    ['the call log of an error', CALL_LOG, 2],
+  ] as const)('without %s, exactly that line is named, and the other two are not', (_name, part, index) => {
+    const missing = playwrightWordingMissing(SOURCE.replace(part, ''))
+    expect(missing).toEqual([PLAYWRIGHT_WORDING[index].what])
+  })
+
+  it('an empty text, or a source of other wording, names all three', () => {
+    expect(playwrightWordingMissing('')).toEqual(PLAYWRIGHT_WORDING.map((w) => w.what))
+    expect(playwrightWordingMissing('log("clicking"); log("click done")')).toHaveLength(3)
+  })
+
+  it('a line that is there but written in another order is named: the navigation wait must follow the action done', () => {
+    const swapped = SOURCE.replace(DONE, 'progress3.log("  waiting for scheduled navigations to finish");\nprogress3.log(`  ${action.name} action done`);')
+    expect(playwrightWordingMissing(swapped)).toEqual([PLAYWRIGHT_WORDING[1].what])
+  })
+
+  it('the Playwright this checkout has says every line: a bump that rewords one fails HERE, naming it, and clickOrRead and the fixture are looked at again', () => {
+    const lib = resolve(__dirname, '../../node_modules/playwright-core/lib')
+    const files = readdirSync(lib).filter((f) => f.endsWith('.js'))
+    expect(files.length, 'no .js file in playwright-core/lib: find where Playwright logs "performing click action" and point this at it').toBeGreaterThan(0)
+    const missing = playwrightWordingMissing(files.map((f) => readFileSync(join(lib, f), 'utf8')).join('\n'))
+    expect(missing, 'Playwright changed a line clickOrRead reads: capture the errors again (tests/unit/fixtures/playwright-click-errors.ts says how) and update PLAYWRIGHT_WORDING in tests/e2e/helpers/launch-stall.ts').toEqual([])
   })
 })
