@@ -10,7 +10,7 @@
  * Names no provider by its word (the WP1 gate): a first-party id is read from PROVIDER_IDS.
  */
 import { describe, it, expect } from 'vitest'
-import { HARNESS_ITEMS, HARNESS_LEVELS, HARNESS_PLACES, HARNESS_SEAM_GAP } from '../../../src/shared/providers/harness'
+import { HARNESS_ITEMS, HARNESS_LEVELS, HARNESS_PLACES, HARNESS_PRICE_BASES, HARNESS_SEAM_GAP, HARNESS_STATUSES } from '../../../src/shared/providers/harness'
 import type { HarnessCell, HarnessClaim } from '../../../src/shared/providers/harness'
 import { harnessProblems, memberProblem, claimCells } from '../../../src/main/providers/core/harness'
 import { PROVIDER_IDS, PROVIDER_USAGE_KINDS } from '../../../src/shared/providers'
@@ -95,9 +95,19 @@ describe('the checklist', () => {
     expect(HARNESS_ITEMS.filter((i) => !i.places).map((i) => i.id)).toEqual(['name', 'icon', 'launchLine', 'options', 'tokenomics'])
   })
 
-  it('the one gap name for an item the app\'s own code still does, and the three kinds of usage a harness may have', () => {
+  it('the one gap name for an item the app\'s own code still does, and the two kinds of usage reading a harness may give', () => {
     expect(HARNESS_SEAM_GAP).toBe('doneInAppCode')
-    expect([...PROVIDER_USAGE_KINDS]).toEqual(['windows', 'budget', 'none'])
+    // No allowance at all is not a third kind: a key paid per use is the per-token status the accounts view already has,
+    // and a harness with none (a local model) gives a reading with no window, which the view already words as no limits.
+    expect([...PROVIDER_USAGE_KINDS]).toEqual(['windows', 'budget'])
+  })
+
+  it('the three states a status stream may report are the three the app shows, spelled as the app\'s own vocabulary spells them', () => {
+    expect([...HARNESS_STATUSES]).toEqual(['working', 'needs-you', 'done'])
+  })
+
+  it('a model\'s price has one of three bases: per token, a plan\'s allowance, or none (a local model): the last two are declared, never a made-up zero', () => {
+    expect([...HARNESS_PRICE_BASES]).toEqual(['perToken', 'allowance', 'none'])
   })
 })
 
@@ -181,6 +191,20 @@ describe('a member of the window\'s part: descriptor.<path>', () => {
   it('the descriptor handed is the package\'s own: one for another id is a problem, once, before any cell', () => {
     expect(harnessProblems(third(claim('basic', BASIC)), { ...WINDOW, id: PROVIDER_IDS[0] })).toEqual([`the window descriptor handed is for "${PROVIDER_IDS[0]}", not "third"`])
     expect(harnessProblems(third(claim('basic', BASIC)), { ...WINDOW, id: 'third' })).toEqual([])
+  })
+
+  it('a descriptor that names no id is a problem too, once, before any cell: it is never taken as the package\'s own', () => {
+    const { id: _id, ...noId } = WINDOW
+    const NO_ID = 'the window descriptor handed names no id'
+    expect(harnessProblems(third(claim('basic', BASIC)), noId)).toEqual([NO_ID])
+    for (const id of [undefined, null, 3, '', {}]) {
+      expect(harnessProblems(third(claim('basic', BASIC)), { ...WINDOW, id }), JSON.stringify(id)).toEqual([NO_ID])
+    }
+    // Not a record at all: a string or a list is not a window descriptor.
+    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: m('session.buildSpawnCommand'), options: { gap: HARNESS_SEAM_GAP } })), 'third')).toEqual([NO_ID])
+    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: m('session.buildSpawnCommand'), options: { gap: HARNESS_SEAM_GAP } })), [WINDOW])).toEqual([NO_ID])
+    // None handed (undefined or null) is not this problem: the members that name the window say it for themselves.
+    expect(harnessProblems(third(claim('basic', { ...BASIC, icon: m('session.buildSpawnCommand'), options: { gap: HARNESS_SEAM_GAP } })), null)).toEqual([])
   })
 })
 
