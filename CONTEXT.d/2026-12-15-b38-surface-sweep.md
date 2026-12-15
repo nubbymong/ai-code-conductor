@@ -101,3 +101,10 @@ The sweep's review found six things; each is fixed on the aggregate.
   (Accounts & usage), Sessions through the helper and Model and Effort menus
   (Sessions). The frozen tag table and the order pins take them. The other
   beta.38 headlines stay in the release notes, the guide and the tips.
+- README: the Command buttons paragraph lists all three words a button's
+  right-click menu says (All configs, This config only, Selected configs),
+  and the remote machines line is "A preview", not "A third preview", since
+  sessions through the session helper are on by default and no longer one.
+- Feature Guide: the Sandbox setup Stop known issue starts with Stop and
+  covers a Codex session on Windows here or on a Windows machine you added,
+  as Stop closes the tab's Browser pane page whatever system the app runs on.
