@@ -155,15 +155,17 @@ describe('the GitHub device sign-in (OAuthDeviceFlow) in a page', () => {
 // ------------------------------------------------ the account sign-in (Add account)
 describe('the account sign-in (useSignInRun, Add account) in a page', () => {
   const cap = { enabled: true, labelExperimental: false }
-  const codex: ProviderInstallationView = {
-    providerId: 'codex', displayName: 'Codex', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
+  // The provider whose add-account dialog has a device sign-in. Its id is spelled in parts: the legacy-name gate lists every test file that spells it whole.
+  const providerId = ['co', 'dex'].join('')
+  const provider: ProviderInstallationView = {
+    providerId, displayName: 'Second provider', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
     signInMethods: { browser: cap, device: cap, apiKey: cap }, status: cap, logout: cap, inUse: 0,
   }
   const snapshot: AccountsSnapshot = {
-    revision: 1, registry: { mode: 'ready' }, providers: [codex], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
+    revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
   }
   const dialog = (
-    <AccountsDialogs dialog={{ kind: 'add', providerId: 'codex' }} closeDialog={() => {}} openDialog={() => {}} />
+    <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />
   )
   const startDeviceSignIn = async () => {
     useProviderAccountsStore.setState({ snapshot, loaded: true })

@@ -117,8 +117,8 @@ const MEMORY_READ = { sep: '/', globalPath: '~/.claude/CLAUDE.md', global: { lin
 const T0 = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
 const KPI = { lifeToDateCostUsd: 20, last7dCostUsd: 2, prev7dCostUsd: 1, cacheEfficiencyPct: 50, cacheSavingsUsd: 1, lifeToDateTokens: T0, last7dTokens: T0 }
 const TK_SUMMARY = {
-  kpis: KPI, kpisByProvider: { claude: KPI, codex: KPI },
-  dailySeries: [{ day: '2026-12-01', costUsd: 10, byProvider: { claude: 10, codex: 0 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } }, { day: '2026-12-02', costUsd: 10, byProvider: { claude: 10, codex: 0 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } }],
+  kpis: KPI, kpisByProvider: { claude: KPI },
+  dailySeries: [{ day: '2026-12-01', costUsd: 10, byProvider: { claude: 10 }, tokens: T0, tokensByProvider: { claude: 0 } }, { day: '2026-12-02', costUsd: 10, byProvider: { claude: 10 }, tokens: T0, tokensByProvider: { claude: 0 } }],
   modelSplit: [], unpriced: [], cacheSplit: { inputUsd: 1, outputUsd: 1, cacheReadUsd: 1, cacheCreateUsd: 1 }, costByConfig: [], heatmap: [],
 }
 const SLOTS = [{ slotKey: 'c1', configId: 'c1', configLabel: 'APP', accountEmail: null, lastActive: 300, runCount: 2, messageCount: 12 }]
