@@ -162,7 +162,7 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
   it('has no known issue that sends a container on a Windows machine to the usual SSH path', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     expect(known).not.toContain('does not run in a container on a Windows machine yet')
-    expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.38)')
+    expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.38): a Claude Code tab whose config runs in a container')
     expect(ALL).not.toContain('which a container config takes only on a Windows machine')
     expect(known.split('which a container config takes only with a command of its own from 2.1.3-beta.39').length - 1).toBe(3)
   })

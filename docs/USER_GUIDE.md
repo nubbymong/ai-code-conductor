@@ -67,7 +67,7 @@ instance of it. You can run many sessions from the same config.
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
   the whole reason. A few saved shapes the helper cannot run yet (a config in a
-  container on a Windows machine, a post-connect command on a login shell outside
+  container with a post-connect command of its own, a post-connect command on a login shell outside
   the sh family or one that opens a shell of its own, some Windows commands, a
   password sign-in the app cannot answer here) start on the usual SSH path as
   before, and say *Usual SSH path* every time; the Feature Guide's Known issues
@@ -91,15 +91,14 @@ instance of it. You can run many sessions from the same config.
   login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
   yash) keeps the usual SSH path, which types the command at the first prompt.
   A config whose *Runtime* is a container (a Terminal only, Claude Code or
-  Codex tab) goes through the helper too, on a Linux machine or a Mac: the app
+  Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
   the last tab there ends, so nothing of the app stays in the container. A
   Terminal only tab is the container's login shell, and it ends when that
   shell ends. A container that is not running says *Stopped*, with *Retry*; one
   that is not there says *Not found*, with *Edit config*; a Windows container
   says *Not supported*, and an engine the machine cannot run says *No engine*,
-  with *Check*. A config in a container on a Windows machine keeps the usual
-  SSH path, and a Codex config there does not start. A config whose container
+  with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never read for it. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
   valid*, with *Edit config*. A config with an *After connecting, run* command
   of its own beside the container keeps the usual SSH path for now (the command
@@ -207,7 +206,7 @@ instance of it. You can run many sessions from the same config.
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
   A login shell outside the sh family keeps the usual SSH path, and says so,
-  as for a Terminal only tab, and so does a config whose Runtime is a container on a Windows machine, and a command that
+  as for a Terminal only tab, and a command that
   opens a shell or a session of its own (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
   `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
@@ -260,7 +259,7 @@ instance of it. You can run many sessions from the same config.
   Connection, whether SSH Persistent tabs are kept there after a disconnect; where they are not, such
   a tab ends with its connection and carries on its conversation at its next
   start. A post-connect command runs first in that shell; the few cases the
-  helper cannot run there (a container, a cmd.exe command that holds %, among
+  helper cannot run there (a cmd.exe command that holds %, among
   them) keep the usual SSH path, and the tab's toast says so (point at it for
   why and what to change); a saved sudo password with a post-connect command
   goes through the helper, and that sudo asks in the terminal. A session's folder
