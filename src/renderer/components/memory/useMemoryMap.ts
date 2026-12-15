@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MemoryMachineRead } from '../../../shared/memory-map'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
+import { usePageCloseEffect } from '../../stores/paneOcclusionStore'
 import { HERE, type MachineReadState } from './memory-tree'
 import { forgetMemoryReadTimes, lastMemoryReadAt, noteMemoryRead } from './memory-read-times'
 
@@ -51,8 +52,12 @@ export function useMemoryMap(): MemoryMap {
   const [reading, setReading] = useState(false)
   const running = useRef<Promise<void> | null>(null)
   const mounted = useRef(true)
-  // Set again on each mount: StrictMode mounts, unmounts and mounts again.
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  // False only when the page goes for good: a reading that lands while the page
+  // is hidden (PageHost) is kept, and a refresh that straddles a hide and a show
+  // ends its own Reading. Set again on each mount: StrictMode mounts, unmounts
+  // and mounts again.
+  useEffect(() => { mounted.current = true }, [])
+  usePageCloseEffect(() => { mounted.current = false })
 
   const put = useCallback((id: string, r: MachineReading) => {
     kept[id] = r

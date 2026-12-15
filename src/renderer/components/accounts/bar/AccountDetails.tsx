@@ -24,7 +24,8 @@
 // token (#500) and Lend (#443) fill. The identity editor (its group, and the
 // accounts linked to it with Unlink and Link another account) opens from the
 // "Linked with" row; the name and colour are edited in place.
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { useOnChange } from '../../../stores/paneOcclusionStore'
 import type { AccountLifecycle, AccountsSnapshot, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
@@ -179,7 +180,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const [name, setName] = useState(item.name)
   const committed = useRef(item.name)
   const nameRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (focusName) { nameRef.current?.focus(); nameRef.current?.select() } }, [focusName])
+  useOnChange(() => { if (focusName) { nameRef.current?.focus(); nameRef.current?.select() } }, [focusName])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<LineMessage | null>(null)
   const [ack, setAck] = useState<ExternalAck | null>(null)
@@ -191,10 +192,12 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   itemNow.current = item
 
   // Another account opened in the same bar: its own name, no old message.
-  useEffect(() => { setName(item.name); committed.current = item.name; setMessage(null); setEditing(false) }, [item.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // (Each of these is once per key, not once per show of a hidden page: a name
+  // typed and not yet committed, and the line's message, stay.)
+  useOnChange(() => { setName(item.name); committed.current = item.name; setMessage(null); setEditing(false) }, [item.key])
   // A name that changes elsewhere (main's answer, another window) while the
   // field is not being edited.
-  useEffect(() => { if (document.activeElement !== nameRef.current) { setName(item.name); committed.current = item.name } }, [item.name])
+  useOnChange(() => { if (document.activeElement !== nameRef.current) { setName(item.name); committed.current = item.name } }, [item.name])
 
   // Check sign-in's answer goes once the account's record moves on from it,
   // as its Settings row's did: a block, a lifecycle change, or a sign-in state
@@ -203,7 +206,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const authNow = item.registry?.lastKnownAuthState
   const opNow = item.registry?.operationalState
   const lifeNow = item.registry?.lifecycle
-  useEffect(() => {
+  useOnChange(() => {
     setMessage((m) => {
       const c = m?.checked
       if (!m || !c) return m
@@ -352,7 +355,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
     data: data.machines,
   })
   const [machineNotice, setMachineNotice] = useState<MachineRefusal | null>(null)
-  useEffect(() => { setMachineNotice(null) }, [item.key])
+  useOnChange(() => { setMachineNotice(null) }, [item.key])
   const email = item.email || item.profile?.accountEmail || null
   // The identity editor's button: its group, and the accounts linked to it.
   const identityButton = (

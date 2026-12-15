@@ -7,7 +7,8 @@
 // account joins the top of Available. 2.1.3-beta.32 (the approved "Accounts
 // page" mockup v1): no sentence; the tick is "Throwaway
 // account" and its day a "Drops to free" row, with no warning under it.
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { useOnChange, useOnChangeLayout } from '../../../stores/paneOcclusionStore'
 import { defaultAccountName } from '../../../../shared/account-types'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
@@ -55,12 +56,13 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
   // selected so typing replaces it, but only while the field still holds the
   // last suggestion (or nothing); a name typed in it stays.
   const lastSuggested = useRef(suggested)
-  useEffect(() => {
+  useOnChange(() => {
     const was = lastSuggested.current
     lastSuggested.current = suggested
     setName((cur) => (cur.trim() === '' || cur === was ? suggested : cur))
   }, [suggested])
-  useLayoutEffect(() => { nameRef.current?.focus(); nameRef.current?.select() }, [providerId])
+  // Not at a show of a hidden page: a name half typed is not selected for the next key to replace.
+  useOnChangeLayout(() => { nameRef.current?.focus(); nameRef.current?.select() }, [providerId])
   // The head shows the colour picked, before the bar is painted.
   useLayoutEffect(() => { onAccent(colourKey) }, [colourKey, onAccent])
 

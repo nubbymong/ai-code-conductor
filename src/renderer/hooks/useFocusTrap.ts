@@ -41,9 +41,13 @@ const FOCUSABLE =
  * Keys count only while the surface can be seen: a modal left open in a
  * kept-mounted tab that is hidden (TabOnScreen) takes no Escape and traps no
  * Tab, so the key reaches the terminal or page in front. Read at the key, so
- * hiding the tab moves no focus. A modal that portals onto document.body
- * stays on screen when its tab hides: its component passes `{ onBody: true }`
- * (the hook runs in that component's body, outside the portal).
+ * hiding the tab moves no focus. A modal that portals onto document.body is
+ * outside its tab's box: its component passes `{ onBody: true }` (the hook
+ * runs in that component's body, outside the portal). A page's own modal goes
+ * with its page when the tab hides (PortalOnScreen's layer); one of the
+ * sessions or the sidebar stays. A trap set up again when a hidden page is
+ * shown takes focus back where it was in the surface, and keeps the element it
+ * first came from.
  *
  * A dialog that switches its trap off while a surface of its own shows in
  * its place, and back on when that surface goes, passes
@@ -56,6 +60,12 @@ export function useFocusTrap(
   opts?: FocusTrapOptions,
 ): void {
   const previouslyFocused = useRef<HTMLElement | null>(null)
+  // The same arming set up again: a hidden page shown (PageHost sets every effect
+  // up again at a show). Not a fresh one (active off, then on), which takes the
+  // element in focus as the place to go back to.
+  const armed = useRef(false)
+  // Where focus was inside the surface when it was left, to take it back there.
+  const lastInside = useRef<HTMLElement | null>(null)
   const onScreen = useSurfaceOnScreen(opts)
   const onScreenRef = useRef(onScreen)
   onScreenRef.current = onScreen
@@ -71,19 +81,26 @@ export function useFocusTrap(
   const returnOnUnmount = opts?.returnFocusOnUnmount === true
 
   useEffect(() => {
-    if (!active) return
+    if (!active) { armed.current = false; return }
+    const again = armed.current
+    armed.current = true
     // The element focus goes back to. Kept from the first arming when focus
-    // goes back only at unmount: re-arming then must not replace it.
-    if (!returnOnUnmount || previouslyFocused.current === null) {
+    // goes back only at unmount, and when this arming is the same one set up
+    // again at a show: re-arming then must not replace it (a hide put focus on
+    // the opener or the body, which is not where the dialog came from).
+    if (!again && (!returnOnUnmount || previouslyFocused.current === null)) {
       previouslyFocused.current = document.activeElement as HTMLElement | null
     }
     const container = containerRef.current
     if (!container) return
 
-    const firstFocusable = container.querySelector<HTMLElement>(
-      FOCUSABLE,
-    )
-    firstFocusable?.focus()
+    // Shown again: focus goes back where it was in the surface, not to its first
+    // control (the field being typed in would lose it).
+    const was = again ? lastInside.current : null
+    const target = was && container.contains(was) ? was : container.querySelector<HTMLElement>(FOCUSABLE)
+    target?.focus()
+    const onFocusIn = (e: FocusEvent) => { if (e.target instanceof HTMLElement) lastInside.current = e.target }
+    container.addEventListener('focusin', onFocusIn)
 
     const onKey = (e: KeyboardEvent) => {
       if (!onScreenRef.current) return
@@ -113,6 +130,7 @@ export function useFocusTrap(
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
+      container.removeEventListener('focusin', onFocusIn)
       if (!returnOnUnmount) giveFocusBack(previouslyFocused.current)
     }
   }, [active, containerRef, returnOnUnmount])

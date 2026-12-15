@@ -47,8 +47,12 @@ function SlotTranscriptPanel({
 
   // Forward a search-hit jump to the shared hook. The `seq` makes repeated jumps
   // to the same (runId,idx) re-fire.
+  // Taken once: a page that was hidden has this effect set up again when it is
+  // shown (PageHost), and the reader is not taken back to a hit they have left.
+  const takenSeq = useRef<number | null>(null)
   useEffect(() => {
-    if (!jumpRequest) return
+    if (!jumpRequest || takenSeq.current === jumpRequest.seq) return
+    takenSeq.current = jumpRequest.seq
     void win.jumpTo({ runId: jumpRequest.runId, idx: jumpRequest.idx })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpRequest?.seq])

@@ -22,8 +22,10 @@ export function ExternalAckDialog({ kind, provider, snapshot, onConfirm, onCance
   onConfirm: () => void
   onCancel: () => void
 }) {
-  // onBody: AccountsModal portals this dialog onto document.body, so it stays
-  // on screen (and keeps hearing Escape) when the page's tab is hidden.
+  // onBody: AccountsModal portals this dialog onto document.body, outside the
+  // page's box, and this hook runs outside that portal. The dialog goes with its
+  // page when the tab is hidden (the page's effects, this Escape too, are let
+  // go) and is back with it.
   useDialogEscape(onCancel, true, undefined, { onBody: true })
   const home = externalHomeLabelInSentence(provider, externalHomeFolder(snapshot, provider.providerId))
   const title = kind === 'logout' ? `Sign out of ${home}?` : `Archive ${home}?`

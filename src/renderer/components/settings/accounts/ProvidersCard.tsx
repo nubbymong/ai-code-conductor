@@ -28,6 +28,7 @@ import { InstallRecipeRow, afterInstallMessage, type RunnableRecipe } from '../.
 import { PathHintNotice, pathHintIsNote } from '../../../onboarding/PathHintNotice'
 import { openInstallTab, installTabRunning, useInstallTabRunning, type InstallTab } from '../../../utils/installTab'
 import { useSessionStore } from '../../../stores/sessionStore'
+import { useOnChange } from '../../../stores/paneOcclusionStore'
 
 /** The user has not said whether they use the provider (Codex after an
  *  update, until they answer: owner decision 2026-09-26). The row never says
@@ -156,7 +157,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   // Each new snapshot carries main's count afresh (p.inUse, always set), and
   // after a refusal main publishes one each time the count moves: the line
   // follows them and reads no snapshot of its own.
-  useEffect(() => {
+  useOnChange(() => {
     const live = p.inUse
     setInUse((n) => (n === null ? null : live > 0 ? live : null))
   }, [p])

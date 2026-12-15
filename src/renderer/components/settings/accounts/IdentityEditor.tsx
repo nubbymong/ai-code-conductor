@@ -21,7 +21,7 @@ import { canonicaliseEmail } from '../../../../shared/account-chip-color'
 import { useResolvedTheme } from '../../../hooks/useThemeController'
 import { useSettingsStore } from '../../../stores/settingsStore'
 import { useAccountProfilesStore } from '../../../stores/accountProfilesStore'
-import { useMenuOccludesNativePanes } from '../../../stores/paneOcclusionStore'
+import { PortalOnScreen, useMenuOccludesNativePanes, useOnChange, useOnChangeLayout, useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
 import {
   providerAccountActions, providerView, identityOf, linkedAccounts, linkedAccountLabel, linkCandidates, canLinkIdentity, accountDisplayName,
 } from '../../../stores/providerAccountsStore'
@@ -89,9 +89,11 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
 }) {
   const theme = useResolvedTheme()
   const panelRef = useRef<HTMLDivElement>(null)
-  // Portalled onto document.body: it stays on screen when the Settings tab is
-  // hidden, so the hold does not follow the tab (onBody).
+  // Portalled onto document.body (PortalOnScreen, below): it is drawn outside
+  // the tab's box, so the hold does not follow the tab (onBody). It closes when
+  // the tab leaves the screen, as a row's menu does.
   useMenuOccludesNativePanes(true, { onBody: true })
+  const onScreen = useSurfaceOnScreen()
   const nameRef = useRef<HTMLInputElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -107,7 +109,7 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
   const initialName = registry ? (identity!.friendlyName ?? '') : (legacy?.name ?? '')
   const [name, setName] = useState(initialName)
   const committed = useRef(initialName)
-  useEffect(() => { setName(initialName); committed.current = initialName }, [initialName])
+  useOnChange(() => { setName(initialName); committed.current = initialName }, [initialName])
   const colourKey = (registry ? identity!.colourKey : legacy?.colourKey) as IdentityColorKey | undefined
   const title = registry ? accountDisplayName(snapshot, account!) : (legacy?.name || 'Account')
 
@@ -128,7 +130,7 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
   // removes a line in the row, which moves the chip without any scroll.
   useLayoutEffect(() => { place() }, [place, snapshot])
 
-  useLayoutEffect(() => {
+  useOnChangeLayout(() => {
     if (!pos) return
     const first = nameRef.current ?? panelRef.current?.querySelector<HTMLElement>('button, select, input')
     first?.focus()
@@ -139,6 +141,10 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
   // Escape moves focus to the chip (the field's blur commits it); a click or
   // a scroll elsewhere closes it first (the unmount fires no blur).
   const commitRef = useRef<() => void>(() => {})
+  // Its tab left the screen (PageHost hides a page one step after its tab
+  // leaves, so this runs before the effects are let go): a name typed and not
+  // yet committed is kept, and it closes.
+  useEffect(() => { if (!onScreen) { commitRef.current(); onClose() } }, [onScreen]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const leave = () => { commitRef.current(); onClose() }
     const onDown = (e: MouseEvent) => {
@@ -278,7 +284,7 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
   const swatch = colourKey ? resolveIdentityColor(colourKey, theme) : 'var(--text-muted)'
 
   return createPortal(
-    <div
+    <PortalOnScreen><div
       ref={panelRef}
       role="dialog"
       aria-label={`Edit ${title}`}
@@ -412,7 +418,7 @@ export function IdentityEditor({ anchor, account, snapshot, legacy, onClose, tes
         </div>
       )}
       {error && <ErrorLine testId={`${testId}-error`}>{error}</ErrorLine>}
-    </div>,
+    </div></PortalOnScreen>,
     document.body,
   )
 }

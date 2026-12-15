@@ -132,11 +132,15 @@ describe('the Machines page shows the machine asked for', () => {
 
 describe('the app root passes it on', () => {
   const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
+  const host = readFileSync(resolve(__dirname, '../../../src/renderer/components/PageHost.tsx'), 'utf8')
 
   it('the Accounts route gets the open, the Machines page gets the request, and closing the Machines tab forgets it', () => {
     expect(app).toMatch(/const machineFocus = useMachineFocus\(\(\) => setView\('machines'\)\)/)
-    expect(app).toMatch(/if \(v === 'accounts'\) return <AccountsRoute [^\n]*onOpenMachine=\{machineFocus\.open\}/)
-    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage [^\n]*focusMachine=\{machineFocus\.focus\}/)
+    // App hands the pages the open (in the one actions object) and the request (to the Machines page body only).
+    expect(app).toMatch(/onOpenMachine: machineFocus\.open,/)
+    expect(app).toMatch(/machineFocus=\{v === 'machines' \? machineFocus\.focus : undefined\}/)
+    expect(host).toMatch(/case 'accounts': return <AccountsRoute [^\n]*onOpenMachine=\{actions\.onOpenMachine\}/)
+    expect(host).toMatch(/case 'machines': return <MachinesPage [^\n]*focusMachine=\{machineFocus\}/)
     expect(app).toMatch(/const closePageTab = \(v: ViewType\) => \{\s*if \(v === 'machines'\) machineFocus\.clear\(\)/)
   })
 

@@ -36,6 +36,7 @@ const { useInsightsStore } = await import('../../../src/renderer/stores/insights
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { default: InsightsPage } = await import('../../../src/renderer/components/InsightsPage')
+const { PageHost } = await import('../../../src/renderer/components/PageHost')
 const { insightsAccountKey } = await import('../../../src/renderer/components/insights/insightsAccounts')
 
 const account = (id: string, identityId: string, over: Record<string, unknown> = {}) => ({
@@ -453,5 +454,45 @@ describe('the roll-up over both assistants (C1 A, D7)', () => {
     useInsightsStore.setState({ catalogue: { runs } as never, selectedRunId: 'agg' })
     await render()
     expect(container.querySelector('[data-testid^="provider-mark-"]')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.39 (One page tab): a page that is hidden has every effect set up
+// again when it is shown. What the reader had open (a report's help, a
+// confirmation) stays open, and the report is not replaced by a spinner.
+describe('hidden and shown again in the page host [host]', () => {
+  const inHost = (shown: boolean) => act(async () => { root.render(<PageHost shown={shown}><InsightsPage /></PageHost>) })
+  const RUNS_FOR = (id: string) => ({ runs: [{ id, timestamp: 5, status: 'complete', provider: 'codex', profileId: ACCT }] })
+
+  it('the report stays drawn, and its help stays open', async () => {
+    files.report['r-codex'] = STORED()
+    files.kpis['r-codex'] = KPIS
+    useInsightsStore.setState({ catalogue: RUNS_FOR('r-codex') as never, selectedRunId: 'r-codex' })
+    await inHost(true)
+    await flush()
+    await act(async () => { byTest('insights-codex-help')!.click() })
+    expect(byTest('insights-codex-help-text')).not.toBeNull()
+    await inHost(false)
+    await flush()
+    act(() => { root.render(<PageHost shown><InsightsPage /></PageHost>) })
+    expect(container.textContent, 'the first commit of the show').not.toContain('Loading report')
+    expect(byTest('insights-codex-help-text'), 'help stays open').not.toBeNull()
+    await flush()
+    expect(byTest('insights-codex-help-text')).not.toBeNull()
+    expect(container.textContent).toContain('How you use Codex')
+  })
+
+  it('a confirmation that was open is still open', async () => {
+    await inHost(true)
+    await flush()
+    await pick(insightsAccountKey('codex', EXT))
+    await act(async () => { byTest('insights-run-now')!.click() })
+    expect(byTest('insights-codex-confirm')).not.toBeNull()
+    await inHost(false)
+    await flush()
+    await inHost(true)
+    await flush()
+    expect(byTest('insights-codex-confirm'), 'the question is still there to answer').not.toBeNull()
+    expect(api.insights.run).not.toHaveBeenCalled()
   })
 })

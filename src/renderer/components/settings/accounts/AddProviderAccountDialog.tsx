@@ -39,6 +39,7 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE,
 } from '../../ui/Dialog'
 import { Pill, AccountsModal } from './accounts-ui'
+import { usePageCloseEffect } from '../../../stores/paneOcclusionStore'
 import { NORMAL_WINDOW_WORD } from '../../accounts/words'
 
 const MAX_LINES = 200
@@ -120,16 +121,21 @@ function useSignInRun(opts: {
   const mountedRef = useRef(false)
 
   // Sign-in output for this account only: the output is for whoever
-  // started the sign-in, and nobody else shows it.
+  // started the sign-in, and nobody else shows it. The listener belongs to the
+  // sign-in, not to the screen: it is let go when the dialog really goes, not at
+  // a hide of its page (PageHost), or the address and the device code printed
+  // while the user looked at a session would never be drawn.
+  const offOutput = useRef<(() => void) | null>(null)
   useEffect(() => {
-    const off = window.electronAPI.providerAccounts.onSignInOutput((ev) => {
+    if (offOutput.current) return
+    offOutput.current = window.electronAPI.providerAccounts.onSignInOutput((ev) => {
       if (ev.accountId !== accountIdRef.current) return
       if (ev.phase === 'carrying-history') setPhase(ev.phase)
       if (typeof ev.text !== 'string' || !ev.text) return
       setLines((prev) => [...prev, ...ev.text.split(/\r?\n/).filter((l) => l.trim() !== '')].slice(-MAX_LINES))
     })
-    return () => { off() }
   }, [])
+  usePageCloseEffect(() => { offOutput.current?.(); offOutput.current = null })
 
   // Leaving, or no longer mounted (the page went away without Cancel; the
   // deferred cleanup below has not run yet): either way, stop.
@@ -198,20 +204,21 @@ function useSignInRun(opts: {
     optsRef.current.onClose()
   }, [])
 
-  // The dialog going away without an explicit exit (the page went away)
-  // cleans up too. Deferred a tick so StrictMode's simulated remount in
-  // development, which sets mountedRef again at once, never does.
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      setTimeout(() => {
-        if (mountedRef.current || closingRef.current) return
-        closingRef.current = true
-        void cleanup()
-      }, 0)
-    }
-  }, [cleanup])
+  // The dialog going away without an explicit exit (the page really closed)
+  // cleans up too. Not when its page is merely hidden (PageHost): the sign-in
+  // goes on while the user looks at a session, so mountedRef stays true and
+  // its answer is taken when it comes. Deferred a tick so StrictMode's
+  // simulated remount in development, which sets mountedRef again at once,
+  // never does.
+  useEffect(() => { mountedRef.current = true }, [])
+  usePageCloseEffect(() => {
+    mountedRef.current = false
+    setTimeout(() => {
+      if (mountedRef.current || closingRef.current) return
+      closingRef.current = true
+      void cleanup()
+    }, 0)
+  })
 
   return { accountIdRef, lines, phase, closing, leaving, track, start, sendKey, exit, done }
 }
@@ -445,8 +452,10 @@ export function AddProviderAccountDialog({ provider, resume, initialMethod, over
     if (resume && resume.state !== 'credentials-written' && resumeMethod && resumeMethod !== 'apiKey') void startSignIn(resumeMethod)
   }, [resume, resumeMethod, startSignIn])
 
-  // onBody: AccountsModal portals this dialog onto document.body, so it stays
-  // on screen (and keeps hearing Escape) when the Settings tab is hidden.
+  // onBody: AccountsModal portals this dialog onto document.body, outside the
+  // page's box, and this hook runs outside that portal. The dialog goes with its
+  // page when the tab is hidden (the page's effects, this Escape too, are let
+  // go) and is back with it.
   useDialogEscape(() => { void runner.exit() }, !runner.leaving, undefined, { onBody: true })
 
   const chooseMethod = async (m: SignInMethod) => {

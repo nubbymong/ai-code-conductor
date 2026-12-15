@@ -47,7 +47,8 @@ function Chip({ account }: { account: TreeAccount }) {
 function useFlash(): [string | null, (word: string) => void] {
   const [word, setWord] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  // Its timer is let go when the page is hidden (PageHost): the word ends then too.
+  useEffect(() => () => { clearTimeout(timer.current); setWord(null) }, [])
   const flash = useCallback((w: string) => {
     clearTimeout(timer.current)
     setWord(w)
@@ -78,7 +79,8 @@ function DeleteAct({ onDelete, testId }: { onDelete: () => Promise<boolean>; tes
   const [armed, setArmed] = useState(false)
   const [shown, flash] = useFlash()
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  // Its timer is let go when the page is hidden (PageHost): it is disarmed then too.
+  useEffect(() => () => { clearTimeout(timer.current); setArmed(false) }, [])
   const disarm = () => { clearTimeout(timer.current); setArmed(false) }
   return (
     <button

@@ -21,6 +21,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import MarkdownMessage from './MarkdownMessage'
 import ToolCallRow from './ToolCallRow'
 import { CodexGlyph } from '../sidebar/Badges'
+import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import type { Logs2Message } from '../../hooks/useWindowedTurns'
 
 // esbuild rejects `\u{...}` escapes in JSX (CLAUDE.md) — build the glyphs here.
@@ -175,7 +176,9 @@ export function ChatTranscriptView({
 
   // Mark a brand-new jump pending. Declared BEFORE the bottom-anchor effect so
   // pendingJumpRef is set first within the commit and the anchor effect yields.
-  useLayoutEffect(() => {
+  // Once per jump: a page shown again after a hide sets every effect up again, and
+  // a jump already made is not owed again (the reader would be pulled back to the row).
+  useOnChangeLayout(() => {
     if (jumpNonce !== null) pendingJumpRef.current = jumpNonce
   }, [jumpNonce])
 
