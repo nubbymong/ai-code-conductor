@@ -277,6 +277,19 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
       expect(events()).toBe(0)
     })
 
+    it('a transcript reported through a link to the projects folder, as a session under an account profile reports it, is read', async () => {
+      // account-profiles.ts links a profile's projects folder to the shared one,
+      // so every real attribution reports its transcript through that link
+      // (tokenomics-worker-profile-path.native.test.ts has the same case with the
+      // link answered for by the file system, for a run on a host).
+      const profileProjects = path.join(tmp, 'profiles', 'acct-b', '.claude', 'projects')
+      realFs.mkdirSync(path.dirname(profileProjects), { recursive: true })
+      realFs.symlinkSync(claudeDir, profileProjects, 'junction')
+      switchWith(path.join(profileProjects, 'F--proj', `${SID}.jsonl`))
+      expect(cost(A)).toBe(200)
+      expect(cost(B)).toBe(0)
+    })
+
     it('with no path the account is recorded with no read', async () => {
       switchWith(null)
       expect(events()).toBe(0)
@@ -365,11 +378,13 @@ describe('tokenomics worker: watching on demand (TK1)', () => {
     })
   })
 
-  describe('a database written before this change', () => {
+  describe('a database written by an open with no watch flag', () => {
     it('opens and answers the same with no watching and with watching', async () => {
       put(transcript(), lines('old', 6))
       put(transcript(`${OTHER_SID}.jsonl`, 'F--other'), lines('older', 2, OTHER_SID))
-      // What the worker of the build before this change wrote: its open has no flag.
+      // An open with no flag is the open of the build before this change, line for
+      // line (`watch` absent means true), so what it writes is what that build
+      // wrote. The build itself cannot be run from here.
       open()
       send({ type: 'set-session-account', sessionId: SID, accountKey: A })
       await settle()
