@@ -7,10 +7,13 @@
  * - in the machine-side `container` script, as its first statement, behind a test that the machine says Darwin (the script is one
  *   text for every POSIX machine, and a Linux machine's execs do not carry the folders, so its facts must not find an engine its
  *   execs could not run);
- * - in each container exec of a Mac, as words before the engine's (`env "PATH=$PATH:..." docker exec -i ...`: `env` is a program, so
- *   any login shell takes it, where a leading `PATH=... docker` is a sh form that csh, tcsh and an older fish do not take).
+ * - in each container exec of a Mac, as a head before the engine's words (`/bin/sh -c 'PATH="$PATH:..."; export PATH; exec "$@"' aicc
+ *   docker exec -i ...`). The account's login shell reads the exec line (ssh runs `$SHELL -c <line>`), and a head the login shell
+ *   passes through unchanged is the one form that reaches the engine under every login shell: a single-quoted word is literal in sh,
+ *   csh, tcsh and fish alike, while `PATH=... docker` is sh's own form, and `env "PATH=$PATH:..."` is read by csh and tcsh, which take
+ *   `$PATH:/` as a variable with a modifier and stop (Bad : modifier in $), and by PowerShell and nu, which read `$PATH` as their own.
  * Nothing in either holds text of a config, an entry or the machine's reading: the list is fixed, and `$HOME` is the
- * machine's own variable, expanded by its shell inside double quotes.
+ * machine's own variable, expanded by the head's own /bin/sh inside double quotes.
  *
  * The scripts' run on a real sh with a stand-in engine in such a folder is container-script-sh.test.ts's (CI); this
  * file pins the words and what the app does with them. What is NOT shown: a real Mac with Docker Desktop (no runner
@@ -18,7 +21,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { containerDidOf, openContainer, resetContainers, sweepContainers, type ContainerDeps } from '../../../src/main/remote-helper/container'
-import { containerExecCommand, ENGINE_ENV_WORDS, ENGINE_PATH_WORDS, SUDO_STDIN_HEAD, hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
+import { containerExecCommand, ENGINE_PATH_HEAD, ENGINE_PATH_WORDS, SUDO_STDIN_HEAD, hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
 import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { ENGINE_FOLDERS, ENGINE_FOLDERS_STEP, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
@@ -33,6 +36,11 @@ const SHA = 'c'.repeat(64)
 const HOST_DID = '0123456789abcdef0123456789abcdef'
 const HELPER_BYTES = Buffer.from('not a real helper, only bytes')
 const INNER = scriptCommand('probe', [N, D, I])
+
+/** What the account's login shell reads of an exec line itself: the text outside its single-quoted words (a single-quoted word is literal in sh, csh, tcsh and fish alike). */
+function readByLoginShell(line: string): string { return line.replace(/'[^']*'/g, "''") }
+/** A character a login shell may take as syntax of its own: a variable, a quote, a history, glob or brace mark, a separator, a redirection, an assignment. */
+const LOGIN_SHELL_SPECIALS = /[$"`\\!*?[\]{}()<>|&;~#%^=]/
 
 describe('the engine\'s usual folders', () => {
   it('are a fixed list: Docker Desktop\'s two, Homebrew\'s and podman\'s, absolute or under the machine\'s own $HOME', () => {
@@ -49,12 +57,31 @@ describe('the engine\'s usual folders', () => {
     expect(ENGINE_PATH_WORDS.startsWith('PATH="$PATH:')).toBe(true)
   })
 
-  it('make one `env` word for an exec, with the same list: a program any login shell runs, no single quote or backslash', () => {
-    expect(ENGINE_ENV_WORDS).toBe(`env "PATH=$PATH:${ENGINE_FOLDERS.join(':')}"`)
-    expect(ENGINE_ENV_WORDS).not.toMatch(/['\\]/)
-    // Not an assignment before the command: csh, tcsh and an older fish take no `NAME=value command`.
-    expect(ENGINE_ENV_WORDS.startsWith('env ')).toBe(true)
-    expect(ENGINE_ENV_WORDS).not.toMatch(/^[A-Z]+=/)
+  it('make one head for an exec, with the same list: a /bin/sh whose one single-quoted word holds the assignment, then runs the engine\'s words', () => {
+    expect(ENGINE_PATH_HEAD).toBe(`/bin/sh -c '${ENGINE_PATH_WORDS}; export PATH; exec "$@"' aicc `)
+    // The login shell that reads the exec line passes a single-quoted word through unchanged, so the assignment (its $PATH, its double
+    // quotes, its colons) is read by the head's own /bin/sh alone, as the sudo head's script is. Nothing else of the head is read by it.
+    const inner = ENGINE_PATH_HEAD.slice('/bin/sh -c \''.length, ENGINE_PATH_HEAD.lastIndexOf('\''))
+    expect(inner).not.toMatch(/['\\\r\n]/)
+    expect(inner.startsWith('PATH="$PATH:')).toBe(true)
+    expect(readByLoginShell(ENGINE_PATH_HEAD)).toBe('/bin/sh -c \'\' aicc ')
+    expect(ENGINE_PATH_HEAD).toMatch(/^[\x20-\x7e]+$/)
+  })
+
+  it('leave nothing of an exec for the account\'s login shell to read but plain words, for every engine and every way the engine is run', () => {
+    // Not a list of shells: ssh runs `$SHELL -c <line>`, and what a login shell reads of the line is what is outside its single-quoted
+    // words. csh and tcsh read `$PATH:/` as a modifier and stop; PowerShell and nu read `$PATH` as their own; csh, tcsh and fish take no
+    // `NAME=value command`; zsh expands `=cmd`. A word with none of these characters reads the same under all of them.
+    for (const folders of [true, false] as const) {
+      for (const engine of ['docker', 'podman'] as const) {
+        for (const sudo of ['plain', 'n', 'stdin'] as const) {
+          const c: ScriptContainer = { engine, id: ID, sudo, ...(folders ? { engineFolders: true as const } : {}) }
+          const line = containerExecCommand(c, INNER)
+          expect(readByLoginShell(line), `${engine} ${sudo} ${folders ? 'Mac' : 'other'}`).not.toMatch(LOGIN_SHELL_SPECIALS)
+          expect(line.startsWith(ENGINE_PATH_HEAD), `${engine} ${sudo} ${folders ? 'Mac' : 'other'}`).toBe(folders)
+        }
+      }
+    }
   })
 
   it('open the machine-side container script behind a test that the machine says Darwin, and nothing else of it changes', () => {
@@ -75,9 +102,9 @@ describe('the engine\'s usual folders', () => {
 describe('a container exec on a Mac', () => {
   const plain: ScriptContainer = { engine: 'docker', id: ID, sudo: 'plain', engineFolders: true }
   it('puts the folders on PATH before the engine\'s words, for each way the engine is run', () => {
-    expect(containerExecCommand(plain, INNER)).toBe(`${ENGINE_ENV_WORDS} docker exec -i ${ID} ${INNER}`)
-    expect(containerExecCommand({ ...plain, engine: 'podman', sudo: 'n' }, INNER)).toBe(`${ENGINE_ENV_WORDS} sudo -n podman exec -i ${ID} ${INNER}`)
-    expect(containerExecCommand({ ...plain, sudo: 'stdin', sudoLine: () => Buffer.from('x\n') }, INNER)).toBe(`${ENGINE_ENV_WORDS} ${SUDO_STDIN_HEAD}docker exec -i ${ID} ${INNER}`)
+    expect(containerExecCommand(plain, INNER)).toBe(`${ENGINE_PATH_HEAD}docker exec -i ${ID} ${INNER}`)
+    expect(containerExecCommand({ ...plain, engine: 'podman', sudo: 'n' }, INNER)).toBe(`${ENGINE_PATH_HEAD}sudo -n podman exec -i ${ID} ${INNER}`)
+    expect(containerExecCommand({ ...plain, sudo: 'stdin', sudoLine: () => Buffer.from('x\n') }, INNER)).toBe(`${ENGINE_PATH_HEAD}${SUDO_STDIN_HEAD}docker exec -i ${ID} ${INNER}`)
   })
 
   it('leaves every other machine\'s exec exactly as it was', () => {
@@ -88,7 +115,7 @@ describe('a container exec on a Mac', () => {
 
   it('takes the words through the host table the same way, and builds nothing from a name or an image', () => {
     const { command } = hostScriptCommand('probe', [N, D, I], { flavour: 'posix', container: plain })
-    expect(command).toBe(`${ENGINE_ENV_WORDS} docker exec -i ${ID} ${INNER}`)
+    expect(command).toBe(`${ENGINE_PATH_HEAD}docker exec -i ${ID} ${INNER}`)
     expect(command).not.toMatch(/maps-dev|maps-img/)
   })
 })
@@ -142,7 +169,7 @@ describe('a tab\'s start from a Mac', () => {
     expect(box.length).toBeGreaterThan(0)
     for (const c of box) {
       expect(c.container?.folders, c.script).toBe(true)
-      expect(c.command?.startsWith(`${ENGINE_ENV_WORDS} docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+      expect(c.command?.startsWith(`${ENGINE_PATH_HEAD}docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
     }
     const facts = ssh.calls.find((c) => c.script === 'container')!
     expect(facts.container).toBeUndefined()
