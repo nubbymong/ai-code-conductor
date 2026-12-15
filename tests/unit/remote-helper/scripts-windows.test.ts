@@ -365,8 +365,9 @@ describe('the table and the sh table', () => {
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
     // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1); its L8.3 needs neither
     // paste stand-in script (a Windows machine takes a picture through its clipboard), and the two say so.
-    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe('none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    // 2.1.3-beta.39: the container script (a Linux or Mac machine's container engine) has its Windows entry in a later pull request (Docker Desktop).
+    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['container', 'standin', 'wlsock'])
+    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe(n === 'container' ? 'CON39 PR 4: a container on a Windows machine' : 'none needed: a Windows machine takes a picture through its clipboard (L8.3)')
     for (const n of ['field', 'accounts', 'account', 'signout']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     // Part 2 (L5.3, L5.5) has its entries.
     for (const n of ['install', 'commit', 'discard', 'version', 'selftest', 'remove', 'list', 'hold', 'anchor', 'bridge', 'unsession', 'sweep']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)

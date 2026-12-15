@@ -98,8 +98,8 @@ describe('route: a CLI tab with a post-connect command goes through the session 
       expect(claudeTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
       expect(codexTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
     }
-    // A CLI tab never enters its container: a Runtime's sudo is not its command's (and a container keeps the usual path anyway).
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
+    // A CLI tab in a container: a Runtime's sudo is the engine's, not its command's, and the container goes through the helper placed in it (2.1.3-beta.39).
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toMatchObject({ via: 'helper', container: { entry: { name: 'dev', sudo: true } } })
     expect(ROUTE_WHY.sudoNotByName).toBe('its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (any other sudo asks in the terminal)')
     expect(HELPER_ONLY_STEP.sudoNotByName).toBe('have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart')
     expect(ROUTE_WHY.sudoNotByName).not.toMatch(/Claude Code/)
@@ -130,8 +130,8 @@ describe('route: a CLI tab with a post-connect command goes through the session 
     expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart')
   })
 
-  it('a container is still a container, the legacy docker command included, and every other check is the tab\'s own', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
+  it('a docker command typed as the post-connect command is the way into a container (not a command), and every other check is the tab\'s own', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } })).toMatchObject({ via: 'helper', container: { from: 'line', entry: { name: 'dev', sudo: true } } })
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'today', reason: 'password', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}` })
     // 2.1.3-beta.26: with a password sign-in the app can run, the command goes through too.
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' }, passwordSignIn: null })).toEqual(AWAY)

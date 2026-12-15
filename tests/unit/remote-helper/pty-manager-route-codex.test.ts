@@ -145,7 +145,8 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     ['a machine not added', SSH_TAB, true, null, 'notAdded'],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
-    ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, 'container'],
+    // 2.1.3-beta.39: a container goes through the helper placed in it (pty-manager-route.test.ts); a command that opens a shell of its own is what stays on the list.
+    ['a post-connect command that opens a shell', { ...SSH_TAB, postCommand: 'su -' }, true, MACHINE, 'postCommandOpens'],
     // 2.1.3-beta.26: Runtime settings the app does not compose.
     ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, 'containerUnread'],
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
@@ -307,12 +308,12 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
   })
 
   // 2.1.3-beta.38 (the remote cutover): the switch off until then; now a
-  // shape on the NOT-YET list, a container.
-  it('a Claude Code tab in a container still takes the usual path (its route is unchanged)', () => {
+  // shape on the NOT-YET list, a command that opens a shell of its own.
+  it('a Claude Code tab whose command opens a shell still takes the usual path (its route is unchanged)', () => {
     forgetRemoteHelperTab('cl-route')
     plugIn(true)
     captured = null
-    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, postCommand: 'su -' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
     expect(captured).not.toBeNull()
   })
 })

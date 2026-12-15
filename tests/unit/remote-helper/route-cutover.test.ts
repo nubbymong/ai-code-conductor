@@ -11,8 +11,8 @@
  *   machine whose logind gave the Check no answer go through the helper;
  * - no switch: a start with the remote sessions switch saved false, saved
  *   true, absent, or settings that do not read gives the same route (a
- *   ready machine: through the helper; a container: the old path, on the
- *   NOT-YET list; a machine not added: nothing).
+ *   ready machine: through the helper; a command that opens a shell: the old
+ *   path, on the NOT-YET list; a machine not added: nothing).
  * - its fix round: a run with no remote machines starts no SSH tab (never the
  *   old path's null with no deps), and a sign-in tab that starts nothing says
  *   the one map's state and action.
@@ -153,7 +153,7 @@ describe('no switch: the remote sessions switch an earlier build saved changes n
   }
   const shapes: Array<[string, SSHOptions, RemoteMachineRecord | undefined, string]> = [
     ['a ready machine', PLAIN, MACHINE, 'helper'],
-    ['a config in a container (NOT YET)', { ...PLAIN, runtime: { type: 'container', container: 'dev' } }, MACHINE, 'old path'],
+    ['a config whose command opens a shell (NOT YET)', { ...PLAIN, postCommand: 'su -' }, MACHINE, 'old path'],
     ['a machine not added', PLAIN, undefined, 'nothing'],
   ]
   for (const [name, ssh, machine, want] of shapes) {

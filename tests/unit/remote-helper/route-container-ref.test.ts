@@ -3,7 +3,7 @@
  * rules. A config runs in a container when it names one in any of the three
  * ways (its `containerRef`, a Runtime of type container, a 2.1.2 docker or
  * podman exec line in its post-connect command), and a tab of it, a CLI tab
- * (Claude Code or Codex) and a Terminal only tab alike, runs through the
+ * (either assistant) and a Terminal only tab alike, runs through the
  * session helper placed in that container, never on the usual SSH path.
  *
  * The table: each container shape goes to the helper; a name the machine keeps
@@ -143,7 +143,7 @@ describe('route: the rest of a container tab\'s route', () => {
     expect(tab(ssh, false)).toMatchObject({ via: 'helper', noReattach: true, container: { entry: ENTRY } })
   })
 
-  it('a tab of a provider that runs through the helper only (Codex) takes the container route too', () => {
+  it('a tab of a provider that runs through the helper only takes the container route too', () => {
     expect(tab(withRef('maps-dev'), false, { helperOnly: true })).toMatchObject({ via: 'helper', container: { entry: ENTRY } })
   })
 

@@ -54,7 +54,15 @@ describe('the Pi\'s note 3: no linger, no systemd --user, no /run/user', () => {
 describe('the Pi\'s note 6: no privilege', () => {
   for (const name of NAMES) {
     it(`${name}: calls no sudo, su, doas or pkexec`, () => {
-      expect(scriptText(name)).not.toMatch(/\b(sudo|su|doas|pkexec)\b/)
+      let t = scriptText(name)
+      // 2.1.3-beta.39 (containers under machines): the container script runs the machine's own container engine for
+      // a config that says the engine needs sudo, and that sudo is the engine's alone: `sudo -n` or `sudo -S -k` in
+      // front of the engine's own words (never su, doas or pkexec, and no sudo anywhere else).
+      if (name === 'container') {
+        const allowed = ['sudo -n "$E" "$@"', 'sudo -S -k -p "" "$E" "$@"', 'r sudo "$M"']
+        for (const a of allowed) { expect(t, a).toContain(a); t = t.split(a).join('') }
+      }
+      expect(t).not.toMatch(/\b(sudo|su|doas|pkexec)\b/)
     })
   }
   it('no script names a system folder outside the probe\'s reads of what the machine is, and the only one outside the home folder is the helper\'s own run folder, named by Remove alone (an rmdir of an empty, private folder of the user\'s)', () => {

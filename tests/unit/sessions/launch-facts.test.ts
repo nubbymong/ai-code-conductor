@@ -466,9 +466,9 @@ describe('launch facts: one per run, for every kind of tab', () => {
     close(id)
   })
 
-  it('a NOT-YET shape on the old SSH path, on a registered machine (a container)', () => {
+  it('a NOT-YET shape on the old SSH path, on a registered machine (a command that opens a shell)', () => {
     const id = tab('notyet')
-    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, runtime: { type: 'container', container: 'dev' } }) } as never)
+    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, postCommand: 'su -' }) } as never)
     expect(h.spawns.at(-1)?.file, 'the old SSH path\'s ssh').toBe('ssh')
     expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'ssh', designatedWorktree: null })
     close(id)
@@ -477,7 +477,7 @@ describe('launch facts: one per run, for every kind of tab', () => {
   it('a NOT-YET shape whose folder the old path refuses starts nothing: the helper module\'s start door answered, on the machine it resolved', () => {
     const id = tab('notyet_refused')
     const spawned = h.spawns.length
-    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, remotePath: '~/a&b', runtime: { type: 'container', container: 'dev' } }) } as never)
+    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, remotePath: '~/a&b', postCommand: 'su -' }) } as never)
     expect(h.spawns.length, 'node-pty and the old SSH path were not reached').toBe(spawned)
     // Its route is that door's ('remote-helper', as for any start that started nothing), never 'ssh': the one place that
     // says 'ssh' is the old path's own branch (pty-manager.ts), which this tab never entered.
