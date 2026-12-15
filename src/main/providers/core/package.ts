@@ -157,8 +157,10 @@ export interface ProviderSetupOperations {
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]
   /** The versions the app's managed flows support (P3.9: Sentinel names the
-   *  range in a version finding). Absent: the package states no range. */
-  readonly supportedVersions?: { minimum: string; maximumTested: string }
+   *  range in a version finding). Absent: the package states no range.
+   *  `maximumTested` absent: the package states no newest tested version, and
+   *  Sentinel's Version check goes by the highest version it has checked. */
+  readonly supportedVersions?: { minimum: string; maximumTested?: string }
   /** Present when the CLI can list the models its own picker offers without
    *  a sign-in or the network (P3.9; the Codex model
    *  picker's list, and Sentinel's). It runs only the executable discovery

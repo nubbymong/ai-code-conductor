@@ -154,7 +154,8 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
   return {
     executable: currentExecutable,
     // Anthropic's own install commands (ADR-024): the native installer, then npm.
-    setup: { discover, installRecipes: claudeInstallRecipes },
+    // The oldest version its managed flows are proven on, and no newest tested one (the app has never stated one for it).
+    setup: { discover, installRecipes: claudeInstallRecipes, supportedVersions: Object.freeze({ minimum: CLAUDE_MIN_MANAGED_CLI_VERSION }) },
     launch: {
       kinds: ['review'],
       async prepare(realm: RealmRef): Promise<LaunchPreparation | Refusal> {

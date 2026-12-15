@@ -4,7 +4,7 @@
   "total": {
     "comparisons": 245,
     "rederivations": 83,
-    "lookups": 19,
+    "lookups": 18,
     "launchStyleTests": 2,
     "remoteCliTerms": 0
   },
@@ -85,7 +85,7 @@
     },
     "src/main/sentinel/index.ts": {
       "comparisons": 1,
-      "lookups": 2
+      "lookups": 1
     },
     "src/main/sentinel/sentinel-analysis.ts": {
       "comparisons": 2,

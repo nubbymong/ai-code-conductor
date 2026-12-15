@@ -73,10 +73,11 @@ describe('Sentinel names no harness for it', () => {
   const root = path.resolve(__dirname, '../..')
   const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
 
-  it('the check reads every harness through the one door: no package lookup of its own, no per-harness table of tested versions', () => {
+  it('the check reads every harness through the one door: no range lookup of its own, no per-harness table of tested versions', () => {
     const text = read('src/main/sentinel/index.ts')
-    expect(text).not.toMatch(/tryGetProviderPackage/)
-    expect(text).not.toMatch(/PACKAGE_TESTED/)
+    // (Its review operations are another item's: a later part moves that lookup.)
+    expect(text).not.toMatch(/\.setup\??\.supportedVersions/)
+    expect(text).not.toMatch(/PACKAGE_TESTED|SupportedVersions\(\)/)
     expect(text).toMatch(/supportedVersionsOf\(/)
     expect(text).toMatch(/testedVersionOf\(/)
   })
