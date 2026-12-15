@@ -67,8 +67,9 @@ export default function AddProfileModal({ onClose }: Props) {
   // and it always cancels. Left on, `{ onBody: true }` would have the trap
   // hear Escape from a hidden Settings tab and close this dialog unseen, with
   // the sign-in still polling. onBody: the form below portals onto
-  // document.body, so it stays on screen when the Settings tab is hidden, and
-  // this hook runs outside that portal.
+  // document.body, outside the tab's box, and this hook runs outside that
+  // portal. (A hidden Settings tab takes the form with it, PortalOnScreen's
+  // layer, and brings it back.)
   //
   // returnFocusOnUnmount: focus goes back once, as the dialog closes, to the
   // button that opened it, whichever way it closes (Close, Escape on the form,
@@ -171,9 +172,9 @@ export default function AddProfileModal({ onClose }: Props) {
 
   // Rendered via portal to document.body so ancestor containers (Settings
   // page, AuthProfilesList section) can't trap `position: fixed` and
-  // park the modal bottom-left. PortalOnScreen: it stays on screen when the
-  // tab it was opened from is hidden, so its overlay keeps the native panes
-  // hidden too.
+  // park the modal bottom-left. PortalOnScreen: it goes with the tab it was
+  // opened from when that is hidden, and its overlay keeps the native panes
+  // hidden while it is on screen.
   return createPortal(
     <PortalOnScreen>
       <DialogOverlay className={`transition-opacity duration-200 ease-out ${entering ? 'opacity-100' : 'opacity-0'}`}>

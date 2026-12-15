@@ -1,8 +1,12 @@
-## 2026-12-15 -- PAGE39 PR 1: a page that is not on screen does no work (beta.39, no visible change)
+## 2026-12-15 -- PAGE39 PR 1: a page that is not on screen does no work (beta.39, two visible changes)
 
 Branch `feat/b39-one-page-tab`, base `e1d6ef5e0`. PR 1 of two. It changes how
-every kept page pane is hosted and nothing the user can see in a normal
-session; the one page tab, pins, the menu and the strip are PR 2.
+every kept page pane is hosted. Two things the user can see change: a dialog a
+page had open (Add account, Add profile, the external sign-out question) is
+hidden with its page and back with it (it used to stay over the tab in front),
+and the identity editor (Settings > Accounts) closes when its page is left,
+keeping a name typed. Nothing else is visible in a normal session; the one page
+tab, pins, the menu and the strip are PR 2.
 
 ### What it does
 
@@ -86,8 +90,11 @@ effect's cleanup; the listener releases below call no main (`onChannel` is
 - `TokenomicsPage` `dispose()` of the store: the page's OWN subscriptions and
   pending start, renderer side only. Stays plain.
 - Listener releases (no call to main): `useAccountsPageData` pane state,
-  `HooksGatewaySection` status, `TokenomicsSettings`, `AddProviderAccountDialog`
-  sign-in output, `useWindowedTurns` new messages. Stay plain.
+  `HooksGatewaySection` status, `TokenomicsSettings`, `useWindowedTurns` new
+  messages. Stay plain. The account sign-in's output listener (`AddProviderAccountDialog`)
+  is NOT one of them: the address and the device code the sign-in prints while its
+  page is hidden are for the dialog, so it is registered once and released by
+  `usePageCloseEffect`.
 
 A cleanup that cancels a read in flight (`cancelled = true`) is a plain flag and
 stays. The `active` props of the Machines and Agent tools pages and the
@@ -117,20 +124,67 @@ nothing beside the host and are a later simplification (PR 2 or after).
     first read cleared the loaded pages, put follow back on and read the tail
     (the reader was sent to the end behind a loading row); it is now tied to
     the scope key it landed for, so a show keeps the window and, while
-    following, reads the tail again to catch up; a search hit's jump is taken
-    once. Insights: the report is read again quietly, the help stays as it is,
-    an open confirmation closes only when the account choice changes. Feature
-    Guide: the card asked for is scrolled to once per ask. The Add machine panel
-    and a name being written take the focus once.
+    following, reads the tail again to catch up; a search hit's jump is armed
+    once per jump (round two: the latch itself was armed at every show, so the
+    transcript was scrolled back to the row and flashed again; it is on
+    `useOnChangeLayout` now). Insights: the report is read again quietly, the
+    help stays as it is, an open confirmation closes only when the account
+    choice changes. Feature Guide: the card asked for is scrolled to once per
+    ask. The Add machine panel and a name being written take the focus once.
   - Timers a hide lets go, and the state that was waiting on them: the page
     toast keeps the rest of its time (one that had all of it is gone); Copied
     and an armed Delete (Memory) end with their timer; a search typed in the last
     300 ms before leaving is applied at the show (Tokenomics); a Rescan that
     ended while the page was hidden is settled from main's status at the start.
-  - Not reproduced, on purpose: `MachinesPage` cleared a pending Remove
-    question when it was left (an effect on `active`, which a hidden page no
-    longer runs). That file is CON39's and is not edited here; the question now
-    stays until it is answered.
+  - `MachinesPage` clears its toast and a pending Remove question when it is
+    left (an effect keyed on `active`, MachinesPage.tsx:136-140). That still
+    runs: the two-step hide keeps the Activity visible for the first commit of a
+    hide, with `active` false, so the clear happens before the effects are let
+    go, and its show-time run finds nothing to clear. The file is CON39's and is
+    not edited here.
+
+### One hook for an effect that resets, fills, focuses or scrolls (round two)
+
+The class behind most review findings: under `Activity` EVERY effect of a page
+runs again at each show, whatever its deps, so an effect meaning "when X changes,
+reset, fill, focus or scroll" also ran at each show and put back what the reader
+had written. Round one fixed each with its own hand-written ref. Round two
+replaces them with one hook beside `usePageCloseEffect`: `useOnChange(effect,
+keys)` / `useOnChangeLayout` (`paneOcclusionStore.ts`) run at first set-up and
+when a key changes, never because a hidden page was shown. The effect returns
+nothing; one that has a cleanup (a timer, a listener, a ResizeObserver) or waits
+for data is not what the hook is for.
+
+Instances found by parsing every file the ten pages import (261 files) and reading
+each effect whose own body calls a setter, `focus`, `select`, `scrollIntoView`
+or `scrollTo`; moved onto the hook: `AddMachinePanel` (focus, and the fill from
+`initial`, keyed by config), `ChatTranscriptView` (the jump latch), `ViewEditor`,
+`AddAccount` (name from the suggestion, and the name field's focus and select),
+`AccountDetails` (focus, name, name from outside, the line's message, the machine
+notice), `MachinesRow` (opened list, signing, menu), `machines/Bars` (name
+draft), `machines/Cards` (name field focus and select, written name),
+`AccountIsolationNotice`, `GitHubConfigTab` (the refusal is cleared once; the
+config is read at every show; the scroll is once per refusal), `IdentityEditor`
+(name, focus), `ProvidersCard` (in-use line), `AccountsPage` (saved context),
+`accounts-ui` AccountsModal (autofocus per step), and the hand-written refs of round
+one: `InsightsPage`, `tokenomics/FilterBar`, `SettingsPage` (two),
+`FeatureGuidePage`. Flags that said "the screen is still there" now end through
+`usePageCloseEffect`: `PathHintNotice` (a refusal of Add it to PATH landing while
+hidden is shown, Adding ends), `useMemoryMap` (a reading that lands while hidden
+is kept). The account sign-in's output listener is registered once.
+
+The scan `tests/unit/architecture/page-effects-run-once.test.ts` walks the same
+closure and fails any effect of that kind that is neither on the hook nor named
+in its allow-list with a one-line reason (a timer, a measure, a subscription whose
+show is its catch-up, a consistency check, an effect already guarded by its own
+state, a menu that closes at a hide). The list has 52 entries and only shrinks:
+an entry that no longer matches fails, and `MAX_ALLOWED` goes down with it.
+
+Also round two: a page's dialog layer is rendered hidden and shown by its layout
+effect (a hidden page runs no layout effect, so a dialog opened by an answer that
+lands while hidden was drawn over the page in front); a focus trap set up again at
+a show takes focus back where it was in the dialog and keeps the element it first
+came from.
 
 ### The page inventory as built
 
@@ -190,4 +244,8 @@ never hidden (`page-host-layers.test.tsx`); the chord guard back in
 (`keyboard-tab-cycle.test.tsx`); the Machines flags cleared in a plain cleanup
 (`page-close-effect.test.tsx`); each place-kept fix undone in turn
 (`page-hidden-idle.test.tsx`, `memory-page.test.tsx`,
-`insights-codex-page.test.tsx`).
+`insights-codex-page.test.tsx`). Round two: the hook running at every set-up
+(18 cases red across `page-place-kept`, `page-close-effect`, `page-hidden-idle`
+and `page-on-change`); a migrated effect put back on `useEffect` (the scan names
+it); the dialog layer starting visible, the focus trap forgetting where focus was,
+and the identity editor not committing at the hide (`page-host-layers.test.tsx`).

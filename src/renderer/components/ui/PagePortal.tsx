@@ -9,8 +9,10 @@ import { PortalOnScreen } from '../../stores/paneOcclusionStore'
  * .dock, a card) a browser that gives such a container layout containment
  * would place it by the container instead. The tree is unchanged: events
  * and context pass through as before. On the page it is outside every tab's
- * box, so what it holds (a native pane stepped aside, a key listener) stays
- * held when a tab hides (PortalOnScreen).
+ * box. Inside a page (PageHost) it goes with the page: hidden when the tab is,
+ * back when it is shown, its state kept. Outside one (the sidebar, a session)
+ * it is drawn as ever, and what it holds (a native pane stepped aside, a key
+ * listener) stays held when a tab hides (PortalOnScreen).
  */
 export function PagePortal({ children }: { children: ReactNode }) {
   return createPortal(<PortalOnScreen>{children}</PortalOnScreen>, document.body)

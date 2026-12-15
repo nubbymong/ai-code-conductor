@@ -1,13 +1,13 @@
 // WP2 commit 6: small building blocks the Accounts surface shares between
 // its provider sections (Claude's existing profile panel and the managed
 // provider sections). Semantic tokens only.
-import React, { useEffect, useRef } from 'react'
+import React, { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { AccountsSnapshot, ProviderId } from '../../../../shared/providers'
 import { useProviderAccountsStore, reviewerLine, reviewerNotice, providerView, reviewerBlockKind, confirmEachLaunchWhy, type StatusTone } from '../../../stores/providerAccountsStore'
 import { DialogCallout, DialogOverlay, DialogPanel } from '../../ui/Dialog'
 import { useFocusTrap } from '../../../hooks/useFocusTrap'
-import { PortalOnScreen } from '../../../stores/paneOcclusionStore'
+import { PortalOnScreen, useOnChange } from '../../../stores/paneOcclusionStore'
 
 export type PillTone = 'default' | 'reviewer' | 'warn' | 'beta' | 'muted' | 'running'
 
@@ -199,14 +199,17 @@ export function AccountsModal({ labelledBy, testId, overlayTestId, width, role =
   children: React.ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
-  // onBody: the modal portals onto document.body (below), so it stays on
-  // screen when the Settings tab is hidden, and this hook runs outside it.
+  // onBody: the modal portals onto document.body (below), outside the tab's
+  // box, and this hook runs outside that portal. A page's modal goes with its
+  // page when the tab is hidden and is back with it (PortalOnScreen's layer).
   useFocusTrap(panelRef, true, undefined, { onBody: true })
-  useEffect(() => {
+  // Once per step, not at every show of a hidden page: the trap puts focus back
+  // where it was in the dialog then.
+  useOnChange(() => {
     panelRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
   }, [focusKey])
-  // PortalOnScreen: the modal stays on screen when the Settings tab behind it
-  // is hidden, so its overlay keeps the native panes hidden too.
+  // PortalOnScreen: the modal is drawn outside the tab's box, so its overlay
+  // keeps the native panes hidden while it is on screen.
   return createPortal(
     <PortalOnScreen>
       <DialogOverlay testId={overlayTestId} z={z}>

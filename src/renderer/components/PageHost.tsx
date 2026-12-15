@@ -28,7 +28,13 @@ import type { GuideCardRequest } from '../utils/openGuide'
  * does not repaint when a store changes). tests/unit/renderer/
  * page-hidden-idle.test.tsx proves it for every page in PAGE_TAB_META.
  *
- * Two things follow from that, and both are on purpose:
+ * Three things follow from that, and all are on purpose:
+ *  - EVERY effect of a page runs again at each show, whatever its deps. What
+ *    resets, fills, focuses, selects or scrolls on a change (a form refilled, a
+ *    name selected, a transcript scrolled to a row) uses useOnChange /
+ *    useOnChangeLayout (stores/paneOcclusionStore.ts): once per key, never
+ *    because the page was shown. tests/unit/architecture/page-effects-run-once.test.ts
+ *    fails an effect of the pages that does otherwise.
  *  - What a page does that must END only when the page really closes (a
  *    sign-in the user started) is not a plain cleanup: it uses
  *    usePageCloseEffect (stores/paneOcclusionStore.ts), which does not run at a

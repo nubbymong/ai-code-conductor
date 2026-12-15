@@ -41,9 +41,13 @@ const FOCUSABLE =
  * Keys count only while the surface can be seen: a modal left open in a
  * kept-mounted tab that is hidden (TabOnScreen) takes no Escape and traps no
  * Tab, so the key reaches the terminal or page in front. Read at the key, so
- * hiding the tab moves no focus. A modal that portals onto document.body
- * stays on screen when its tab hides: its component passes `{ onBody: true }`
- * (the hook runs in that component's body, outside the portal).
+ * hiding the tab moves no focus. A modal that portals onto document.body is
+ * outside its tab's box: its component passes `{ onBody: true }` (the hook
+ * runs in that component's body, outside the portal). A page's own modal goes
+ * with its page when the tab hides (PortalOnScreen's layer); one of the
+ * sessions or the sidebar stays. A trap set up again when a hidden page is
+ * shown takes focus back where it was in the surface, and keeps the element it
+ * first came from.
  *
  * A dialog that switches its trap off while a surface of its own shows in
  * its place, and back on when that surface goes, passes

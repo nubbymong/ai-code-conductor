@@ -101,6 +101,18 @@ npm run test:e2e     # Playwright
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.
+- **A page's effects run again each time its tab is shown.** A page (the ones
+  `components/PageHost.tsx` keeps) is hidden with React's Activity, which lets
+  every effect go at a hide and sets every one up again at a show, whatever its
+  deps. What resets, fills, focuses, selects or scrolls on a change uses
+  `useOnChange` / `useOnChangeLayout` (`stores/paneOcclusionStore.ts`: once at
+  first set-up and once per change of its keys, never because a page was shown),
+  and what must end only at a real close (a sign-in the user started, a flag
+  that says a screen is still there) uses `usePageCloseEffect`. Do not write a
+  `useEffect` that calls a setter, `focus()`, `select()` or `scrollIntoView()`
+  for this, or keep a ref to remember what it last did: the scan
+  `tests/unit/architecture/page-effects-run-once.test.ts` fails it, unless it is
+  named there with a one-line reason (its list only shrinks).
 
 ## Tests and probes never act on a real home
 
