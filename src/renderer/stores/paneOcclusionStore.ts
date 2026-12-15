@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, type ReactElement, type ReactNode } from 'react'
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { ViewType } from '../types/views'
 
@@ -127,6 +127,61 @@ const TabOnScreenContext = createContext(true)
 export function TabOnScreen({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
   const outer = useContext(TabOnScreenContext)
   return createElement(TabOnScreenContext.Provider, { value: outer && shown }, children)
+}
+
+/**
+ * What a page host (components/PageHost.tsx) keeps for the page it holds: whether
+ * the page is hidden right now, and what its hidden parts owe the page's close.
+ */
+interface PageCloseHost {
+  hidden: boolean
+  owed: Set<{ current: () => void }>
+}
+const PageCloseContext = createContext<PageCloseHost | null>(null)
+
+/**
+ * Where a page's real close is known. The page host wraps each page in one, OUTSIDE
+ * its Activity: a hidden page's effects are all cleaned up, but this part stays, so
+ * it can say "hidden" while the cleanups of a hide run (its layout effect is set
+ * before them) and settle what a hidden part owes when the page really closes.
+ */
+export function PageCloseScope({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
+  const [host] = useState<PageCloseHost>(() => ({ hidden: !shown, owed: new Set() }))
+  useLayoutEffect(() => { host.hidden = !shown }, [host, shown])
+  useEffect(() => () => {
+    // The page really closes: what its hidden parts owe happens now.
+    const owed = [...host.owed]
+    host.owed.clear()
+    for (const part of owed) part.current()
+  }, [host])
+  return createElement(PageCloseContext.Provider, { value: host }, children)
+}
+
+/**
+ * `fn` runs when this component goes away for good, never when its page is only
+ * hidden. A page that is not on screen has every effect cleaned up (PageHost), so
+ * a cleanup that ENDS something the user started (cancels a sign-in, abandons a
+ * setup) must not be a plain one: it would end it the moment the user switched to
+ * a session tab. It runs:
+ *  - when the component unmounts while its page is on screen (a card that leaves,
+ *    the page itself closing);
+ *  - when the page closes while the component was hidden with it (its cleanup
+ *    was let go at the hide, so the page's close settles it).
+ * Not at a hide, and not again when shown. Outside a page (the setup flow's use of
+ * the same cards, a dialog in a session) it is a plain unmount effect, so those
+ * are unchanged. `fn` is read as it is at that moment, not as it was.
+ */
+export function usePageCloseEffect(fn: () => void): void {
+  const host = useContext(PageCloseContext)
+  const latest = useRef(fn)
+  latest.current = fn
+  useEffect(() => {
+    host?.owed.delete(latest)
+    return () => {
+      if (host?.hidden) host.owed.add(latest)
+      else latest.current()
+    }
+  }, [host])
 }
 
 /**

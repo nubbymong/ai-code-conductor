@@ -1,6 +1,6 @@
 import { Activity, memo, type ReactElement, type ReactNode } from 'react'
 import type { ViewType } from '../types/views'
-import { TabOnScreen } from '../stores/paneOcclusionStore'
+import { PageCloseScope, TabOnScreen } from '../stores/paneOcclusionStore'
 import SettingsPage, { type SettingsTab } from './SettingsPage'
 import GlobalLogsView from './GlobalLogsView'
 import InsightsPage from './InsightsPage'
@@ -45,9 +45,11 @@ export function PageHost({ shown, children }: { shown: boolean; children?: React
     // display: none here as well as in the Activity, so a hidden page takes no
     // room in the column (the Activity hides the page's own boxes only).
     <div className="flex-1 flex flex-col min-h-0" style={{ display: shown ? 'flex' : 'none' }}>
-      <Activity mode={shown ? 'visible' : 'hidden'}>
-        <TabOnScreen shown={shown}>{children}</TabOnScreen>
-      </Activity>
+      <PageCloseScope shown={shown}>
+        <Activity mode={shown ? 'visible' : 'hidden'}>
+          <TabOnScreen shown={shown}>{children}</TabOnScreen>
+        </Activity>
+      </PageCloseScope>
     </div>
   )
 }

@@ -37,6 +37,7 @@ import { REMOTE_SIGN_IN_ANSWER_MAX } from '../../../shared/remote-sign-in'
 import { REMOTE_USER_MAX } from '../../../shared/remote-names'
 import { MACHINE_REASON_WORDS, reasonDataText } from '../../../shared/machine-reason-words'
 import { DialogButton } from '../ui/Dialog'
+import { usePageCloseEffect } from '../../stores/paneOcclusionStore'
 import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { RightBarSection } from '../RightBar'
 import type { FillItem } from './model'
@@ -192,8 +193,12 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   const [dup, setDup] = useState<{ did: string; name?: string } | null>(null)
   const [reason, setReason] = useState<Reason | null>(null)
   const [details, setDetails] = useState(false)
+  // False only when the panel goes for good: a connect or an install the user
+  // started goes on while its page is hidden (PageHost), and its answer is
+  // taken when it comes.
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => { mounted.current = true }, [])
+  usePageCloseEffect(() => { mounted.current = false })
   // Review finding 9: the panel opens on its first field.
   const hostField = useRef<HTMLInputElement>(null)
   useEffect(() => { hostField.current?.focus() }, [])

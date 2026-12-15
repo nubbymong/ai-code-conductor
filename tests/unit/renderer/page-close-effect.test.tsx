@@ -52,6 +52,7 @@ const bridge = () => ({
 })
 
 const { PageHost } = await import('../../../src/renderer/components/PageHost')
+const { usePageCloseEffect } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: OAuthDeviceFlow } = await import('../../../src/renderer/components/github/config/OAuthDeviceFlow')
 const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { useAccountSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
@@ -262,5 +263,80 @@ describe('what a page reads after a hide and a show lands on the page', () => {
     await settle()
     expect(pick).toHaveBeenCalledTimes(1)
     expect((q('machines-add-key-file') as HTMLInputElement).value).toBe('/keys/id_ed25519')
+  })
+})
+
+// ----------------------------------------------------------- the hook itself
+describe('usePageCloseEffect', () => {
+  const closed = vi.fn()
+  beforeEach(() => closed.mockClear())
+  function Part({ tag = 'a' }: { tag?: string }) {
+    usePageCloseEffect(() => closed(tag))
+    return <span data-testid="part">{tag}</span>
+  }
+
+  it('outside a page it is a plain unmount effect: nothing while mounted, once when it goes', async () => {
+    await act(async () => { root.render(<Part />) })
+    await settle(1000)
+    expect(closed).not.toHaveBeenCalled()
+    await act(async () => { root.render(null) })
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('in a page: not at a hide, not at a show', async () => {
+    await show(<Part />, true)
+    await show(<Part />, false)
+    await show(<Part />, true)
+    await show(<Part />, false)
+    await show(<Part />, true)
+    await settle(10_000)
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('in a page, shown: once when the page closes', async () => {
+    await show(<Part />, true)
+    await show(null, true)
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('in a page, hidden: once when the page closes', async () => {
+    await show(<Part />, true)
+    await show(<Part />, false)
+    expect(closed).not.toHaveBeenCalled()
+    await show(null, false)
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('hidden, shown, hidden again: still once, at the close', async () => {
+    await show(<Part />, true)
+    await show(<Part />, false)
+    await show(<Part />, true)
+    await show(<Part />, false)
+    await show(null, false)
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('a part that leaves while its page stays on screen runs it then', async () => {
+    function Page({ withPart }: { withPart: boolean }) { return <div>{withPart ? <Part /> : null}</div> }
+    await show(<Page withPart />, true)
+    await show(<Page withPart={false} />, true)
+    expect(closed).toHaveBeenCalledTimes(1)
+    await show(null, true)
+    expect(closed, 'the page closing owes nothing more').toHaveBeenCalledTimes(1)
+  })
+
+  it('runs the function as it is at that moment, not as it was when the part mounted', async () => {
+    await show(<Part tag="first" />, true)
+    await show(<Part tag="second" />, true)
+    await show(null, true)
+    expect(closed).toHaveBeenCalledWith('second')
+  })
+
+  it('two parts in one page each get their own call at the close', async () => {
+    await show(<><Part tag="one" /><Part tag="two" /></>, false)
+    await show(<><Part tag="one" /><Part tag="two" /></>, true)
+    await show(<><Part tag="one" /><Part tag="two" /></>, false)
+    await show(null, false)
+    expect(closed.mock.calls.map((c) => c[0]).sort()).toEqual(['one', 'two'])
   })
 })

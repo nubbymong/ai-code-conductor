@@ -115,7 +115,8 @@ export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessions
   const [kept, setKept] = useState<readonly Kept[]>([])
   const [machineNames, setMachineNames] = useState<Record<string, string>>({})
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  // Set again in each setup: a hidden page has every effect cleaned up (PageHost), and shown again it must take its reads' answers.
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   // The record and the held sessions: on open, on being shown again, and on the quiet re-read.
   useEffect(() => {

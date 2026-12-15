@@ -39,6 +39,7 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE,
 } from '../../ui/Dialog'
 import { Pill, AccountsModal } from './accounts-ui'
+import { usePageCloseEffect } from '../../../stores/paneOcclusionStore'
 import { NORMAL_WINDOW_WORD } from '../../accounts/words'
 
 const MAX_LINES = 200
@@ -198,20 +199,21 @@ function useSignInRun(opts: {
     optsRef.current.onClose()
   }, [])
 
-  // The dialog going away without an explicit exit (the page went away)
-  // cleans up too. Deferred a tick so StrictMode's simulated remount in
-  // development, which sets mountedRef again at once, never does.
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      setTimeout(() => {
-        if (mountedRef.current || closingRef.current) return
-        closingRef.current = true
-        void cleanup()
-      }, 0)
-    }
-  }, [cleanup])
+  // The dialog going away without an explicit exit (the page really closed)
+  // cleans up too. Not when its page is merely hidden (PageHost): the sign-in
+  // goes on while the user looks at a session, so mountedRef stays true and
+  // its answer is taken when it comes. Deferred a tick so StrictMode's
+  // simulated remount in development, which sets mountedRef again at once,
+  // never does.
+  useEffect(() => { mountedRef.current = true }, [])
+  usePageCloseEffect(() => {
+    mountedRef.current = false
+    setTimeout(() => {
+      if (mountedRef.current || closingRef.current) return
+      closingRef.current = true
+      void cleanup()
+    }, 0)
+  })
 
   return { accountIdRef, lines, phase, closing, leaving, track, start, sendKey, exit, done }
 }
