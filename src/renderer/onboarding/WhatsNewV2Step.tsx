@@ -269,11 +269,11 @@ const SECTIONS_213: WhatsNewSection[] = [
     heading: 'Sessions',
     items: [
       { since: '2.1.3-beta.17', upgradeOnly: true, title: 'Send a prompt to every session.', desc: 'A Global prompt button can go to every open session; each press asks first: All, or the ones you pick.' },
-      { since: '2.1.3-beta.17', upgradeOnly: true, title: 'Remote sessions preview.', desc: 'On Windows, off by default: a Claude Code SSH tab runs through the session helper, with status line and tools.', needsClaude: true },
-      { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Raspberry Pi and arm64 machines.', desc: 'On Windows, the remote sessions preview adds arm64 Linux machines too, and its tabs name their account.', needsClaude: true },
-      { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'On Windows, in the remote sessions preview, an SSH Persistent tab stays on its machine until you end it.', needsClaude: true },
+      { since: '2.1.3-beta.17', upgradeOnly: true, title: 'Remote sessions preview.', desc: 'A Claude Code SSH tab runs through the session helper on its machine, with its status line and tools.', needsClaude: true },
+      { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Raspberry Pi and arm64 machines.', desc: 'Remote sessions run on arm64 Linux machines too, a Raspberry Pi included, and their tabs name their account.', needsClaude: true },
+      { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'An SSH Persistent tab stays on its machine, kept by the session helper there, until you end it.', needsClaude: true },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Send to all sessions.', desc: 'Right-click a prompt button: Send to all sessions sends one press to every session, or to the ones you pick.' },
-      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Windows remote sessions preview: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
+      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Search and Compact view.', desc: 'A long sidebar list gets a Search; Compact view draws the sidebar at about half the height.' },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
       // 2.1.3-beta.34: the one Restart, the restore notice and the session name.
