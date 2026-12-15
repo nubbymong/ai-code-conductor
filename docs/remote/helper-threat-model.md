@@ -429,6 +429,20 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   parse or a detection that has not answered counts as shared; a user confirm
   clears only a change, never a list match. On shared, the consent screen says
   so and no saved sudo password is released automatically (3.7).
+- **Containers, as built in 2.1.3-beta.39 (CON39 PR 2).** A tab in a container
+  runs through a helper placed in that container, a less trusted zone than its
+  machine under the same user name. What is built: the container's id comes
+  from the machine's fixed script and every exec names it (protocol 14), never
+  a name, an image or text of the config; the helper's folder is the
+  container user's own (0700, files 0600) under a device id derived for the
+  container; the saved sudo password reaches only the machine's sudo, as the
+  first line of an exec's input, and never the container, a launch, a log or a
+  record; no sudo answer is made for a container tab; and the folder, with a
+  session's files in it, is removed when the last tab in the container ends,
+  or at the next start, Check or Remove if it could not be then. What is NOT
+  built, and is owed to the pre-stable round: the shared-mount inspection
+  above and the container's own consent. A container whose mounts share the
+  user's home is therefore not told apart in this build.
 - **Machines sharing a home.** Each spec names its machine identity (machine
   id, host name, node id) and boot (protocol 1). The app never ends or removes
   a session on another or an unknown machine; the removal script refuses while

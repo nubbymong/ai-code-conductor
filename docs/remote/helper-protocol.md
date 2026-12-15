@@ -1434,39 +1434,69 @@ Tested under dash, bash, busybox sh and macOS sh (fixtures: ADR step R2).
 - **R6 wiring.** Per-session settings (R7: `session.prepare`) set the statusline
   command to `"$HOME"/.aicc/<did>/helper/<folder>/aicc-helper emit --session <sid>`,
   `$HOME` quoted, only checked values added (fixture: a home with a space).
+- **Container** (from 2.1.3-beta.39; section 14). Run on the machine, never in a
+  container, and it touches no file: its words are the operation (`inspect` or
+  `start`), the engine (`docker` or `podman`), the sudo policy (`plain`, `n` or
+  `stdin`) and the container's name, each checked against a closed list or a
+  name pattern before ssh starts. It tries the engine as its user, then with
+  `sudo -n`, then (only for `stdin`, the saved sudo password the first line of
+  its input) with `sudo -S -k`, and prints the container's id (64 hex), state,
+  system and how it ran the engine, or one refusal word: `no-engine`,
+  `no-container`, `cannot-start`, `bad-name` or `bad-operation`.
 
 ## 14 Containers (R11)
 
-Not built as written. What 2.1.3-beta.26 built places no
-helper in a container: a Terminal only tab enters its container as a step of
-its post-connect command, and sudo there, and in any post-connect command, is
-answered through the host's holder (section 8, sudo in a post-connect
-command, and section 15, sudo asks). A CLI tab in a container keeps the usual
-SSH path. The design below stays for a later helper inside a container.
+Built in 2.1.3-beta.39 (containers under machines, CON39 PR 2) for a Linux or
+Mac machine and a Linux container: a tab of a config that runs in a container
+(a name saved under its machine, a Runtime, or a typed docker or podman exec
+line) runs through the session helper placed in that container. What it does
+not build is the last bullet. A container on a Windows machine (Docker
+Desktop) is a later pull request's.
 
-- **Placing.** Each container target has its own `did` and consent. A one-shot
-  `<engine> exec -i <id>` (the id inspect returned, below) runs the install
-  script, binary on stdin, into the container user's `~/.aicc/<did>/`, with the
-  same checks, hash and self-test; a recreated one (`missing`) at most once per
-  target per app run, with a notice. The side channel is `<engine> exec -i
-  <id>` around the launcher, with `sudo -A` in front when the engine needs sudo.
-- **Shared homes, from the host side.** At placement and at every user-started
-  launch before any release, the host's fixed script runs `<engine> inspect
-  --type container <name>` and applies the shared list (threat model 3.4),
-  comparing each mount source by real path and by device and inode against
-  `$HOME` and each of its ancestors. The app keeps the container id and a hash
-  of the mount list; every exec names that id. Changes, gaps, parse failures
-  and confirms follow threat model 3.4. Detection never needs a saved sudo
-  password: it runs without sudo or under one typed at that launch; until
-  then, shared.
-- **sudo.** The app first starts a host-side `serve` owning the host session
-  folder and socket. The `askpass` wrapper (a 0700 `/bin/sh` file that execs
-  the helper's `askpass`) and a hash-checked helper copy sit in a fresh private
-  folder in the runtime folder, outside every mount source the inspect listed
-  (none: no saved sudo password is released). The fixed script sets
-  `SUDO_ASKPASS` to it, so every sudo question reaches the host-side `serve`.
-- **Removal** runs the removal script in every configured running container; a
-  stopped one is listed as maybe holding a copy. **Pending probe P5.**
+- **Facts from the machine.** Before anything runs in a container, one fixed
+  machine-side script (`container`, section 13) resolves the entry's name to
+  the container's id with `<engine> inspect --type container`, and prints the
+  id, the state, the system the engine reports and how the engine ran (its
+  user's own rights, `sudo -n`, or `sudo -S -k` with the saved sudo password
+  as the first line of its input: the first of the three the entry allows
+  that works, so a config that never used sudo is never refused for an entry
+  that says sudo). A stopped container is started only when its entry says it
+  starts one; the name goes no further. A container that is not a Linux one,
+  has no `/bin/sh`, or cannot be read starts nothing and says which: Stopped,
+  Not found, Not supported or No engine.
+- **The exec.** Every later exec is `[sudo ]<engine> exec -i <id> /bin/sh -c
+  '<fixed script>' aicc <values>`: the same fixed scripts, unchanged, with the
+  id (64 lower-case hex) the machine gave at that start, never a name, an
+  image or text of the config. The streams (the bridge to the holder) run
+  through that exec too.
+- **Placing.** The probe, the upload (the binary on standard input), its hash
+  and the self-test run in the container as they do on a machine, into
+  `~/.aicc/<did>/` of the container's user (folders 0700, files 0600). The
+  container's `did` is derived (the hash of the host's `did` and the entry's
+  name), so its device folder never crosses the machine's or another
+  container's. A helper already placed there is used by the next tab; one
+  that fails its hash or self-test is discarded and the start fails.
+- **One holder for each tab.** The tab's holder runs in the container as the
+  container's user and outlives the exec that started it and a dropped ssh;
+  a new exec attaches to it again. The app counts the tabs it holds in a
+  container, so a second tab places nothing.
+- **Removal.** When the last tab in a container ends, the app waits for its
+  holder to be gone (`list` shows none, up to 20 seconds), then runs the
+  removal script, so nothing of the app stays in a container between sessions.
+  A container stopped or silent at that moment is named as left, and swept
+  (the same `list`, then removal) at the next start in it, at a machine's
+  Check, and at its Remove.
+- **sudo.** The saved sudo password is the container engine's alone: read by
+  the machine's sudo from the first line of the exec's input, never in a
+  command line, a record, a log line, a variable, or the container. A
+  container tab gets no sudo answer of its own (no askpass wrapper, no
+  token): a sudo inside the container asks in the terminal.
+- **Not built.** The shared-mount inspection (the mount list of the entry's
+  container, and threat model 3.4's shared list applied to it), the
+  container's own consent, and probe P5 (the removal run in every configured
+  container) are the pre-stable round's. Until then a container is treated
+  as it is: a place the helper runs in with the container user's rights, with
+  the machine's own consent and nothing more.
 
 ## 15 Local transport (protocol change 1)
 
