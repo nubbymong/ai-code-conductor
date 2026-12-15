@@ -32,12 +32,16 @@ and a session's account is still recorded as it happens.
   records the account with no read and logs one line that names no path.
 - Service (`src/main/tokenomics/tokenomics-service.ts`): `TK_GRACE_MS` :58,
   `isTokenomicsAsleep` :229, `wake` :234, `armGrace` :244, `holdTokenomics` :262,
-  `withTokenomics` :281, `stopTokenomics` :333, `noteTokenomicsSessionAccount` :374.
+  `withTokenomics` :281, `stopTokenomics` :333, `noteTokenomicsSessionAccount` :373.
   The account folders of the other harness, last named, and the attributions kept with their
   transcript path, are kept across sleeps so a worker opens with them and names no
   folder twice (one walk per wake, not two).
 - Supervisor (`tk-supervisor.ts`): `watching`, `setWatching()`, `whenReady()`, the
-  transcript path kept beside the account.
+  transcript path kept beside the account (`keptSessionAccounts()` hands on
+  `[session, account, path?]` in one call, the shape its option takes).
+  `whenReady()` refuses at once when the restarts are used up or the worker faulted
+  before it was ever ready, so a read made in that worker's grace is not made to wait
+  the 15 s query timeout for what will not come.
 - New channel `TOKENOMICS2_ON_SCREEN` (`src/shared/ipc-channels.ts:390`, handler
   `src/main/ipc/tokenomics2-handlers.ts:184`, preload `setOnScreen`
   `src/preload/index.ts:1807`): `{onScreen:boolean}`, zod strict, answered only
@@ -82,15 +86,24 @@ watcher and no timer. The database file and each file's saved place stay on disk
 
 ### Security note (ADR-009, betas run no adversarial pass)
 
+Paths touched: IPC (a new channel, `TOKENOMICS2_ON_SCREEN`), preload (the bridge
+gains `tokenomics.setOnScreen`), and the worker reading a file whose path a session
+reports.
+
 The new channel takes one boolean, strict, only from the app window's main frame,
 and can only start or let go a worker the service already knows how to start.
-A renderer leaving lets go of its hold. The reported transcript path is
+A renderer leaving lets go of its hold. The existing read handlers (summary,
+sessions, session detail, accounts, index status) have no sender check, as before,
+and each can now fork a worker: it runs for the 15 s query wait and the 60 s grace
+at most, about 75 s, and costs CPU and memory only; it returns nothing it did not
+already return. The reported transcript path is
 untrusted (it comes from a session): it is read only when its name is exactly
 `<session id>.jsonl`, it is a plain file (checked with lstat, never through a link),
 and its real path lies inside the projects folder the worker was opened on.
 Otherwise the account is recorded with no read, and one line is logged that names no
 path. No credential, keychain, updater, `webPreferences`, PTY argument or MCP code is
-touched, and no dependency changed.
+touched, and no dependency changed. None of the files in the SSH status line blast
+radius is edited, so the live SSH matrix (retired, not run) does not apply.
 
 ### Readings (taken by the orchestrator on the VM, installed app on the staging root)
 
@@ -103,6 +116,16 @@ From `scripts/perf`, with `sample-processes.ps1` over the same minutes:
   70 s, `node cdp-sample.cjs state`, then `node cdp-sample.cjs window 60 r4.json`
 
 R4 should match R1 (row stopped, no pid, no worker process), and R3 should match R2.
+
+### What a wake costs
+
+Each wake starts the price refresh the app's start used to make once. With a price
+cache under 24 h old it reads two cache files and asks the network nothing; with a
+stale cache, or offline, it makes one HTTPS attempt (10 s timeout, asynchronous, nothing waits
+for it) per wake. Closed, a wake is each new session's attribution after the
+worker has let go, and each page open or read. Accepted: pricing is read
+fresh at each wake by design. A wake that only records an attribution could skip it (a later
+item).
 
 ### Dropped, and defaults taken
 
@@ -130,4 +153,11 @@ live workaround) and the Feature Guide cards (no new page or panel).
 
 - Move `provider-accounts-handlers.ts` onto `renderer-leave.ts` (LG1 reuses it).
 - Rescan on a worker that is not watching.
+- The rail's dot stays as it is: its only writer is the Tokenomics page's store, so
+  after the page tab rule it can light only while the page is on screen. For the
+  Tokenomics page review (TK2).
+- A `getSessionAccount(sessionId)` reader in `tk-db.ts`, used by the worker's read
+  before switch in place of the one prepared statement it now makes on
+  `tk_session_accounts` (`tokenomics-worker.ts`, `setSessionAccount`), which ties the
+  worker to a table the db module owns. `tk-db.ts` was not this lane's.
 - TK2, TK3, TK4, LG1, IN1, IN2.
