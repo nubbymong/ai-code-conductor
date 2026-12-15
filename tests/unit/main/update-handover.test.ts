@@ -46,7 +46,8 @@ describe('each route reason as the notice\'s state', () => {
     expect(handoverReasonOf('sudoNotByName')).toBe('sudoPassword')
     expect(handoverReasonOf('windowsSudo')).toBe('sudoPassword')
     expect(handoverReasonOf('windowsShell')).toBe('windowsShell')
-    expect(handoverReasonOf('windowsContainer')).toBe('container')
+    // 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the session helper, so its reason is no route reason.
+    expect(Object.keys(ROUTE_REASON_STATE)).not.toContain('windowsContainer')
     // 2.1.3-beta.39 (containers under machines): the four states of a container start read as the container's.
     for (const k of ['containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine'] as const) expect(handoverReasonOf(k), k).toBe('container')
     // A container's engine that needs a sudo password the config does not save (or the machine does not take) is a sudo password's notice; a container config's own command keeping the usual path is a post-connect notice.

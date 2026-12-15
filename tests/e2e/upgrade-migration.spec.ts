@@ -21,9 +21,10 @@
  * start through the session helper; the container config (2.1.3-beta.39,
  * containers under machines) starts through the helper placed in the leg's
  * container where the leg has Docker and a container (REMOTE_UPGRADE_CONTAINER:
- * the Linux x64 entry), says its engine is not there on the Mac entry, and takes
- * the usual SSH path on the Windows entry (a container on a Windows machine is
- * a later pull request's); the container config with a command of its own keeps
+ * the Linux x64 entry), and says its engine is not there on the Mac entry and on
+ * the Windows entry (a Windows machine's container is the helper's too, since
+ * CON39 PR 4; no runner has Docker Desktop with Linux containers); the container
+ * config with a command of its own keeps
  * the usual SSH path on every entry, where 2.1.2 ran that command on the
  * machine; the skipped machine's tab starts nothing
  * and says Needs helper: Install. A second start on the same folder shows
@@ -318,28 +319,24 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     const boxedLine = await routeLine(boxed, from)
     note('boxed', boxedLine)
     if (BOX_IS_THERE) expect(boxedLine).toMatch(new RegExp(`: a Terminal only tab in container ${escape(BOX)} through the session helper on `))
-    else if (IS_WIN) expect(boxedLine).toMatch(/: the usual SSH path, because .*container/)
     else {
-      // A leg with no container: the route is still the helper's (the line above names the container), and the start then refuses in its own words.
+      // A leg with no container (the Mac and Windows entries too): the route is still the helper's (the line above names the container), and the start then refuses in its own words.
       expect(boxedLine).toMatch(/: a Terminal only tab in container \S+ through the session helper on /)
       expect(await routeLine(boxed, from, 60_000, /: nothing started, because /)).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
     }
     // The Claude Code twin (the config as 2.1.2 saved it): the same route, and its own outcome. The leg's container is an
     // alpine one with no Claude Code in it, so the helper is placed, the program is not there, and the tab says so in words
-    // that name the container and nothing about the machine's last Check (a Windows machine's container keeps the usual path).
+    // that name the container and nothing about the machine's last Check.
     from = mainLines.length
     const boxedCli = await launchConfig(BOXED_CLI.label)
     const boxedCliLine = await routeLine(boxedCli, from)
     note('boxed-cli', boxedCliLine)
-    if (IS_WIN) expect(boxedCliLine).toMatch(/: the usual SSH path, because .*container/)
-    else {
-      expect(boxedCliLine).toMatch(new RegExp(`: through the session helper on \\S+ \\(\\w+\\), in container ${escape(BOX)}, session `))
-      const refusal = await routeLine(boxedCli, from, 60_000, /: nothing started, because /)
-      note('boxed-cli-refusal', refusal)
-      if (BOX_IS_THERE) expect(refusal).toMatch(/: nothing started, because its container has no Claude Code on the PATH of its login shell/)
-      else expect(refusal).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
-      expect(refusal).not.toMatch(/last Check/)
-    }
+    expect(boxedCliLine).toMatch(new RegExp(`: through the session helper on \\S+ \\(\\w+\\), in container ${escape(BOX)}, session `))
+    const refusal = await routeLine(boxedCli, from, 60_000, /: nothing started, because /)
+    note('boxed-cli-refusal', refusal)
+    if (BOX_IS_THERE) expect(refusal).toMatch(/: nothing started, because its container has no Claude Code on the PATH of its login shell/)
+    else expect(refusal).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
+    expect(refusal).not.toMatch(/last Check/)
     // The container beside a command of its own: 2.1.2 ran the command on the machine and then the container step, so the config keeps the usual
     // SSH path on every entry (the helper placed in the container has no machine session to run it in yet), and the line names both.
     from = mainLines.length

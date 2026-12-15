@@ -34,7 +34,15 @@ export interface ExecCall {
   /** The environment ssh was started with (2.1.3-beta.26: the askpass variables). */
   env?: Record<string, string>
   /** 2.1.3-beta.39 (containers under machines): the exec ran inside a container, through the engine's own exec: which engine, which id and how the machine runs it. Absent: on the machine itself. */
-  container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin' }
+  container?: {
+    engine: string
+    id: string
+    sudo: 'plain' | 'n' | 'stdin'
+    /** 2.1.3-beta.39 (PR 4): the engine's usual folders were put on the exec's PATH (a Mac's). */
+    folders?: true
+    /** 2.1.3-beta.39 (PR 4): the engine is run from a Windows machine, so the exec's input starts with the script's text, one line. */
+    frame?: true
+  }
   /** The whole command line ssh was given (a container exec's words included). */
   command?: string
 }
@@ -49,18 +57,21 @@ export interface FakeAnswer {
 const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'memory', 'container']
 
 /** Which script and values a command line runs. */
-export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin' } } {
+export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin'; folders?: true } } {
   // 2.1.3-beta.39: a container exec wraps the same command (host-scripts.ts containerExecCommand): [sudo ]<engine> exec -i <id> <command>.
   // The password read by the machine's own shell, then `sudo -n` (host-scripts.ts SUDO_STDIN_HEAD), is the third way.
-  const stdinWay = command.startsWith(SUDO_STDIN_HEAD)
-  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? command.slice(SUDO_STDIN_HEAD.length) : command)
+  // PR 4: a Mac's exec starts with the engine's usual folders put on PATH (host-scripts.ts ENGINE_PATH_WORDS).
+  const folders = /^PATH="[^"]*" /.test(command)
+  const bare = folders ? command.replace(/^PATH="[^"]*" /, '') : command
+  const stdinWay = bare.startsWith(SUDO_STDIN_HEAD)
+  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? bare.slice(SUDO_STDIN_HEAD.length) : bare)
   const inner = w ? w[4] : command
   const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(inner)
   if (!m) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
   const script = NAMES.find((n) => scriptText(n) === m[1])
   if (!script) throw new Error('an unknown script text')
   const sudo = w ? (stdinWay ? 'stdin' : w[1] === undefined ? 'plain' : 'n') as 'plain' | 'n' | 'stdin' : undefined
-  return { script, values: m[2].split(' '), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo } } : {}) }
+  return { script, values: m[2].split(' '), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo, ...(folders ? { folders: true as const } : {}) } } : {}) }
 }
 
 export class FakeChild extends EventEmitter {
@@ -169,7 +180,7 @@ export class FakeSsh implements SshRunner {
         end.on('end', () => child.finish(0))
         end.on('close', () => child.finish(0))
         // A dead ssh carries nothing more to the host. 2.1.3-beta.39: behind the engine's `sudo -S` the first line is sudo's own (its password), never the program's.
-        let sudoLine = call.container?.sudo === 'stdin'
+        let sudoLine = call.container?.sudo === 'stdin' || call.container?.frame === true
         child.stdin.on('data', (chunk: Buffer) => {
           let b = chunk
           if (sudoLine) {

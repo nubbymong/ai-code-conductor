@@ -74,14 +74,14 @@ const ROWS: Row[] = [
   r('cd', 'cli', 'linux', 'helper'), r('winCd', 'cli', 'windows', 'helper'),
   r('sudoNamed', 'cli', 'linux', 'helper'), r('sudoScript', 'cli', 'linux', 'helper'), r('winSudo', 'cli', 'windows', 'helper'),
   // NOT-YET shapes: the machine is added; Terminal only (and the partner) through the helper; the CLI on today's code, named on the tab.
-  // 2.1.3-beta.39 (containers under machines): a container tab, a CLI tab (either assistant) and a Terminal only tab alike, goes through the helper placed in the container, on a Linux machine and a Mac; a Windows machine's stays NOT YET (PR 4).
+  // 2.1.3-beta.39 (containers under machines): a container tab, a CLI tab (either assistant) and a Terminal only tab alike, goes through the helper placed in the container, on a Linux machine, a Mac and (PR 4: Docker Desktop, Linux containers) a Windows machine.
   r('docker', 'cli', 'linux', 'helper'), r('dockerSudo', 'cli', 'linux', 'helper'), r('runtime', 'cli', 'linux', 'helper'),
   r('docker', 'terminal', 'linux', 'helper'), r('dockerSudo', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
   r('runtime', 'second', 'linux', 'helper'), r('docker', 'cli', 'mac', 'helper'), r('runtime', 'cli', 'mac', 'helper'),
-  r('runtime', 'terminal', 'windows', 'windowsContainer'), r('runtime', 'cli', 'windows', 'windowsContainer'),
-  // A container Runtime beside a command of its own (2.1.2's prep): the usual path, as it ran, on a Linux machine and a Mac; a Windows machine's container is windowsContainer first.
+  r('runtime', 'terminal', 'windows', 'helper'), r('runtime', 'cli', 'windows', 'helper'),
+  // A container Runtime beside a command of its own (2.1.2's prep): the usual path, as it ran, on a Linux machine, a Mac and a Windows machine.
   r('runtimeCmd', 'cli', 'linux', 'containerPostCommand'), r('runtimeCmd', 'terminal', 'linux', 'containerPostCommand'), r('runtimeCmd', 'second', 'linux', 'containerPostCommand'),
-  r('runtimeCmd', 'cli', 'mac', 'containerPostCommand'), r('runtimeCmd', 'cli', 'windows', 'windowsContainer'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
+  r('runtimeCmd', 'cli', 'mac', 'containerPostCommand'), r('runtimeCmd', 'cli', 'windows', 'containerPostCommand'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
   r('cd', 'cli', 'fish', 'postCommandShell'),
   r('winCd', 'cli', 'pwshOld', 'windowsPostCommandShell'),
   r('winCd', 'cli', 'gitBash', 'windowsGitBashCli'), r('winCd', 'terminal', 'gitBash', 'helper'),
@@ -144,7 +144,7 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['containerPostCommand', 'password', 'postCommandOpens', 'postCommandShell', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
+    const notYet = ['containerPostCommand', 'password', 'postCommandOpens', 'postCommandShell', 'windowsCmdLine', 'windowsCmdPercent', 'windowsGitBashCli', 'windowsPostCommandShell']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

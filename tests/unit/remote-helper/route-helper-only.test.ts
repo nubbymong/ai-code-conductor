@@ -35,9 +35,7 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   // (route-app-systems.test.ts).
   // 2.1.3-beta.26: a plain terminal is no reason any more: it
   // goes through the helper too (route-plain-terminal.test.ts).
-  // 2.1.3-beta.39 (containers under machines): a container goes through the helper placed in it (route-container-ref.test.ts); a Windows machine's does not yet.
-  ['windowsContainer', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } }, machine: WINDOWS }],
-  ['windowsContainer', { ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' }, machine: WINDOWS }],
+  // 2.1.3-beta.39 (containers under machines): a container goes through the helper placed in it (route-container-ref.test.ts), on a Windows machine too (PR 4).
   // 2.1.3-beta.26: a Runtime the app does not compose (the
   // helper would start the CLI on the machine itself).
   ['containerUnread', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'bad name' } } }],

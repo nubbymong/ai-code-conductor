@@ -66,8 +66,8 @@ describe('the route says the same in its own words', () => {
     expect(ROUTE_WHY.sudoNotByName).toContain('does not call sudo by that name')
     // 2.1.3-beta.38 (the remote cutover): given by no rule; such a sudo asks in the terminal (the usual SSH path typed it until then).
     expect(ROUTE_WHY.sudoNotByName).toContain('any other sudo asks in the terminal')
-    // 2.1.3-beta.39: no line follows a container's shell; the tab ends with it.
-    expect(ROUTE_WHY.windowsContainer).toContain('a Windows machine')
+    // 2.1.3-beta.39: no line follows a container's shell; the tab ends with it. A container on a Windows machine goes through the helper (PR 4): no words of its own.
+    expect(Object.keys(ROUTE_WHY)).not.toContain('windowsContainer')
   })
 })
 

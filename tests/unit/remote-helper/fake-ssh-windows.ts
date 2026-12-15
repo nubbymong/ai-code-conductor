@@ -12,18 +12,33 @@
 import type { ChildProcess } from 'child_process'
 import { createHash } from 'crypto'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
-import { WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsScriptLoaded, windowsScriptSpec, windowsScriptText, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
+import { WINDOWS_CONTAINER_FRAME, WINDOWS_SCRIPT_NAMES, WINDOWS_STATUS_MARKER, windowsContainerExecText, windowsScriptLoaded, windowsScriptSpec, windowsScriptText, type WindowsScriptName } from '../../../src/main/remote-helper/scripts-windows'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { FakeSsh, type FakeChild, type FakeHost } from './fake-ssh'
 
+/** 2.1.3-beta.39 (containers under machines, PR 4): the exec of a posix script inside a container, run from a Windows machine
+ *  (scripts-windows.ts windowsContainerExecText), read back to the script, the posix values and the engine and id it names.
+ *  Null for any other text; throws for a text that holds the frame and is not the one the app makes. */
+export function readContainerExec(text: string): { script: ScriptName; values: string[]; engine: string; id: string } | null {
+  if (!text.includes(WINDOWS_CONTAINER_FRAME)) return null
+  const line = text.split('\n').find((l) => l.startsWith('$N = '))
+  if (!line) throw new Error('a Windows container exec with no values line')
+  const v: Record<string, string> = {}
+  for (const m of line.matchAll(/\$([A-Z]) = '([^']*)'/g)) v[m[1]] = m[2]
+  if (windowsContainerExecText([v.N, v.D, v.I, v.E, v.K, v.S, v.Q]) !== text) throw new Error('a container exec text the app does not make')
+  return { script: v.S as ScriptName, values: Buffer.from(v.Q, 'base64url').toString('utf8').split('\n'), engine: v.E, id: v.K }
+}
+
 /** The script, values and form a Windows table command runs, or null for
  *  any other command. Throws for an encoded command no script of the table
- *  gives. */
-export function readWindowsCommand(command: string): { script: ScriptName; values: string[]; form: 1 | 2; loader?: string } | null {
+ *  gives. A container exec (PR 4) is read as the posix script it runs, with the engine and id (`container`). */
+export function readWindowsCommand(command: string): { script: ScriptName; values: string[]; form: 1 | 2; loader?: string; container?: { engine: string; id: string } } | null {
   const b64 = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(command)
   if (!b64) return null
   const text = Buffer.from(b64[1], 'base64').toString('utf16le')
-  const line = text.split('\n').find((l) => l.startsWith('$N = '))
+  const exec = readContainerExec(text)
+  if (exec) return { script: exec.script, values: exec.values, form: 2, container: { engine: exec.engine, id: exec.id } }
+  const line =text.split('\n').find((l) => l.startsWith('$N = '))
   if (!line) throw new Error('a Windows command with no values line')
   const values = [...line.matchAll(/\$[A-Z] = '([^']*)'/g)].map((m) => m[1])
   for (const name of WINDOWS_SCRIPT_NAMES) {
@@ -77,6 +92,9 @@ export class FakeWindowsSsh extends FakeSsh {
   readonly windows: boolean[] = []
   /** The form of each Windows exec (C1's form table), else null. */
   readonly forms: Array<1 | 2 | null> = []
+  /** PR 4: for each call that is a container exec run from the Windows machine, the first line of its input (the script's text, which the
+   *  container's shell reads before the script runs; `calls[i].stdin` is what follows it, as the sh table's exec would get it), else null. */
+  readonly heads: Array<Buffer | null> = []
 
   constructor(host: FakeHost) {
     super(host)
@@ -85,9 +103,20 @@ export class FakeWindowsSsh extends FakeSsh {
       const read = readWindowsCommand(args[args.length - 1])
       this.windows.push(read !== null)
       this.forms.push(read?.form ?? null)
+      this.heads.push(null)
       if (!read) return shSpawn(file, args, opts)
-      // The same exec as the sh table's, for the host's answers.
-      const child = shSpawn(file, [...args.slice(0, -1), `/bin/sh -c '${scriptText(read.script)}' aicc ${read.values.join(' ')}`], opts) as unknown as FakeChild
+      // The same exec as the sh table's, for the host's answers (a container exec: the engine's own words round it).
+      const sh = `/bin/sh -c '${scriptText(read.script)}' aicc ${read.values.join(' ')}`
+      const child = shSpawn(file, [...args.slice(0, -1), read.container ? `${read.container.engine} exec -i ${read.container.id} ${sh}` : sh], opts) as unknown as FakeChild
+      if (read.container) {
+        const call = this.calls[this.calls.length - 1]
+        const at = this.heads.length - 1
+        Object.assign(call, { command: args[args.length - 1], container: { ...call.container!, frame: true as const } })
+        child.stdin.on('finish', () => {
+          const text = Buffer.from(`${scriptText(read.script)}\n`, 'ascii')
+          if (call.stdin.subarray(0, text.length).equals(text)) { this.heads[at] = text; call.stdin = call.stdin.subarray(text.length) }
+        })
+      }
       // A loaded script (C3): once its text has come on standard input, the
       // call is the sh table's script with its input, as the host answers one
       // (this runs after FakeSsh's own finish, before its answer).
