@@ -1415,6 +1415,21 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     await until(() => holder.ended)
   })
 
+  it('a Claude Code tab with the saved sudo password: the engine\'s alone; the container\'s launch has no sudo answer, no variable of it, and the command that asks sudo runs unanswered', async () => {
+    const id = 'route-box-cli-sudo'
+    const { holder } = await startInBox(id, { ...SSH_TAB, runtime: { type: 'container', container: 'dev-box', sudo: true }, sudoPassword: BOX_SECRET, postCommand: 'sudo -v' }, { box: { need: 'stdin' } })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const launch = launchOf(holder)
+    expect(Object.keys(launch.env).filter((k) => k.startsWith('AICC_SUDO_') || k === 'SUDO_ASKPASS')).toEqual([])
+    expect(holder.attached?.ackedCaps).not.toContain('sudo')
+    expect(JSON.stringify(launch)).not.toContain(BOX_SECRET)
+    expect(logs.join('\n')).not.toContain(BOX_SECRET)
+    expect(ssh.calls[0].stdin.toString()).toBe(`${BOX_SECRET}\n`)
+    expect(ssh.calls.slice(1).every((c) => c.container?.sudo === 'stdin')).toBe(true)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
   it('a partner terminal beside a container tab stays on the machine: its block names no container, so the machine\'s own login shell runs and no read of a container is made', async () => {
     const id = 'route-box-s1-partner'
     store = mkdtempSync(join(tmpdir(), 'rh-box-'))

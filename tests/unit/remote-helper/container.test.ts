@@ -44,7 +44,7 @@ const HOST: RemoteMachineRecord = {
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: null,
   path: '/usr/bin:/bin', lang: null, helper: { path: ROW.path, version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
-const ENTRY: ContainerEntry = { name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 5 }
+const ENTRY: ContainerEntry = { name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', image: 'registry.example/maps-img:3', addedAt: 5 }
 const HOST_WITH = (...containers: ContainerEntry[]): RemoteMachineRecord => ({ ...HOST, containers })
 
 /** What the scenario's machine and container are, and what happened to them. */
@@ -207,7 +207,8 @@ describe('opening a container', () => {
       expect(c.container).toEqual({ engine: 'docker', id: ID, sudo: 'plain' })
       expect(c.command).toMatch(/^docker exec -i [0-9a-f]{64} \/bin\/sh -c '[^']*' aicc [0-9a-f]{32} [0-9a-f]{32} [0-9a-f]{32}( [^ ]*)*$/)
       expect(c.command).not.toContain('maps-dev')
-      expect(c.command).not.toContain('image')
+      expect(c.command).not.toContain('maps-img')
+      expect(c.values.join(' ')).not.toContain('maps-img')
       expect(c.values.join(' ')).not.toContain('maps-dev')
     }
     // The device folder's id inside the container is the derived one, not the machine's.
