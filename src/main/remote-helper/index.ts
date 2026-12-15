@@ -1182,7 +1182,15 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // and no carried journals (named gaps, ADR-054).
   const run = route.container
   const mm = run ? provisionalRecord(m) : m
-  const sshHere: SSHOptions = run ? { ...ssh, remotePath: run.folder ?? '~', postCommand: run.postCommand, sudoPassword: undefined } : ssh
+  // 2.1.3-beta.39 (containers under machines): a container config whose session an earlier build left under tmux is
+  // attached to on its machine (route.ts, `tmux.containerConfig`): the launch is the tmux lane's step alone (it ends the
+  // launch, after an attach and on the none mark, so no command and no CLI run), and what the container route gives its
+  // tab goes nowhere there: no command of the config's (a docker line is the way into the container, never run on the
+  // machine), no sudo answer (the saved sudo password is the engine's, never a machine session's), no account read on the
+  // machine and no review there. The start after the none mark has no tmux standing and takes the container route.
+  const containerTmux = route.tmux?.containerConfig === true
+  const apart = run !== undefined || containerTmux
+  const sshHere: SSHOptions = run ? { ...ssh, remotePath: run.folder ?? '~', postCommand: run.postCommand, sudoPassword: undefined } : containerTmux ? { ...ssh, postCommand: undefined, sudoPassword: undefined } : ssh
   // 2.1.3-beta.26: a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
@@ -1235,14 +1243,15 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const conversation = kept && sameFolder ? kept.id : undefined
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
-    const sudo = run ? undefined : sudoAnswerOf(ssh, ssh.postCommand)
+    // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
+    const sudo = apart ? undefined : sudoAnswerOf(ssh, ssh.postCommand)
     const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, machine, { ...options, ...(run ? { ssh: sshHere } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
+      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: sshHere } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
-    const accounts = run ? undefined : remote.accounts?.()
+    const accounts = apart ? undefined : remote.accounts?.()
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
@@ -1274,7 +1283,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // before, resuming its conversation by id, carries that conversation's
     // workflow journals to the id the CLI goes on under there.
     const home = remote.companionHome
-    journalCarries.launched(sessionId, home && !run ? {
+    journalCarries.launched(sessionId, home && !apart ? {
       account: profileId ?? '',
       resumes: resumes ? conversation : undefined,
       carry: (from, folder, to) => carryOnMachine({ runner: d.runner, installId: d.machines.installId() }, m, home, folder, from, to),
@@ -1316,7 +1325,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // the session's (the tool host's unregister at the session's teardown);
   // whether the tool is offered is decided per connection, from the
   // machine's record.
-  if (remote.reviewsOnMachine === true && !run) {
+  if (remote.reviewsOnMachine === true && !apart) {
     const reviewCwd = remoteCwd(ssh.remotePath, m.home)
     if (!registerRemoteReviewSession(sessionId, { did: m.did, cwd: reviewCwd }, m.home)) {
       d.log(`[remote-helper] ${sessionId}: a review on its machine is NOT registered: its folder on ${m.host} resolves to the home folder or above it. Set a real project folder to enable review.`)

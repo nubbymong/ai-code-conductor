@@ -651,6 +651,9 @@ describe('a container config whose session an earlier build left under tmux', ()
       tab.pty.kill()
     }
     forgetRemoteHelperTab(id, true)
+    // The Restart's own clean-up of the first start's session folder runs first (an exec of its own).
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.ends, 'no tmux session to end: it was gone').toHaveLength(0)
     // The renderer's own Restart: the machine now answers only the read of the container (a stopped one: its state, a start of nothing).
     const first = ssh.calls.length
     ssh.host = {

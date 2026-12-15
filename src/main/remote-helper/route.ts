@@ -214,8 +214,16 @@ export type Route =
        *  its own Restart: a start of a tab with no tmux standing, kept as any
        *  new tab is (index.ts). Always with the away clock and
        *  `noReattach` for this start: tmux keeps that session, never the
-       *  helper. Absent: a tab with no session under tmux. */
-      tmux?: { reason: TmuxReason; why: string }
+       *  helper. Absent: a tab with no session under tmux.
+       *  `containerConfig` (2.1.3-beta.39, containers under machines): the
+       *  tab's config runs in a container, and the session it left under tmux
+       *  ran there. The step is the machine's own (an attach to a tmux
+       *  session on the machine), so this route is not a container route
+       *  (no `container`): the launch carries the step alone, never the
+       *  config's command and never the engine's sudo answer (index.ts). The
+       *  start after the step's none mark has no tmux standing and takes the
+       *  container route. */
+      tmux?: { reason: TmuxReason; why: string; containerConfig?: true }
       /** 2.1.3-beta.32 (lane L15): its machine has another
        *  session helper file than the one this build carries there. The tab
        *  waits while the app installs this build's (index.ts, helper-update.ts:
@@ -716,24 +724,28 @@ function routeOf(i: RouteInput): Route {
   // such a sudo asks in its terminal. 2.1.3-beta.38 (the remote cutover):
   // so does every tab (`sudoNotByName` and `windowsSudo` are given by no
   // rule; each is a known issue with its workaround in the Feature Guide).
-  // A new SSH Persistent session is kept only on a machine that keeps it
-  // past a logout; a marked one is held there already, and its holder
-  // answers for itself. A record no Check of this build wrote says nothing
-  // either way: press Check.
+  // 2.1.3-beta.39: a tab under tmux: the away clock, not kept (tmux keeps its session), its holder anchored where logind reads `on`,
+  // and its attach asks nothing of logind (no cleanUpUnknown). It comes before the container's return, for a container config
+  // too (`containerConfig`), as the tmux lane's contract has it (tmux-reattach.ts, session.ts remoteLaunchSpec): the step comes
+  // first in the launch's -c text and ends the launch with status 0, after an attach and on the none mark, so the post-connect
+  // wrapper and the CLI never run on that start, and a CLI is never started on the machine beside the container. Where the
+  // session is gone (the none mark) main starts the tab again with its path set to `clock` (index.ts), no standing reads it as
+  // under tmux, and that start takes the container route below. Sending the tab to the container route first would start a
+  // second CLI in the container on the conversation the old one, still under tmux, keeps writing to.
+  if (tmux) return { via: 'helper', machine: i.machine, kind: 'away', ...(cleanUp === 'on' ? { anchored: true as const } : {}), noReattach: true, tmux: container ? { ...tmux, containerConfig: true as const } : tmux }
   // 2.1.3-beta.39: a container tab's holder is the container engine's, which no logout of the machine's
   // user ends: it never waits on what logind read, is never anchored, and is never kept across the app's
   // quit (the container holds nothing between sessions): the away clock, and for an SSH Persistent tab "no
-  // re-attach" (its next start carries on its conversation). It comes before the tmux rules below: a tab
-  // attached on the machine to a session left under tmux, and starting again where none runs, would start
-  // its CLI on the machine itself, outside the container its config names.
+  // re-attach" (its next start carries on its conversation).
   if (container) {
     const { kind: _kind, ...run } = container
     return { via: 'helper', machine: i.machine, kind: 'away', ...(persistent ? { noReattach: true as const } : {}), container: run }
   }
-  // 2.1.3-beta.39: not for a tab under tmux, whose attach asks nothing of logind.
-  if (persistent && !marked && !tmux && cleanUp === 'unknown') return today('cleanUpUnknown')
-  // 2.1.3-beta.39: a tab under tmux: the away clock, not kept (tmux keeps its session), its holder anchored where logind reads `on`.
-  if (tmux) return { via: 'helper', machine: i.machine, kind: 'away', ...(cleanUp === 'on' ? { anchored: true as const } : {}), noReattach: true, tmux }
+  // A new SSH Persistent session is kept only on a machine that keeps it
+  // past a logout; a marked one is held there already, and its holder
+  // answers for itself. A record no Check of this build wrote says nothing
+  // either way: press Check. (Not asked of a tab under tmux, which returned above: its attach asks nothing of logind.)
+  if (persistent && !marked && cleanUp === 'unknown') return today('cleanUpUnknown')
   // A machine whose logind gave the Check no
   // answer kept an SSH Persistent tab on the usual path, where tmux kept it;
   // a helper-only tab (Codex), which has none, went through the helper not
