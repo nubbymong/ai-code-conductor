@@ -95,6 +95,15 @@ on purpose in the first commit of the round, then green one finding at a time).
 | NIT: `tk-pricing.ts` header names the harness to satisfy the ledger | Not changed, with the reason above: removing the word turns the legacy gate red (STALE row), and the ledger is not this lane's to edit. |
 | NIT: the red commit holds only the new tests, the ceiling fell one commit at a time | A process note; nothing to change. This round did put its red tests in one commit first. |
 
+The importer sweep of the round (316 test files that name the registry, Sentinel, the
+usage module, the launch bindings or the pty handlers; the quarantined ones
+and the native ones left out) found one more suite red: the retire suite, which
+runs the real Sentinel service with no package registered, so the check found
+no backstop and closed no stored floor finding. It now registers the real
+Claude package, as the running app has it. A Sentinel with no Claude package
+registered raises and retires nothing from the version alone; the app always
+registers it at start.
+
 ### Decisions where the brief and the code differed
 
 - Claude's carry cell does not name `realmFolders.copyConversation` and
