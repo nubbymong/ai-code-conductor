@@ -45,7 +45,7 @@ import type {
   AccountsFailureCode, AccountsResult, AccountView, ProviderInstallationView, CapabilityView, PendingSetupView, ExternalDefaultView,
   SetupIdentityChoice, IdentityPatch, RegistryModeView, InstallRecipeView, CredentialClass, PathHintView,
   ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
-  ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount,
+  ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
@@ -385,6 +385,31 @@ interface EnabledOverride {
 /** How often main looks again at a provider's in-use count after it refused
  *  to switch the provider off, until nothing holds it (watchInUse). */
 export const IN_USE_WATCH_MS = 1000
+
+/** What a reading says of the kind of allowance it is, as an account's usage
+ *  view carries it (HDEF39 PR 2: the weeklyUsage item). No kind: none (every
+ *  reading today). `windows`: kept, with no budget. `budget`: with its budget
+ *  copied whole, when it is a plain used-of-allowed (a currency word and
+ *  finite amounts), else neither (a malformed budget is no budget, and no
+ *  kind that needs one). A kind a later build adds is carried by its name
+ *  alone, so the window that does not know it draws nothing for it; never
+ *  read as windows, and never as zero (ADR-042). */
+function allowanceOfReading(r: UsageReading): ProviderUsageAllowance {
+  const kind: unknown = r.kind
+  if (kind === undefined) return {}
+  if (kind === 'windows') return { kind: 'windows' }
+  if (kind === 'budget') {
+    const b: unknown = r.budget
+    if (typeof b !== 'object' || b === null) return {}
+    const { currency, used, limit, resetsAt } = b as Record<string, unknown>
+    if (typeof currency !== 'string' || currency.length === 0 || currency.length > 32) return {}
+    if (typeof used !== 'number' || !Number.isFinite(used)) return {}
+    if (limit !== null && (typeof limit !== 'number' || !Number.isFinite(limit))) return {}
+    if (resetsAt !== undefined && (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt))) return {}
+    return { kind: 'budget', budget: { currency, used, limit, ...(resetsAt !== undefined ? { resetsAt } : {}) } }
+  }
+  return typeof kind === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(kind) ? ({ kind } as unknown as ProviderUsageAllowance) : {}
+}
 
 export class AccountsService {
   private revision = 0
@@ -2984,7 +3009,7 @@ export class AccountsService {
     // own lease aside (the next ask queues behind it).
     const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0
     const shown = (r: UsageReading | null, source: ProviderAccountUsageView['source'] | undefined, status: ProviderAccountUsageView['status'] = 'ok'): ProviderAccountUsageView => {
-      const view: ProviderAccountUsageView = { ...base, status }
+      const view: ProviderAccountUsageView = { ...base, status, ...(r ? allowanceOfReading(r) : {}) }
       if (r) {
         view.source = source
         view.buckets = r.buckets
