@@ -95,8 +95,6 @@ const ALLOWED: Record<string, string> = {
     'a measure of the label, taken at every render',
   'components/github/config/OAuthDeviceFlow.tsx#OAuthDeviceFlow:.focus':
     'takes the focus once (the tookFocus ref), not at a show',
-  'components/insights/CodexRunConfirm.tsx#CodexRunConfirm:.focus':
-    'the confirmation has one field: its focus, lost with the hide, goes back to it',
   'components/logs/ChatTranscriptView.tsx#ChatTranscriptView:.scrollIntoView+setHighlight':
     'runs only while a jump is pending, and it is armed once per jump (useOnChangeLayout above)',
   'components/logs/ChatTranscriptView.tsx#ChatTranscriptView:.scrollTo':
@@ -149,7 +147,7 @@ const ALLOWED: Record<string, string> = {
     'a new scope only (loadedKey ref): at a show the window the reader had is kept and a follower re-reads the tail',
 }
 /** The size ALLOWED may not exceed: lower it when an entry goes. */
-const MAX_ALLOWED = 52
+const MAX_ALLOWED = 51
 
 // ------------------------------------------------------------------ reading
 type Node = { type: string; loc?: { start: { line: number } }; [k: string]: unknown }

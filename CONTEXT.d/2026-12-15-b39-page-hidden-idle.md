@@ -177,7 +177,7 @@ The scan `tests/unit/architecture/page-effects-run-once.test.ts` walks the same
 closure and fails any effect of that kind that is neither on the hook nor named
 in its allow-list with a one-line reason (a timer, a measure, a subscription whose
 show is its catch-up, a consistency check, an effect already guarded by its own
-state, a menu that closes at a hide). The list has 52 entries and only shrinks:
+state, a menu that closes at a hide). The list has 51 entries and only shrinks:
 an entry that no longer matches fails, and `MAX_ALLOWED` goes down with it.
 
 Also round two: a page's dialog layer is rendered hidden and shown by its layout
