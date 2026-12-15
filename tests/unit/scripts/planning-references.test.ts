@@ -7,9 +7,9 @@
 //
 //   - the closed list: the few files that must address the repository to work;
 //   - the frozen files, which are left as they are: another tracked file pins
-//     their bytes, or they are a dated record kept as it was taken, or they sit
-//     in the SSH statusline blast radius, where a change waits for the live SSH
-//     matrix (AGENTS.md).
+//     their bytes, or the sweep that brought this rule was given no edit to
+//     them, so the next change given one rewrites its lines and lowers its
+//     count.
 //
 // So a new matching line anywhere else fails, a comment, a test title, a string,
 // a workflow step name and a line of the running log or a decision record
@@ -58,13 +58,13 @@ const CLOSED: Listed = {
 /** The frozen files, left as they are, each at its exact count. */
 const FROZEN: Listed = {
   'docs/wp1/evidence/ci-matrix.md': { lines: 2, why: 'pinned by its sha256 in tests/wp1/traceability.json, which tests/wp1/binding.ts checks' },
-  'docs/wp1/evidence/claude-settings-isolation-2026-09-21.md': { lines: 15, why: 'a dated WP1 evidence record, kept as it was taken' },
+  'docs/wp1/evidence/claude-settings-isolation-2026-09-21.md': { lines: 15, why: 'the sweep\'s brief froze it as pinned evidence, but no tracked file records its hash; the next change given it rewrites these lines and lowers the count' },
   'helper/probes/p19-record.cjs': { lines: 2, why: 'its sha256 is written into the recorded screens under helper/fixtures/screens/' },
   'helper/probes/c7-scenarios.json': { lines: 1, why: 'its sha256 is written into two recorded screens under helper/fixtures/screens/' },
   'helper/probes/h74-scenarios.json': { lines: 1, why: 'its sha256 is written into six recorded screens under helper/fixtures/screens/' },
   'helper/probes/p11-probe.cjs': { lines: 1, why: 'its sha256 is written into ADR-030' },
-  'src/main/statusline-watcher.ts': { lines: 5, why: 'in the SSH statusline blast radius (AGENTS.md): a change to it, a comment included, waits for the live SSH matrix' },
-  'src/main/providers/claude/ssh-shim.ts': { lines: 5, why: 'in the SSH statusline blast radius (AGENTS.md): a change to it, a comment included, waits for the live SSH matrix' },
+  'src/main/statusline-watcher.ts': { lines: 5, why: 'the sweep was given no edit to this file; the next change given it rewrites these lines and lowers the count' },
+  'src/main/providers/claude/ssh-shim.ts': { lines: 5, why: 'the sweep was given no edit to this file; the next change given it rewrites these lines and lowers the count' },
 }
 
 type Hit = { path: string; line: number; text: string }
@@ -83,6 +83,11 @@ function judge(hits: readonly Hit[], lists: Lists) {
   const expected: Record<string, number> = {}
   for (const [p, e] of [...Object.entries(lists.closed), ...Object.entries(lists.frozen)]) expected[p] = e.lines
   return { stray, listed, expected }
+}
+
+/** The listed files that give no reason for being listed. */
+function unexplained(lists: Lists): string[] {
+  return [...Object.entries(lists.closed), ...Object.entries(lists.frozen)].filter(([, e]) => e.why.trim() === '').map(([p]) => p)
 }
 
 /**
@@ -108,7 +113,7 @@ describe('the private planning repository and its tickets are named in no tracke
   const hits = trackedHits()
   const found = judge(hits, LISTS)
 
-  it('git found the closed list\'s lines, each of which the pattern reads as a reference', () => {
+  it('git found the upstream watch\'s lines, and every line git found is one the pattern reads as a reference', () => {
     expect(found.listed['scripts/ci/upstream-cli-watch.mjs'], 'git grep found not one line of the upstream watch').toBeGreaterThan(0)
     expect(hits.filter((h) => !REFERENCE.test(h.text)).map((h) => `${h.path}:${h.line}`)).toEqual([])
   })
@@ -119,6 +124,10 @@ describe('the private planning repository and its tickets are named in no tracke
 
   it('each file on the closed list, and each frozen file, holds exactly its number of such lines', () => {
     expect(found.listed).toEqual(found.expected)
+  })
+
+  it('each file on the closed list, and each frozen file, gives the reason it is listed', () => {
+    expect(unexplained(LISTS), 'say why the file is listed').toEqual([])
   })
 
   it('this file names no reference at all', () => {
@@ -173,6 +182,11 @@ describe('the rule, on made-up lines held in memory', () => {
     expect(more.stray).toEqual([])
     const fewer = judge([hit('closed/one.mjs', ref)], lists)
     expect(fewer.listed).not.toEqual(fewer.expected)
+  })
+
+  it('a listed file with no reason, or only spaces for one, fails', () => {
+    expect(unexplained(lists)).toEqual([])
+    expect(unexplained({ ...lists, frozen: { 'frozen/two.md': { lines: 1, why: '' }, 'frozen/three.md': { lines: 1, why: ' ' } } })).toEqual(['frozen/two.md', 'frozen/three.md'])
   })
 
   it('a listed file counts for its own number wherever it sits, a workflow included', () => {
