@@ -56,6 +56,7 @@ vi.mock('../../../../src/main/providers/codex/rollout-lookup', async (importOrig
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { warmNodeExeOnPosix } from '../../../../src/main/providers/codex/spawn'
 import { __markScriptFoldersCheckedForTests } from '../../../../src/main/script-folders'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 // macOS and Linux (2.1.3-beta.5): the picker's node comes from the answer kept by
 // the one login-shell question asked off the main thread; the fake answers it.
@@ -98,7 +99,7 @@ function withPlatform<T>(p: NodeJS.Platform, fn: () => T): T {
 const posix = { executable: '/opt/codex/bin/codex', env: { PATH: '/usr/bin', CODEX_HOME: '/res/r1' }, sessionsDir: '/res/r1/sessions' }
 const winEnv = { SystemRoot: 'C:\\Windows', CODEX_HOME: 'C:\\res\\r1' }
 const co = (extraArgs?: string) => ({ model: 'gpt-5.5', reasoningEffort: 'high' as const, permissionsPreset: 'standard' as const, ...(extraArgs !== undefined ? { extraArgs } : {}) })
-const build = (opts: Record<string, unknown>) => new CodexProvider().buildSpawnCommand({ sessionId: 'sid', realmLaunch: posix, ...opts } as any)
+const build = (opts: Record<string, unknown>) => flatBuild(new CodexProvider(), { sessionId: 'sid', realmLaunch: posix, ...opts } as any)
 
 describe('a direct launch', () => {
   it('appends each word as one argument, after every flag the app sets (the MCP server included)', () => {

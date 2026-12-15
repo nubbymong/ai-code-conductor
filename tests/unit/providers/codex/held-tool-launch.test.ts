@@ -27,6 +27,7 @@ import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexCmdExeTarget, CMD_EXE_LINE_MAX } from '../../../../src/main/providers/codex/spawn'
 import { codexHeldToolLaunch, codexRelayEntries } from '../../../../src/main/providers/codex/held-tool-launch'
 import type { HeldToolRelay } from '../../../../src/main/providers/types'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 const SID = 'abcdef0123456789abcdef60'
 const HELD = 'ag0123456789abcdef0123456789abcd'
@@ -53,7 +54,7 @@ function withPlatform<T>(platform: NodeJS.Platform, fn: () => T): T {
 
 /** The builder's launch for a fresh session. */
 function built(executable: string, platform: NodeJS.Platform, preset = 'unrestricted', env: Record<string, string> = platform === 'win32' ? WIN_ENV : { PATH: '/usr/bin', CODEX_HOME: '/res/r1' }) {
-  return withPlatform(platform, () => new CodexProvider().buildSpawnCommand({
+  return withPlatform(platform, () => flatBuild(new CodexProvider(), {
     sessionId: SID,
     cwd: platform === 'win32' ? 'C:\\work' : '/work',
     realmLaunch: { executable, env, sessionsDir: platform === 'win32' ? 'C:\\res\\codex-realms\\r1\\sessions' : '/res/r1/sessions' },

@@ -1,14 +1,14 @@
 // Claude provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SshCapableProvider, SpawnOptions, TelemetrySource, HistorySession, ExitKey } from '../types'
+import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey } from '../types'
 import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
-import { resolveClaudeBinary, buildClaudeLocalSpawn } from './spawn'
+import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
 import {
   getRemoteSetupCommand, remoteSessionSettingsPath, remoteSessionMcpConfigPath,
@@ -117,10 +117,21 @@ export class ClaudeProvider implements SshCapableProvider {
     return resolveClaudeBinary(legacyVersion)
   }
 
+  /** Claude Code's own part of a launch (spawn.ts ClaudeSpawnPart). Read when
+   *  a launch is folded or its request is checked, so it is on the prototype,
+   *  not built with each instance. */
+  get spawnPart(): SpawnPartContract { return CLAUDE_SPAWN_PART }
+
+  /** The protective variables a terminal tab carries for Claude Code, read
+   *  from the app's settings (spawn.ts claudeProtectiveEnv). */
+  terminalTabEnv(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
+    return claudeTerminalTabEnv(settings)
+  }
+
   // Filled in subsequent tasks (P0.5, P0.6, P0.8)
-  buildSpawnCommand(opts: SpawnOptions): { cmd: string; args: string[]; env: Record<string, string> } {
+  buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): { cmd: string; args: string[]; env: Record<string, string> } {
     if (opts.ssh) throw new Error('SSH spawn handled by configureRemoteSettings -- see P0.5')
-    return buildClaudeLocalSpawn(opts)
+    return buildClaudeLocalSpawn(opts, process.env, tabEnv)
   }
   detectUiRunning(data: string, commandSent = true): boolean {
     return detectClaudeUi(data, commandSent)  // post-spawn convenience: assume claudeSent

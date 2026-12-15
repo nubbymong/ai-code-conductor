@@ -15,6 +15,7 @@
 //    a log line, and still launches.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as path from 'path'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 vi.mock('os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('os')>()
@@ -39,7 +40,8 @@ vi.mock('../../../../src/main/config-manager', () => ({
 const logWarn = vi.fn()
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (...a: unknown[]) => logWarn(...a), logError: vi.fn() }))
 
-const { buildCodexSpawn, codexToolApprovalArg, codexPresetApprovedTools, CODEX_PREALLOWED_TOOLS, CMD_EXE_LINE_MAX } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexToolApprovalArg, codexPresetApprovedTools, CODEX_PREALLOWED_TOOLS, CMD_EXE_LINE_MAX } = await import('../../../../src/main/providers/codex/spawn')
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 const { CODEX_CONDUCTOR_TOOLS, VISION_TOOL_NAMES } = await import('../../../../src/main/providers/codex/conductor-tools')
 const { codexHookConfigArgs } = await import('../../../../src/main/providers/codex/hooks')
 const { EXTRA_ARGS_MAX, codexExtraArgsProblem } = await import('../../../../src/shared/extra-args')

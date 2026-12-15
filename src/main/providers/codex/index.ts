@@ -1,7 +1,7 @@
 // Codex provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SessionProvider, SessionRunScreen, SpawnOptions, TelemetrySource, HistorySession, ProviderSpawnCommand, TelemetryOptions, HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ExitKey, ResumePick, ProviderLocalLaunch } from '../types'
+import type { SessionProvider, SessionRunScreen, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ProviderSpawnCommand, TelemetryOptions, HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ExitKey, ResumePick, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import type { ProviderCapabilities, AuthRealm, RealmUse } from '../../../shared/providers'
@@ -11,7 +11,7 @@ import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
-import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
+import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
@@ -227,6 +227,11 @@ export class CodexProvider implements SessionProvider {
   resolveBinary(_legacyVersion?: LegacyVersion): { cmd: string; args: string[] } | null {
     throw new Error(`resolveBinary is ${CODEX_MANAGED_LAUNCH_ONLY}`)
   }
+
+  /** Codex's own part of a launch (spawn.ts CodexSpawnPart). Read when a
+   *  launch is folded or its request is checked, so it is on the prototype,
+   *  not built with each instance. */
+  get spawnPart(): SpawnPartContract { return CODEX_SPAWN_PART }
 
   buildSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand {
     return buildCodexSpawn(opts)

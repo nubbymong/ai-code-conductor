@@ -23,6 +23,7 @@ import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexWindowsSandboxFactsFor } from './discovery'
+import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
 /** A path as a log line names it (pty-manager.ts's own rule). */
@@ -115,37 +116,43 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // process is started here). The builder chooses, gives and answers it
     // (built.codexWindowsSandbox), said once in the log below.
     const sandboxHome = launch.home ?? launch.env.CODEX_HOME
-    let codexSandbox: NonNullable<SpawnOptions['codexSandbox']> = { windows: false }
+    let codexSandbox: NonNullable<CodexSpawnPart['codexSandbox']> = { windows: false }
     if (process.platform === 'win32') {
       try { codexSandbox = codexWindowsSandboxFactsFor(launch.executable, sandboxHome) } catch { codexSandbox = { windows: true } }
+    }
+    // The launch's Codex part (spawn.ts CodexSpawnPart): the fields only
+    // this program reads. The rest of the launch is what every harness shares.
+    const codexPart: CodexSpawnPart = {
+      codexSandbox,
+      codexOptions: options?.codexOptions,
+      realmLaunch: { executable: launch.executable, env: launch.env, sessionsDir: launch.sessionsDir },
+      ...(resumeTarget ? { resume: { uuid: resumeTarget.uuid, cwd: resumeTarget.cwd } } : {}),
+      ...(hookFile ? { codexHooks: { hookFile: hookFile.hookFile } } : {}),
+      // Round 1 (V2): for the picker, the conversations other tabs are on.
+      ...(options?.useResumePicker ? { codexOpenElsewhere: conversationsOpenElsewhere(sessionId, launch.lease.accountId, core) } : {}),
+      // WP2 PR 4, P4.3 (row 53): on every Ask launch the scope of the
+      // help folder's AGENTS.md (its byte bound, no parent folder's).
+      ...(options?.isAsk === true ? { askProjectDocMaxBytes: askConductorProjectDocMaxBytes() } : {}),
     }
     const codexSpawnOptions: SpawnOptions = {
       sessionId,
       provider: 'codex',
-      codexSandbox,
       // The configured directory, resolved: where an exact resume falls
       // back to when the conversation's own directory does not hold.
       cwd: resolvedCwd,
       cols,
       rows,
       useResumePicker: options?.useResumePicker,
-      codexOptions: options?.codexOptions,
-      realmLaunch: { executable: launch.executable, env: launch.env, sessionsDir: launch.sessionsDir },
-      ...(resumeTarget ? { resume: { uuid: resumeTarget.uuid, cwd: resumeTarget.cwd } } : {}),
       // Same light/dark signal the local Claude spawn gets (book item 34).
       hostColorScheme: resolveHostColorScheme(
         readConfig<{ theme?: string }>('settings')?.theme,
         nativeTheme.shouldUseDarkColors,
       ),
-      ...(hookFile ? { codexHooks: { hookFile: hookFile.hookFile } } : {}),
-      // Round 1 (V2): for the picker, the conversations other tabs are on.
-      ...(options?.useResumePicker ? { codexOpenElsewhere: conversationsOpenElsewhere(sessionId, launch.lease.accountId, core) } : {}),
       // WP2 PR 4, P4.3 (row 53): Ask Conductor's opening question (argv
       // after `--` on the direct route's fresh launch; otherwise typed
-      // through the run screen below), and on every Ask launch the scope of the
-      // help folder's AGENTS.md (its byte bound, no parent folder's).
+      // through the run screen below).
       ...(askQuestion ? { askPrompt: askQuestion } : {}),
-      ...(options?.isAsk === true ? { askProjectDocMaxBytes: askConductorProjectDocMaxBytes() } : {}),
+      harnessPart: codexPart,
     }
     const built = provider.buildSpawnCommand(codexSpawnOptions)
     const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv, commandLine } = built

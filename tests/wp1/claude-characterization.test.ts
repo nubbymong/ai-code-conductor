@@ -96,6 +96,8 @@ const fakeClaude = {
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
   remoteLaunch: realClaude.remoteLaunch,
+  // The launch part of a local session (SessionProvider.spawnPart): pty-manager folds the launch's fields by it.
+  spawnPart: realClaude.spawnPart,
 } as never
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
 

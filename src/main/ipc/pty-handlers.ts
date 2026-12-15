@@ -21,13 +21,12 @@ import { localSignInProvider } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
 import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
-import { providerCapability, tryGetProvider, tryGetProviderPackage } from '../providers/core'
+import { providerCapability, requestPartProblems, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logUserInput, isDebugModeEnabled } from '../debug-capture'
 import { logInfo } from '../debug-logger'
-import { isValidLegacyVersion } from '../../shared/legacy-version'
 import { loadCredential } from '../credential-store'
 import { readConfig } from '../config-manager'
 import { collectCommandSecrets } from '../command-secrets'
@@ -56,11 +55,6 @@ import {
   EXTRA_ARGS_CHARSET_RE,
   extraArgsBaseProblem,
   claudeExtraArgsProblem,
-  codexExtraArgsProblem,
-  CODEX_MODEL_MAX,
-  CODEX_MODEL_RE,
-  CODEX_EFFORTS,
-  CODEX_PRESETS,
 } from '../sanitize-restored-spawn-options'
 import { claudeLaunchHostOf, LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
@@ -502,36 +496,6 @@ export const spawnOptionsSchema = z.object({
   // reads it only through resumeUnlessFresh (fresh-conversation.ts), so it
   // can only remove a resume, never add one.
   freshConversation: z.boolean().optional(),
-  legacyVersion: z.object({
-    enabled: z.boolean(),
-    version: z.string(),
-  }).refine((lv) => !lv.enabled || isValidLegacyVersion(lv.version), {
-    // P0.3. Since 2.1.1-beta.3 no launch uses the version: a Claude Code
-    // version pinned in an older release is not used, and the launch starts
-    // the installed Claude Code. An enabled pin must still be strict semver,
-    // so a malformed one is refused here rather than carried on. Disabled
-    // configs may carry a stale or empty version; leave those alone.
-    path: ['version'],
-    message: 'legacyVersion.version must be valid semver when enabled',
-  }).optional(),
-  // Bounded, not charset-guarded. `prompt` and `description` are free-form
-  // natural language -- a metacharacter charset here would break the feature
-  // for anyone writing an ordinary English sentence, so it is the wrong control.
-  //
-  // The real control is that this value never reaches a shell as command TEXT:
-  // it is JSON-stringified and single-quote-escaped for the launch shell, and
-  // scripts/resume-picker.js re-spawns with shell:false so there is no second,
-  // unescaped parse (see buildSpawnTarget there -- shell:true on Windows
-  // concatenated argv into a cmd.exe command line, which made this field a
-  // command-execution path). These bounds are defence in depth against an
-  // oversized payload, not the injection boundary.
-  agentsConfig: z.array(z.object({
-    name: z.string().max(200),
-    description: z.string().max(2000),
-    prompt: z.string().max(100_000),
-    model: z.string().max(64).optional(),
-    tools: z.array(z.string().max(200)).max(200).optional(),
-  })).max(200).optional(),
   // PERMISSIVE by design (spec 2026-06-11 §4): a registry-validated enum here
   // re-creates the restore crash — capping at low/medium/high made a restored
   // xhigh/max/ultracode session throw. Unknown levels flow through to the
@@ -599,7 +563,6 @@ export const spawnOptionsSchema = z.object({
     (v) => !v.endsWith('\\'),
     { message: 'extraArgs must not end in a backslash' },
   ).optional(),
-  disableAutoMemory: z.boolean().optional(),
   enableCodexReview: z.boolean().optional(),
   // T8b (bug #5): app-relaunch exact-conversation resume target.
   // FIX 4: the uuid is interpolated UNQUOTED into the spawn shell command, so
@@ -619,29 +582,6 @@ export const spawnOptionsSchema = z.object({
   profileId: z.string().optional(),
   // One of the app's provider ids (provider-id-schema.ts).
   provider: providerIdSchema.optional(),
-  codexOptions: z.object({
-    // Bounded and charset-limited like the Claude model above: it becomes a
-    // launch argument. The value list lives in sanitize-restored-spawn-options.ts
-    // so the fail-open sanitizer drops exactly what this parse would reject.
-    model: z.string().max(CODEX_MODEL_MAX).regex(CODEX_MODEL_RE).optional().or(z.literal('')),
-    // An allowlist, never a free string: it becomes `-c model_reasoning_effort=<value>`.
-    // The list lives with the sanitizer, which drops exactly what this rejects (P3.8).
-    reasoningEffort: z.enum(CODEX_EFFORTS).optional(),
-    // P3.8 (L2; round 2, PM1): 'plan' launches read-only, as 'read-only' does,
-    // then Codex's own /plan is typed into its first ready prompt (renderer,
-    // lib/codexComposer.ts).
-    permissionsPreset: z.enum(CODEX_PRESETS),
-    // P3.11 (row 62): the extraArgs field for Codex -- the same cap and
-    // charset, plus Codex's own refusals (the flags the app sets, the account,
-    // provider and endpoint settings, and a word Codex reads as a command);
-    // one rule (src/shared/extra-args.ts) for the dialog, this parse, the
-    // sanitizer (which drops exactly what this rejects, on every spawn) and the
-    // launch builder. Each word becomes one argument.
-    extraArgs: z.string().max(EXTRA_ARGS_MAX).regex(EXTRA_ARGS_CHARSET_RE).superRefine((v, ctx) => {
-      const problem = codexExtraArgsProblem(v)
-      if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `the Codex extra CLI arguments are refused: ${problem}` })
-    }).optional(),
-  }).optional(),
   // WP2 (plan A10): the Codex account the session runs under -- an opaque
   // registry id, validated by the accounts service. Absent = the provider
   // default. Codex only.
@@ -659,13 +599,6 @@ export const spawnOptionsSchema = z.object({
   // launch.
   accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
-  if (opts?.provider === 'codex' && !opts.codexOptions) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'codexOptions required when provider is "codex"',
-      path: ['codexOptions'],
-    })
-  }
   // The words' rule, against the kind of machine
   // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
   // machine: the request's remote OS here is the resolved one, as the spawn
@@ -1299,6 +1232,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     try {
       sessionIdSchema.parse(sessionId)
       spawnOptionsSchema.parse(doorSsh !== options?.ssh ? { ...options, ssh: doorSsh } : options)
+      // The harness's own fields of the request (the second half of the door):
+      // each registered harness takes the fields it owns from the request and
+      // checks them with its own schema, and the session's own harness is asked
+      // for the fields it cannot start without (SessionProvider.spawnPart).
+      const partProblems = requestPartProblems(options, options?.provider ?? DEFAULT_PROVIDER_ID)
+      if (partProblems.length) throw new Error(partProblems.join('; '))
     } catch (err) {
       throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
     }

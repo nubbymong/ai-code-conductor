@@ -1,4 +1,5 @@
 import * as os from 'os'
+import { z } from 'zod'
 import * as fs from 'fs'
 import * as path from 'path'
 import { execFile } from 'child_process'
@@ -15,7 +16,10 @@ import { codexShellEnv, CMD_UNSAFE_PATH_RE } from './cli-runner'
 import { CODEX_CONVERSATION_ID_RE, codexFolderIdentity, resolveCodexResume } from './rollout-lookup'
 import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, codexLocalAppData, verifyPlainCodexHookWrapper, CODEX_HOOK_FILE_ENV, CODEX_HOOK_SCRIPT, CODEX_HOOK_STALE_MS, CODEX_HOOK_WRAPPER } from './hooks'
 import { HOOK_MODE_ENV } from '../../session-helper/protocol'
-import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
+import { codexExtraArgsProblem, codexExtraArgWords, EXTRA_ARGS_MAX, EXTRA_ARGS_CHARSET_RE } from '../../../shared/extra-args'
+import { CODEX_MODEL_MAX, CODEX_MODEL_RE, CODEX_EFFORTS, CODEX_PRESETS } from '../../sanitize-restored-spawn-options'
+import { defineSpawnPart } from '../spawn-part'
+import type { CodexOptions } from '../../../shared/types'
 // 2.1.3-beta.25: moved to session-flags.ts unchanged; named here as before.
 export { CONDUCTOR_TOOL_TIMEOUT_SEC, CODEX_DAEMON_AUTO_START_OFF, codexDaemonAutoStartOffArgs, CODEX_PREALLOWED_TOOLS, codexToolApprovalArg, codexPresetApprovedTools } from './session-flags'
 // CXSB (2.1.3-beta.35): the Windows sandbox choice, named here beside the launch.
@@ -748,19 +752,115 @@ function askArgvSurvives(executable: string, args: readonly string[], win32: boo
   return windowsArgvRoundTrips(executable, args)
 }
 
+/** Codex's own part of a launch (SpawnOptions.harnessPart): the fields only it
+ *  reads. The first comes from the window's request (checked in
+ *  CODEX_WINDOW_PART); the rest are the app's own, built by main for one launch
+ *  and never accepted from the window. */
+export interface CodexSpawnPart {
+  codexOptions?: CodexOptions
+  /** Codex (WP2, plan A10): the session's prepared launch in its account's
+   *  realm -- the executable setup proved, the realm's environment (ambient
+   *  credentials removed, CODEX_HOME set) and its transcript folder. A Codex
+   *  spawn runs only from this. Set by main; never from the renderer. */
+  realmLaunch?: { executable: string; env: Record<string, string>; sessionsDir: string }
+  /** Codex (P3.5): the conversation to resume exactly -- the persisted
+   *  target of a restored tab, or the tab's kept conversation on a Restart.
+   *  The builder resumes it only when its rollout is in `realmLaunch`'s own
+   *  sessions folder, and checks the id again before it reaches argv. Set by
+   *  main only: the window's request has a `resume` of the same name (a restored
+   *  tab's target), which the shared request schema holds to a UUID; this one is
+   *  what main worked out from it (and from the kept conversation) for this
+   *  launch, so the part's own `resume` is never read from the request. */
+  resume?: { uuid: string; cwd: string }
+  /** Codex (P3.10): the session's hook file (its gateway port and token),
+   *  when the Hooks gateway is on and listening. The builder gives the launch
+   *  the app's hooks only with it, and only when their command can be given
+   *  safely (`hooksInstalled`). Set by main only. */
+  codexHooks?: { hookFile: string }
+  /** Codex (P3.10 round 1, V2): the conversations other open tabs of this
+   *  app are on (ids), for the resume picker to say one is open in another
+   *  tab. Set by main only. */
+  codexOpenElsewhere?: string[]
+  /** Codex (WP2 PR 4, P4.3): this launch is an Ask Conductor session in the
+   *  app's help folder; the byte bound of the AGENTS.md written there
+   *  (help-workspace.ts askConductorProjectDocMaxBytes). The builder passes
+   *  `-c project_doc_max_bytes=<n>` and `-c project_root_markers=[]`, so
+   *  Codex reads that file whole and no parent folder's joins it. Set by main
+   *  only. */
+  askProjectDocMaxBytes?: number
+  /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
+   *  chosen from (CodexWindowsSandboxFacts). Set by main only, on every local
+   *  launch; `windows` false off Windows. Absent: the builder gives no
+   *  choice (a test's launch; main always sets it). */
+  codexSandbox?: {
+    readonly windows: boolean
+    readonly version?: string | null
+    readonly mxc?: { readonly available: boolean; readonly denyRead: boolean } | null
+    readonly elevated?: 'complete' | 'incomplete' | 'unreadable'
+    readonly savedChoice?: string | null
+    readonly elevatedFailed?: boolean
+  }
+}
+
+/** The check of the one field the window sends (it moved here from the spawn
+ *  request's schema, which holds the fields every harness shares). */
+const CODEX_WINDOW_PART = z.object({
+  codexOptions: z.object({
+    // Bounded and charset-limited like the Claude model: it becomes a
+    // launch argument. The value list lives in sanitize-restored-spawn-options.ts
+    // so the fail-open sanitizer drops exactly what this parse would reject.
+    model: z.string().max(CODEX_MODEL_MAX).regex(CODEX_MODEL_RE).optional().or(z.literal('')),
+    // An allowlist, never a free string: it becomes `-c model_reasoning_effort=<value>`.
+    // The list lives with the sanitizer, which drops exactly what this rejects (P3.8).
+    reasoningEffort: z.enum(CODEX_EFFORTS).optional(),
+    // P3.8 (L2; round 2, PM1): 'plan' launches read-only, as 'read-only' does,
+    // then Codex's own /plan is typed into its first ready prompt (renderer,
+    // lib/codexComposer.ts).
+    permissionsPreset: z.enum(CODEX_PRESETS),
+    // P3.11 (row 62): the extraArgs field for Codex -- the same cap and
+    // charset, plus Codex's own refusals (the flags the app sets, the account,
+    // provider and endpoint settings, and a word Codex reads as a command);
+    // one rule (src/shared/extra-args.ts) for the dialog, this parse, the
+    // sanitizer (which drops exactly what this rejects, on every spawn) and the
+    // launch builder. Each word becomes one argument.
+    extraArgs: z.string().max(EXTRA_ARGS_MAX).regex(EXTRA_ARGS_CHARSET_RE).superRefine((v, ctx) => {
+      const problem = codexExtraArgsProblem(v)
+      if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `the Codex extra CLI arguments are refused: ${problem}` })
+    }).optional(),
+  }).optional(),
+})
+
+/** What Codex's launch part is (SessionProvider.spawnPart). A Codex launch is
+ *  refused without its codexOptions. */
+export const CODEX_SPAWN_PART = defineSpawnPart<CodexSpawnPart>({
+  owner: 'Codex',
+  window: CODEX_WINDOW_PART,
+  mainKeys: ['realmLaunch', 'resume', 'codexHooks', 'codexOpenElsewhere', 'askProjectDocMaxBytes', 'codexSandbox'],
+  requires: ['codexOptions'],
+})
+
+/** This launch's Codex part. A field that is not Codex's own is refused by
+ *  name: the launch is never started on it. */
+export function codexPartOf(opts: SpawnOptions): CodexSpawnPart {
+  const parsed = CODEX_SPAWN_PART.parse(opts.harnessPart, 'main')
+  if (!parsed.ok) throw new Error(`the launch is not Codex's: ${parsed.message}`)
+  return parsed.part
+}
+
 /** The Codex launch for `opts`, with the line the app's log may hold
  *  (`logLine`): an Ask question carried on argv named only by its length,
  *  never its words (P4.3, as Claude's route keeps the question off its logged
  *  line by environment reference). The PTY manager logs that line, never the
  *  arguments themselves. */
 export function buildCodexSpawn(opts: SpawnOptions): ProviderSpawnCommand {
+  const part = codexPartOf(opts)
   // CXSB (2.1.3-beta.35): the Windows sandbox main chose from what it read
-  // before the launch (opts.codexSandbox; session-flags.ts
+  // before the launch (part.codexSandbox; session-flags.ts
   // codexWindowsSandboxChoice), chosen once here, given on every route below
   // and answered as `codexWindowsSandbox`, so what the launch records is what
   // it gave.
-  const sandboxChoice = codexWindowsSandboxChoice(opts.codexOptions?.permissionsPreset ?? '', opts.codexSandbox)
-  const built = { ...buildCodexSpawnCommand(opts, sandboxChoice), codexWindowsSandbox: sandboxChoice }
+  const sandboxChoice = codexWindowsSandboxChoice(part.codexOptions?.permissionsPreset ?? '', part.codexSandbox)
+  const built = { ...buildCodexSpawnCommand(opts, part, sandboxChoice), codexWindowsSandbox: sandboxChoice }
   const q = opts.askPrompt
   let shown: string[] = built.args
   if (built.askPromptOnArgv) {
@@ -774,14 +874,14 @@ export function buildCodexSpawn(opts: SpawnOptions): ProviderSpawnCommand {
   return { ...built, logLine: built.commandLine ?? shown.join(' ') }
 }
 
-function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsSandbox | null): ProviderSpawnCommand {
-  const co = opts.codexOptions
+function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandboxChoice: CodexWindowsSandbox | null): ProviderSpawnCommand {
+  const co = part.codexOptions
   if (!co) throw new Error('codexOptions required for Codex spawn')
 
   // WP2 (plan A10): a Codex session runs only from its prepared launch in its
   // account's realm -- the executable setup proved (never a second lookup)
   // and the realm's environment (ambient credentials removed, CODEX_HOME set).
-  const launch = opts.realmLaunch
+  const launch = part.realmLaunch
   if (!launch) {
     throw new Error('A Codex session needs its account: choose a Codex account for this session.')
   }
@@ -804,8 +904,8 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
   // (help-workspace.ts askConductorProjectDocMaxBytes) and no root markers.
   // Plain words, so both routes take them. They override what the user may
   // have set, for the Ask session only, and change no file.
-  if (opts.askProjectDocMaxBytes !== undefined) {
-    const n = opts.askProjectDocMaxBytes
+  if (part.askProjectDocMaxBytes !== undefined) {
+    const n = part.askProjectDocMaxBytes
     if (!Number.isSafeInteger(n) || n <= 0 || n > ASK_PROJECT_DOC_MAX_BYTES_CEILING) {
       throw new Error('Cannot start Ask Conductor on Codex: the size of its instruction file is not a byte count.')
     }
@@ -903,7 +1003,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
   // wrapper under the user's local app data folder, checked again here
   // before it is used (hooks.ts verifyPlainCodexHookWrapper).
   let hooksInstalled = false
-  const hookFile = opts.codexHooks?.hookFile
+  const hookFile = part.codexHooks?.hookFile
   if (typeof hookFile === 'string' && hookFile && path.isAbsolute(hookFile) && !hasControl(hookFile)) {
     let resDir: string | null = null
     try { resDir = getResourcesDirectory() || null } catch { resDir = null }
@@ -1001,7 +1101,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
   // in when that still holds (resolveCodexResume). It bypasses the picker, as
   // Claude's exact resume does. A miss falls back to the picker or a fresh
   // start, never to another account's conversation.
-  const resumed = opts.resume ? resolveCodexResume(opts.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
+  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
   // Ask's conversation list stays inside its help folder (every route: the
   // CLI, and the picker with the git it runs, inherit this environment):
   // git stops at the parent of the folder the launch starts in (askGitCeiling)
@@ -1009,7 +1109,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
   // which an Ask launch holds to the help folder (pty-manager). Git finds a
   // repository only from where it starts: an Ask launch carries none of the
   // variables that name one, in any spelling.
-  if (opts.askProjectDocMaxBytes !== undefined) {
+  if (part.askProjectDocMaxBytes !== undefined) {
     for (const name of GIT_REPOSITORY_VARS) dropVariable(env, name, win32)
     setOwned(env, 'GIT_CEILING_DIRECTORIES', askGitCeiling((resumed?.cwd || undefined) ?? opts.cwd, win32), win32)
   }
@@ -1092,7 +1192,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
       // on (main's own record, ids only), so the picker can say one is open in
       // another tab -- Codex lets one tab at a time write a conversation --
       // rather than that it is no longer available. Codex never gets it.
-      const openElsewhere = (opts.codexOpenElsewhere ?? []).filter((id) => typeof id === 'string' && CODEX_CONVERSATION_ID_RE.test(id)).slice(0, CODEX_OPEN_ELSEWHERE_MAX)
+      const openElsewhere = (part.codexOpenElsewhere ?? []).filter((id) => typeof id === 'string' && CODEX_CONVERSATION_ID_RE.test(id)).slice(0, CODEX_OPEN_ELSEWHERE_MAX)
       if (openElsewhere.length > 0) setOwned(pickerEnv, CODEX_OPEN_ELSEWHERE_ENV, openElsewhere.join(','), win32)
       return { cmd: nodeExe, args: [pickerScript, ...pickerFlags], env: pickerEnv, ...(pickFile && pickFolder ? { pickFile, pickFolder } : {}), hooksInstalled }
     }

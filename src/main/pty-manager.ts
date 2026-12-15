@@ -53,7 +53,8 @@ import { buildSshArgs, buildSshExecArgs } from './ssh-args'
 import { getRemoteMcpPort } from './ssh-remote-port'
 import { partnerFolderLine, partnerPromptTail, isPartnerShellPrompt, partnerRecentOutput, partnerRecentText, PARTNER_BARE_PROMPT_RE, PARTNER_SIGN_IN_RE, isPartnerUserInput } from './ssh-partner-folder'
 import { resolveHostColorScheme, colorFgBgEnvToken } from './providers/host-color-scheme'
-import { getProvider, providerCapability } from './providers'
+import { getProvider, providerCapability, terminalTabEnvOf } from './providers'
+import { foldFlatSpawn } from './providers/spawn-part'
 import { isSshCapable, KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX, CLAUDE_TRANSCRIPTS_MAX } from './providers/types'
 import type { SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
@@ -5600,11 +5601,9 @@ function spawnPtyResolved(
     // it is ignored, and the log says so in a fixed sentence.
     const claudeAskPrompt = options?.isAsk === true ? options?.askPrompt : undefined
     if (options?.askPrompt && options?.isAsk !== true) logWarn(`[pty-manager] Claude ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
-    const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv } = provider.buildSpawnCommand({
-      sessionId,
-      cwd: options?.cwd,
-      cols,
-      rows,
+    // The flat fields folded into the shared part and the session's own part (foldFlatSpawn); a shell also carries the tab variables.
+    const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv } = provider.buildSpawnCommand(foldFlatSpawn(provider.spawnPart, {
+      sessionId, cwd: options?.cwd, cols, rows,
       shellOnly: options?.shellOnly,
       elevated: options?.elevated ?? options?.terminalOptions?.elevated,
       // The install or update tab finds what its line starts only in the
@@ -5612,20 +5611,12 @@ function spawnPtyResolved(
       fullyQualifiedLookup: options?.shellOnly === true && options?.terminalOptions?.noCommandSecrets === true,
       // A sign-in tab's shell is the Claude session's launcher (buildClaudeLocalSpawn).
       signIn: signInTab,
-      terminalSecret: options?.terminalSecret,
-      commandSecrets: options?.commandSecrets,
-      legacyVersion: options?.legacyVersion,
-      effortLevel: options?.effortLevel,
-      disableAutoMemory: options?.disableAutoMemory,
-      model: options?.model,
-      useResumePicker: options?.useResumePicker,
-      agentsConfig: options?.agentsConfig,
-      classicTerminalCopyPaste,
-      clickableQuestions,
-      disableBackgroundTasks,
-      hostColorScheme,
-      askPrompt: claudeAskPrompt,
-    })
+      terminalSecret: options?.terminalSecret, commandSecrets: options?.commandSecrets,
+      legacyVersion: options?.legacyVersion, effortLevel: options?.effortLevel, disableAutoMemory: options?.disableAutoMemory,
+      model: options?.model, useResumePicker: options?.useResumePicker, agentsConfig: options?.agentsConfig,
+      classicTerminalCopyPaste, clickableQuestions, disableBackgroundTasks,
+      hostColorScheme, askPrompt: claudeAskPrompt,
+    }), shellOnly ? terminalTabEnvOf(claudeSpawnSettings) : undefined)
     const wantProfileId = options?.profileId
     // Validate before the join. This is the FOURTH site with the resolver shape,
     // and the only one that is inline rather than a named function, which is why

@@ -59,6 +59,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 interface StandIn {
   file: string; args: string[]; writes: string[]; kills: number
@@ -640,10 +641,10 @@ function registerStandIns(): void {
         prepareSessionHooks: (sid: string) => ({ hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose() {} }),
         // A kept session's hook file, written again for its serving (a stand-in: nothing is written).
         rewriteSessionHooks: (folder: string) => ({ hookFile: path.join(folder, 'hook.json'), dispose() {} }),
-        buildSpawnCommand: (o: Record<string, unknown>) => ({
+        buildSpawnCommand: standInBuilder((o) => ({
           cmd: 'stand-in-agent', args: [], env: { ...((o.realmLaunch as { env?: Record<string, string> } | undefined)?.env ?? {}) },
           hooksInstalled: !!o[named('{w}Hooks')], resumeId: RESUMED,
-        }),
+        })),
         ingestSessionTelemetry: (sessionId: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void }) => {
           o.onClaim?.({ id: claimedFor(sessionId), cwd: project, certain: false, exact: true })
           o.onRollout?.({ path: path.join(h.root, 'realm', 'sessions', 'claimed.jsonl'), sessionsDir: path.join(h.root, 'realm', 'sessions') })

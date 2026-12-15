@@ -5,6 +5,7 @@
 // login-shell.ts. Pinned here through the REAL helper (only the platform and
 // the filesystem are stubbed), so a launch that regrows its own fallback is red.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const host = vi.hoisted(() => ({ platform: 'linux' as NodeJS.Platform, present: new Set<string>() }))
 vi.mock('os', async (importOriginal) => {
@@ -30,7 +31,8 @@ vi.mock('child_process', async (importOriginal) => ({
   execFile: (file: string, _a: unknown, _o: unknown, cb?: (e: unknown) => void) => { asked.files.push(file); cb?.(new Error('no answer in this test')); return { pid: 1 } },
 }))
 
-const { buildClaudeLocalSpawn } = await import('../../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 const { _resetClaudeLoginShellLookupForTest } = await import('../../../../src/main/claude-cli-probe')
 
 const BASE_OPTS = { sessionId: 'ses-1', cwd: '/work', cols: 80, rows: 24 }
