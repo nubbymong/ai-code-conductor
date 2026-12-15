@@ -592,6 +592,31 @@ describe('contrast: the strong keyboard focus ring (switches, Settings selects)'
   })
 })
 
+describe('contrast: the off switch\'s ring (ToggleSwitch, 2.1.3-beta.39)', () => {
+  // The off track (--color-surface1) is 1.25:1 against the tray it sits on, so
+  // it read only by its knob. Its 1px ring is non-text UI: 3:1 against the
+  // surfaces a switch is drawn on (the tray is --surface-panel, a card or a
+  // nested panel --surface-raised), in both themes. One token, a box-shadow
+  // (the focus ring is an outline, so the two do not meet).
+  const ringTokenOf = () => prop(ruleOf(CSS, '.switch-off-ring'), 'box-shadow')?.match(/^inset 0 0 0 1px var\(--([a-z0-9-]+)\)$/)?.[1]
+
+  it('is a 1px inset box-shadow in a token', () => {
+    expect(ringTokenOf(), '.switch-off-ring draws an inset 1px ring in one token').toBe('switch-off-ring')
+  })
+
+  it('clears 3:1 against --surface-panel and --surface-raised, both themes', () => {
+    const ringToken = ringTokenOf()
+    expect(ringToken).toBeTruthy()
+    for (const [name, mode] of BOTH) {
+      const ring = token(ringToken!, mode)
+      for (const bg of ['surface-panel', 'surface-raised']) {
+        const r = contrast(ring, token(bg, mode))
+        expect(r, `${name}: --${ringToken} (${ring}) against --${bg} (${token(bg, mode)}) = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+})
+
 // O5 (2.1.1-beta.3): the .cx-link it also measured ("Check this computer's
 // sign-in again") went with the Set up Codex page's offer of that sign-in.
 describe('contrast: Set up Codex, the caution badge', () => {

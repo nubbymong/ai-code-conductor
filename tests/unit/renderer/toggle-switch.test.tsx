@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import ToggleSwitch from '../../../src/renderer/components/github/config/ToggleSwitch'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -61,5 +63,34 @@ describe('ToggleSwitch', () => {
       expect(cls, state).not.toMatch(/focus-visible:ring|focus:outline-none/)
       r.unmount()
     }
+  })
+  // 2.1.3-beta.39 (Agent tools): an off track is 1.25:1 against the tray it
+  // sits on, so it read only by its knob. The off state draws a 1px ring, a
+  // box-shadow (so the outline focus ring is untouched and nothing moves; the
+  // track stays 34 by 19), in one token; on and mixed draw none. The token's
+  // contrast is pinned in token-contrast.test.ts, beside the focus ring's.
+  it('the off track draws the 1px ring; on and mixed draw none', () => {
+    const has = (state: 'on' | 'off' | 'mixed') => {
+      const r = render(<ToggleSwitch state={state} onToggle={() => {}} label="x" />)
+      const cls = r.container.querySelector('button')!.className.split(/\s+/)
+      r.unmount()
+      return cls.includes('switch-off-ring')
+    }
+    expect(has('off')).toBe(true)
+    expect(has('on')).toBe(false)
+    expect(has('mixed')).toBe(false)
+  })
+
+  it('the ring is an inset 1px box-shadow in its own token, and the track keeps its size', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const rule = css.match(/\.switch-off-ring\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(rule.replace(/\s+/g, ' ').trim()).toBe('box-shadow: inset 0 0 0 1px var(--switch-off-ring);')
+    const r = render(<ToggleSwitch state="off" onToggle={() => {}} label="x" />)
+    const cls = r.container.querySelector('button')!.className
+    expect(cls).toContain('w-[34px]')
+    expect(cls).toContain('h-[19px]')
+    // The focus ring is an outline, so the two never share a property.
+    expect(cls).toContain('focus-ring-strong')
+    r.unmount()
   })
 })
