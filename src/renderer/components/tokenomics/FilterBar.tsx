@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef, useId } from 'react'
+import React, { useState, useEffect, useId } from 'react'
 import { useTokenomicsStore } from '../../stores/tokenomicsStore'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { TkRange } from '../../stores/tokenomicsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { tkAccountGroups, tkAccountValue, tkParseAccountValue, tkProvidersWithData, TK_PROVIDER_LABEL } from './tk-labels'
@@ -35,14 +36,9 @@ export function FilterBar() {
   // Local search state + debounce
   const [localSearch, setLocalSearch] = useState(filter.search ?? '')
   // Keep local in sync if filter.search changes externally (e.g. range reset).
-  // Only a change: the effect is set up again when a hidden page is shown
-  // (PageHost), and a search typed and not yet applied is not lost then.
-  const syncedSearch = useRef(filter.search)
-  useEffect(() => {
-    if (syncedSearch.current === filter.search) return
-    syncedSearch.current = filter.search
-    setLocalSearch(filter.search ?? '')
-  }, [filter.search])
+  // Only a change: not at a show of a hidden page (PageHost), where a search
+  // typed and not yet applied would be lost.
+  useOnChange(() => { setLocalSearch(filter.search ?? '') }, [filter.search])
 
   const handleSearchChange = (value: string) => setLocalSearch(value)
 

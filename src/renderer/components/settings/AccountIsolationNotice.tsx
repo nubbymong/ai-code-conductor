@@ -26,6 +26,7 @@
 // drawn by no page, went with it rather than staying exported and tested
 // behind no screen (lane L2f review).
 import React, { useEffect, useId, useState } from 'react'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { PreflightFinding, ManagedLaunchReport } from '../../../shared/providers'
 
 // The SHARED wire type, not a local restatement of it. The local copy made
@@ -97,7 +98,7 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
   // Open for one account only, for the same reason: the next account's line
   // starts closed, and so does this one's when the details come back to it.
   const [openFor, setOpenFor] = useState<string | null>(null)
-  useEffect(() => { setOpenFor(null) }, [profileId])
+  useOnChange(() => { setOpenFor(null) }, [profileId])
   const listId = useId()
 
   useEffect(() => {

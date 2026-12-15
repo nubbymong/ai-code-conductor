@@ -6,6 +6,7 @@ import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAU
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { eventToShortcutString, DEFAULT_SHORTCUTS, SHORTCUT_LABELS } from '../utils/shortcuts'
@@ -152,7 +153,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
   // updates the deep-link prop while SettingsPage is already mounted (e.g.
   // user is on Settings, a post-update trigger fires the onboarding modal,
   // they click Set up now), the new tab wouldn't apply without this sync.
-  useEffect(() => {
+  useOnChange(() => {
     if (initialTab) setActiveTab(initialTab)
   }, [initialTab])
   useEffect(() => {
@@ -1227,8 +1228,7 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
   // at Installer not found. A check still out on the earlier channel is
   // ignored when it answers (`channelNow` no longer matches what it was asked on).
   const channelNow = useRef(channel)
-  useEffect(() => {
-    if (channelNow.current === channel) return
+  useOnChange(() => {
     channelNow.current = channel
     setStatus('idle')
     setInstalling(false)

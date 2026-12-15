@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useInsightsStore } from '../stores/insightsStore'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useProviderAccountsStore, accountDisplayName, providerAccountActions } from '../stores/providerAccountsStore'
@@ -179,14 +180,9 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
 
   // A changed account choice closes an open confirmation: it named the other
   // one. So does a run starting, from this page or a roll-up.
-  // (The effect is set up again when a hidden page is shown, PageHost: only a
+  // (Once per choice, not once per show of a hidden page, PageHost: only a
   // changed choice closes it.)
-  const choiceSeen = useRef(selected.value)
-  useEffect(() => {
-    if (choiceSeen.current === selected.value) return
-    choiceSeen.current = selected.value
-    setConfirming(false)
-  }, [selected.value])
+  useOnChange(() => { setConfirming(false) }, [selected.value])
   useEffect(() => { if (status === 'running' || status === 'extracting_kpis' || batchActive) setConfirming(false) }, [status, batchActive])
 
   // The run whose report is drawn. The effect below is set up again when a hidden
