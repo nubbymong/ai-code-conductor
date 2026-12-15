@@ -24,9 +24,9 @@ three things do and how an off switch looks; the page itself is not redrawn
    off). `startVisionAtBoot` and `applyVisionSwitch` (`src/main/vision-switch.ts:43`,
    `:57`) start or stop the browser only on a change against the last value acted
    on, in a queue, with errors logged and not thrown. `index.ts` calls the first
-   at boot (`:1542`) and the second from `onSettingsSaved` (`:966`), so an
+   at boot (`:1549`) and the second from `onSettingsSaved` (`:966`), so an
    unrelated save does nothing. `vision:launch` is refused with "Vision is off"
-   (`src/main/ipc/vision-handlers.ts:56`), and the Services Start browser entry is
+   (`src/main/ipc/vision-handlers.ts:66`, through `refusedWhileOff` at `:30`), and the Services Start browser entry is
    refused with the same words in Restart's `{id, label, why}` shape
    (`servicesMenus.ts:24`, read in `ConductorServicesPanel.tsx`). The
    `startBrowserAtBoot` comment now says the switch is decided by its caller.
@@ -41,16 +41,16 @@ three things do and how an off switch looks; the page itself is not redrawn
    (`visionUnavailable`, which reads the saved switches on that failure path
    alone).
 3. **The in-use read has a row for each review tool.** `AGENT_TOOL_ROW_KEYS`
-   (`src/shared/agent-tools.ts:17`) is `vision`, `canvas` and one key for each
+   (`src/shared/agent-tools.ts:21`) is `vision`, `canvas` and one key for each
    review tool; `AGENT_TOOL_ROWS` (`src/main/conductor-tools-groups.ts:39`) splits
    the review row in two, and `agentToolSessionsInUse`
-   (`conductor-mcp-server.ts:293`) answers exactly four keys. No channel and no
+   (`conductor-mcp-server.ts:294`) answers exactly four keys. No channel and no
    preload change. Until PR 2 draws a row for each, the page's one Code review row
    reads both.
 4. **The off ring.** `ToggleSwitch`'s off track carries `switch-off-ring`
-   (`styles.css:522`): `box-shadow: inset 0 0 0 1px var(--switch-off-ring)`, so
+   (`styles.css:523`): `box-shadow: inset 0 0 0 1px var(--switch-off-ring)`, so
    the focus ring (an outline) is untouched and the 34 by 19 track does not
-   move. One token, `#808b99` dark and `#566170` light (`styles.css:89`, `:273`),
+   move. One token, `#808b99` dark and `#566170` light (`styles.css:90`, `:274`),
    3:1 being the floor, pinned in `token-contrast.test.ts` beside the focus ring.
    Measured, dark: tray (`--surface-panel`) 5.20, card (`--surface-raised`) 4.52,
    menu (`--surface-overlay`) 4.08, a tray row hovered or holding focus 3.24, the
@@ -127,9 +127,11 @@ turning it off also stops Vision's browser`), and the two What's New lines that
 named a canvas switch (the 2.0.0 Built-in Tools line and the beta.38 Agent tools
 line: the brief listed them as history, but someone upgrading reads them today).
 No known issue is added: nothing ships with a workaround. The changelog has the
-three lines (the Vision one says Vision or Agent tools; the ring one is scoped to
-where the shared switch is drawn: the Agent tools page, Settings and the GitHub
-panel; four other switch parts are not changed). `CHANGELOG.md` was
+three lines (the Vision one says Vision or Agent tools; the ring one names only
+where the shared switch is drawn: the Agent tools page, the Providers card in
+Settings, Accounts, and the GitHub panel; most of Settings' switches are
+SettingsPage's own Toggle, which draws no ring, and four other switch parts are
+not changed). `CHANGELOG.md` was
 regenerated. The page's own redraw, the Feature Guide cards for it, the tour and
 the screenshots are PR 2's. Pinned in `agent-tools-switches-surfaces.test.ts`
 and `app-knowledge.test.ts`.
@@ -175,7 +177,12 @@ Two things the review of PR 1 moved here, on purpose:
 - The ring's before and after screenshot pairs for the other users of the shared
   switch (`AccountPanel.tsx` and `AppWideFeatures.tsx` in the GitHub panel,
   `CodeReviewTools.tsx` in Settings, General, `ProvidersCard.tsx` in Settings,
-  Accounts, and `AgentToolsPage.tsx`) come with PR 2's e2e run. PR 1 cannot make
+  Accounts, and `AgentToolsPage.tsx`) come with PR 2's e2e run. The orchestrator
+  decided this at the merge into the beta.39 aggregate (15 Dec 2026): the pairs
+  for `AccountPanel`, `AppWideFeatures`, `CodeReviewTools` and `ProvidersCard`
+  belong to Agent tools PR 2, not to PR 1, and PR 1 is not held for them (what a
+  pair of `CodeReviewTools` shows, once PR 2 removes its switches, is PR 2's call).
+  PR 1 cannot make
   them: they need a new built-app spec and a step in the CI workflow, neither in
   this lane's files, and PR 2 owns the e2e (D13 and the page spec) and removes
   `CodeReviewTools`' Settings switches, so a pair of them would show a surface
@@ -224,3 +231,28 @@ Not done in this PR, and why: the approved page itself (the head row, a row for
 each tool with its On or Off word, In use on, the Settings section's removal) is
 PR 2, as the brief says; the ring's screenshot pairs and a state for a Vision that
 cannot start are PR 2's (above); Stop browser stays live (above).
+
+
+### At the merge into the beta.39 aggregate
+
+The recheck of the last fix round passed, with these left to the merge, all settled:
+
+- The ring's screenshot pairs are PR 2's (decided above).
+- The What's New ring line no longer says "in Settings": it names the Agent tools
+  page, the Providers card in Settings, Accounts, and the GitHub panel, and
+  `agent-tools-switches-surfaces.test.ts` pins that, and that each named surface
+  draws the shared switch.
+- `vision-switch-wiring.test.ts` reads the `onSettingsSaved` hook only up to
+  `onConfigsSaved`, so the call moved into the next hook goes red (shown with that
+  change made: the old slice passed, the new one failed).
+- The two What's New lines in `WhatsNewV2Step.tsx` that named a canvas switch stay
+  reworded: the review found the old wording false for someone upgrading, and both
+  lines are pinned in `agent-tools-switches-surfaces.test.ts`.
+- The citations above were checked against the merged tree: the boot start moved
+  from `index.ts:1542` to `:1549` (the aggregate added lines above it), and six
+  more (`vision-handlers.ts`, `agent-tools.ts`, `conductor-mcp-server.ts`,
+  `styles.css`) were already a line or more off at the lane's tip and now read as
+  they stand. No other beta.39 fragment and no ADR from 054 on cites a line of a
+  file this PR changed.
+- The Vision launch refusal and the `vision:start` gate are IPC paths: they are
+  recorded in the ADR-009 note above for the pre-stable round.
