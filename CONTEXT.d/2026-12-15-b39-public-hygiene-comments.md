@@ -135,7 +135,8 @@ older than the lock; CI installs from the lock.
   new case it fails 1 of 14, and the twin fails 1 of 14 when `unexplained()`
   returns nothing.
 - Proof for the round: the eight code and test files are equal under
-  esbuild with comments dropped; no file is longer or shorter but the guard.
+  esbuild with comments dropped; no code or test file is longer or shorter but
+  the guard.
 
 ### Defaults taken
 
