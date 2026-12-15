@@ -653,6 +653,8 @@ export interface LocalLaunchOptions {
  *  provider, the one the launch builds through), the saved options, the
  *  configured folder resolved, and the terminal's size. */
 export interface LocalLaunchRequest {
+  /** What the manager prepared, for a start in the shell it built (Claude Code's); Codex's start does not read it. */
+  readonly prepared?: LocalLaunchPrepared
   readonly win: BrowserWindow
   readonly sessionId: string
   readonly id: ProviderId
@@ -749,7 +751,7 @@ export interface LocalLaunchCore extends LifecycleCore {
   closeRunScreens(sessionId: string): void
   typeAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<unknown>
   askLaunchFolderHolds(folder: string | undefined, launchFolder: string): boolean
-  spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions): IPty
+  spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions & { useConpty?: boolean }): IPty
   noteAgentRunFolder(proc: IPty, sessionId: string, folder: string): void
   watchBundledConptyEarlyExit(sessionId: string, proc: IPty): void
 }
@@ -780,7 +782,48 @@ export interface LocalLaunchStarted {
   readonly ptyProcess: IPty
   readonly launchedAt: number
   readonly sideProcess?: LaunchSideProcess
+  /** Claude Code's start only: the folder it launched in, the conversation it resumes (or null), and the launch
+   *  line the PTY manager types into the shell after its short wait, while the run is still the registered one
+   *  (absent: Claude Code was started directly). */
+  readonly launchCwd?: string
+  readonly conversation?: string | null
+  readonly typedLine?: string
 }
+
+/** What the PTY manager prepares for a local session whose CLI is started in the shell it built (Claude Code's):
+ *  the shell and the variables of its launch, the account it runs under, the worktree its session says, and
+ *  the doors of what it keeps. A start that is handed none (Codex's) does not read them. */
+export interface LocalLaunchShellOptions extends LocalLaunchOptions {
+  readonly legacyVersion?: { enabled: boolean; version: string }
+  readonly provider?: ProviderId
+  readonly agentsConfig?: ReadonlyArray<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
+  readonly effortLevel?: string
+  readonly model?: string
+  readonly permissionMode?: string
+  readonly extraArgs?: string
+}
+
+export interface LocalLaunchPrepared {
+  readonly options: LocalLaunchShellOptions | undefined
+  readonly spawnCmd: string
+  readonly spawnArgs: string[]
+  readonly finalSpawnEnv: Record<string, string>
+  readonly resolvedProfileId: string | undefined
+  readonly designatedWorktree: string | null
+  readonly askCeiling: string | undefined
+  /** Notes a folder the launch could not check (the managed launch's preflight record). */
+  recordUnverifiedDirectory(directory: string): void
+  /** Called once the process is started, so a failure after it ends it. */
+  started(proc: IPty): void
+  /** The manager's own steps the start asks for: which Claude Code it runs (and the version it is pinned to),
+   *  where the resume list's script is, the check that a folder it launches in is one the project settings
+   *  check covered, and the environment of an Ask Conductor launch inside its git ceiling. */
+  resolveClaudeForPty(legacyVersion?: { enabled: boolean; version: string }): { cmd: string; args: string[] }
+  getResumePickerPath(forResumeList: boolean): string | null
+  assertGatedDirectory(options: unknown, actual: string, what: string, record: (directory: string) => void): void
+  askGitEnvironment(env: NodeJS.ProcessEnv, ceiling: string, platform: NodeJS.Platform): NodeJS.ProcessEnv
+}
+
 
 /** 2.1.3-beta.19 section 2: how a provider whose CLI is
  *  the terminal's own program starts a local session (a `direct` launch,

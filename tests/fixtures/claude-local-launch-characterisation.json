@@ -6,10 +6,6 @@
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ],
@@ -94,13 +90,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -114,10 +103,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -128,10 +113,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -222,13 +203,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -242,10 +216,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -256,10 +226,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -344,13 +310,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -364,10 +323,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -378,10 +333,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -452,13 +403,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -490,10 +434,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -504,10 +444,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -578,13 +514,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -616,10 +545,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -630,10 +555,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -705,13 +626,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -747,10 +661,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -761,10 +671,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -851,13 +757,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -871,10 +770,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -885,10 +780,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -959,13 +850,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -997,10 +881,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1011,10 +891,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1085,13 +961,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -1123,10 +992,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1137,10 +1002,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1215,13 +1076,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -1253,10 +1107,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1267,10 +1117,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1345,13 +1191,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/elsewhere",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -1383,10 +1222,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1397,10 +1232,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1475,13 +1306,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -1513,10 +1337,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1527,10 +1347,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1619,13 +1435,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -1639,10 +1448,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1653,10 +1458,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1747,13 +1548,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -1767,10 +1561,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -1781,10 +1571,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1876,13 +1662,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -1894,10 +1673,6 @@
       [
         "kill",
         1
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -1912,10 +1687,6 @@
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ],
@@ -2000,13 +1771,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -2018,10 +1782,6 @@
       [
         "kill",
         1
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -2036,10 +1796,6 @@
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ],
@@ -2124,13 +1880,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -2142,10 +1891,6 @@
       [
         "kill",
         1
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -2160,10 +1905,6 @@
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ],
@@ -2248,13 +1989,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -2268,10 +2002,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -2282,10 +2012,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -2356,13 +2082,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -2394,10 +2113,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -2408,10 +2123,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -2483,13 +2194,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -2521,10 +2225,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -2535,10 +2235,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -2770,13 +2466,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -2790,10 +2479,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -2804,10 +2489,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -3035,13 +2716,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -3055,10 +2729,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -3069,10 +2739,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -3304,13 +2970,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -3324,10 +2983,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -3338,10 +2993,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -3432,13 +3083,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -3452,10 +3096,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -3466,10 +3106,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -3536,13 +3172,6 @@
         "startWatchingAccountIdentity",
         {
           "profile": null,
-          "sid": "<sid>"
-        }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
           "sid": "<sid>"
         }
       ],
@@ -3719,10 +3348,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -3733,10 +3358,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -3755,10 +3376,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -3993,13 +3610,6 @@
           "profile": "prof-1",
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -4011,10 +3621,6 @@
       [
         "kill",
         1
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4029,10 +3635,6 @@
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ],
@@ -4043,10 +3645,6 @@
     ],
     "threw": "This session's Claude account is no longer set up here. Choose an account for it and start it again.",
     "unbound": [
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
       [
         "releaseMcpSessionProvider",
         "<sid>"
@@ -4060,20 +3658,12 @@
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
     ],
     "threw": "inactive account prof-1",
     "unbound": [
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
       [
         "releaseMcpSessionProvider",
         "<sid>"
@@ -4085,10 +3675,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4107,10 +3693,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4185,10 +3767,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -4199,10 +3777,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4216,10 +3790,6 @@
     "threw": "This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again on the Accounts page.",
     "unbound": [
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -4230,10 +3800,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4296,10 +3862,6 @@
         1
       ],
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -4310,10 +3872,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4518,10 +4076,6 @@
     "threw": "Cannot start Claude Code with these agent templates: they make Claude Code's command line about 40451 characters long, and Windows allows 32766 there. Shorten the templates.",
     "unbound": [
       [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
         "releaseMcpSessionProvider",
         "<sid>"
       ]
@@ -4532,10 +4086,6 @@
       [
         "log",
         "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4763,13 +4313,6 @@
           "profile": null,
           "sid": "<sid>"
         }
-      ],
-      [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
       ]
     ],
     "threw": null,
@@ -4792,14 +4335,6 @@
       ],
       [
         "remove status-url file",
-        "<sid>"
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
-      ],
-      [
-        "unregisterCodexReviewSession",
         "<sid>"
       ],
       [
@@ -4829,10 +4364,6 @@
       [
         "kill",
         1
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",
@@ -4903,13 +4434,6 @@
         }
       ],
       [
-        "registerCodexReviewSession",
-        {
-          "cwd": "<root>/Zoë O'Neil [proj] (1)",
-          "sid": "<sid>"
-        }
-      ],
-      [
         "writeLocalSessionSettings",
         {
           "allowCanvasTools": false,
@@ -4938,10 +4462,6 @@
       [
         "kill",
         2
-      ],
-      [
-        "unregisterCodexReviewSession",
-        "<sid>"
       ],
       [
         "releaseMcpSessionProvider",

@@ -41,7 +41,8 @@ export const PTY_MANAGER = 'src/main/pty-manager.ts'
 /**
  * The most lines pty-manager.ts may have. It started at the file's length on
  * beta when this check was added (ADR-030 states that starting value) and was
- * last lowered by 2.1.3-beta.39 (HDEF39 PR 3, which folds a Claude Code launch's
+ * last lowered by 2.1.3-beta.39 (HDEF39 PR 4, which moves Claude Code's start into its package's local launch
+ * (providers/claude/local-launch.ts)), from 6945 to the file's length then. Before that, 2.1.3-beta.39 (HDEF39 PR 3, which folds a Claude Code launch's
  * fields into the shared part and the harness's part in one call), from 6954 to
  * the file's length then. Before that, 2.1.3-beta.38 (S2.10, which closed the single session
  * contract), from 7464 to the file's length then, so from that merge on the
@@ -58,7 +59,7 @@ export const PTY_MANAGER = 'src/main/pty-manager.ts'
  * Restart's resume-target read into restart-resume-target.ts). Lower it,
  * never raise it, whenever a PR shortens the file.
  */
-export const PTY_MANAGER_LINE_CAP = 6945
+export const PTY_MANAGER_LINE_CAP = 6590
 /** The PR label that lets pty-manager.ts grow past the cap. */
 export const OVERRIDE_LABEL = 'cap-override'
 

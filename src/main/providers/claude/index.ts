@@ -1,7 +1,7 @@
 // Claude provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey } from '../types'
+import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
@@ -10,6 +10,7 @@ import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
+import { CLAUDE_LOCAL_LAUNCH } from './local-launch'
 import {
   getRemoteSetupCommand, remoteSessionSettingsPath, remoteSessionMcpConfigPath,
   buildRemoteSessionCleanupCommand, buildWindowsRemoteSessionCleanupCommand, buildTmuxBinPatchCommand, buildRemoteTmuxKillCommand, buildContainerKillCommand,
@@ -210,6 +211,8 @@ export class ClaudeProvider implements SshCapableProvider {
    *  holder takes with no `hookKinds` in its launch; its connections report
    *  these kinds only. */
   readonly heldHookKinds: readonly string[] = HELPER_HOOK_KINDS
+  /** Its local launch: the start of a tab on this computer, in the shell the PTY manager prepared (local-launch.ts). */
+  readonly localLaunch: ProviderLocalLaunch = CLAUDE_LOCAL_LAUNCH
   remoteSessionCleanupCommand(sessionId: string): string {
     return buildRemoteSessionCleanupCommand(sessionId)
   }
@@ -377,12 +380,6 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
  *  (the conformance test pins the list, and it only shrinks). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
-/** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
- *  has members for a held session (heldHookKinds, lifecycle.takeOver and serveUnseen), but they adopt and serve a
- *  session already held; the start itself is the app's, and so is the tool relay a held session gets
- *  (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which only Codex gives), so the
- *  cell is a built-in row, not those members. */
-const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
 const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
 const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
 const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
@@ -425,14 +422,21 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     icon: { members: ['descriptor.icon'] },
     launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
     options: CLAUDE_IN_APP_CODE,
-    tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
+    // The tab on this computer and the one its session helper holds start by the same group (local-launch.ts: a held
+    // tab's spawn door is the helper's); the held tab is adopted and served by the lifecycle's own doors.
+    tab: {
+      local: { members: ['session.localLaunch.start', 'session.lifecycle.bind', 'session.lifecycle.unbind', 'session.lifecycle.describe'] },
+      helperHere: { members: ['session.localLaunch.start', 'session.heldHookKinds', 'session.lifecycle.takeOver', 'session.lifecycle.serveUnseen'] },
+      helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] },
+    },
     restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
     status: { local: CLAUDE_ATTENTION, helperHere: CLAUDE_ATTENTION, helperThere: CLAUDE_ATTENTION },
     events: { local: CLAUDE_HOOKS, helperHere: CLAUDE_HOOKS, helperThere: { members: ['session.remoteLaunch.launch'] } },
     statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
     modelEffort: { local: CLAUDE_MODEL_EFFORT, helperHere: CLAUDE_MODEL_EFFORT, helperThere: CLAUDE_MODEL_EFFORT },
     imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE_ON_MACHINE },
-    agentTools: { local: CLAUDE_IN_APP_CODE, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
+    // Its tool config of a tab on this computer is written by its start (local-launch.ts); the relay a held tab gets is still the app's.
+    agentTools: { local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] }, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },

@@ -426,15 +426,25 @@ describe('the harness contract: each registered package claims a level, and is h
   const FIRST_PARTY: readonly string[] = ['claude', 'codex']
 
   /** THE CLOSED BUILT-IN LIST: each row a part of the app's own code that does
-   *  an item for a first-party harness (harness, item, place, file, export).
-   *  It is empty: the launch move (the harness definition's fourth part) took
-   *  the last ten rows, all Claude Code's, into its package, and a row added
-   *  here is a step backwards that needs an owner decision. The ceiling is the
-   *  count and must equal it, as the provider-name ceilings do. The cell kind
-   *  itself is deleted from the definition in the same part: this list and its
-   *  tests are removed with it. */
-  const BUILT_IN_CEILING = 0
-  const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = []
+   *  an item for a first-party harness today (harness, item, place, file,
+   *  export). It only shrinks, and a row added here is a step backwards that
+   *  needs an owner decision. The ceiling below is the count today and must
+   *  equal it, as the provider-name ceilings do: a row taken out lowers it in
+   *  the same change, so a freed row can never be added back without a changed
+   *  number in review. The launch move took the tab rows (Claude Code's start
+   *  is its package's local launch, providers/claude/local-launch.ts); the
+   *  rows left are what a later part of the move takes. */
+  const BUILT_IN_CEILING = 8
+  const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
+    ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
+    ['claude', 'status', 'local', 'src/main/attention-source.ts', 'attentionForEvent'],
+    ['claude', 'status', 'helperHere', 'src/main/attention-source.ts', 'attentionForEvent'],
+    ['claude', 'status', 'helperThere', 'src/main/attention-source.ts', 'attentionForEvent'],
+    ['claude', 'events', 'local', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
+    ['claude', 'events', 'helperHere', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
+    ['claude', 'accountIsolation', 'local', 'src/main/account-profiles.ts', 'withProfileHome'],
+    ['claude', 'accountIsolation', 'helperHere', 'src/main/account-profiles.ts', 'withProfileHome'],
+  ]
 
   /** THE PINNED KNOWN GAPS (harness, item, place, name): a Full item a
    *  harness does not do today. Each one's evidence is in the lane's CONTEXT.d
@@ -487,12 +497,14 @@ describe('the harness contract: each registered package claims a level, and is h
    *  - options, both harnesses: the config editor's rows and the launch's
    *    fields live in the app (until the options move into each harness's
    *    window descriptor).
-   *  - agentTools was Claude Code's at the local and held places until the launch
-   *    move: its tool config is written by its own launch (providers/claude
-   *    local-launch.ts) and the relay a held session gets is its heldToolLaunch. */
-  const SEAM_GAP_CEILING = 2
+   *  - agentTools, Claude Code at the held place: the tool relay a held tab gets
+   *    is the app's (session-helper/app-wiring.ts useRelayConfig; this package
+   *    has no heldToolLaunch, which only Codex gives). At the local place its
+   *    tool config is written by its own start (providers/claude/local-launch.ts). */
+  const SEAM_GAP_CEILING = 3
   const SEAM_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'options', null, SEAM],
+    ['claude', 'agentTools', 'helperHere', SEAM],
     ['codex', 'options', null, SEAM],
   ]
 

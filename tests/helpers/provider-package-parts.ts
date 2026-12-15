@@ -30,6 +30,7 @@ import { flatLaunchView } from './flat-launch'
 
 const loaded: {
   localLaunch?: ProviderLocalLaunch
+  claudeLocalLaunch?: ProviderLocalLaunch
   lifecycle: Record<string, ProviderLifecycle | undefined>
   spawnPart: Record<string, SpawnPartContract | undefined>
   terminalTabEnv?: (settings: Readonly<Record<string, unknown>> | null) => Record<string, string>
@@ -41,6 +42,7 @@ export async function loadProviderPackageParts(): Promise<void> {
   const codexLifecycle = await import('../../src/main/providers/codex/lifecycle')
   const claudeLifecycle = await import('../../src/main/providers/claude/lifecycle')
   loaded.localLaunch = codexLaunch.CODEX_LOCAL_LAUNCH
+  loaded.claudeLocalLaunch = (await import('../../src/main/providers/claude/local-launch')).CLAUDE_LOCAL_LAUNCH
   loaded.lifecycle.codex = codexLifecycle.CODEX_LIFECYCLE as ProviderLifecycle
   loaded.lifecycle.claude = claudeLifecycle.CLAUDE_LIFECYCLE as ProviderLifecycle
   // The launch parts come from the real modules even where the test mocks the
@@ -58,6 +60,7 @@ function need<T>(part: T | undefined): T {
 }
 
 const localLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.localLaunch).start(request, core) })
+const claudeLocalLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.claudeLocalLaunch).start(request, core) })
 
 /** S2.7: the lifecycle object's optional members (its run part, tab facts and records), each handed on when the package has it. */
 const OPTIONAL_MEMBERS = [
@@ -94,7 +97,7 @@ function spawnPartOf(id: string): SpawnPartContract {
 }
 const PARTS: Record<string, Record<string, unknown>> = {
   codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },
-  claude: { lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude') },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude') },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it

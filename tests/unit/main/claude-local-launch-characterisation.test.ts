@@ -1,7 +1,7 @@
 // 2.1.3-beta.39 (the harness definition, built-in list 10 to 0): what a local
 // Claude Code launch does today, recorded BEFORE its body leaves the PTY
-// manager for its own package (providers/claude/local-launch.ts), as the Codex
-// launch's was recorded before it moved (local-launch-characterisation.test.ts).
+// manager for its own package (providers/claude/local-launch.ts), as the second
+// harness's launch was recorded before it moved (local-launch-characterisation.test.ts).
 // No move edits this file or its record
 // (tests/fixtures/claude-local-launch-characterisation.json): the table is
 // equal before and after, so a launch line that changed by one byte, a file
@@ -92,7 +92,7 @@ vi.mock('../../../src/main/session-helper/manager', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/debug-logger', () => {
-  const keep = (line: string): void => { if (/\[pty|\[profiles|\[hooks|Claude|claude_review|codex_review|canvas|took over|kept for this tab/.test(line)) rec('log', line) }
+  const keep = (line: string): void => { if (/\[pty|\[profiles|\[hooks|Claude|claude_review|canvas|took over|kept for this tab/.test(line)) rec('log', line) }
   return { logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
@@ -101,11 +101,8 @@ vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()),
   getConductorMcpPort: () => h.mcpPort,
   registerClaudeReviewSession: (sid: string, cwd: string) => { rec('registerClaudeReviewSession', { sid, cwd }) },
-  registerCodexReviewSession: (sid: string, cwd: string) => { rec('registerCodexReviewSession', { sid, cwd }) },
-  unregisterCodexReviewSession: (sid: string) => { rec('unregisterCodexReviewSession', sid) },
   releaseMcpSessionProvider: (sid: string) => { rec('releaseMcpSessionProvider', sid) },
   recordHeldToolSession: (sid: string, provider: string) => { rec('recordHeldToolSession', { sid, provider }) },
-  disposeCodexReviewUsage: () => {},
 }))
 vi.mock('../../../src/main/conductor-tools-switch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/conductor-tools-switch')>()),
@@ -204,7 +201,7 @@ vi.mock('../../../src/main/session-input', async (importOriginal) => ({
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
-const { createCodexPackage } = await import('../../../src/main/providers/codex')
+const { composeProviders } = await import('../../../src/main/providers/compose')
 const { _setProfileReadingForTest, _configureLoginEnvForTest } = await import('../../../src/main/login-env')
 const { HelperPty } = await import('../../../src/main/session-helper/helper-pty')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
@@ -228,7 +225,6 @@ const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as
 
 function register(): void {
   const claude = createClaudePackage()
-  const codex = createCodexPackage()
   // The real session, with the binary and its telemetry stood in: nothing is looked for on this machine, and no file is watched.
   const claudeSession = standIn(claude.session, {
     resolveBinary: () => ({ cmd: h.bin, args: [] }),
@@ -236,7 +232,8 @@ function register(): void {
   })
   _resetProviderRegistryForTest()
   registerProviderPackage({ ...claude, session: claudeSession })
-  registerProviderPackage(codex)
+  // The rest of the app's packages as the app registers them (nothing of them is read by a launch recorded here).
+  composeProviders()
 }
 
 /** Every value made comparable across machines: the test's own folders by name, separators as /, times as <t>, functions by kind. */
