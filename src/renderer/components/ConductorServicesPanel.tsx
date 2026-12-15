@@ -4,7 +4,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
-import { VISION_OFF_REASON, visionBrowserWantedBy } from '../../shared/agent-tools'
+import { visionBrowserOffReason } from '../../shared/agent-tools'
 import type { AppUsage, DiagnosticsSnapshot, HelperHealthSnapshot, MachineUsage } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
@@ -108,7 +108,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   // 2.1.3-beta.39: Start browser is refused with its reason while Vision is off
   // (the one rule main's launch also answers by, shared/agent-tools.ts).
-  const visionOff = useSettingsStore((s) => !visionBrowserWantedBy(s.settings.conductorToolsEnabled !== false, s.settings.conductorTools?.vision))
+  const startBrowserWhy = useSettingsStore((s) => visionBrowserOffReason(s.settings.conductorToolsEnabled !== false, s.settings.conductorTools?.vision))
   const [view, setViewState] = useState<'simple' | 'advanced'>(() => servicesViewOf(useSettingsStore.getState().settings.servicesView))
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -561,7 +561,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                   restart: () => restart(s.id),
                   showLog: () => showLog(key),
                   copyReport: () => { void copy(s) },
-                  ...(s.id === SERVICE_ID.mcp ? { browser: { start: () => browser('start'), stop: () => browser('stop'), startWhy: visionOff ? VISION_OFF_REASON : null } } : {}),
+                  ...(s.id === SERVICE_ID.mcp ? { browser: { start: () => browser('start'), stop: () => browser('stop'), startWhy: startBrowserWhy } } : {}),
                 })
                 return (
                   <ServiceRow

@@ -39,7 +39,8 @@ import type { VisionCommand, VisionResult } from './vision-manager'
 // mocks vision-manager still gets the real class to test against.
 import { VisionPortHeldError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
-import { readConductorToolSettings } from './conductor-tools-switch'
+import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
+import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
 import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
 import { dispatchSSHStatuslineUpdate } from './statusline-watcher'
 import { getInstallSecret } from './install-secret'
@@ -291,7 +292,9 @@ export function noteAgentToolCall(sessionId: string | null, toolName: string, la
  *  channel (ipc/agent-tools-handlers.ts): row keys and session ids, nothing
  *  else of the record. */
 export function agentToolSessionsInUse(): Record<AgentToolRow, string[]> {
-  const out: Record<AgentToolRow, string[]> = { vision: [], canvas: [], codexReview: [], claudeReview: [] }
+  // One empty list for each row key (shared/agent-tools.ts), so the answer has
+  // exactly the rows the page draws, and a provider added later adds its own.
+  const out = Object.fromEntries(AGENT_TOOL_ROW_KEYS.map((key) => [key, [] as string[]])) as Record<AgentToolRow, string[]>
   for (const [sessionId, record] of sessionRecords) {
     for (const row of record.toolRows ?? []) out[row].push(sessionId)
   }
@@ -862,9 +865,15 @@ function resultToMcpContent(result: VisionResult) {
   }
 }
 
-function visionUnavailable() {
+/** What a vision tool answers while the browser is not there (exported for
+ *  its test). 2.1.3-beta.39: when a switch is the cause (a session started
+ *  while Vision was on keeps its tools after Vision goes off) it says which and
+ *  where to turn it on, and Start browser, which is refused while it is off, is
+ *  named only when it is not. The settings are read now, on this failure path
+ *  alone. */
+export function visionUnavailable() {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: 'Vision not connected. Open Settings > Vision and launch a browser to enable browser automation tools.' }) }],
+    content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: visionUnavailableWords(visionBrowserOffReasonOf(readConductorToolSwitches())) }) }],
     isError: true
   }
 }

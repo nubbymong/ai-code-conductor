@@ -18,7 +18,7 @@
 import { readConfigChecked, type ConfigReadOutcome } from './config-manager'
 import { logWarn } from './debug-logger'
 import { conductorToolGroupSwitches } from './conductor-tools-groups'
-import { visionBrowserWantedBy } from '../shared/agent-tools'
+import { TOOLS_OFF_REASON, visionBrowserOffReason } from '../shared/agent-tools'
 
 export interface ConductorToolSwitchState {
   /** The master switch: whether the built-in tools reach a session at all. */
@@ -82,7 +82,14 @@ export function readConductorToolSwitches(): ConductorToolSwitchState {
  *  by (shared/agent-tools.ts). Settings that cannot be read leave the master
  *  off, so the browser is not wanted until a later read succeeds. */
 export function visionBrowserWanted(state: ConductorToolSwitchState): boolean {
-  return state.switches !== null && visionBrowserWantedBy(state.master, state.switches.vision)
+  return visionBrowserOffReasonOf(state) === null
+}
+
+/** Why it is not wanted, in the words of the switch that is off (Vision, or
+ *  Agent tools: the master); null while it is wanted. Settings that cannot be
+ *  read read as the master off. */
+export function visionBrowserOffReasonOf(state: ConductorToolSwitchState): string | null {
+  return state.switches === null ? TOOLS_OFF_REASON : visionBrowserOffReason(state.master, state.switches.vision)
 }
 
 /** Whether the built-in tools are on now: off while the settings cannot be read. */
