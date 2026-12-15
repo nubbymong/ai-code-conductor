@@ -61,6 +61,7 @@ const accounts = vi.hoisted(() => ({ subscribe: vi.fn(), sessionsRoots: vi.fn() 
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => accounts }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
+import { IPC } from '../../../src/shared/ipc-channels'
 import {
   initTokenomics, applyTokenomicsSettings, shutdownTokenomics, getTokenomicsSupervisor, isTokenomicsOff,
   noteTokenomicsSessionAccount, holdTokenomics, withTokenomics, isTokenomicsAsleep,
@@ -416,6 +417,62 @@ describe('Tokenomics asleep (TK1)', () => {
       await flush()
       // The second worker named its own (none), and the late answer changed neither it nor what is kept.
       expect(realmNaming(forks[1]).every((m) => (m as unknown as { dirs: unknown[] }).dirs.length === 0)).toBe(true)
+    })
+  })
+  // The Services panel reads the worker's row from the supervisor, which is
+  // gone once it sleeps: it is told after the worker is gone (the merge
+  // rebuilds the whole snapshot, so the payload carries nothing), or it would
+  // keep saying "running". The supervisor's own push at its shutdown comes
+  // while it is still the service's, so it does not count here.
+  describe('Services is told when the worker lets go', () => {
+    /** The service-health pushes made while no worker is held, however many. */
+    function watchPushes(): { count: () => number; emit: (channel: string, payload: unknown) => void } {
+      let n = 0
+      return {
+        count: () => n,
+        emit: (channel) => { if (channel === IPC.SERVICE_HEALTH_UPDATE && getTokenomicsSupervisor() === null) n++ },
+      }
+    }
+
+    it('the grace ending tells it once, after the worker is gone', async () => {
+      const seen = watchPushes()
+      initTokenomics({ emit: seen.emit })
+      holdTokenomics()()
+      await flush()
+      expect(seen.count()).toBe(0)
+      await settle(GRACE)
+      expect(forks[0].killed).toBe(true)
+      expect(seen.count()).toBe(1)
+    })
+
+    it('switching it off tells it once, and a second save tells nothing more', async () => {
+      const seen = watchPushes()
+      initTokenomics({ emit: seen.emit })
+      holdTokenomics()
+      await flush()
+      world.settings = { tokenomicsEnabled: false }
+      applyTokenomicsSettings()
+      expect(seen.count()).toBe(1)
+      applyTokenomicsSettings()
+      expect(seen.count()).toBe(1)
+    })
+
+    it('an off service that was never up tells nothing', async () => {
+      world.settings = { tokenomicsEnabled: false }
+      const seen = watchPushes()
+      initTokenomics({ emit: seen.emit })
+      holdTokenomics()
+      applyTokenomicsSettings()
+      expect(seen.count()).toBe(0)
+    })
+
+    it('quitting tells nothing: the window is going', async () => {
+      const seen = watchPushes()
+      initTokenomics({ emit: seen.emit })
+      holdTokenomics()
+      await flush()
+      shutdownTokenomics()
+      expect(seen.count()).toBe(0)
     })
   })
 })
