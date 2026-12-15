@@ -17,6 +17,8 @@ import { useHostAccountsStore } from '../../src/renderer/stores/hostAccountsStor
 import { useConfigStore } from '../../src/renderer/stores/configStore'
 import { useSettingsStore } from '../../src/renderer/stores/settingsStore'
 import { composeRendererProviders } from '../../src/renderer/providers'
+import { PROVIDER_IDS } from '../../src/shared/providers'
+import type { LaunchGateSettings } from '../../src/renderer/hooks/useLaunchConfig'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -109,8 +111,11 @@ export function savedConfig(over: Partial<TerminalConfig> = {}): Partial<Termina
   return { id: 'cfg-1', provider: 'claude', label: 'Maps', workingDirectory: 'C:\\work\\maps', sessionType: 'local', identityColorKey: 'slate-blue' as never, ...over }
 }
 
+/** Every provider switched on, or every one off, by the setting each one's id names. */
+export const gateSettings = (on: boolean): LaunchGateSettings => Object.fromEntries(PROVIDER_IDS.map((id) => [`${id}Enabled`, on]))
+
 export function resetStores(): void {
   useConfigStore.setState({ groups: [], sections: [] } as never)
   useHostAccountsStore.setState({ machines: [], loaded: false })
-  useSettingsStore.setState((s) => ({ settings: { ...s.settings, claudeEnabled: true, codexEnabled: true } }))
+  useSettingsStore.setState((s) => ({ settings: { ...s.settings, ...gateSettings(true) } }))
 }

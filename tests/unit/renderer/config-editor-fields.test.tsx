@@ -23,7 +23,7 @@ import {
 import { openDraft, type Draft } from '../../../src/renderer/components/config-editor/draft'
 import { summaries } from '../../../src/renderer/components/config-editor/summaries'
 import { firstChoosable, harnessTabs } from '../../../src/renderer/components/config-editor/harness'
-import { mountEditor, stubBridge, resetStores, savedConfig, buildBox } from '../../helpers/config-editor'
+import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, gateSettings } from '../../helpers/config-editor'
 
 composeRendererProviders()
 
@@ -128,7 +128,7 @@ describe('FIELDS (c): the rows and groups each harness draws on each place', () 
   })
 
   it('the tabs are the registry\'s providers, then Terminal; a held tab is held, not hidden', () => {
-    const tabs = harnessTabs({ claudeEnabled: false, codexEnabled: false })
+    const tabs = harnessTabs(gateSettings(false))
     expect(tabs.map((t) => t.key)).toEqual([...listRendererProviders().filter((d) => d.configForm).map((d) => d.id), 'terminal'])
     expect(tabs.filter((t) => t.key !== 'terminal').every((t) => !!t.held)).toBe(true)
     expect(firstChoosable(tabs)).toBe('terminal')
@@ -179,7 +179,7 @@ describe('FIELDS (b): every row the editor says applies is drawn, and none else'
 
   for (const h of HARNESSES) for (const w of PLACES) {
     it(`draws exactly the rows ${h} has on ${w === 'local' ? 'this computer' : 'a machine'}`, async () => {
-      const tab = harnessTabs({ claudeEnabled: true, codexEnabled: true }).findIndex((t) => t.key === h)
+      const tab = harnessTabs(gateSettings(true)).findIndex((t) => t.key === h)
       const initial = savedConfig({
         provider: h === 'terminal' ? undefined : h, shellOnly: h === 'terminal', sessionType: w === 'local' ? 'local' : 'ssh',
         sshConfig: w === 'machine' ? { host: 'build-box', port: 22, username: 'builder', remotePath: '~', hasPassword: true, hasSudoPassword: true } : undefined,

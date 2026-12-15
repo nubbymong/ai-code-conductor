@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { TerminalConfig, ProviderId, CodexOptions, useConfigStore } from '../stores/configStore'
 import { CodexFormFields } from './SessionDialog/CodexFormFields'
-import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt, mirrorRuntime } from './SessionDialog/container-entry'
+import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt, mirrorRuntime } from './config-editor/container-entry'
 import { CONTAINER_NAME_MAX } from '../../shared/container-entries'
 import { registryHostAccounts } from '../utils/hostProviderAccounts'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, bucketLegacyColorToKey, type IdentityColorKey } from '../../shared/identity-colors'

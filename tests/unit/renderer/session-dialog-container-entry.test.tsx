@@ -40,7 +40,7 @@ if (typeof window !== 'undefined') {
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
-import { entryChange, entryMake, entryMode, entryOnMachine, formOfEntry, machineAt, mirrorRuntime } from '../../../src/renderer/components/SessionDialog/container-entry'
+import { entryChange, entryMake, entryMode, entryOnMachine, formOfEntry, machineAt, mirrorRuntime } from '../../../src/renderer/components/config-editor/container-entry'
 
 const DID = 'a'.repeat(32)
 const ENTRY = { name: 'review', engine: 'docker', sudo: true, mode: 'start', shell: 'sh' }

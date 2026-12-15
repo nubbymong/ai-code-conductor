@@ -4,6 +4,7 @@ import type { RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import { claudeBackgroundTasks, claudeUpdateInstalled } from '../../../shared/claude-screen'
 import { claudeModelControl } from './model-control'
+import { claudeConfigForm } from './config-form'
 
 export const claudeDescriptor: RendererProviderDescriptor = {
   id: 'claude',
@@ -41,5 +42,7 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // registry's models and levels, each pick typed as /model or /effort at
   // Claude Code's ready prompt, as the Model pill typed them.
   modelControl: claudeModelControl,
+  // 2.1.3-beta.39 (the config editor): Claude Code's options, permissions and rows.
+  configForm: claudeConfigForm,
   actions: (ctx) => defaultProviderActions(claudeDescriptor, ctx),
 }

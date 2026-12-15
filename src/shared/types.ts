@@ -153,6 +153,11 @@ export interface ClaudeOptions {
   loggingEnabled?: boolean
 }
 
+/** The ClaudeOptions fields that are retired: stored configs round-trip them and nothing reads them
+ *  (the config editor's table of every config field names them as carried). */
+export const CLAUDE_OPTIONS_RETIRED = ['enableCodexReview'] as const
+export type ClaudeOptionRetired = typeof CLAUDE_OPTIONS_RETIRED[number]
+
 /** Terminal-only ("no AI") launcher options. Local sessions: the command runs
  *  once when the terminal opens. Over SSH the equivalent is sshConfig.postCommand
  *  ("After connecting, run"), so these are not used there. */

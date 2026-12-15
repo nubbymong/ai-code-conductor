@@ -15,7 +15,7 @@ import type { ModelRegistry } from '../../../shared/model-registry'
 import {
   buildModelPickerRows, familyDisplayLabel, isWritablePickerValue, resolvePickedModelId, usableEntries,
 } from '../../../shared/model-registry'
-import { NOT_OFFERED, type LevelChoice, type ModelChoice } from '../../../shared/providers/model-control'
+import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice } from '../../../shared/providers/model-control'
 import { effortsForModel, isModelActive, shortModelName } from '../../lib/claude-cli-options'
 import { typeAtClaudePrompt } from '../../lib/claudePrompt'
 
@@ -39,15 +39,34 @@ function models(registry: ModelRegistry): ModelChoice[] {
 /** What the record reads of its model: the status line's name, else the id it started with. */
 const modelReading = (s: Session): string => s.modelName ?? s.model ?? ''
 
+/** A start record (the config editor's draft, 2.1.3-beta.39): nothing runs, so a pick is
+ *  saved for the next start, Default is a choice, and no line is typed. */
+const forNextStart = (s: Session): boolean => s.neverStarted === true
+
+/** The levels of the model a record reads (a model the registry cannot place runs every level). */
+const levelsOf = (registry: ModelRegistry, s: Session): LevelChoice[] => effortsForModel(registry, resolvePickedModelId(registry, s.modelName, s.model))
+  .filter((e) => !e.disabled)
+  .map((e) => ({ id: e.value, label: e.label || e.value }))
+
 export const claudeModelControl: SessionModelControl = {
   models: (registry) => models(registry),
   // The levels the model runs; a model the registry cannot place exactly
   // runs every level (the spawn-time id places it, and a label read off the
   // status line keeps it placed after a /model).
-  levels: (registry, s): LevelChoice[] => effortsForModel(registry, resolvePickedModelId(registry, s.modelName, s.model))
-    .filter((e) => !e.disabled)
-    .map((e) => ({ id: e.value, label: e.label || e.value })),
+  levels: (registry, s): LevelChoice[] => levelsOf(registry, s),
   current: (registry, s) => {
+    if (forNextStart(s)) {
+      const saved = s.model ?? ''
+      const rows = models(registry)
+      const ticked = saved ? [...rows.filter((r) => !r.older), ...rows.filter((r) => r.older)].find((r) => isModelActive(r.id, saved, registry)) : undefined
+      return {
+        model: saved ? (ticked?.id ?? null) : DEFAULT_CHOICE,
+        name: saved ? shortModelName(saved, registry) : null,
+        level: s.effortLevel || DEFAULT_CHOICE,
+        byDefault: true,
+        picker: false,
+      }
+    }
     const reading = modelReading(s)
     const name = shortModelName(reading, registry)
     const rows = models(registry)
@@ -64,10 +83,24 @@ export const claudeModelControl: SessionModelControl = {
   // no schema in front of them, and the pinned rows come from a registry a
   // hand-edited overlay can change: held to the charset the --model IPC
   // boundary enforces (ADR-009 MINOR on #404).
-  applyModel: (_registry, _s, id) => (isWritablePickerValue(id) ? { kind: 'line', line: `/model ${id}\n` } : { kind: 'refused', why: NOT_OFFERED }),
-  applyLevel: (_registry, _s, id) => (isWritablePickerValue(id)
-    ? { kind: 'line', line: `/effort ${id}\n`, keep: { effortLevel: id as Session['effortLevel'] } }
-    : { kind: 'refused', why: NOT_OFFERED }),
+  applyModel: (registry, s, id) => {
+    if (forNextStart(s)) {
+      if (id !== DEFAULT_CHOICE && !isWritablePickerValue(id)) return { kind: 'refused', why: NOT_OFFERED }
+      // A level the new model cannot run is dropped with the pick, as the old editor's did.
+      const runs = !s.effortLevel || effortsForModel(registry, resolvePickedModelId(registry, id) ?? id).some((e) => e.value === s.effortLevel && !e.disabled)
+      return { kind: 'nextStart', save: { model: id, ...(runs ? {} : { effortLevel: undefined }) } }
+    }
+    return isWritablePickerValue(id) ? { kind: 'line', line: `/model ${id}\n` } : { kind: 'refused', why: NOT_OFFERED }
+  },
+  applyLevel: (registry, s, id) => {
+    if (forNextStart(s)) {
+      if (id === DEFAULT_CHOICE) return { kind: 'nextStart', save: { effortLevel: undefined } }
+      return levelsOf(registry, s).some((l) => l.id === id) ? { kind: 'nextStart', save: { effortLevel: id as Session['effortLevel'] } } : { kind: 'refused', why: NOT_OFFERED }
+    }
+    return isWritablePickerValue(id)
+      ? { kind: 'line', line: `/effort ${id}\n`, keep: { effortLevel: id as Session['effortLevel'] } }
+      : { kind: 'refused', why: NOT_OFFERED }
+  },
   send: (s, what) => {
     if (what.kind !== 'line') return { typed: false, reason: null }
     const typing = typeAtClaudePrompt(s.id, what.line)
