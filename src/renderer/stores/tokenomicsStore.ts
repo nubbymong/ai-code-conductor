@@ -115,7 +115,9 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     // leaves no listener behind (they would stay on after the dispose, and
     // the next start would add three more).
     if (started !== generation) return
-    set({ indexStatus: status, error: status.error ?? null })
+    // A Rescan ends with a pushed completion; a page that was hidden heard none.
+    // Main says it is not indexing now: the Rescan is over.
+    set({ indexStatus: status, error: status.error ?? null, ...(status.indexing === false ? { rescanning: false } : {}) })
 
     // Subscribe to pushed status updates — carries the worker's fatal `error`
     // (e.g. a failed DB open) so the page leaves the 'indexing' gate instead

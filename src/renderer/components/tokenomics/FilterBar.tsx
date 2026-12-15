@@ -34,25 +34,25 @@ export function FilterBar() {
 
   // Local search state + debounce
   const [localSearch, setLocalSearch] = useState(filter.search ?? '')
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Keep local in sync if filter.search changes externally (e.g. range reset)
+  // Keep local in sync if filter.search changes externally (e.g. range reset).
+  // Only a change: the effect is set up again when a hidden page is shown
+  // (PageHost), and a search typed and not yet applied is not lost then.
+  const syncedSearch = useRef(filter.search)
   useEffect(() => {
+    if (syncedSearch.current === filter.search) return
+    syncedSearch.current = filter.search
     setLocalSearch(filter.search ?? '')
   }, [filter.search])
 
-  const handleSearchChange = (value: string) => {
-    setLocalSearch(value)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => {
-      setSearch(value)
-    }, 300)
-  }
+  const handleSearchChange = (value: string) => setLocalSearch(value)
 
-  // Cleanup debounce on unmount
-  useEffect(() => () => {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-  }, [])
+  // Applied 300 ms after the last keystroke. A timer the page lets go at a hide
+  // starts again at the show, so what was typed is applied however it is left.
+  useEffect(() => {
+    if (localSearch === (filter.search ?? '')) return
+    const t = setTimeout(() => setSearch(localSearch), 300)
+    return () => clearTimeout(t)
+  }, [localSearch]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The config dropdown value: undefined = "All configs", null = "External / no config", string = a configId
   const configValue = filter.configId === undefined

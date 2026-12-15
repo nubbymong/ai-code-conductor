@@ -201,7 +201,10 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   usePageCloseEffect(() => { mounted.current = false })
   // Review finding 9: the panel opens on its first field.
   const hostField = useRef<HTMLInputElement>(null)
-  useEffect(() => { hostField.current?.focus() }, [])
+  // Once: the effect is set up again when a hidden page is shown (PageHost), and
+  // the focus is not taken from the field the user was on.
+  const focused = useRef(false)
+  useEffect(() => { if (!focused.current) { focused.current = true; hostField.current?.focus() } }, [])
   // 2.1.3-beta.38 (the remote cutover): opened for a tab's config, filled
   // with it once, as its Fill from config entry fills it.
   useEffect(() => { if (initial) pick(initial) }, [initial?.configId])

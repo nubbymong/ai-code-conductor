@@ -136,7 +136,10 @@ function NameField({ initial, fallback, onDone }: { initial: string; fallback: s
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
-  useEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
+  // Once: the effect is set up again when a hidden page is shown (PageHost), and
+  // a name half typed is not selected for the next key to replace.
+  const focused = useRef(false)
+  useEffect(() => { if (!focused.current) { focused.current = true; ref.current?.focus(); ref.current?.select() } }, [])
   const finish = (name: string | null) => {
     if (done.current) return
     done.current = true
