@@ -52,7 +52,7 @@ describe('MACHINE: the tray', () => {
     const n = await mount({ machines: [buildBox()] })
     n.type('field-name', 'Ops')
     n.press(`machine-${BUILD_BOX.did}`)
-    n.save()
+    await n.save()
     const [config] = n.onConfirm.mock.calls[0]
     expect(config.sessionType).toBe('ssh')
     expect(config.sshConfig).toMatchObject({ host: 'build-box', port: 22, username: 'builder', remotePath: '~' })
@@ -61,13 +61,13 @@ describe('MACHINE: the tray', () => {
 
   it('an edit keeps the machine name it was stored with, and a move to This computer drops the SSH block', async () => {
     const n = await mount({ machines: [buildBox()], initial: remote() })
-    n.save()
+    await n.save()
     expect(n.onConfirm.mock.calls[0][0].machineName).toBe('Build box')
     n.unmount()
     const b = await mount({ machines: [buildBox()], initial: remote() })
     b.press('machine-this')
     b.type('field-folder', 'C:\\work\\maps')
-    b.save()
+    await b.save()
     const [config] = b.onConfirm.mock.calls[0]
     expect(config.sessionType).toBe('local')
     expect(config.sshConfig).toBeUndefined()
@@ -80,7 +80,7 @@ describe('MACHINE: the tray', () => {
     expect(own.getAttribute('aria-checked')).toBe('true')
     expect(own.textContent).toContain('root@old-host')
     expect(own.textContent).toContain('Needs helper')
-    n.save()
+    await n.save()
     expect(n.onConfirm.mock.calls[0][0].sshConfig).toMatchObject({ host: 'old-host', username: 'root', port: 22 })
   })
 })
@@ -130,7 +130,7 @@ describe('MACHINE: containers', () => {
     expect(n.ux('container-name')).toBeNull()
     n.press('container-runs-container')
     n.type('container-name', 'review')
-    n.save()
+    await n.save()
     const runtime = n.onConfirm.mock.calls[0][0].sshConfig.runtime
     expect(runtime).toMatchObject({ type: 'container', engine: 'docker', container: 'review', mode: 'exec' })
     expect(runtime.shell).toBeUndefined()
@@ -142,7 +142,7 @@ describe('MACHINE: containers', () => {
     expect(n.state('container-name')).toBe('Name needed')
     n.type('container-name', 'bad name!')
     expect(n.state('container-name')).toBe('Name refused')
-    n.save()
+    await n.save()
     expect(n.onConfirm).not.toHaveBeenCalled()
   })
 
@@ -150,7 +150,7 @@ describe('MACHINE: containers', () => {
     const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo docker exec -it -w /work review sh' }) })
     n.press('container-convert')
     expect((n.ux('container-name')!.querySelector('input') as HTMLInputElement).value).toBe('review')
-    n.save()
+    await n.save()
     const ssh = n.onConfirm.mock.calls[0][0].sshConfig
     expect(ssh.postCommand).toBeUndefined()
     expect(ssh.runtime).toMatchObject({ type: 'container', container: 'review', sudo: true, containerDir: '/work', shell: 'sh' })
@@ -162,7 +162,7 @@ describe('MACHINE: the folder on a machine', () => {
     const n = await mount({ machines: [buildBox()], initial: remote() })
     n.type('field-folder', '/tmp/a;b')
     expect(n.state('field-folder')).toBe('Folder refused')
-    n.save()
+    await n.save()
     expect(n.onConfirm).not.toHaveBeenCalled()
   })
 

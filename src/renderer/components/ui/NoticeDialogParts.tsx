@@ -184,9 +184,9 @@ export function NdButton({ go = false, danger = false, quiet = false, testId, cl
 }
 
 /** The footer: what stands apart on the left, then Cancel and the action. */
-export function NdFooter({ left, children, testId }: { left?: React.ReactNode; children: React.ReactNode; testId?: string }) {
+export function NdFooter({ left, children, testId, uxId }: { left?: React.ReactNode; children: React.ReactNode; testId?: string; uxId?: string }) {
   return (
-    <div className="flex items-center gap-2 px-[18px] py-4" data-testid={testId}>
+    <div className="flex items-center gap-2 px-[18px] py-4" data-testid={testId} data-ux-id={uxId}>
       {left}
       <span className="flex-1" />
       {children}

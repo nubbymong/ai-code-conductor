@@ -182,13 +182,16 @@ describe('FIELDS (b): every row the editor says applies is drawn, and none else'
       const tab = harnessTabs(gateSettings(true)).findIndex((t) => t.key === h)
       const initial = savedConfig({
         provider: h === 'terminal' ? undefined : h, shellOnly: h === 'terminal', sessionType: w === 'local' ? 'local' : 'ssh',
-        sshConfig: w === 'machine' ? { host: 'build-box', port: 22, username: 'builder', remotePath: '~', hasPassword: true, hasSudoPassword: true } : undefined,
+        // Multi spawn on and a container on the machine: Copies and the container rows are drawn only then.
+        allowMultiSpawn: true,
+        sshConfig: w === 'machine' ? { host: 'build-box', port: 22, username: 'builder', remotePath: '~', hasPassword: true, hasSudoPassword: true, runtime: { type: 'container', engine: 'docker', container: 'dev-build', mode: 'exec', shell: 'bash' } } : undefined,
         terminalOptions: h === 'terminal' && w === 'local' ? { hasSecretArg: true } : undefined,
       } as never)
       const m = await mountEditor({ initial, machines: w === 'machine' ? [buildBox()] : [] })
       expect(tab).toBeGreaterThanOrEqual(0)
       const drawn = new Set(m.uxIds())
-      for (const r of rowsFor(h, w)) expect(drawn.has(r), `${h}/${w}: ${r} drawn`).toBe(true)
+      // account-confirm is a row of a NEW config whose account asks to be confirmed: the ACCOUNT test holds it.
+      for (const r of rowsFor(h, w)) if (r !== 'account-confirm') expect(drawn.has(r), `${h}/${w}: ${r} drawn`).toBe(true)
       for (const r of Object.keys(ROWS)) if (!rowsFor(h, w).has(r)) expect(drawn.has(r), `${h}/${w}: ${r} not drawn`).toBe(false)
       m.unmount()
     })

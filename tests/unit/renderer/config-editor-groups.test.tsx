@@ -74,7 +74,7 @@ describe('GROUPS: Permissions', () => {
       for (const c of form.permissions) expect(n.ux(`permissions-mode-${c.value}`), c.value).not.toBeNull()
       const other = form.permissions.find((c) => c.value !== form.defaultPermission)!
       n.press(`permissions-mode-${other.value}`)
-      n.save()
+      await n.save()
       expect(JSON.stringify(saved(n))).toContain(other.value)
     })
   }
@@ -90,7 +90,7 @@ describe('GROUPS: Permissions', () => {
   it('Terminal has the elevated switch on this computer, saved as the terminal option', async () => {
     const n = await mount({ initial: savedConfig({ shellOnly: true }) })
     n.press('permissions-elevated')
-    n.save()
+    await n.save()
     expect(saved(n).terminalOptions).toMatchObject({ elevated: true })
   })
 })
@@ -102,7 +102,7 @@ describe('GROUPS: Startup', () => {
     n.type('startup-arguments-input', '--add-dir=docs')
     n.press('startup-arguments-commit')
     expect(n.ux('startup-arguments')!.textContent).toContain('--add-dir=docs')
-    n.save()
+    await n.save()
     expect(JSON.stringify(saved(n))).toContain('--add-dir=docs')
   })
 
@@ -110,7 +110,7 @@ describe('GROUPS: Startup', () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
     n.press('startup-arguments-add'); n.type('startup-arguments-input', '--print'); n.press('startup-arguments-commit')
     expect(n.state('startup-arguments')).toBe('Argument refused')
-    n.save()
+    await n.save()
     expect(n.onConfirm).not.toHaveBeenCalled()
   })
 
@@ -129,7 +129,7 @@ describe('GROUPS: Startup', () => {
   it('After connecting is saved trimmed, and nothing for a blank line', async () => {
     const n = await mount({ machines: [buildBox()], initial: remote() })
     n.type('startup-after-connecting', '  source env.sh  ')
-    n.save()
+    await n.save()
     expect(saved(n).sshConfig.postCommand).toBe('source env.sh')
   })
 })
@@ -139,20 +139,20 @@ describe('GROUPS: Session behaviour', () => {
     const n = await mount({ machines: [buildBox()], initial: remote() })
     expect((n.ux('session-persistent')!.querySelector('input') as HTMLInputElement).checked).toBe(true)
     n.press('session-persistent')
-    n.save()
+    await n.save()
     expect(saved(n).sshConfig.detachable).toBe(false)
   })
 
   it('Multi spawn is tri-state: off after on stores false; never chosen stays unset; Copies shows only while it is on', async () => {
     const off = await mount({ initial: savedConfig() })
     expect(off.ux('session-copies')).toBeNull()
-    off.save()
+    await off.save()
     expect(saved(off).allowMultiSpawn).toBeUndefined()
     off.unmount()
     const on = await mount({ initial: savedConfig({ allowMultiSpawn: true, multiSpawnCount: 3 }) })
     expect(on.ux('session-copies')).not.toBeNull()
     on.press('session-multi-spawn')
-    on.save()
+    await on.save()
     expect(saved(on).allowMultiSpawn).toBe(false)
     expect(saved(on).multiSpawnCount).toBe(3)
   })
@@ -160,7 +160,7 @@ describe('GROUPS: Session behaviour', () => {
   it('Copies steps between 1 and 9 and is saved with Multi spawn', async () => {
     const n = await mount({ initial: savedConfig({ allowMultiSpawn: true, multiSpawnCount: 9 }) })
     n.press('session-copies-step')
-    n.save()
+    await n.save()
     expect(saved(n).multiSpawnCount).toBe(1)
   })
 
@@ -169,7 +169,7 @@ describe('GROUPS: Session behaviour', () => {
     expect(n.ux('session-logs')).not.toBeNull()
     n.press('session-logs')
     n.press('session-quick-start')
-    n.save()
+    await n.save()
     expect(JSON.stringify(saved(n))).toContain('"loggingEnabled":false')
     expect(saved(n).pinned).toBe(true)
     for (const id of PROVIDER_IDS) expect(rowsFor(id, 'local').has('session-auto-memory')).toBe(tryGetRendererProvider(id)!.configForm!.rows['session-auto-memory'] !== undefined)
@@ -183,7 +183,7 @@ describe('GROUPS: Organise', () => {
     expect((n.ux('organise-section')!.querySelector('select') as HTMLSelectElement).disabled).toBe(false)
     n.type('organise-group', 'g1')
     expect((n.ux('organise-section')!.querySelector('select') as HTMLSelectElement).disabled).toBe(true)
-    n.save()
+    await n.save()
     expect(saved(n).groupId).toBe('g1')
     expect(saved(n).sectionId).toBeUndefined()
   })

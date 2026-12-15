@@ -90,7 +90,7 @@ describe('TOP: name, colour and the identity chip', () => {
   it('a pick of a colour is saved as the config\'s identity colour key', async () => {
     const n = await mount({ initial: savedConfig() })
     n.press(`colour-${IDENTITY_COLOR_KEYS[2]}`)
-    n.save()
+    await n.save()
     expect(n.onConfirm.mock.calls[0][0].identityColorKey).toBe(IDENTITY_COLOR_KEYS[2])
   })
 })
@@ -118,7 +118,7 @@ describe('TOP: folder', () => {
     expect(n.state('field-folder')).toBe('Folder needed')
     n.type('field-folder', 'projects')
     expect(n.state('field-folder')).toBe('Full path needed')
-    n.save()
+    await n.save()
     expect(n.onConfirm).not.toHaveBeenCalled()
   })
 })

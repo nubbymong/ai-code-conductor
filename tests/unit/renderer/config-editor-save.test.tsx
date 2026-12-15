@@ -26,7 +26,7 @@ afterEach(() => { m?.unmount(); m = null })
 describe('SAVE: what is written', () => {
   it('hands the caller the config without an id, trimmed, with the colour key and its hex shadow', async () => {
     const n = await mount({ initial: savedConfig({ label: '  Maps  ' }) })
-    n.save()
+    await n.save()
     const c = out(n)
     expect(c.id).toBeUndefined()
     expect(c.label).toBe('Maps')
@@ -38,14 +38,14 @@ describe('SAVE: what is written', () => {
   it('a new config on This computer saves its provider, shellOnly false, and a local session type', async () => {
     const n = await mount({ initial: undefined })
     n.type('field-name', 'Maps'); n.type('field-folder', 'C:\\work\\maps')
-    n.save()
+    await n.save()
     expect(out(n)).toMatchObject({ provider: FIRST, shellOnly: false, sessionType: 'local' })
   })
 
   it('Terminal is the stored shell-only shape on the default provider', async () => {
     const n = await mount({ initial: undefined })
     n.press('tab-terminal'); n.type('field-name', 'Shell')
-    n.save()
+    await n.save()
     expect(out(n)).toMatchObject({ provider: FIRST, shellOnly: true })
     expect(out(n).terminalOptions).toBeUndefined()
   })
@@ -53,13 +53,13 @@ describe('SAVE: what is written', () => {
   it('the SSH block keeps what the editor does not set: dockerContainer, containerRef and the Remote OS', async () => {
     const ssh = { host: BUILD_BOX.host, port: 22, username: BUILD_BOX.user, remotePath: '~', dockerContainer: 'old', containerRef: 'ref-1', remoteOs: 'windows' as const }
     const n = await mount({ machines: [buildBox()], initial: savedConfig({ sessionType: 'ssh', workingDirectory: '~', sshConfig: ssh } as never) })
-    n.save()
+    await n.save()
     expect(out(n).sshConfig).toMatchObject({ dockerContainer: 'old', containerRef: 'ref-1', remoteOs: 'windows' })
   })
 
   it('carries the account a start last ran on, and the retired fields, untouched', async () => {
     const n = await mount({ initial: savedConfig({ profileId: 'p1', partnerTerminalPath: 'C:\\x', claudeOptions: { legacyVersion: '2.0', agentIds: ['a'], [CLAUDE_OPTIONS_RETIRED[0]]: true } } as never) })
-    n.save()
+    await n.save()
     expect(out(n).profileId).toBe('p1')
     expect(out(n).claudeOptions).toMatchObject({ legacyVersion: '2.0', agentIds: ['a'], [CLAUDE_OPTIONS_RETIRED[0]]: true })
   })
@@ -67,7 +67,7 @@ describe('SAVE: what is written', () => {
   it('only a refused rule says no: a missing name holds Save, and the state says so under the name', async () => {
     const n = await mount({ initial: savedConfig({ label: '' }) })
     expect(n.state('field-name')).toBe('Name needed')
-    n.save()
+    await n.save()
     expect(n.onConfirm).not.toHaveBeenCalled()
   })
 })
@@ -78,7 +78,7 @@ describe('SAVE: harness switches', () => {
     const second = tryGetRendererProvider(SECOND)!.configForm!
     const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'sonnet', permissionMode: 'plan' } } as never) })
     n.press('tab-terminal')
-    n.save()
+    await n.save()
     expect(out(n).claudeOptions).toMatchObject({ model: 'sonnet', permissionMode: 'plan' })
     n.unmount()
     const b = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'sonnet' } } as never) })
@@ -89,13 +89,13 @@ describe('SAVE: harness switches', () => {
 
   it('an edit reopens a config saved with no model override as Default, and a save does not rewrite it to the new-config model', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: {} } as never) })
-    n.save()
+    await n.save()
     expect(out(n).claudeOptions.model).toBeUndefined()
   })
 
   it('an effort the saved model cannot run is dropped on open and on save', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'claude-opus-4-6', effortLevel: 'xhigh' } } as never) })
-    n.save()
+    await n.save()
     expect(out(n).claudeOptions.effortLevel).toBeUndefined()
   })
 })
@@ -103,7 +103,7 @@ describe('SAVE: harness switches', () => {
 describe('SAVE: Group and Section', () => {
   it('a section is kept while no group is chosen, and dropped with one', async () => {
     const n = await mount({ initial: savedConfig({ sectionId: 's1' }) })
-    n.save()
+    await n.save()
     expect(out(n).sectionId).toBe('s1')
   })
 })

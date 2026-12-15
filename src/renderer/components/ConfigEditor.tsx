@@ -1,5 +1,362 @@
-// The config editor (2.1.3-beta.39): its parts are in ./config-editor/. This is
-// the mount point; the form itself follows in the next commit of the lane.
-export default function ConfigEditor(_props: Record<string, unknown>) {
-  return null
+// The config editor (2.1.3-beta.39, the approved "Config editor v1"; ADR-056):
+// the one dialog that makes and edits a saved config, replacing the session
+// dialog. One frame: a head with the identity chip and the harness tabs; a
+// body of Name and Colour, Machine, Folder, Account, Model and Effort, then
+// More, five groups whose rows say what is set in one line; a footer.
+//
+// What is held here is the draft (config-editor/draft.ts) and what the stores
+// say (the added machines, the Accounts snapshot, the model registry). The
+// rules are the draft module's, pure; each field is its own file. Nothing here
+// names a harness: the tabs come from the registry and each harness's own part
+// is its descriptor's `configForm`. Escape does not close it: it holds unsaved
+// input. A change of the one that is open is a "Next start" note, never a
+// line of text. See the CONTEXT.d fragment for what a later step adds.
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useConfigStore, type TerminalConfig } from '../stores/configStore'
+import { useRegistryStore } from '../stores/registryStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { trackUsage } from '../stores/tipsStore'
+import { useResolvedTheme } from '../hooks/useThemeController'
+import { buildLaunchSession, useLaunchGateSettings } from '../hooks/useLaunchConfig'
+import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../shared/identity-colors'
+import { machineSystemsOfCards } from '../../shared/remote-os'
+import { PROVIDER_IDS } from '../../shared/providers'
+import type { ProviderId } from '../../shared/types'
+import { getRendererProvider } from '../providers/core'
+import { HarnessPill } from './sidebar/Badges'
+import { NdButton, NdFooter, NdTitle } from './ui/NoticeDialogParts'
+import { ColourDots, KindSwitch, MoreSection } from './ui/DialogFormParts'
+import { DELETE_WHILE_RUNNING_REASON } from './sidebar/sessionsPanelState'
+import { OPEN_MACHINES_EVENT } from './machines/useMachineFocus'
+import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt } from './config-editor/container-entry'
+import { harnessTabs, firstChoosable } from './config-editor/harness'
+import { GROUP_NAMES, groupsFor, rowsFor, type Harness } from './config-editor/places'
+import { holdsValue, summaries, summaryNames } from './config-editor/summaries'
+import {
+  argsProblem, hostOf, openDraft, problems, runtimeFormOf, toConfig,
+  type Draft, type Problem, type SaveCtx,
+} from './config-editor/draft'
+import { AccountField, useAccountView } from './config-editor/AccountField'
+import { MachineField, Pill, sameTarget } from './config-editor/MachineField'
+import { ModelEffortFields } from './config-editor/ModelEffortFields'
+import { Groups } from './config-editor/groups'
+import { targetParts } from '../utils/hostAccounts'
+
+/** The one launch the editor's ticked "confirm sign-in" covers: the caller grants it to the session it starts. Never saved with the config. */
+export interface ConfigEditorLaunchAck {
+  accountId: string
+}
+
+interface Props {
+  /** `argSecret` is the Terminal-only secret argument: handed to the caller so it can be written to the OS keychain
+   *  under `<configId>_argsecret`. It is never part of the config object and never persisted to the config file. */
+  onConfirm: (config: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: ConfigEditorLaunchAck) => void
+  onCancel: () => void
+  initial?: Partial<TerminalConfig>
+  /** Live sessions of the config being edited (0 / absent = none): edits shape future launches, and the footer says so. */
+  liveSessionCount?: number
+  /** A new config's harness, chosen up front (the guided first config): used while it can be chosen. */
+  initialProvider?: ProviderId
+  /** The row menu's Duplicate and Delete, on an edit. */
+  onDuplicate?: () => void
+  onDelete?: () => void
+}
+
+const colourName = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1).replace(/-/g, ' ')
+
+export default function ConfigEditor({ onConfirm, onCancel, initial, liveSessionCount = 0, initialProvider, onDuplicate, onDelete }: Props) {
+  const isEdit = !!initial
+  const registry = useRegistryStore((s) => s.registry)
+  const theme = useResolvedTheme()
+  const gate = useLaunchGateSettings()
+  const tabs = useMemo(() => harnessTabs(gate), [gate])
+  const machines = useHostAccountsStore((s) => s.machines)
+  const machinesLoaded = useHostAccountsStore((s) => s.loaded)
+  // The group and section lists: a change of either redraws the lines that name them.
+  useConfigStore((s) => s.groups)
+  useConfigStore((s) => s.sections)
+
+  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider) }))
+  const update = (f: (d: Draft) => Draft) => setD(f)
+  const baseline = useRef('')
+  if (baseline.current === '') baseline.current = JSON.stringify(d)
+  const dirty = JSON.stringify(d) !== baseline.current
+  // The More fold: open on an edit, shut on a new config.
+  const [more, setMore] = useState(isEdit)
+  const saving = useRef(false)
+  const [refusal, setRefusal] = useState('')
+
+  // The added machines: the Machines page's own store is read here when this opens, and the folder rule
+  // says Checking until that read has answered (a read that fails ends the wait too).
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    let live = true
+    void Promise.resolve(useHostAccountsStore.getState().load()).catch(() => undefined).finally(() => { if (live) setAsked(true) })
+    return () => { live = false }
+  }, [])
+  const systems = machinesLoaded || asked ? machineSystemsOfCards(machines) : null
+
+  const onMachine = d.where === 'machine'
+  const rows = useMemo(() => rowsFor(d.harness, d.where), [d.harness, d.where])
+  const groupIds = useMemo(() => groupsFor(d.harness, d.where), [d.harness, d.where])
+  const form = d.harness === 'terminal' ? undefined : getRendererProvider(d.harness).configForm
+  const accountProvider: ProviderId | null = d.harness !== 'terminal' && form?.hasAccount ? d.harness : null
+  const account = useAccountView(d, accountProvider, isEdit, initial)
+
+  // The entry the config's machine keeps for the container named: where there is one the four settings follow it
+  // and a save writes what changed to it (the one save door); where the machine keeps none, the save makes it.
+  const user = d.user.trim() || 'root'
+  const entryFound = onMachine && d.runtime.type === 'container' ? entryOnMachine(machines, d.host.trim(), d.port, user, d.runtime.container) : null
+  const machineHere = onMachine && d.runtime.type === 'container' && !entryFound ? machineAt(machines, d.host.trim(), d.port, user) : null
+  const entryKey = entryFound ? JSON.stringify([entryFound.did, entryFound.entry]) : ''
+  useEffect(() => {
+    if (!entryFound) return
+    const f = formOfEntry(entryFound.entry)
+    setD((x) => {
+      const next = { ...x, runtime: { ...x.runtime, engine: f.engine, mode: f.mode, sudo: f.sudo, shell: f.shell } }
+      // What the entry's own values moved is not a change the user made.
+      if (JSON.stringify(x) === baseline.current) baseline.current = JSON.stringify(next)
+      return next
+    })
+    // The entry's own change is what moves the four; the form's edits do not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryKey])
+
+  const rules = { registry, isEdit, initial, platform: window.electronPlatform, systems, account: account.holds }
+  const probs = problems(d, rules)
+  const held = probs.length > 0
+  const problemOf = (row: string): Problem | undefined => probs.find((p) => p.row === row)
+
+  const hostWords = hostOf(d, rules)
+  const args = d.harness !== 'terminal' ? d.values[d.harness]?.extraArgs.trim() ?? '' : ''
+  const warnings = form && args && !argsProblem(d, rules) ? form.extraArgsWarnings(args, hostWords) : []
+
+  const saveCtx: SaveCtx = { ...rules, accountId: account.accountId, machineAccountId: account.machineAccountId, entry: entryFound, ackAccountId: undefined, theme }
+  // The draft as a record that has not started, for the Model and Effort menus.
+  const record = useMemo(() => {
+    if (d.harness === 'terminal') return null
+    const out = toConfig(d, saveCtx).config
+    const s = buildLaunchSession({ id: 'draft', ...out } as TerminalConfig, { sessionId: 'draft' })
+    return s ? { ...s, neverStarted: true } : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d, registry, gate, account.accountId, account.machineAccountId])
+
+  const openMachines = (did?: string) => {
+    onCancel()
+    window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail: did ? { did } : {} }))
+  }
+
+  const submit = (e: React.FormEvent, entrySaved = false) => {
+    e.preventDefault()
+    if (held) return
+    // What the form changed of a container entry's four goes to the entry first, through the one save door
+    // (an entry the added machine lacks is made by it); the config is saved after it, and not at all where the
+    // door refuses a CHANGE. A MAKE the door refuses leaves the config to save as it always did.
+    const runtime = runtimeFormOf(d)
+    const change = entrySaved ? null
+      : entryFound ? entryChange(entryFound, runtime)
+      : machineHere ? entryMake(machineHere, d.runtime.container.trim(), runtime)
+      : null
+    if (change) {
+      if (saving.current) return
+      saving.current = true
+      setRefusal('')
+      void window.electronAPI.machines.remote.saveContainer(change)
+        .then((r) => {
+          if (r.ok) { void Promise.resolve(useHostAccountsStore.getState().load({ force: true })).catch(() => undefined); submit(e, true) }
+          else if (!entryFound) submit(e, true)
+          else setRefusal(r.message || 'Not saved')
+        })
+        .catch(() => setRefusal('Not saved'))
+        .finally(() => { saving.current = false })
+      return
+    }
+
+    const out = toConfig(d, { ...saveCtx, ackAccountId: account.askAck && account.acked ? account.accountId : undefined })
+    // Both gate a tip's "you have already found this" variant: recorded on save, not on every keystroke.
+    if (d.harness !== 'terminal' && d.values[d.harness]?.effort) trackUsage('sessions.effort-level')
+    if (onMachine) trackUsage('sessions.session-type')
+    // The tip that points at a second harness's own options is found once a config of one is saved (the id is `sessions.<harness>-config`).
+    if (d.harness !== 'terminal' && (PROVIDER_IDS as readonly string[]).indexOf(d.harness) > 0) trackUsage(`sessions.${d.harness}-config`)
+
+    // On an edit, delete any keychain entry that is NOT (re)saved. Gated only on "not saving", not on the config's
+    // flag (which can lie); credentials.delete is idempotent. Runs on confirm, never before.
+    if (initial?.id) {
+      if (out.drop.password) void window.electronAPI.credentials.delete(initial.id)
+      if (out.drop.sudo) void window.electronAPI.credentials.delete(initial.id + '_sudo')
+      if (out.drop.argSecret) void window.electronAPI.credentials.delete(initial.id + '_argsecret')
+    }
+    onConfirm(
+      out.config,
+      out.password,
+      out.sudoPassword,
+      out.argSecret,
+      account.askAck && account.acked && accountProvider ? { accountId: account.accountId } : undefined,
+    )
+  }
+
+  const colourKey = d.colorKey
+  const identityColour = resolveIdentityColor(colourKey, theme)
+  const lines = summaries(d, summaryNames())
+  const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
+
+  const matched = onMachine ? machines.find((m) => { const t = targetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
+  const folderValue = onMachine ? d.remotePath : d.folder
+
+  const browse = async () => {
+    const path = await window.electronAPI.dialog.openFolder()
+    if (path) update((x) => ({ ...x, folder: path }))
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="config-editor">
+      <form
+        onSubmit={submit}
+        className="nd-dlg cb-dlg ce-dlg border"
+        style={{ background: 'var(--surface-raised)', borderColor: 'var(--border-subtle)' }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="config-editor-title"
+        data-ux-id="dialog"
+      >
+        <div className="ce-head" data-ux-id="header">
+          <NdTitle
+            id="config-editor-title"
+            title={isEdit ? 'Edit config' : 'New config'}
+            testId="config-editor-title"
+            uxId="title"
+            where={(
+              <span className="ce-ident" data-ux-id="header-identity" title={d.label.trim() || undefined}>
+                <span className="ce-chip" style={{ ['--c' as string]: identityColour }} aria-hidden="true" />
+                <span data-user-text>{d.label.trim()}</span>
+              </span>
+            )}
+          />
+          <KindSwitch
+            label="Harness"
+            uxId="harness"
+            value={d.harness}
+            onPick={(k) => update((x) => ({ ...x, harness: k as Harness }))}
+            items={tabs.map((t) => ({
+              key: t.key,
+              word: t.word,
+              glyph: <HarnessPill harness={t.glyph} mark decorative />,
+              disabled: !!t.held,
+              title: t.held,
+              uxId: `tab-${t.key}`,
+              testId: `config-editor-tab-${t.key}`,
+            }))}
+          />
+        </div>
+
+        <div className="ce-form">
+          <div className="ce-body">
+            <div className="cb-form">
+              <div className="ce-pair">
+                <div className="cb-field" data-ux-id="field-name">
+                  <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-name">Name</label><Pill problem={problemOf('field-name')} /></div>
+                  <input
+                    id="config-editor-name"
+                    className="cb-input"
+                    value={d.label}
+                    onChange={(e) => update((x) => ({ ...x, label: e.target.value }))}
+                    aria-invalid={problemOf('field-name') ? true : undefined}
+                    autoFocus
+                    data-user-text
+                    data-testid="config-editor-name"
+                  />
+                </div>
+                <div className="cb-field">
+                  <div className="ce-labrow"><span className="cb-lab">Colour</span></div>
+                  <ColourDots
+                    uxId="field-colour"
+                    items={IDENTITY_COLOR_KEYS.map((k) => ({
+                      key: k,
+                      colour: resolveIdentityColor(k, theme),
+                      name: colourName(k),
+                      on: colourKey === k,
+                      uxId: `colour-${k}`,
+                    }))}
+                    onPick={(k) => update((x) => ({ ...x, colorKey: k as IdentityColorKey }))}
+                  />
+                </div>
+              </div>
+
+              <MachineField
+                d={d}
+                update={update}
+                machines={machines}
+                isNew={!isEdit}
+                initial={initial}
+                dirty={dirty}
+                onAddMachine={() => openMachines()}
+                problems={probs}
+              />
+              {refusal && <Pill problem={{ row: 'container-save', word: refusal }} tone="danger" />}
+
+              <div className="cb-field" data-ux-id="field-folder">
+                <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-folder">Folder</label><Pill problem={problemOf('field-folder')} tone="danger" /></div>
+                <div className="ce-inrow">
+                  <input
+                    id="config-editor-folder"
+                    className="cb-input cb-input--mono"
+                    value={folderValue}
+                    onChange={(e) => { const v = e.target.value; update((x) => (x.where === 'machine' ? { ...x, remotePath: v } : { ...x, folder: v })) }}
+                    placeholder={onMachine ? '~' : 'Folder'}
+                    aria-invalid={problemOf('field-folder') ? true : undefined}
+                    data-user-text
+                    data-testid="config-editor-folder"
+                  />
+                  {!onMachine && <NdButton onClick={() => { void browse() }} data-ux-id="btn-browse" testId="config-editor-browse">Browse</NdButton>}
+                </div>
+              </div>
+
+              <AccountField d={d} view={account} set={(patch) => update((x) => ({ ...x, ...patch }))} state={<Pill problem={account.shown} />} />
+
+              {rows.has('field-model') && <ModelEffortFields d={d} update={update} registry={registry} record={record} />}
+
+              <MoreSection
+                id="config-editor-groups"
+                uxId="more"
+                open={more}
+                onToggle={() => setMore(!more)}
+                held={heldNames}
+                trayUxId="groups"
+                testId="config-editor-more"
+              >
+                <Groups
+                  d={d}
+                  update={update}
+                  rows={rows}
+                  groups={groupIds}
+                  lines={lines}
+                  problems={probs}
+                  machine={matched}
+                  target={`${user}@${d.host.trim()}`}
+                  dirty={dirty}
+                  onOpenMachine={openMachines}
+                  warnings={warnings}
+                />
+              </MoreSection>
+            </div>
+          </div>
+
+          <NdFooter
+            left={isEdit ? (
+              <span className="ce-foot-left" data-ux-id="footer-left">
+                <NdButton quiet disabled={dirty} title={dirty ? 'Save first' : undefined} onClick={() => onDuplicate?.()} data-ux-id="btn-duplicate" testId="config-editor-duplicate">Duplicate</NdButton>
+                <NdButton quiet danger disabled={liveSessionCount > 0} title={liveSessionCount > 0 ? DELETE_WHILE_RUNNING_REASON : undefined} onClick={() => onDelete?.()} data-ux-id="btn-delete" testId="config-editor-delete">Delete</NdButton>
+              </span>
+            ) : undefined}
+            testId="config-editor-footer"
+            uxId="footer"
+          >
+            {isEdit && liveSessionCount > 0 && <span className="nd-state" data-ux-id="state-next-start" title="Applies to sessions started from now on">Next start</span>}
+            <NdButton onClick={onCancel} data-ux-id="btn-cancel" testId="config-editor-cancel">Cancel</NdButton>
+            <NdButton go type="submit" disabled={held} data-ux-id="btn-save" testId="config-editor-submit">{isEdit ? 'Save' : 'Create'}</NdButton>
+          </NdFooter>
+        </div>
+      </form>
+    </div>
+  )
 }

@@ -71,7 +71,7 @@ export interface Mounted {
   uxIds: () => string[]
   press: (id: string) => void
   /** The editor's own submit: Save. */
-  save: () => void
+  save: () => Promise<void>
   /** The state words under a row (its `state-<row>` pill). */
   state: (row: string) => string | null
   type: (id: string, value: string) => void
@@ -103,7 +103,8 @@ export async function mountEditor(props: { initial?: Partial<TerminalConfig>; li
       const t = n.matches('button,input,[role=radio],[role=switch]') ? n : (n.querySelector('button,input,[role=radio],[role=switch]') as HTMLElement | null) ?? n
       act(() => { t.click() })
     },
-    save: () => { act(() => { el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }) },
+    // Async: a save of a container the machine keeps no entry for goes through the entry's door first.
+    save: async () => { await act(async () => { el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }) },
     state: (row) => ux(`state-${row}`)?.textContent ?? null,
     type: (id, value) => {
       const n = ux(id)

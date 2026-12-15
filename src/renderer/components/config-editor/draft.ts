@@ -94,9 +94,7 @@ export interface Draft {
 /** What opening a draft reads from outside. */
 export interface OpenInput {
   registry: ModelRegistry
-  /** A new config's harness when it is asked for up front (the guided first config). */
-  initialProvider?: ProviderId
-  /** The first harness a new config may start on: one that is not held. */
+  /** The harness a new config starts on: the one asked for up front (the guided first config) while it can be chosen, else the first that can. */
   firstChoosable: Harness
 }
 
@@ -114,7 +112,7 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     if (form) values[id] = form.read(initial, o.registry)
   }
   return {
-    harness: initial ? harnessOfConfig(initial) : (o.initialProvider ?? o.firstChoosable),
+    harness: initial ? harnessOfConfig(initial) : o.firstChoosable,
     label: initial?.label ?? '',
     colorKey: (initial?.identityColorKey as IdentityColorKey | undefined) ?? bucketLegacyColorToKey(initial?.color ?? ''),
     where: initial ? (initial.sessionType === 'ssh' ? 'machine' : 'local') : 'local',
