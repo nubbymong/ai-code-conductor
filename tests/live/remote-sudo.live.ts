@@ -341,7 +341,8 @@ describe('sudo and containers through the session helper', () => {
     expect(prompts(shown[id])).toBe(0)
     // The last session of the container ended: its helper's folder goes, and nothing of the app stays there.
     await until('the helper\'s folder to be removed from the container', () => /NO-AICC-FOLDER/.test(sudoRun(`docker exec ${box} sh -c 'test ! -e "$HOME/.aicc" && echo NO-AICC-FOLDER'`).out), 60_000)
-    expect(logs.some((l) => l.includes(`removed the session helper's folder from container ${box}`))).toBe(true)
+    // The folder is gone a moment before the app's own line about it is written: wait for the line.
+    await until('the app to say it removed the helper\'s folder', () => logs.some((l) => l.includes(`removed the session helper's folder from container ${box}`)), 60_000)
     expect(logs.some((l) => l.includes('sudo in its post-connect command'))).toBe(false)
   })
 

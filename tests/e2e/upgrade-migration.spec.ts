@@ -159,11 +159,11 @@ async function launchConfig(label: string): Promise<string> {
 }
 
 /** The main process's line for tab `id`'s start, from line `from` on. */
-async function routeLine(id: string, from: number, ms = 60_000): Promise<string> {
+async function routeLine(id: string, from: number, ms = 60_000, also?: RegExp): Promise<string> {
   const re = new RegExp(`\\[remote-helper\\] ${escape(id)}: `)
   const until = Date.now() + ms
   while (Date.now() < until) {
-    const l = mainLines.slice(from).find((x) => re.test(x))
+    const l = mainLines.slice(from).find((x) => re.test(x) && (!also || also.test(x)))
     if (l) return l
     await sleep(250)
   }
@@ -307,7 +307,11 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     note('boxed', boxedLine)
     if (BOX_IS_THERE) expect(boxedLine).toMatch(new RegExp(`: a Terminal only tab in container ${escape(BOX)} through the session helper on `))
     else if (IS_WIN) expect(boxedLine).toMatch(/: the usual SSH path, because .*container/)
-    else expect(boxedLine).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
+    else {
+      // A leg with no container: the route is still the helper's (the line above names the container), and the start then refuses in its own words.
+      expect(boxedLine).toMatch(/: a Terminal only tab in container \S+ through the session helper on /)
+      expect(await routeLine(boxed, from, 60_000, /: nothing started, because /)).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
+    }
     from = mainLines.length
     const skipped = await launchConfig(SKIP.label)
     const skippedLine = await routeLine(skipped, from)

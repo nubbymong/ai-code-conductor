@@ -40,7 +40,7 @@ import type { ContainerEntry } from '../../shared/container-entries'
 import { afterHashLine, newNonce, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type SshRunner, type SshTarget } from './ssh-exec'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import { hostHelperRow, type BundledHostHelper } from './manifest'
-import { assistantPathsOf, hostPath, hostText, placeholderAssistants, type BundledHelpers, type RemoteMachineRecord } from './machines'
+import { assistantPathsOf, hostPath, hostText, placeholderPlace, type BundledHelpers, type RemoteMachineRecord } from './machines'
 import { parseSelfTestResult, parseVersionLine, sudoSecretFits } from '../session-helper/protocol'
 import { DID_RE } from './scripts'
 import type { RemoteRouteReason } from '../../shared/remote-machines'
@@ -452,5 +452,5 @@ export async function sweepContainers(d: ContainerDeps, host: RemoteMachineRecor
  */
 export function provisionalRecord(host: RemoteMachineRecord): RemoteMachineRecord {
   const { containers: _containers, container: _container, ...rest } = host
-  return { ...rest, os: 'Linux', home: '/', shell: '/bin/sh', shellIsSh: true, ...placeholderAssistants(), path: '/usr/local/bin:/usr/bin:/bin', lang: null }
+  return { ...rest, ...placeholderPlace() }
 }

@@ -521,10 +521,13 @@ export function assistantPathsOf(values: ReadonlyMap<string, string>): Pick<Remo
   return { claudePath, ...(codexPath ? { codex: { path: codexPath, version: null } } : {}) }
 }
 
-/** The paths a record has before its container was read (container.ts provisionalRecord): an absolute one that always holds, no assistant's own. */
-export function placeholderAssistants(): Pick<RemoteMachineRecord, 'claudePath' | 'codex'> {
+/**
+ * What a record has before its container was read (container.ts provisionalRecord): the system, folder, shell and
+ * search path every Linux container has, and an absolute path that always holds for each assistant (none is its own).
+ */
+export function placeholderPlace(): Pick<RemoteMachineRecord, 'os' | 'home' | 'shell' | 'shellIsSh' | 'path' | 'lang' | 'claudePath' | 'codex'> {
   const any = '/usr/bin/env'
-  return { claudePath: any, codex: { path: any, version: null } }
+  return { os: 'Linux', home: '/', shell: '/bin/sh', shellIsSh: true, path: '/usr/local/bin:/usr/bin:/bin', lang: null, claudePath: any, codex: { path: any, version: null } }
 }
 
 /** The most bytes of a machine's own name the app reads (the probes print
