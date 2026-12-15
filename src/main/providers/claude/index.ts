@@ -360,7 +360,8 @@ const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentio
 const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
 const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
 const CLAUDE_USAGE = claudeBuiltIn('src/main/usage/account-usage.ts', 'fetchAccountUsage')
-const CLAUDE_JOURNAL_CARRY = claudeBuiltIn('src/main/providers/claude/journal-carries.ts', 'makeLocalJournalCarries')
+// The carry of a switched conversation's workflow journals: the lifecycle's doors (journal-carries.ts) and the prompt it hears.
+const CLAUDE_JOURNAL_CARRY: HarnessCell = { members: ['session.lifecycle.switchCarry', 'session.lifecycle.hookEvent'] }
 const CLAUDE_SENTINEL = claudeBuiltIn('src/main/sentinel/sentinel-version.ts', 'minVersionFindings')
 const CLAUDE_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
 const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline', 'session.statuslineSetting', 'session.statusPostUrl'] }

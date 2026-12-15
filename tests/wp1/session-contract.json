@@ -329,7 +329,7 @@
       "forgetAskLaunch",
       "keptTabClosed",
       "restoredTabsNotStarted.delete",
-      "forgetLocalClaudeCarry"
+      "carryForgotten"
     ],
     "endRun": [
       "currentRun",

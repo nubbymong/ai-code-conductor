@@ -21,6 +21,7 @@ import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '
 import { takeKey } from '../../sessions/session-directory'
 import { dropResumeTarget, keepResumeTarget, makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, resumeTarget, takeResumeTarget, unbindRunPart } from './session-part'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
+import { CLAUDE_SWITCH_CARRY, claudeCarryPrompted } from './journal-carries'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
 /** A Claude Code launch's account capture and registrations, from the launch. */
@@ -240,6 +241,10 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   noteTranscript: (sessionId, transcriptPath, core, reached) => noteTranscript(sessionId, transcriptPath, core, reached),
   openNotIndexedWindows: (sessionId, since, now, core) => openNotIndexedWindows(sessionId, since, now, core),
   unbindTelemetry: (sessionId, _keptForUpdate, core) => unbindRunPart(sessionId, core),
+  // A Switch Account that carried the conversation copies its workflow journals under the new id (journal-carries.ts).
+  switchCarry: CLAUDE_SWITCH_CARRY,
+  // A prompt on the carried id means Claude Code stayed on it: the carry takes no copy at a later id.
+  hookEvent: (e) => { if (e.event === 'UserPromptSubmit' && typeof e.sessionId === 'string') claudeCarryPrompted(e.sessionId) },
   // Its tab slot: the conversation a respawn captured, for the launch that follows.
   keepResumeTarget: (sessionId, target, core) => keepResumeTarget(sessionId, target, core),
   resumeTarget: (sessionId, core) => resumeTarget(sessionId, core),

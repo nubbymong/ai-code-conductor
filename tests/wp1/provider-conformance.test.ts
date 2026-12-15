@@ -433,7 +433,7 @@ describe('the harness contract: each registered package claims a level, and is h
    *  ceilings do: a row added to this list and to a claim in one change raises
    *  the number, and a row taken out lowers it in the same change, so a freed
    *  row can never be added back without a changed number in review. */
-  const BUILT_IN_CEILING = 16
+  const BUILT_IN_CEILING = 14
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
     ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
@@ -447,8 +447,6 @@ describe('the harness contract: each registered package claims a level, and is h
     ['claude', 'accountIsolation', 'helperHere', 'src/main/account-profiles.ts', 'withProfileHome'],
     ['claude', 'weeklyUsage', 'local', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
     ['claude', 'weeklyUsage', 'helperHere', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
-    ['claude', 'switchCarry', 'local', 'src/main/providers/claude/journal-carries.ts', 'makeLocalJournalCarries'],
-    ['claude', 'switchCarry', 'helperHere', 'src/main/providers/claude/journal-carries.ts', 'makeLocalJournalCarries'],
     ['claude', 'sentinel', 'local', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
     ['claude', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
   ]

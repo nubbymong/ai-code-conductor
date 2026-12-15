@@ -20,7 +20,7 @@ import { _setLocalJournalCarriesForTest } from '../../../../src/main/providers/c
 import { registerProviderPackage, _resetProviderRegistryForTest } from '../../../../src/main/providers/core'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../../src/shared/providers'
 import type { ProviderPackage } from '../../../../src/main/providers/core'
-import { carryForgotten, carryLaunched, carryTranscriptReported, hookEventHeard } from '../../../../src/main/sessions/launch-bindings'
+import { carryForgotten, carryLaunched, carryTranscriptReported, hookEventHeard, setLaunchBindingPorts } from '../../../../src/main/sessions/launch-bindings'
 import type { JournalCarries } from '../../../../src/main/sessions/carried-journals'
 
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -105,6 +105,8 @@ describe('the app reaches the doors through the registry\'s lifecycles', () => {
 
   it('a hook\'s prompt reaches the carries through the lifecycles\' hook door, once', () => {
     registerProviderPackage(createClaudePackage())
+    // The hook door hands each lifecycle the core (the PTY manager's ports); the carry's own hearing reads none of it.
+    setLaunchBindingPorts({} as never)
     hookEventHeard({ sessionId: 'tab-1', event: 'UserPromptSubmit' })
     expect(calls).toEqual([['prompted', 'tab-1']])
   })
