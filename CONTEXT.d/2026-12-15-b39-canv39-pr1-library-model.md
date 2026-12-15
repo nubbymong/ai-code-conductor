@@ -281,22 +281,44 @@ commit `7388e1806`, then the fixes). What each came to:
    edge of the file. It is red when a verdict stops clearing the slot or a ready
    render stops setting it (26 and 15 tests), and the model reading the slot
    instead of the open versions is red on the pinned divergence. THE FINDING: the
-   premise "both from artifactPhaseOf" is wrong, and the two DO part. (a) In the
-   owner's store, one canvas (short id `0add0f84`, a test-pack canvas of 12 builds,
-   none with a verdict in the raw file) reads needs-you at its newest build while
-   its `awaitingReview` slot is empty; a submit clears that slot
-   (`clearAwaitingReview`), and these versions carry no verdict, so the likely story
-   is a round answered before a submit carried its verdict. The queue says nothing
-   waits; the row says Needs you. It reads Paused to a session that does not own it.
-   The other 8 unfinished canvases (each asked as its owner) agree. (b) By the code,
-   a mockup left open under a plan the user then approved parts the same way (the
-   slot follows the newest ready render and a verdict on it clears it): pinned by
-   name in `canvas-state-transitions.test.ts` ("PINNED DIVERGENCE"), together with
-   the completion guard, which agrees with the row (it refuses Mark complete). The
-   queue's own derivation is out of this lane, so neither side was changed: the
-   orchestrator decides whether the queue should read the open versions or the row
-   the slot. Until then the front page can say Needs you on a canvas the Canvas
-   button does not count.
+   premise "both from artifactPhaseOf" is wrong, and the two DO part, in two
+   shapes. (a) In the owner's store, one canvas, a test pack of 12 builds, reads
+   needs-you at its newest build while the Canvas button counts nothing for it. The
+   cause is read from its two files (all 14 unfinished canvases, the 9 visible and
+   the 5 draft only, were asked as their owner; the other 13 agree), and it is a
+   TRUE STATE OF THE STORE, not a model bug:
+   it is a record from before the slot existed. The slot (`awaitingReview`) arrived
+   with `6d9cae874` on 23 Aug; every one of this canvas's 12 versions was rendered on
+   20 Aug (`versions[].createdAt`), so no render ever set it and its `canvas.json`
+   has no `awaitingReview` key (and no `completed`). Its 12 versions carry no
+   `verdict` in the raw file (none is a draft, a show-and-tell or archived; all 12
+   are `mode: uat`, one run). The store's loader stamps v1 to v11 `superseded` (the
+   heal in the real-store findings) and leaves v12 with no verdict, so `openVersionOf`
+   returns v12: the row says Needs you, and so do the pane's phase
+   (`artifactPhaseOf`), the completion guard and the resume gate, which all read
+   `openVersionIdsOf`. The queue reads only the slot, which is absent. Its one round
+   (`reviews.json`: 1 review, `status: resolved`, no `settled` stamp, submitted on 20
+   Aug) is on v4, an older build, with 1 note in state `dismissed` (`closedBy` user,
+   `closedFrom` addressed): it is not a live round and says nothing about v12. An
+   earlier reading of this item guessed "a round answered before a submit carried its
+   verdict"; the fields contradict it (the round is on v4, not v12, and a submit
+   clears a slot that was never set). The canvas has a `cwd` and no `configId`, and
+   is in a different project from the one the checks ask in (the 120-canvas one), so
+   that project's Library does not list it. Where it shows (PRs 5 and 6, the Library page's In progress):
+   Needs you to its own session; a Paused row (was needs-you, Resume and, from PR 4,
+   Close) to a new session in its own project; nothing to a session in any other
+   project; and the Canvas button counts 0 on every screen.
+   (b) By the code, a mockup left open under a plan the user then approved parts
+   the same way (the slot follows the newest ready render and a verdict on it
+   clears it): this is the only disagreement the code CAN produce today, and it is
+   pinned by name in `canvas-state-transitions.test.ts` ("PINNED DIVERGENCE"),
+   together with the completion guard, which agrees with the row (it refuses Mark
+   complete). The queue's own derivation is out of this lane, so neither side was
+   changed. The orchestrator decides, on shape (b): should the queue read the open
+   versions, or the row the slot? The legacy record in (a) goes either way: the
+   queue reading open versions counts it, and the row reading the slot would hide a
+   version the completion guard still treats as owed. Until then the front page can
+   say Needs you on a canvas the Canvas button does not count.
 3. MAJOR, rule comments. R4, R5, R9, R10, R11, R13, R14, R15 (and R6, R19, R20)
    now each sit where the rule is applied, say "Rests on:" with the stored field,
    and give the fact of the owner's store; `library-model.test.ts` holds all of R1
@@ -367,8 +389,9 @@ untouched and by the new transitions test pinning the refused edges. It adds one
 script that reads a private copy of the owner's store and writes a committed
 fixture; its protection is the two checks above and the tests that prove each
 refusal, and the round that reads those two checks and the test proving refusal is
-the pre-stable ADR-009 pass (not run in a beta). A separate reader still owes the
-fixture a pass for any real word.
+the pre-stable ADR-009 pass (not run in a beta). The post-commit read of the
+fixture for any real word was done by the first reviewer, not by its author:
+review round item 12 records it (0 owner ids, labels or path segments).
 
 ### What PR 1 leaves for the later PRs
 
