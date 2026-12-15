@@ -116,11 +116,13 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
 
   it('Claude Code\'s pick: the persisted target, else the self-captured one, consumed first either way', () => {
     // S2.10: the launch bindings' door by its own name (pty-manager.ts's takeLastResumeTarget, a pass-through, went).
-    expect(mgr).toMatch(/const selfCapturedTarget = resumeTargetTaken\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
+    // The pick is Claude Code's start's (its package's local launch), moved from the manager with the rest of that branch.
+    expect(code('src/main/providers/claude/local-launch.ts')).toMatch(/const selfCapturedTarget = resumeTargetTaken\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
   })
 
-  it('pty-manager reads the option nowhere else (the two picks only)', () => {
-    expect(mgr.match(/resumeUnlessFresh\(/g)).toHaveLength(2)
+  it('pty-manager reads the option nowhere else (the gate\'s pick only; Claude Code\'s is its start\'s)', () => {
+    expect(mgr.match(/resumeUnlessFresh\(/g)).toHaveLength(1)
+    expect(code('src/main/providers/claude/local-launch.ts').match(/resumeUnlessFresh\(/g)).toHaveLength(1)
     expect(mgr).not.toMatch(/options\??\.freshConversation/)
   })
 
