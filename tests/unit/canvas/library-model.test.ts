@@ -170,13 +170,13 @@ describe('R3 project: cwd decides, a canvas with none is its own fold', () => {
 })
 
 describe('R4 config: named once beside the project, on a row only when it differs', () => {
-  const names: Record<string, string> = { 'cfg-a': 'App Dev', 'cfg-b': 'Other config' }
+  const names: Record<string, string> = { 'cfg-a': 'Config One', 'cfg-b': 'Other config' }
   const configNameOf = (id: string) => names[id]
 
   it('the page names the asking session\'s config once, and a row of the same config names none', () => {
     const same = signed('Same', 3 * DAY)
     const m = model([same], { configNameOf })
-    expect(m.scope.configName).toBe('App Dev')
+    expect(m.scope.configName).toBe('Config One')
     expect(allRows(m)[0].configName).toBeUndefined()
   })
 
@@ -279,9 +279,9 @@ describe('R7 last activity: the newest parseable stamp', () => {
 
 describe('R8 subject: canvases of one project that share a subject key', () => {
   it('case, a version token, a round token and punctuation do not split a subject', () => {
-    expect(subjectKeyOf('Accounts page')).toBe('accounts page')
-    for (const t of ['accounts PAGE', 'Accounts page v2', 'Accounts page, round 3', 'Accounts page r3', 'Accounts page v1.5', '  ACCOUNTS--page! ']) {
-      expect(subjectKeyOf(t), t).toBe('accounts page')
+    expect(subjectKeyOf('Orders page')).toBe('orders page')
+    for (const t of ['orders PAGE', 'Orders page v2', 'Orders page, round 3', 'Orders page r3', 'Orders page v1.5', '  ORDERS--page! ']) {
+      expect(subjectKeyOf(t), t).toBe('orders page')
     }
   })
 
@@ -297,9 +297,9 @@ describe('R8 subject: canvases of one project that share a subject key', () => {
   })
 
   it('joins into one row with each canvas as a part, newest first', () => {
-    const first = signed('Accounts page', 9 * DAY)
-    const second = signed('accounts page v2', 3 * DAY)
-    const third = signed('Accounts page, round 3', 5 * DAY)
+    const first = signed('Orders page', 9 * DAY)
+    const second = signed('orders page v2', 3 * DAY)
+    const third = signed('Orders page, round 3', 5 * DAY)
     const m = model([first, second, third])
     expect(m.signedOff.canvases).toBe(3)
     expect(m.signedOff.rows).toBe(1)
@@ -366,8 +366,8 @@ describe('R9 In progress: a subject whose head is unfinished', () => {
 
 describe('R10 joined history: an unfinished non-head joins the head\'s row', () => {
   it('a subject redone and approved in a newer canvas leaves its first canvas as history, not debt', () => {
-    const first = rejected('Services and Sentinel', 4 * DAY)
-    const second = signed('Services and Sentinel', DAY)
+    const first = rejected('Reports and Alerts', 4 * DAY)
+    const second = signed('Reports and Alerts', DAY)
     const m = model([first, second])
     expect(m.inProgress.items).toEqual([])
     expect(m.signedOff.canvases).toBe(2)
@@ -732,11 +732,11 @@ describe('R20 reviews are read only when they are needed', () => {
   })
 
   it('a query matches a title or a config name, and an empty query matches all', () => {
-    const a = signed('Accounts page', 3 * DAY)
+    const a = signed('Orders page', 3 * DAY)
     const b = signed('Machines', 4 * DAY, { configId: 'cfg-b' })
-    const configNameOf = (id: string) => (id === 'cfg-b' ? 'Sentinel setup' : 'App Dev')
-    expect(allRows(model([a, b], { query: 'accounts' })).map((r) => r.canvasId)).toEqual([a.canvasId])
-    expect(allRows(model([a, b], { query: 'sentinel', configNameOf })).map((r) => r.canvasId)).toEqual([b.canvasId])
+    const configNameOf = (id: string) => (id === 'cfg-b' ? 'Alerts setup' : 'Config One')
+    expect(allRows(model([a, b], { query: 'orders' })).map((r) => r.canvasId)).toEqual([a.canvasId])
+    expect(allRows(model([a, b], { query: 'alerts', configNameOf })).map((r) => r.canvasId)).toEqual([b.canvasId])
     expect(allRows(model([a, b], { query: '   ' }))).toHaveLength(2)
   })
 
