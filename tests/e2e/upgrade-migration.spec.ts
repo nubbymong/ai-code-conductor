@@ -331,7 +331,8 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     const boxedCli = await launchConfig(BOXED_CLI.label)
     const boxedCliLine = await routeLine(boxedCli, from)
     note('boxed-cli', boxedCliLine)
-    expect(boxedCliLine).toMatch(new RegExp(`: through the session helper on \\S+ \\(\\w+\\), in container ${escape(BOX)}, session `))
+    // The machine's target is any text (the Windows entry's user name has a space in it), up to its short id in brackets.
+    expect(boxedCliLine).toMatch(new RegExp(`: through the session helper on .+ \\(\\w+\\), in container ${escape(BOX)}, session `))
     const refusal = await routeLine(boxedCli, from, 60_000, /: nothing started, because /)
     note('boxed-cli-refusal', refusal)
     if (BOX_IS_THERE) expect(refusal).toMatch(/: nothing started, because its container has no Claude Code on the PATH of its login shell/)
