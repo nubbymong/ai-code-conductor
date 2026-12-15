@@ -35,7 +35,8 @@ parts, so the file passes its own rules. Three rules:
 2. The closed list, each file at its exact count, with its reason in the
    test (below).
 3. One ceiling, `OTHER_LINES_CEILING = 5133` (5132 from the beta.38
-   merge, below), for every other tracked file together. It only goes down; PR 2 takes it to zero and deletes the rule.
+   merge, below), for every other tracked file together. It only goes
+   down; PR 2 takes it to zero and deletes the rule.
 
 It runs git, so it is on the host-safe list of
 `tests/unit/meta/host-quarantine-allowlist.json` with its reason.
@@ -193,7 +194,10 @@ the live rule 1.1 red on that line; rules 2 and 1.2 swapped in `judge`
 turn the new ordering case red; `-e` removed turns the dash case red (git
 prints its usage); the ceiling one below the count turns rule 3 red with
 "5133 lines against the ceiling's 5132". The three src files changed, read
-by esbuild with comments dropped, are equal before and after. Before the push the aggregate had moved again, to `45c38ead2` (Agent tools PR 2): merged in at `e8e3f1f7b` with no conflict and counted again, its 34 new commits add no reference, so the count and the ceiling stay as above.
+by esbuild with comments dropped, are equal before and after. Before the
+push the aggregate had moved again, to `45c38ead2` (Agent tools PR 2):
+merged in at `e8e3f1f7b` with no conflict and counted again, its 34 new
+commits add no reference, so the count and the ceiling stay as above.
 
 ### Owner questions, defaults taken
 
