@@ -34,7 +34,6 @@ import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
-import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS } from '../../../src/main/remote-helper/scripts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
@@ -268,7 +267,10 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     }
   })
 
-  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry, goes through the helper there; one started on the usual path this run holds it to tmux', async () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux holds no new tab of
+  // its config to the usual path; it is attached to by its own tab (by its
+  // session id), through the helper, not kept.
+  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry of another session, goes through the helper there, as one started on the usual path this run does', async () => {
     forgetRemoteHelperTab('nr-unshown')
     noteRestoredRemoteTabs([{ id: 'nr-unshown', tmuxConfigId: 'cfg-rocky' }])
     registry = [{ sessionId: 'left-1', configId: 'cfg-rocky', host: 'rocky.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'tmux', label: 'Rocky', detachedAt: 1 }]
@@ -279,8 +281,10 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     // on the NOT-YET list; the switch off until 2.1.3-beta.38).
     expect(rhPty(win, 'nr-usual', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
     logs = []
-    expect(rhPty(win, 'nr-after', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
-    expect(logs).toContain(`[remote-helper] nr-after: the usual SSH path, because ${ROUTE_WHY.configUnderTmux}`)
+    const after = await started('nr-after')
+    expect(after.pty.untilEnded).toBe(false)
+    after.pty.kill()
+    expect(logs.some((l) => l.includes('the usual SSH path') && l.includes('nr-after'))).toBe(false)
     for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
   })
 
@@ -290,8 +294,8 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
   // then; now through the helper not kept, on the one-shot hold (no anchor:
   // nothing measured one there), as a helper-only tab went. A restored tab with no
-  // mark keeps the usual path (restoredUnmarked is on the NOT-YET list).
-  it('on a machine whose logind gave the Check no answer: through the helper not kept, on the one-shot hold; a restored tab with no mark keeps the usual path, saying why', async () => {
+  // mark is attached to through the helper (2.1.3-beta.39: the same hold).
+  it('on a machine whose logind gave the Check no answer: through the helper not kept, on the one-shot hold; a restored tab with no mark too, to attach to its session under tmux', async () => {
     machine = UNREAD
     const tab = await started('nr-unread')
     try {
@@ -305,9 +309,16 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
       forgetRemoteHelperTab('nr-unread')
     }
     noteRestoredRemoteTabs([{ id: 'nr-unread-restored' }])
-    expect(rhPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
-    expect(logs).toContain(`[remote-helper] nr-unread-restored: the usual SSH path, because ${ROUTE_WHY.restoredUnmarked}`)
-    forgetRemoteHelperTab('nr-unread-restored')
+    const restored = await started('nr-unread-restored', PERSISTENT, { configId: 'cfg-other' })
+    try {
+      expect(argv(restored.holder)[3]).toContain('has-session')
+      expect(restored.pty.untilEnded).toBe(false)
+      expect(remoteHelperFlowState('nr-unread-restored')).toMatchObject({ state: 'through-helper', noReattach: true })
+      expect(logs.some((l) => l.includes('nr-unread-restored') && l.includes('the usual SSH path'))).toBe(false)
+    } finally {
+      restored.pty.kill()
+      forgetRemoteHelperTab('nr-unread-restored')
+    }
   })
 })
 
