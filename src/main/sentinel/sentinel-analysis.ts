@@ -370,15 +370,22 @@ function quotedFindings(stdout: string, from: string, to: string, subject: Senti
         surface: b.surface,
       })),
     }
-    // Every breaking change is a high-severity compat finding (the panel has one
-    // list now). whatBreaks rides in badgeText; surface tags which contract broke.
+    // 2.1.3-beta.39 (SENT39): every finding of the analysis is a warning. It
+    // reads the notes alone and cannot see what the app depends on
+    // (shared/sentinel-reachability.ts), and the model is asked for severe
+    // breaks only, so every item it returns already claims "breaking": that
+    // claim is not a grade to carry. Breaking (severity high) is kept for what
+    // the app checks itself and so proves: a Codex older than it supports
+    // (sentinel-codex.ts) and a Claude Code below a manifest minimum
+    // (sentinel-version.ts). whatBreaks rides in badgeText; surface tags which
+    // contract the notes say changed.
     // P3.9: a Codex update's findings are Codex's (their own ids, marked so),
     // and carry no Claude Code version.
     if (subject === 'codex') {
       return { unverified, findings: parsed.breakingChanges.map((b) => ({
         id: `codex-update:${to}:${b.key}`,
         kind: 'compat' as const,
-        severity: 'high' as const,
+        severity: 'warn' as const,
         title: b.title,
         evidence: b.evidence,
         badgeText: b.whatBreaks,
@@ -391,7 +398,7 @@ function quotedFindings(stdout: string, from: string, to: string, subject: Senti
     return { unverified, findings: parsed.breakingChanges.map((b) => ({
       id: `cc:${to}:${b.key}`,
       kind: 'compat' as const,
-      severity: 'high' as const,
+      severity: 'warn' as const,
       title: b.title,
       evidence: b.evidence,
       badgeText: b.whatBreaks,

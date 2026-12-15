@@ -523,7 +523,8 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
   })
 
   it('a file with nothing to close, a missing file and a corrupt one are left alone', () => {
-    write(fileOf({ findings: [breaking, ...models] }))
+    // (SENT39: an analysis finding already a warning; one stored as breaking is regraded, and written.)
+    write(fileOf({ findings: [{ ...breaking, severity: 'warn' }, ...models] }))
     const before = fs.readFileSync(stateFile(), 'utf-8')
     expect(new SentinelState(dir).closedAtLoad).toBe(0)
     expect(fs.readFileSync(stateFile(), 'utf-8')).toBe(before)
@@ -597,16 +598,22 @@ describe('SentinelState: findings of a change the app handles are closed at load
     expect(second.snapshot()).toEqual(first.snapshot())
   })
 
-  it('a muted one stays muted, with no closedBy; a dismissed and an applied one are untouched', () => {
+  it('a muted one stays muted, with no closedBy (its severity is the regrade\'s, below); a dismissed and an applied one are untouched', () => {
     write(fileOf([codexMuted, codexDismissed, codexApplied]))
-    vi.mocked(atomicWriteFileSync).mockClear()
     const s = new SentinelState(dir)
     expect(s.handledAtLoad).toBe(0)
-    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
     expect(byId(s).get(codexMuted.id)?.status).toBe('muted')
     expect(byId(s).get(codexMuted.id)?.closedBy).toBeUndefined()
     expect(byId(s).get(codexDismissed.id)).toEqual(codexDismissed)
     expect(byId(s).get(codexApplied.id)).toEqual(codexApplied)
+  })
+
+  it('a file with only dismissed and applied findings of the change is not written at all', () => {
+    write(fileOf([codexDismissed, codexApplied]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const s = new SentinelState(dir)
+    expect(s.handledAtLoad).toBe(0)
+    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
   })
 
   it('the other assistant\'s finding with the same text, a check\'s own finding and an unrelated finding stay open', () => {
@@ -707,7 +714,7 @@ describe('SentinelState: the stored analysis findings of severity high load as w
   })
 
   it('the regrade is in the load\'s one write, with the other repairs; a second load writes nothing and changes nothing', () => {
-    const quoting = { ...codexOpen, id: 'codex-update:0.177.4:777777777777', evidence: '- Deprecated `-c` and `--config` and restricted them to legacy configuration keys. (#65357)', ccVersionTo: '0.177.4' }
+    const quoting = { ...codexOpen, id: 'codex-update:0.177.4:777777777777', evidence: '- Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)', ccVersionTo: '0.177.4' }
     write(fileOf([claudeOpen, codexMuted, quoting]))
     vi.mocked(atomicWriteFileSync).mockClear()
     const first = new SentinelState(dir)

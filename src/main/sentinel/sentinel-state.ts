@@ -16,10 +16,10 @@ const ANALYSIS_ID = /^(cc|codex-update):/
 /** 2.1.3-beta.34 (TK, B1): an open analysis finding the Sentinel panel does
  *  not list, of a shape only the analysis before the July 2026 rebuild made:
  *  severity info, or a page tag (affectedFeature) with no surface. Today's
- *  analysis raises breaking changes only (severity high, with a surface, no
- *  page tag), so no current finding has either shape; nothing ever closed
- *  the old ones, and they lit the page badges the panel had stopped
- *  listing. The gate is the panel's and the title-bar dot's own
+ *  analysis raises warnings with a surface and no page tag (before beta.39,
+ *  breaking changes: severity high, the same two), so no current finding has
+ *  either shape; nothing ever closed the old ones, and they lit the page
+ *  badges the panel had stopped listing. The gate is the panel's and the title-bar dot's own
  *  (findingReachesUser, with no context, as they call it): a finding the
  *  panel lists is never one of these. */
 export function isUnlistedLeftover(f: SentinelFinding): boolean {
@@ -142,6 +142,7 @@ export class SentinelState {
   private repairAtLoad(): { closed: number; handled: string[] } {
     try {
       let closed = 0
+      let regraded = 0
       const handled: string[] = []
       const findings = this.state.findings.map((f) => {
         if (isUnlistedLeftover(f)) {
@@ -153,9 +154,16 @@ export class SentinelState {
           handled.push(entry.id)
           return { ...f, status: 'dismissed' as const, closedBy: entry.id }
         }
+        // An analysis finding a beta stored as breaking (severity high) is a
+        // warning: the analysis reads the notes alone. Open and muted ones only,
+        // their status kept; a check's own high (not an analysis id) is never touched.
+        if (f && (f.status === 'open' || f.status === 'muted') && f.severity === 'high' && typeof f.id === 'string' && ANALYSIS_ID.test(f.id)) {
+          regraded++
+          return { ...f, severity: 'warn' as const }
+        }
         return f
       })
-      if (closed === 0 && handled.length === 0) return { closed: 0, handled: [] }
+      if (closed === 0 && handled.length === 0 && regraded === 0) return { closed: 0, handled: [] }
       this.state = { ...this.state, findings }
       this.persist()
       return { closed, handled }
