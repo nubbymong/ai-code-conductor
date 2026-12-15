@@ -805,8 +805,11 @@ describe('the Canvas button\'s count and the row\'s needs-you', () => {
   })
 })
 
-describe('the review debt of a snapshot is the review store\'s own', () => {
-  it('reviewDebtOfSnapshot equals getReviewCountsForCanvas on live data of every note state', async () => {
+describe('the review debt: one function, read by the review store and the model', () => {
+  // getReviewCountsForCanvas takes its four debt fields from reviewDebtOfSnapshot,
+  // so equality between the two is no longer evidence of anything. What proves the
+  // function is the ABSOLUTE numbers below, on data the real stores made.
+  it('counts a draft note, an answered note on a live round and the live round, then nothing once the force has closed them', async () => {
     const r = needsYou(A)
     // A draft note, an open note on a live round, an addressed one, a settled round.
     const first = liveRound(A, r.versionId, 'one')
@@ -814,20 +817,11 @@ describe('the review debt of a snapshot is the review store\'s own', () => {
     reviews.upsertAnnotation(A, { scope: 'general', note: 'unsent draft', versionId: r.versionId })
     const counts = reviews.getReviewCountsForCanvas(r.canvasId)!
     const snap = reviews.getReviewSnapshotForCanvas(r.canvasId)!
-    expect(reviewDebtOfSnapshot(snap)).toEqual({
-      draftNotes: counts.draftNotes,
-      openNotes: counts.openNotes,
-      addressedNotes: counts.addressedNotes,
-      liveRounds: counts.liveRounds,
-    })
-    expect(counts.draftNotes + counts.addressedNotes + counts.liveRounds).toBeGreaterThan(0)
+    expect(reviewDebtOfSnapshot(snap)).toEqual({ draftNotes: 1, openNotes: 0, addressedNotes: 1, liveRounds: 1 })
+    expect({ d: counts.draftNotes, o: counts.openNotes, a: counts.addressedNotes, l: counts.liveRounds }).toEqual({ d: 1, o: 0, a: 1, l: 1 })
     await invoke(IPC.CANVAS_COMPLETE_FORCE, { sessionId: A, canvasId: r.canvasId })
     const after = reviews.getReviewCountsForCanvas(r.canvasId)!
-    expect(reviewDebtOfSnapshot(reviews.getReviewSnapshotForCanvas(r.canvasId)!)).toEqual({
-      draftNotes: after.draftNotes,
-      openNotes: after.openNotes,
-      addressedNotes: after.addressedNotes,
-      liveRounds: after.liveRounds,
-    })
+    expect(reviewDebtOfSnapshot(reviews.getReviewSnapshotForCanvas(r.canvasId)!)).toEqual({ draftNotes: 0, openNotes: 0, addressedNotes: 0, liveRounds: 0 })
+    expect({ d: after.draftNotes, o: after.openNotes, a: after.addressedNotes, l: after.liveRounds }).toEqual({ d: 0, o: 0, a: 0, l: 0 })
   })
 })

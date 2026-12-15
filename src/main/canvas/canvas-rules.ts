@@ -99,25 +99,6 @@ export function isLiveOrUnknown(sessionId: string, isSessionLive: (sid: string) 
 }
 
 /**
- * Is this canvas OWNERLESS IN FLIGHT for the asking session — i.e. resumable?
- *
- * Three floors, and each closes a different hole:
- *
- *   - it is not already the caller's (resuming your own is `openOwnCanvas`,
- *     which transfers nothing);
- *   - it has versions (there is nothing to inherit from an empty canvas);
- *   - it is NOT completed. A signed-off canvas is terminal history (#476): it
- *     must not be offered as orphaned work, and — the sharper hole — must not
- *     be adoptable at all, which would hand over its private review notes AND
- *     let the adopter Reopen a sign-off it never made. Completion detached it
- *     from its owner's sessionIndex, so without this it looks exactly like an
- *     orphan;
- *   - its owner is NOT LIVE. In flight is PRIVATE to the live session that
- *     rendered it.
- *
- * Fails safe: an oracle that throws counts as live, and live means untouchable.
- */
-/**
  * SETTLED is DONE, not resumable (owner, 2026-09-06: "if something was signed
  * off then it should be done") -- rc.15 review R10:
  * ONE predicate for the resume list, the resume action and the completion
@@ -189,6 +170,25 @@ export function isSettled(
   return true
 }
 
+/**
+ * Is this canvas OWNERLESS IN FLIGHT for the asking session — i.e. resumable?
+ *
+ * Three floors, and each closes a different hole:
+ *
+ *   - it is not already the caller's (resuming your own is `openOwnCanvas`,
+ *     which transfers nothing);
+ *   - it has versions (there is nothing to inherit from an empty canvas);
+ *   - it is NOT completed. A signed-off canvas is terminal history (#476): it
+ *     must not be offered as orphaned work, and — the sharper hole — must not
+ *     be adoptable at all, which would hand over its private review notes AND
+ *     let the adopter Reopen a sign-off it never made. Completion detached it
+ *     from its owner's sessionIndex, so without this it looks exactly like an
+ *     orphan;
+ *   - its owner is NOT LIVE. In flight is PRIVATE to the live session that
+ *     rendered it.
+ *
+ * Fails safe: an oracle that throws counts as live, and live means untouchable.
+ */
 export function isResumeCandidate(
   record: { canvasId: string; sessionId: string; versions: readonly CanvasVersion[]; completed?: unknown },
   sessionId: string,
@@ -343,12 +343,14 @@ export function sameWorkspace(
 /**
  * The review debt of ONE canvas, from its rounds and notes.
  *
- * The four counts `isSettled` and the completion guard read, derived from the
- * snapshot the Library model is given. It repeats, over a snapshot, what
- * canvas-review-store's `getReviewCountsForCanvas` counts over the stored
- * record (draft notes, open notes and answered notes of live rounds, and live
- * rounds), and a test pins the two to each other on the same records
- * (canvas-state-transitions.test.ts, "the review debt of a snapshot").
+ * The four counts `isSettled` and the completion guard read (draft notes, open
+ * notes and answered notes of live rounds, and live rounds), derived from a
+ * snapshot of the rounds and notes. It is the ONE definition: the Library model
+ * reads it over the snapshot it is given, and canvas-review-store's
+ * `getReviewCountsForCanvas` takes these four fields from it over the stored
+ * record, so the two cannot count a debt differently. A test keeps them equal on
+ * live data of every note state (canvas-state-transitions.test.ts, "the review
+ * debt of a snapshot").
  */
 export function reviewDebtOfSnapshot(snapshot: {
   reviews: readonly Review[]
@@ -356,7 +358,12 @@ export function reviewDebtOfSnapshot(snapshot: {
 }): Exclude<CanvasReviewDebt, 'unreadable' | 'none'> {
   const draftIds = new Set(snapshot.reviews.filter((r) => r.status === 'draft').flatMap((r) => r.annotationIds))
   const submitted = new Set<string>()
-  for (const r of snapshot.reviews) if (r.status === 'submitted') submitted.add(r.id)
+  let liveRounds = 0
+  for (const r of snapshot.reviews) {
+    if (r.status !== 'submitted') continue
+    submitted.add(r.id)
+    liveRounds++
+  }
   let openNotes = 0
   let addressedNotes = 0
   for (const a of snapshot.annotations) {
@@ -365,6 +372,6 @@ export function reviewDebtOfSnapshot(snapshot: {
     if (a.state === 'open') openNotes++
     else if (a.state === 'addressed') addressedNotes++
   }
-  return { draftNotes: draftIds.size, openNotes, addressedNotes, liveRounds: submitted.size }
+  return { draftNotes: draftIds.size, openNotes, addressedNotes, liveRounds }
 }
 
