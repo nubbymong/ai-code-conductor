@@ -13,7 +13,7 @@
 // version; This session counting rows; Today by calendar day; can-resume
 // re-derived without the review debt.
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import {
@@ -587,7 +587,27 @@ describe('R13 approved plan: one quiet line of its own', () => {
   })
 })
 
+/** Runs the describe it is called in under one platform. The project compare
+ *  (`sameFsPath` in canvas-rules.ts) folds case on win32 and darwin only and
+ *  reads `process.platform` at each call, so a case whose answer depends on case
+ *  must say which platform it asserts on, or it passes on a Windows machine and
+ *  fails on the Linux runner. */
+function onPlatform(platform: NodeJS.Platform): void {
+  let host: PropertyDescriptor | undefined
+  beforeEach(() => {
+    host = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+  })
+  afterEach(() => {
+    if (host) Object.defineProperty(process, 'platform', host)
+  })
+}
+
 describe('R14 can resume: the store\'s own rule, imported', () => {
+  // Case-folding platform: the record whose cwd differs from the asking project
+  // only by case is the same project (listed), and with no config stamp it still
+  // cannot resume (sameWorkspace compares exact case).
+  onPlatform('win32')
   const asking = { cwd: ASKING.cwd, configId: ASKING.configId }
   const live = (s: string) => s === ME
   const debtOf = () => 'none' as const
@@ -649,6 +669,44 @@ describe('R14 can resume: the store\'s own rule, imported', () => {
   it('the row offers Resume against the owner it was listed with', () => {
     const c = rejected('Compare and set', 3 * DAY, { owner: 'sess-old' })
     expect(allRows(model([c]))[0].expectedOwnerSessionId).toBe('sess-old')
+  })
+})
+
+describe('R14 can resume: a project that differs only by case, by platform', () => {
+  const sameCase = () => rejected('No stamp, same case', 3 * DAY, { configId: null })
+  const otherCase = () => rejected('No stamp, other case', 3 * DAY, { configId: null, cwd: 'C:\\WORK\\ALPHA' })
+
+  describe('on linux, where the filesystem tells the two cases apart', () => {
+    onPlatform('linux')
+
+    it('the record is another project: left out of the Library and counted as excluded', () => {
+      const same = sameCase()
+      const other = otherCase()
+      const m = model([same, other])
+      const ids = allRows(m).map((r) => r.canvasId)
+      expect(ids).toContain(same.canvasId)
+      expect(ids).not.toContain(other.canvasId)
+      expect(m.facts.excludedOtherProject).toBe(1)
+    })
+
+    it('a record in exactly the asking project\'s case is listed and counted nowhere else', () => {
+      const m = model([sameCase()])
+      expect(allRows(m).map((r) => r.title)).toEqual(['No stamp, same case'])
+      expect(m.facts.excludedOtherProject).toBe(0)
+    })
+  })
+
+  describe.each(['win32', 'darwin'] as const)('on %s, where the filesystem folds case', (platform) => {
+    onPlatform(platform)
+
+    it('the record is the same project: listed, counted nowhere as excluded, and not resumable with no config stamp', () => {
+      const other = otherCase()
+      const m = model([sameCase(), other])
+      const row = allRows(m).find((r) => r.canvasId === other.canvasId)
+      expect(row).toBeDefined()
+      expect(row?.canResume).toBe(false)
+      expect(m.facts.excludedOtherProject).toBe(0)
+    })
   })
 })
 
