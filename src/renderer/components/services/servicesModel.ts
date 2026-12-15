@@ -90,8 +90,9 @@ export function dateText(ms: number): string {
 
 // ── A service ──────────────────────────────────────────────────────────────
 
-/** A service's pill. A stopped hooks gateway is off in Settings; any other
- *  stopped row is stopped. */
+/** A service's pill. A stopped hooks gateway is off in Settings; a stopped row
+ *  that wakes on demand is asleep (2.1.3-beta.39); any other stopped row is
+ *  stopped. */
 export function serviceState(s: ServiceHealth): ItemState {
   switch (s.state) {
     case 'listening': return { tone: 'ok', word: 'running' }
@@ -99,7 +100,9 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'restarting': return { tone: 'busy', word: 'restarting' }
     case 'degraded': return { tone: 'needs', word: 'degraded' }
     case 'crashed': return { tone: 'needs', word: 'down' }
-    case 'stopped': return { tone: 'off', word: s.id === SERVICE_ID.hooks ? 'off' : 'stopped' }
+    case 'stopped':
+      if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
+      return { tone: 'off', word: s.id === SERVICE_ID.hooks ? 'off' : 'stopped' }
     default: return { tone: 'busy', word: String(s.state) }
   }
 }
@@ -109,7 +112,10 @@ export function serviceState(s: ServiceHealth): ItemState {
  *  into it is retried by a relaunch: both restart with the app. (A MCP
  *  server that is down is started again by its Relaunch: relaunchOf.) */
 export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | null } {
-  if (s.state === 'stopped') return { enabled: false, why: s.id === SERVICE_ID.hooks ? 'Off in Settings' : 'Stopped' }
+  if (s.state === 'stopped') {
+    if (s.onDemand === true) return { enabled: false, why: 'Wakes on open' }
+    return { enabled: false, why: s.id === SERVICE_ID.hooks ? 'Off in Settings' : 'Stopped' }
+  }
   if (isHooksFallback(s)) return { enabled: false, why: 'Restarts with the app' }
   if (s.id === SERVICE_ID.mcp) return { enabled: false, why: 'Restarts with the app' }
   return { enabled: true, why: null }

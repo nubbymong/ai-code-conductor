@@ -101,7 +101,7 @@ import { backupRealClaudeOnce } from './claude-backup'
 import { registerCloudAgentHandlers } from './ipc/cloud-agent-handlers'
 import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
-import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings } from './tokenomics/tokenomics-service'
+import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings, isTokenomicsAsleep } from './tokenomics/tokenomics-service'
 import { createTranscriptAttribution, profileOfTranscript, type TkProfileFolders } from './tokenomics/tk-attribution'
 import { getClaudeProfileId, sessionsOnProfile } from './claude-account-identity'
 import { registerTokenomics2Handlers } from './ipc/tokenomics2-handlers'
@@ -1128,6 +1128,8 @@ if (!gotTheLock) {
       hooks: () => getHooksSupervisor(),
       logging: () => getLogSupervisor(),
       tokenomics: () => getTokenomicsSupervisor(),
+      // 2.1.3-beta.39: on, with no worker, it is asleep (Services reads Asleep).
+      tokenomicsAsleep: () => isTokenomicsAsleep(),
       watchdog: () => getWatchdogManager(),
       mcp: () => mcpKeeper.state(),
       mcpRelaunch: () => mcpKeeper.relaunch(),

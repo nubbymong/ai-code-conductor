@@ -10,6 +10,7 @@ import type { TkConfigDim, TkSessionsRoot, TkAccountKey } from './tk-types'
 import { TK_CODEX_EXTERNAL, TK_SESSION_ACCOUNTS_KEPT, tkAccountKey, tkExcludedAccounts, tkSessionUuidOk, tkClaudeAccountKeyOk } from './tk-types'
 import { getAccountsService } from '../provider-accounts'
 import { logError, logWarn } from '../debug-logger'
+import { IPC } from '../../shared/ipc-channels'
 
 /**
  * Reserved attribution id for the Ask Conductor help session (#465). Its spend
@@ -331,6 +332,7 @@ function startTokenomics(emit: (channel: string, payload: unknown) => void, watc
  *  folders last named. */
 function stopTokenomics(): void {
   clearGrace()
+  const had = _sup !== null
   if (_sup) {
     _keptSessionAccounts.clear()
     for (const [sessionId, accountKey] of _sup.keptSessionAccounts()) {
@@ -341,6 +343,11 @@ function stopTokenomics(): void {
   _sup?.shutdown(); _sup = null
   _unsubReload?.(); _unsubReload = null
   _unsubAccounts?.(); _unsubAccounts = null
+  // The Services row read the worker through its supervisor, which is gone:
+  // it is told, and reads Asleep (or Off). The app's merge rebuilds the whole
+  // snapshot, so the payload carries nothing. Quitting tells nothing (the
+  // window is going: shutdownTokenomics lets go of `_emit` first).
+  if (had) { try { _emit?.(IPC.SERVICE_HEALTH_UPDATE, null) } catch { /* window gone */ } }
 }
 
 /** The running supervisor, or null: Tokenomics is asleep (nothing has asked
@@ -397,8 +404,8 @@ export function refreshTokenomicsConfigs(): void { _sup?.setConfigs(loadConfigDi
 
 /** The app is quitting: stop, and let no saved setting start it again. */
 export function shutdownTokenomics(): void {
-  stopTokenomics()
   _emit = null
+  stopTokenomics()
   _epoch++
   _holds = 0
   _leases = 0
