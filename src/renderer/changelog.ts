@@ -55,6 +55,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A tab restored with no mark of the session helper, a session you Re-attach to, or a session an older version left running under tmux is attached to by the session helper, and its tab says Under tmux, with End. Where no such session runs, the tab starts again by itself, as a new tab does, kept until you end it. End ends the tmux session on its machine, and a Restart of the tab ends it and starts a new session of the helper\'s, which never attaches. These tabs no longer take the usual SSH path.' },
       { type: 'fix', description: 'Sentinel no longer calls Codex\'s change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app\'s tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.' },
       { type: 'improvement', description: 'A finding from Sentinel\'s analysis of release notes is now a warning; breaking is kept for what the app checks itself, such as a Codex older than it supports. Each finding has Dismiss, which removes it for good (Re-run does not bring it back; Mute can be undone), and the arrow beside it shows what was found.' },
+      { type: 'fix', description: 'A dialog opened on a page (Add account, Add profile, the question before you sign out of a provider\'s own sign-in) now hides with its page when you switch tab and is back when you return. The identity editor in Settings, Accounts closes when you leave the page.' },
     ],
   },
   {

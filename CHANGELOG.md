@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Sentinel no longer calls Codex's change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app's tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.
+- A dialog opened on a page (Add account, Add profile, the question before you sign out of a provider's own sign-in) now hides with its page when you switch tab and is back when you return. The identity editor in Settings, Accounts closes when you leave the page.
 
 ## [2.1.3-beta.38] - 2026-12-13
 
