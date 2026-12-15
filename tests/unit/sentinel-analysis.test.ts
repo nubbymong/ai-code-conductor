@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import * as fs from 'fs'
+import * as path from 'path'
 import { buildAnalysisPrompt, parseAnalysisOutput, parseAnalysisReply, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT } from '../../src/main/sentinel/sentinel-analysis'
 import { QUOTE_MIN_CHARS, normaliseQuoteText, dropTokenRuns, analysisFindingKey } from '../../src/main/sentinel/sentinel-quote'
 import { plainErrorReason } from '../../src/main/sentinel/sentinel-analysis'
@@ -278,8 +280,10 @@ describe('the analysis of a Codex update (P3.9)', () => {
     expect(p).toContain('1. Session launch')
     // 2.1.3-beta.38: -c is deprecated from Codex 0.175.0, which takes a key only
     // from its frozen list of legacy fields, so a release that shrinks that list
-    // breaks the launch.
-    expect(p).toMatch(/-m <model>, -c key=value overrides \(from 0\.175\.0 only keys on its legacy-field list\), --sandbox, --ask-for-approval and the resume subcommand/)
+    // breaks the launch. 2.1.3-beta.39 (SENT39): and every key the app passes is
+    // on that list, which its CI proves, so the deprecation itself is not a break.
+    expect(p).toContain('-m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list:')
+    expect(p).toMatch(/its CI proves each one loads, so the deprecation of -c and --config is NOT a break, but a release that drops one of these keys from the list, or stops taking -c, is\), --sandbox, --ask-for-approval and the resume subcommand/)
     // 2.1.3-beta.35 (CXSB): the Windows sandbox key, the MXC check, the setup marker and the setup screens.
     expect(p).toContain('on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens')
     expect(p).toContain('3. Session files: the rollout JSONL files under CODEX_HOME/sessions')
@@ -291,6 +295,34 @@ describe('the analysis of a Codex update (P3.9)', () => {
     // Claude Code's prompt is the default.
     expect(buildAnalysisPrompt('x', undefined, 'ab12cd34ef56ab78')).toBe(buildAnalysisPrompt('x', 'claude', 'ab12cd34ef56ab78'))
     expect(buildAnalysisPrompt('x', 'claude', 'ab12cd34ef56ab78')).toContain('--- BEGIN CHANGELOG ab12cd34ef56ab78 ---\nx\n--- END CHANGELOG ab12cd34ef56ab78 ---')
+  })
+
+  // SENT39: each key the app passes with -c is named in the Codex prompt, so a
+  // key added to the route record and not to the prompt fails here. A key is
+  // named exactly, or under a prefix that ends in .* and covers it.
+  const promptNames = (p: string, key: string): boolean => {
+    if (p.includes(key)) return true
+    const parts = key.split('.')
+    for (let i = 1; i < parts.length; i++) if (p.includes(`${parts.slice(0, i).join('.')}.*`)) return true
+    return false
+  }
+  const dashCKeys = (): string[] => {
+    const record = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string }> }
+    return record.keys.filter((k) => k.route === '-c').map((k) => k.key)
+  }
+
+  it('the Codex prompt names every key the app keeps on -c, as the route record lists them', () => {
+    const p = buildAnalysisPrompt('## 0.177.4\n- a change', 'codex')!
+    const keys = dashCKeys()
+    expect(keys.length).toBeGreaterThan(10)
+    for (const key of keys) expect(promptNames(p, key), key).toBe(true)
+    // The check can fail: a prompt without one of them, and a key the record has and the prompt does not.
+    expect(promptNames(p.replace('web_search', 'a_search'), 'web_search')).toBe(false)
+    expect(promptNames(p, 'some_new_key')).toBe(false)
+    expect(promptNames(p, 'another_group.some_key')).toBe(false)
+    // A prefix covers only what is under it.
+    expect(promptNames(p, 'permissions.deep.key')).toBe(true)
+    expect(promptNames(p, 'mcp_servers.other.url')).toBe(false)
   })
 
   it("a Codex update's findings have their own ids, are marked as Codex's and carry no Claude Code version", () => {
