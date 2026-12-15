@@ -52,6 +52,11 @@ function Once() {
   useOnChange(() => ran('once'), [])
   return null
 }
+/** An ask a parent hands down and takes back (a link that names a tab): keyed on its counter. */
+function Ask({ tab, n }: { tab: string | null; n: number }) {
+  useOnChange(() => ran('ask', tab), [n])
+  return null
+}
 
 const render = (el: ReactElement | null) => act(async () => { root.render(el) })
 const inPage = (el: ReactElement, shown: boolean) => render(<PageHost shown={shown}>{el}</PageHost>)
@@ -126,6 +131,34 @@ describe('useOnChange, in a page that is hidden and shown', () => {
     await inPage(<Plain k="b" />, false)
     await inPage(<Plain k="b" />, true)
     expect(ran).toHaveBeenCalledTimes(2)
+  })
+
+  // The limit, stated: the hook compares a key with the key of its LAST RUN, and
+  // a hidden page runs none, so a key that leaves and comes back while the page
+  // is hidden is no change to it. That is right for a value the effect mirrors
+  // (the name of the thing shown), and wrong for an ask a parent takes back and
+  // hands again with the same value (a link that names a tab): such an ask
+  // carries its own identity, a counter or a new object per ask, and is keyed on
+  // that (SettingsTabRequest.n in SettingsPage).
+  it('a key that leaves and comes back while the page is hidden is no change to it', async () => {
+    await inPage(<Plain k="a" />, true)
+    await inPage(<Plain k="a" />, false)
+    await inPage(<Plain k="b" />, false)
+    await inPage(<Plain k="a" />, false)
+    await inPage(<Plain k="a" />, true)
+    expect(ran.mock.calls).toEqual([['effect', 'a']])
+  })
+
+  it('an ask keyed on its counter runs at the show when the same value is asked again, and not for a show with no new ask', async () => {
+    await inPage(<Ask tab="github" n={1} />, true)
+    await inPage(<Ask tab="github" n={1} />, false)
+    await inPage(<Ask tab={null} n={1} />, false)
+    await inPage(<Ask tab="github" n={2} />, true)
+    expect(ran.mock.calls, 'the same tab, asked again, is a new ask').toEqual([['ask', 'github'], ['ask', 'github']])
+    await inPage(<Ask tab="github" n={2} />, false)
+    await inPage(<Ask tab={null} n={2} />, false)
+    await inPage(<Ask tab={null} n={2} />, true)
+    expect(ran, 'a show with no new ask runs nothing').toHaveBeenCalledTimes(2)
   })
 
   it('a part first drawn while its page is hidden runs at the first show, once', async () => {
