@@ -54,9 +54,12 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   still judges the quit and records the missing line with that reading. Weaker than before in one
   case only, on purpose: a quit that ran while the log drive was busy no longer fails on the line.
   The wait is readQuit's `ready` step, taken after the quit hook is armed and just before the
-  request is sent, so the read is the last thing before the quit; the one gap left is a log write
-  that starts after that read and is still in flight 250 ms later at the 'quit' event (the event
-  came 25 to 173 ms after the request in the runs read). The guard words its line by how many
+  request is sent. It ALWAYS takes one fresh read of the worker, ahead of the idle test (round 1
+  tested the earlier reading first, so an idle one was kept and no fresh read was taken), and keeps
+  `logDriveReadFresh` with the reading: false when the worker's last read gave no answer and the
+  older state was kept. The one gap left is a log write that starts after that read and is still in
+  flight 250 ms later at the 'quit' event (the event came 25 to 173 ms after the request in the
+  runs read). The guard words its line by how many
   drives it counts ("a drive does not answer", "2 drives do not answer", "a drive is slow to
   answer": freeze-watchdog.ts quitGuard), so the stuck case finds it by its ending with the same
   quitGuardLines the controls use, not by the one-drive wording (a second drive that answers late
@@ -73,6 +76,36 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   hang-record.spec.ts goes through it (resume-sessions-dont-open first), by clickKept, the one
   helper both specs share for the scrub, the readings key and the report attachment. A stall leaves
   a click-stall-* reading in the readings file and the report.
+  - The call log is read with its COLOUR CODES TAKEN OUT (stripColour in launch-stall.ts). Round 1
+    matched the line `performing click action` as plain text, and in a test worker it never is:
+    the runner starts every worker with FORCE_COLOR=1 (over the job's own environment), and
+    Playwright's `colors.dim(log.join('\n'))` wraps EACH call-log line in its own pair, so the
+    line reads ESC[2m, four spaces, a dash, the text, ESC[22m. The real stall (the shape of run
+    49615652130) was therefore taken for a click still waiting, retried six times until
+    CLICK_ACTIONABLE_MS, and thrown with no reading and no DOM click: the chance red this lane
+    exists to remove would have come back, a minute later. Found by the second review (a Fable
+    run in a scratch worker); no unit test or CI run could show it, because the unit tests threw
+    hand-written plain errors and the three CI runs had no stall.
+  - The fix is ONE strip for every error text of the helper: oneLine (every reading's `error`,
+    and the effect's error in the thrown message), isClickTimeout and callLogOf all go through
+    stripColour, and so do the two readings of the specs that keep Playwright error text
+    (hang-record.spec.ts "not armed", crash-keepers.spec.ts screenOf). The strip is cut before
+    the text is cut, so no half of a code is kept. Class search: git grep for `.message` and
+    `String(e)` over tests/e2e (the first 60 hits read). Outside this lane's files, and left as
+    they are because the lane may not edit them, among them: escape-stall-stress.spec.ts:181, snap-windows.spec.ts (lines 648, 701,
+    731, 1147, 1413, 1458, 1462, 1520, 2075, 2186, 2660) and remote-app-machine.spec.ts (lines 682,
+    1076, 1118, 2325, 2346, 2357) keep a Playwright error text in a reading, so the same codes can
+    reach their kept JSON. As far as read they are cosmetic there (nothing matches that text) and are
+    named for a later pass.
+  - The fixtures are CAPTURED, not written: tests/unit/fixtures/playwright-1.63-click-errors.ts
+    holds eight errors as Playwright 1.63.0 threw them in a `playwright test` worker (FORCE_COLOR=1)
+    against a scratch page in Electron 45.6.1: the input stall, a click behind an overlay, a hidden
+    and a disabled element, a missing element, a click delivered and then waiting on a navigation,
+    a strict-mode violation and an expect() count timeout. A test reads the installed
+    @playwright/test and FAILS when its minor version differs from the capture, saying to capture
+    again: Playwright's call-log wording is what clickOrRead matches, and a bump that changes it
+    would otherwise show only as a stall nobody read. That test is one `it`: drop it if a minor bump
+    should not block unrelated work.
   - Only a click whose call log stops at "performing click action" (the input sent and never
     acknowledged), or that does not even answer Playwright's own timeout, is the stall. A click that
     timed out BEFORE the input was sent (still waiting for the element to be visible, enabled and
@@ -89,11 +122,18 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
 
 ### Proof
 
-- tests/unit/e2e-snap-steady.test.ts: 43 cases after the review round (31 in the first build).
-  Red before the code existed (17 of 17 on the clickOrRead cases), green after. The review round's
-  cases were red on the first build (12 of them) and green after; two that already held (an effect
-  that times out is never read as a click stall, and the stamp line is one text in both
-  directions) were shown red by mutating the helper, then restored. It pins clickOrRead's fallback (a fake locator whose click times
+- tests/unit/e2e-snap-steady.test.ts: 64 cases after review round 2 (43 after round 1, 31 in the
+  first build). Red before the code existed (17 of 17 on the clickOrRead cases), green after.
+  Round 1's cases were red on the first build (12 of them) and green after; two that already held
+  (an effect that times out is never read as a click stall, and the stamp line is one text in both
+  directions) were shown red by mutating the helper, then restored. Round 2: the click cases now
+  throw the CAPTURED coloured errors (the hand-written ones are gone), and every fake click moves
+  the fake clock by its limit, as a real timeout does (on a clock that stands still, the retry
+  loop of an unfixed helper never reaches its 60 s and spins). Against the round-1 helper and
+  specs, 25 of the 64 fail (39 pass, among them the overlay cases, which held by accident: an
+  overlay's last line is not the stall's, coloured or not); against the fix, 64 pass. The red ones
+  include the coloured input stall (a DOM click expected, a thrown timeout got), the delivered-
+  then-navigation case (one click expected, six made), and the stall after some waiting. It pins clickOrRead's fallback (a fake locator whose click times
   out and whose evaluate succeeds, the effect asserted, a failing DOM click and a failing effect
   named apart), the readings line's exact text, the quit judgments, the stamp parse and the
   app.log tail, and reads both specs as text (they run only in the dispatched Snap e2e job): no
@@ -104,6 +144,17 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   head), both success at attempt 1, hang-record 5 passed, crash-keepers 3 passed and 3 skipped.
   The review round's own run is named in the pull request, as it is dispatched after this
   fragment is committed.
+- Round 2 ran the helper once against a REAL stalled click in a real worker, outside CI, in a
+  scratch `playwright test` spec (bare Electron 45.6.1, a one-button page whose first mousedown
+  holds the renderer for 9 s; click limit 1500 ms, 4000 ms to be clickable). Round 1's helper: the
+  click threw Playwright's TimeoutError at 4540 ms, no `[click-stall]` line, no DOM click. The fix:
+  one `[click-stall]` line stopped at "performing click action", the DOM click ran, the call
+  returned at 9093 ms (the readings waited out their 5 s limits: this scratch page holds the whole
+  renderer, where CI's sightings answered evaluate in about 15 ms). A click behind an overlay was
+  retried to its 4000 ms and thrown as Playwright threw it, no line. A click delivered into a
+  navigation to a server answering 12 s late was thrown at once at 3025 ms, tried once. The
+  recipe is in the fixture file's header; it is NOT checked in as an e2e self-test (one more
+  Electron launch in the Snap job, the orchestrator's call).
 - CI run 49632336375 (ci.yml, snap_e2e=true, head 24a0f8d23), Snap e2e (windows-2025) job
   152856556217: success. hang-record 5 passed (2.8 m), crash-keepers 3 passed and 3 skipped
   (8.3 m), every test once. The new readings, first time on a real app: quit-control-1 to 3
@@ -127,7 +178,10 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
   edit another entry's fragment, and its open point on the quit-all-answering budget miss is
   answered here.
 
-- Review round, two calls made deliberately: the stuck case's whole quit is held to 5000 ms (the
+- Round 2: one more file the brief did not list, tests/unit/fixtures/playwright-1.63-click-errors.ts
+  (the captured errors; the repo's one other fixture is a .ts file beside it). The Playwright
+  version test named above is a call of mine and the one thing to drop if it is unwanted.
+- Review round 1, two calls made deliberately: the stuck case's whole quit is held to 5000 ms (the
   reviewer's option; the quit guard ends that process itself, it was never above 640 ms in 58 runs,
   and it was a 5 s check before this lane), and the budget a click may wait to be allowed to click
   is 60 s (CLICK_ACTIONABLE_MS), a number chosen as more than the longest wait the specs give an
@@ -140,7 +194,9 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
 - idle-no-watchdog's quit is printed, not judged.
 - The race-two cause (drive late versus guard not run) is open until a run reads a quit with the
   log drive busy; the one gap left in the wait (a log write starting after the read) is named above.
-- The fallback has run only in the unit test: no click stalled in either run of the first build.
+- The fallback has run in CI never: no click stalled in any run of rounds 1 or 2. It has run once
+  against a real stalled click in a scratch worker (above), and in the unit suite on captured
+  errors.
 - The paste e2e job (macOS and Linux) also runs crash-keepers.spec.ts. clickOrRead is written
   cross-platform and its fallback is covered by the unit suite, but this lane dispatched only
   snap_e2e, so it has not run there.
