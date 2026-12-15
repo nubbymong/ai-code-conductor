@@ -13,10 +13,19 @@ other five PRs of the lane (below) are later runs.
   line (`TMUX_REATTACH_STEP`, `src/main/remote-helper/tmux-reattach.ts`),
   keyed by the session's safe id, as a fixed launch.
 - If `tmux has-session` finds nothing (or the attach itself fails), the step
-  falls through and the tab starts new through the helper, on its
-  conversation, as any tab does.
-- The tab reads Under tmux, with End. The CLI inside keeps running and has no
-  status line (the old path's was its own).
+  prints a none mark and ends the launch (`exit 0`): the CLI never starts
+  beside a session it could not attach to. Main reads the mark and tells the
+  window to start the tab again by its own Restart (the helper-update
+  channel's new state `again`), which is the start of any new tab: through
+  the helper, on its conversation, with no step, and kept (an until-ended
+  holder) like any new tab. In beta.38 such a tab stayed kept; a first draft of
+  this PR started it not kept in the same holder, which the review caught
+  (finding 1).
+- The tab reads Under tmux, with End. The CLI inside was started by the old
+  path: it keeps running with no status line, no hook events (attention, the
+  Watchdog), no Conductor tools (canvas, vision, review) and no image paste,
+  since all four rode the old session's reverse tunnel, which no longer exists
+  (finding 2: the known issue and the changelog warning name all of them).
 - End ends the tmux session through the migration's ender
   (`src/main/upgrade/end-left-tmux.ts`, `endTmuxSession`); the next start is a
   new session of the helper's. A Restart of such a tab is End, then a new
@@ -46,11 +55,27 @@ button is the worse default, and the change to the other reading is one rule in
   `remoteLaunchSpec` (it throws). The step asks each tmux location the ender
   tries (`TMUX_LOCATIONS`, now exported by the ender) for the exact session
   `=ccc-<name>`.
-- Mark: the step prints an application-private OSC (`ESC ] 7770 ; aicc-tmux-attached BEL`)
-  just before the attach; main reads it once across chunks, and only then sets
+- Marks: the step prints two application-private OSCs
+  (`ESC ] 7770 ; <mark> BEL`). `aicc-tmux-attached` just before each attach
+  (once for each tmux location that has the session, so main takes the first);
+  `aicc-tmux-none` after the loop, which is the step's last word before it ends
+  the launch. Main reads both across chunks with one scanner
+  (`tmuxMarkScanner`, which never reads a mark twice). The attached mark sets
   the tab's End and tells the window (`ssh:sessionInfo` `{tmuxPersistent:true}`
-  and the route note). A tab that started new through the helper says nothing
-  of tmux.
+  and the route note). The none mark takes the standing back where the attached
+  mark came first (the attach that failed after it: finding 3; the window is
+  told the tab is not under tmux, `lastPath` is `clock`), then sends the
+  window `REMOTE_HELPER_UPDATE` `{sessionId, state:'again'}`. The renderer
+  answers it as the tab's own Restart (`restartSessionNow`, with no toast and no
+  host-accounts read). That second start has `lastPath === 'clock'`, so it has
+  no tmux standing and no step, so it cannot ask again. The none mark is
+  ignored once End or a Restart asked for the end of the attach (End kills the
+  session, so the attach returns nonzero and the loop reaches none: the tab's
+  own end is the answer then).
+- Name gate: a tab whose id the gate refuses (`tmuxSidOf` null) gets no tmux
+  standing at all (`startThroughHelper` and `restoredTabStanding`), so it
+  routes as any new tab and is kept. Before this round its route said tmux but
+  no name came, so it started not kept with no step, forever.
 - End: `endRemoteTmuxTab` (`index.ts`) is read at the top of the
   `ssh:endRemote` handler, before any await and before any config or
   credential read, since the renderer's kill follows at once. It runs through
@@ -108,8 +133,51 @@ button is the worse default, and the change to the other reading is one rule in
    quarantined: it runs sh, bash, dash and zsh where present against a
    stand-in tmux, so it runs in CI only; it is skipped on Windows). The same
    launch text was run by hand under bash with a stand-in tmux before the
-   push: attached (mark, then attach, nothing else), no session (no mark, the
-   CLI with its arguments whole) and a failed attach (the mark, then the CLI).
+   push; after the fix round below: attached (mark, then attach, nothing
+   else), no session (the none mark alone, no CLI) and a failed attach (the
+   attached mark, then the none mark, no CLI). The file now also runs in CI
+   (the two e2e legs, see the fix round).
+
+### Fix round 1 (an independent review of 1 to 7)
+
+An Opus review found one MAJOR, four MINOR and five NIT findings; all are
+fixed in new commits on top (a red commit with 17 failing tests, then the
+fix, then the CI and surfaces commits):
+
+1. MAJOR, a tab with no tmux session fell into a new CLI in an `away`
+   holder that is not kept, and never got a mark saved, so it repeated every
+   run until Restart (beta.38 kept it): the none mark, the main read, and the
+   renderer's Restart (above).
+2. MINOR, the known issue and the beta.39 warning named the status line
+   only: they now say no status line, no needs-you signal, none of the app's
+   tools (canvas, browser, review) and no image paste.
+3. MINOR, the attached mark came before the attach: the none mark after the
+   loop takes the standing back.
+4. MINOR, `tmux-reattach-sh.test.ts` never ran in CI: it runs on the Linux
+   and macOS e2e legs (their own step, report and verdict; the real-tmux rows
+   run against the tmux the leg installs). The upgrade-migration spec's POSIX
+   entries were not extended: a Playwright spec cannot be run or proven from
+   this PC, and the file's own rows are runnable by the leg's step.
+5. MINOR, `tests/unit/upgrade/route-table.ts` modelled `configUnderTmux`
+   config-wide: it takes the tab (`new`, `restored`, `reattach`) now, as
+   `index.ts` reads the tab's own id.
+6. NIT, `endTmuxSession` passed a stub nonce: `execEnd` takes
+   `Pick<EndDeps,'runner'|'timeoutMs'>`.
+7. NIT, the three ROUTE_WHY words and the dead `HELPER_ONLY_STEP` entries
+   (above).
+8. NIT, the `session-persistence.ts` comment named the config-level reading.
+9. NIT, `sessionLeftUnderTmux` asked logind before the attached-tab check: an
+   attached tab on a machine that cleans up on logout, restarted with no End,
+   would have started a second session beside its tmux one.
+10. NIT, this fragment: the PR map and the two PR 6 dependencies, above.
+
+Mutants of the fix round, each run against its red tests (run before the
+commit, restored after): the step ends no launch at none (2 red); main never
+sends `again` (4); the none mark after End or Restart still restarts (2);
+the none mark leaves the tab's standing (1); the name gate off the standing
+(1); `cleansUp` before the attached check (1); the scanner reads a mark twice
+(1); the renderer reads `again` as an update (1); the CI pins: the macOS leg
+never runs the file (1) and a verdict that reads another report (3).
 
 ### Mutants (each turns a named test red)
 
@@ -131,19 +199,49 @@ fixed attach step and its name argument, `session.ts` `remoteLaunchSpec`,
 `tmux-reattach.ts`), the End hook in the `ssh:endRemote` IPC handler
 (`ipc/pty-handlers.ts`: the renderer names a session id, which is gated to the
 ender's pattern before it reaches a command), and the `ssh:sessionInfo`
-push (`{tmuxPersistent}`, main to renderer, no new channel). A pass is owed
-before the stable release; the attack surface to hand it: the name gate, the
-mark parsed from a remote's output (a remote program can print the OSC, which
-can only make the window show End for a tab, and End then ends a tmux session
-named by the tab's own id), and the End and Restart race.
+push (`{tmuxPersistent}`, main to renderer, no new channel), and (this fix
+round) `ipc.REMOTE_HELPER_UPDATE`'s new state `again` (main to renderer, an
+existing channel, a closed word: the renderer restarts the tab it names, the
+path a manual Restart takes, and reads nothing else from the message). End also
+runs through the runner's saved sign-in for the machine (the sign-in lease):
+the lease is the migration's own, taken for the one exec of the ender and
+released after it, and an item for the pass. A pass is owed before the stable
+release; the attack surface to hand it: the name gate, the marks parsed from a
+remote's output (a remote program can print either OSC: the attached one can
+only make the window show End for a tab, and End then ends a tmux session named
+by the tab's own id; the none one can only make the window Restart that tab,
+once, since the restart carries no standing and asks nothing again), the sign-in
+lease End uses, and the End and Restart race.
+
+### The nine NOT-YET keys left, and the PR of CON39 that lifts each
+
+- `container` -> CON39 PR 2; `windowsContainer` -> CON39 PR 4.
+- `postCommandShell` -> CON39 PR 2; `windowsPostCommandShell`,
+  `windowsGitBashCli`, `windowsCmdLine` and `windowsCmdPercent` -> PR 3;
+  `postCommandOpens` -> PR 4; `password` -> PR 5.
+
+### What PR 6 (the old path's deletion) must replace first
+
+Two things still run through `pty-manager.ts` and are not on the helper:
+
+- The resumable list's End of a left tmux entry with no open tab (the registry's
+  entry, no tab): it falls past the new `ssh:endRemote` hook to
+  `endSshRemoteDetailed`. PR 6 must give it the ender
+  (`endTmuxSession`) before that function goes.
+- The restore liveness probe (`SSH_CHECK_DETACHED_LIVE` ->
+  `probeTmuxLive`), which asks whether a restored tab's tmux session still
+  runs, so the renderer's Remote session ended toast
+  (`probeGoneSessions`) can show. The step's none mark answers the same
+  question at attach time, but the probe's window is before a tab starts.
 
 ### What PR 1 leaves for the later PRs
 
 - The renderer's `tmuxConfigId` computation (`session-persistence.ts`) and the
   IPC field are still sent; main accepts and ignores the field now.
 - The old path's standing (`lastPath === 'today'`, `restoredTabs` for the
-  usual-path decision) and the dead `HELPER_ONLY_STEP` entries of the three
-  keys stay as typed data until the old path goes.
+  usual-path decision) stays until the old path goes. (`HELPER_ONLY_STEP` no
+  longer lists the three keys: its type is now `Record<UsualPathReason,
+  string>`, and the three `ROUTE_WHY` words say what the tab is.)
 - The ADR as-built lines, the usual-path note wording for the shapes that are
   still NOT-YET, and the old path's deletion (`pty-manager.ts`, `ssh-tmux*.ts`)
   are the next PRs; this one touches none of the SSH statusline blast radius.
@@ -172,14 +270,6 @@ named by the tab's own id), and the End and Restart race.
 
 ### Open points
 
-- A tab that started new through the helper because no tmux session ran is not
-  kept until its Restart (it was not asked to be kept at its start); its card
-  reads Not kept (the window is told it is not under tmux), and it gets no
-  note. Deciding that before the launch needs a probe, which was dropped.
-- The mark is printed just before the attach: if `has-session` answers and the
-  attach then fails at once, the step falls through to a new launch in the
-  same pty while the tab already reads Under tmux (End then ends only the tmux
-  session). A rare race; a second mark after the loop would clear it.
 - The re-attach re-applies the old session options and wheel bindings, as the
   old attach line did.
 - A Restart whose End fails (the machine did not answer) still starts the new
@@ -195,8 +285,10 @@ named by the tab's own id), and the End and Restart race.
   shim); a sentinel in it is a change of the ender, for a PR of its own.
 - The name gate allows 128 characters, the migration's own bound for a session
   id (`SESSION_ID_RE`); a longer id attaches to nothing and starts new.
-- Files outside the brief's list, with the reason: `ipc/pty-handlers.ts` (the
-  End hook), `upgrade/end-left-tmux.ts` (the ender's small refactor for End),
+- Files outside the brief's list, with the reason (fix round 1:
+  `shared/helper-update.ts` and `renderer/utils/helperUpdate.ts` for the `again`
+  state, and `.github/workflows/ci.yml` with its pin test for the sh file's CI
+  run): `ipc/pty-handlers.ts` (the End hook), `upgrade/end-left-tmux.ts` (the ender's small refactor for End),
   `remote-helper/tmux-reattach.ts` (the frozen step), `renderer/lib/routeStateToast.ts`
   (the toast of a started tab), `tests/wp1/session-contract.json` and two
   teardown-ledger tests (the store that went), `tests/unit/upgrade/route-table.ts`

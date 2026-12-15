@@ -1177,8 +1177,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   const kind: HolderKind = route.kind
   // 2.1.3-beta.39 (lane LEG39, PR 1): a tab under tmux attaches to its session
   // by the fixed step at the head of its launch (tmux-reattach.ts), given the
-  // tmux session's name only through the gate; a name the gate refuses
-  // attaches to nothing, and the tab starts new through the helper.
+  // tmux session's name only through the gate; a name the gate refuses has no
+  // tmux standing at all (noTmux below), so its tab routes as any new tab.
   const tmuxName = route.tmux ? tmuxSidOf(sessionId) ?? undefined : undefined
   // Its holder starts from an exec kept open for the tab.
   const anchored = route.anchored === true

@@ -209,10 +209,12 @@ export type Route =
        *  left running under tmux on its machine, or that may be (which
        *  standing: the key REMOTE_ROUTE_STATES reads its state by, and its
        *  words): the helper's holder first runs the fixed attach step
-       *  (./tmux-reattach.ts), and where no such session runs the tab starts
-       *  new through the helper. Always with the away clock and
-       *  `noReattach`: tmux keeps that session, never the helper. Absent: a
-       *  tab with no session under tmux. */
+       *  (./tmux-reattach.ts), and where no such session runs the step ends
+       *  the launch with its none mark, and the app starts the tab again by
+       *  its own Restart: a start of a tab with no tmux standing, kept as any
+       *  new tab is (index.ts). Always with the away clock and
+       *  `noReattach` for this start: tmux keeps that session, never the
+       *  helper. Absent: a tab with no session under tmux. */
       tmux?: { reason: TmuxReason; why: string }
       /** 2.1.3-beta.32 (lane L15): its machine has another
        *  session helper file than the one this build carries there. The tab
