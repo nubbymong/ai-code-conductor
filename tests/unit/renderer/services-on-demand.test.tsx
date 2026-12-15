@@ -154,3 +154,33 @@ describe('the title-bar pill and a row that wakes on demand', () => {
     expect(got.text).toContain('Starting')
   })
 })
+
+// A pre-existing slip, found on the way: Tokenomics switched off in Settings
+// read "stopped" with a Restart that said "Stopped", as if it had failed. Like
+// the hooks gateway, switched off is "off", and its Restart says where.
+describe('Tokenomics switched off reads off, not stopped', () => {
+  let unmount: () => void
+  afterEach(() => { unmount?.(); vi.clearAllMocks() })
+
+  it('the model: stopped, not on demand, is off in Settings; another stopped row is still stopped', () => {
+    expect(serviceState(plainRow('tokenomics', 'stopped'))).toEqual({ tone: 'off', word: 'off' })
+    expect(restartOf(plainRow('tokenomics', 'stopped'))).toEqual({ enabled: false, why: 'Off in Settings' })
+    expect(serviceState(plainRow('watchdog', 'stopped'))).toEqual({ tone: 'off', word: 'stopped' })
+    expect(restartOf(plainRow('watchdog', 'stopped'))).toEqual({ enabled: false, why: 'Stopped' })
+  })
+
+  it('the row says off, and its menu says Off in Settings', async () => {
+    mockApi(snapOf(plainRow('hooks', 'listening'), plainRow('tokenomics', 'stopped')))
+    const r = await mount(React.createElement(ConductorServicesPanel, { onClose: () => {} }))
+    unmount = r.unmount
+    expect(stateWord(r.container, 'tokenomics')).toBe('off')
+    const items = await menuOf(rowOf(r.container, 'tokenomics'))
+    const restart = items.find((b) => b.textContent === 'Restart') as HTMLButtonElement
+    expect(restart.getAttribute('aria-disabled')).toBe('true')
+    expect(restart.nextElementSibling?.textContent).toBe('Off in Settings')
+  })
+
+  it('a worker that is stopped for a reason of its own (crashed) is not "off"', () => {
+    expect(serviceState(plainRow('tokenomics', 'crashed'))).toEqual({ tone: 'needs', word: 'down' })
+  })
+})
