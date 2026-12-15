@@ -74,5 +74,5 @@ Plan 2.1.3-beta.8, section C2.
   ends directly; tests/unit/main/update-handlers.test.ts checks the end comes just before
   `app.exit` on the install path. tests/unit/main/spawn-site-inventory.json lists the new start
   site.
-- **Owed.** The VM check at the release smoke. ADR-009 pass before stable (aicc_planning #320
-  list): process creation and process ending in the helper, and the updater's exit path.
+- **Owed.** The VM check at the release smoke. ADR-009 pass before stable:
+  process creation and process ending in the helper, and the updater's exit path.

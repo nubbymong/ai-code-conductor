@@ -1,7 +1,7 @@
 ## 2026-11-19 -- Codex 0.170.0 passes the conformance checks and is the newest tested version
 
-Section C4, item 1, of the 2.1.3-beta.11 plan (aicc_planning#347, with
-aicc_planning#346 riding along). Built on section C1's frozen head (1443d381,
+Section C4, item 1, of the 2.1.3-beta.11 plan.
+Built on section C1's frozen head (1443d381,
 which raised the range to 0.157.1), under the plan's process simplification 8.
 
 **Cause first, measured.** CI run 44530368458 had two red checks on 0.170.0.
@@ -31,7 +31,7 @@ which raised the range to 0.157.1), under the plan's process simplification 8.
   20261119.
 - Sentinel's finding text and the release gate name the catalogue's versions
   as a list ("0.153.4, 0.155.1, 0.156.1 and 0.157.1"), not with "and" between
-  each pair (aicc_planning#346).
+  each pair.
 - Then CI run 44547276658 (0.170.0, at 6aba7bf2): every leg green on Windows,
   macOS and Linux. `CODEX_MAX_TESTED_VERSION` rises to 0.170.0, with README.md,
   docs/USER_GUIDE.md, the Feature Guide entry (which no longer names

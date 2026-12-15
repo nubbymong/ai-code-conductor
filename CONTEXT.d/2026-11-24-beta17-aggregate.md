@@ -12,36 +12,36 @@ and not joined: the case it fixes (a canvas decision for a restored tab not
 shown yet) cannot be reached through the UI, since the canvas pane is mounted
 only in the active tab's tile; its branch is kept for when it can.
 
-**Sections and their fragments (15.8).** C2, aicc_planning#413:
-`2026-11-24-broadcast-chooser.md`. A1, aicc_planning#410:
-`2026-11-24-helper-bridge-linux-package.md`. C1, aicc_planning#409:
-`2026-11-24-canvas-marker-background-agents.md`. C5, aicc_planning#414:
-`2026-11-24-cc-narrow-banner-once.md`. C6, aicc_planning#415:
-`2026-11-24-codex-image-paste.md`. H, aicc_planning#417:
-`2026-11-24-helper-start-settles-after-self-test.md`. A2, aicc_planning#411:
-`2026-11-24-remote-machine-step1.md`. C4, aicc_planning#407 and #408:
-`2026-11-24-leftover-pick-folders-snap-page.md`. C7, aicc_planning#371:
-`2026-11-24-codex-warning-row-readers.md`. C5b, aicc_planning#414:
-`2026-11-24-cc-narrow-banner-limits.md`. B1, aicc_planning#412:
-`2026-11-24-takeover-kept-agent-session.md`. B1b, aicc_planning#419:
-`2026-11-24-takeover-codex-pick-folder.md`. C9, aicc_planning#420:
-`2026-11-24-codex-image-with-warning-count.md`. B1c, aicc_planning#423:
+**Sections and their fragments (15.8).** C2:
+`2026-11-24-broadcast-chooser.md`. A1:
+`2026-11-24-helper-bridge-linux-package.md`. C1:
+`2026-11-24-canvas-marker-background-agents.md`. C5:
+`2026-11-24-cc-narrow-banner-once.md`. C6:
+`2026-11-24-codex-image-paste.md`. H:
+`2026-11-24-helper-start-settles-after-self-test.md`. A2:
+`2026-11-24-remote-machine-step1.md`. C4:
+`2026-11-24-leftover-pick-folders-snap-page.md`. C7:
+`2026-11-24-codex-warning-row-readers.md`. C5b:
+`2026-11-24-cc-narrow-banner-limits.md`. B1:
+`2026-11-24-takeover-kept-agent-session.md`. B1b:
+`2026-11-24-takeover-codex-pick-folder.md`. C9:
+`2026-11-24-codex-image-with-warning-count.md`. B1c:
 `2026-11-24-takeover-hidden-tab-keeps-session.md`. B1d:
-`2026-11-24-takeover-hidden-tab-serves-tools.md`. C10, aicc_planning#421 and
-#422: `2026-11-24-terminal-live-button-and-line-selection.md`. B1e:
+`2026-11-24-takeover-hidden-tab-serves-tools.md`. C10:
+`2026-11-24-terminal-live-button-and-line-selection.md`. B1e:
 `2026-11-24-takeover-hidden-tab-hooks-status.md`. B1f:
-`2026-11-24-takeover-update-handover-hooks.md`. C11, aicc_planning#424:
+`2026-11-24-takeover-update-handover-hooks.md`. C11:
 `2026-11-24-terminal-partial-selection-keep.md`. C3 and C8 have no fragment of
 their own; their lines follow.
 
-**C3 (aicc_planning#406).** snap-e2e D12 measured the Snap menu in 6 of 6
+**C3.** snap-e2e D12 measured the Snap menu in 6 of 6
 pictures with the page's CPU slowed 20x on beta.16's code (run 45349991502).
 Rectangle now waits two animation frames after closing its menu before asking
 for the capture (ScreenshotButton.tsx afterTwoFrames; a hidden page asks at
 once). D12 stays as a guard with a built-in control (run 45351129782: 0 of 12
 slowed, control 6 of 6).
 
-**C8 (aicc_planning#416).** Codex 0.157.1 shows a catalogue model by its
+**C8.** Codex 0.157.1 shows a catalogue model by its
 display name (GPT-5.5), so the renderer's footer match, case-sensitive against
 the session's models, refused Compact, the model pill, Plan mode and the Alt+V
 line; footerRe now matches the listed models in either case; main's readers
@@ -109,4 +109,4 @@ app-knowledge, the changelog, ADR-030, README and the threat model.
 ADR-009 passes are owed before stable for A1, A2, B1 to B1f, C1, C2, C4, C6,
 C7, C8 and C9, the footer reader's widening in the final step's fix round, and
 for the CI-answering commits cffd828e, 6ffb59cb and 00259a9e and the join fix
-b2909a52, on the aicc_planning #320 list.
+b2909a52.

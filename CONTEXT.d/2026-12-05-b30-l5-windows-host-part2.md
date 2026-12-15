@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L5 part 2: install, the helper's own scripts, Add and Check for a Windows machine, its route and its card (steps L5.3 to L5.6)
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas with every section 13 default standing, and screens S3/S4 v2, approved by the owner on
 5 Dec 2026 with no notes (v1 had been rejected: "too busy", alignment and spacing). Part 1
 (L5.1, L5.2, L5.7, L5.8) built the Windows script table's frame, the Windows probe and its
@@ -103,7 +103,7 @@ each S5 refusal, a hash mismatch), the route and the card for left, stayed and n
 each shell's form, and the card's parts against the approved page. Each new test was seen to
 fail with its change undone (21 mutants).
 
-ADR-009 notes for the security-sensitive parts (planning #320; plan section 9): nothing a host
+ADR-009 notes for the security-sensitive parts (plan section 9): nothing a host
 prints reaches a command line or a path. Each file's hash is checked against the installer's
 manifest, never against host data, and the launchers check the three files' launch hash before
 every start. Every value written into a script is checked against its allow-list first, as in

@@ -1,6 +1,6 @@
 ## 2026-11-30 -- One project folder rule: the Claude CLI setup check and the GitHub Session Context
 
-aicc_planning#467, for 2.1.3-beta.23. Two places worked out the name of a Claude Code project
+For 2.1.3-beta.23. Two places worked out the name of a Claude Code project
 folder (`~/.claude/projects/<name>`) with an older helper, `pathToClaudeProjectFolder`
 (`src/main/utils/claude-project-path.ts`), that kept spaces, underscores and dots. Claude Code
 turns every character that is not a letter or a digit into `-`, one each. So for any folder

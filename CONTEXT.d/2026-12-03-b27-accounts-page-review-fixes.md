@@ -1,4 +1,4 @@
-## 2026-12-03 -- beta.27 S1: the Accounts page's review findings fixed (planning #499)
+## 2026-12-03 -- beta.27 S1: the Accounts page's review findings fixed
 
 Premise: the review of lanes 1.1 and 1.2 (head 17bf8dbc3) found 31 faults, MINORs and NITs
 included, against the approved drawing and the owner's rule that nothing a user could do or see

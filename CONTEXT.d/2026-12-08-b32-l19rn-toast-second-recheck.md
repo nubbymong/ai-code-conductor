@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L19 second recheck: a restored decision keeps "app restarted", start notes wait for the screen, the needs-you mark as drawn (planning #553)
+## 2026-12-08 -- beta.32 lane L19 second recheck: a restored decision keeps "app restarted", start notes wait for the screen, the needs-you mark as drawn
 
 Premise: the independent recheck of the lane's first recheck round
 (2026-12-08-b32-l19n-toast-recheck.md) left one MAJOR open and found a MINOR and three NITs.

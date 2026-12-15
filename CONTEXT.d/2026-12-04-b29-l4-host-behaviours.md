@@ -1,6 +1,6 @@
 ## 2026-12-04 -- beta.29 lane L4: Add takes a Mac and a 32-bit ARM Linux machine, and the host behaviours that follow
 
-Premise (aicc_planning#490, plan section 7.4): after L3 every lookup of a machine's helper is by its
+Premise (plan section 7.4): after L3 every lookup of a machine's helper is by its
 row of the host table (its system and architecture), but one marked condition still kept Add to
 Linux x86-64 and arm64. L4 opens that gate and makes the behaviours a Mac or a 32-bit ARM machine
 needs, one commit per step.

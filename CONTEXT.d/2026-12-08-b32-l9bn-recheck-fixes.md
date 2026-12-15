@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L9bn, the independent recheck of lane L9b: four findings (planning #550, #568)
+## 2026-12-08 -- beta.32 lane L9bn, the independent recheck of lane L9b: four findings
 
 Plan v3.3 lane L9bn, on branch fix/b32-l9b-followups, base de04cfad1. The owner approved the
 beta.32 scope on 2026-12-08 ("Yes") and said "Dont worry just get on with it i trust your

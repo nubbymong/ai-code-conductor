@@ -103,7 +103,7 @@ Claude Code session whose holder offers the `hooks` capability (A3).
   swapped for a plain one; session-hooks-writer.test.ts is CI only, and it
   gained the one case that uses the real secure write.
 
-**Owed.** ADR-009 pass before stable (aicc_planning #320 list): a command
+**Owed.** ADR-009 pass before stable: a command
 line built into the CLI's settings, a new frame crossing into main, and an
 IPC handler change. Release surface for the release PR: a changelog line and
 the app-knowledge paragraph on the agent-sessions switch.

@@ -1,4 +1,4 @@
-## 2026-12-03 -- planning #487: the askpass broker's close() against a lease that is under way
+## 2026-12-03 -- the askpass broker's close() against a lease that is under way
 
 The second independent recheck of the askpass broker's close() (2ccd1f81b) found two more races
 between `close()` and a lease, both older than this branch, and the owner's rule is that a fault
@@ -32,7 +32,7 @@ shown by a test that failed on the code before this round. All in
   after the wait, no check after the server, no check before it, the count taken after the
   short-name wait, after the jump check, both checks off, the answer kept, the note's text).
 - **Security.** No password is logged, put in an argument or an environment variable; the
-  folder's 0700 and the askpass's checks of it are untouched. Files touched for planning #320:
+  folder's 0700 and the askpass's checks of it are untouched. Files touched:
   `src/main/remote-helper/askpass.ts` and `tests/unit/remote-helper/askpass-socket-folder.test.ts`.
 - **Not changed, and why.** Two `close()` calls at once: the second returns before the first's
   server has finished closing (probe: order c2 then c1; server closed once, folder removed twice

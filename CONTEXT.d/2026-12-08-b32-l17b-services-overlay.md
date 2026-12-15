@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L17b step L17.2: the app reads the helpers' reports; the Services overlay rebuilt (planning #552)
+## 2026-12-08 -- beta.32 lane L17b step L17.2: the app reads the helpers' reports; the Services overlay rebuilt
 
 Plan v3.3, lane L17, step L17.2 (the app's side; L17.1 gave the holder its `health.read`,
 helper 0.3.0). Built from the approved Services mockup v3 (canvas 3a630ec365a28249cda4d8c6,

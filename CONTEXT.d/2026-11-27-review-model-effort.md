@@ -1,6 +1,6 @@
 ## 2026-11-27 -- codex_review and claude_review take a model and an effort; every result names what ran
 
-Plan 2.1.3-beta.20, phase 1 (nubbymong/aicc_planning#446). Decision: ADR-031.
+Plan 2.1.3-beta.20, phase 1. Decision: ADR-031.
 
 - **Tool input.** Both tools take optional `model` and `effort`
   (`reviewArgsSchema` and `reviewToolShape`, src/main/codex-review-mcp-tool.ts).
@@ -50,5 +50,5 @@ Plan 2.1.3-beta.20, phase 1 (nubbymong/aicc_planning#446). Decision: ADR-031.
 - **Text.** The Feature Guide's code review card (src/shared/app-knowledge.ts)
   and both tool descriptions say what can be chosen, the defaults, and that the
   footer names what ran. The changelog entry is left to the cut.
-- **Owed before stable.** The ADR-009 pass on this change (pre-stable list,
-  aicc_planning#320), per the 15 Nov rule.
+- **Owed before stable.** The ADR-009 pass on this change (pre-stable list),
+  per the 15 Nov rule.

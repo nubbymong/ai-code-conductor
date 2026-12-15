@@ -1,6 +1,6 @@
-## 2026-12-04 -- planning #526: a working session's status line is no longer cut at 1280x768
+## 2026-12-04 -- a working session's status line is no longer cut at 1280x768
 
-Planning #526, filed by the lead from the planning #525 round-2 recheck. At 1280x768 on a helper
+Filed by the lead from the round-2 recheck. At 1280x768 on a helper
 tab the text row of a working session's status line was cut at its right end: the duration past
 the row's end and the lines removed part cut. Every figure at that end (the API-equivalent cost,
 lines added, lines removed, the duration) was `shrink-0`, so nothing there could give way.
@@ -18,7 +18,7 @@ bundled Inter, not the app):
 
 The fix is the lead's call, made while the owner is away under the owner's rule of 11 Nov 2026
 (decide by what the user sees); the owner may override it before beta.29 is cut. Once the context
-track is at its floor and the window has dropped (planning #525's order, unchanged), the duration
+track is at its floor and the window has dropped (the order, unchanged), the duration
 drops, whole, then the lines changed, + and - together, then the cost. Only those three give way;
 the context reading, the meters, the account and the note are unchanged. Each keeps its colour and
 the cost its own title. Their give box carries a title naming all three, one to a line ("API eq
@@ -30,7 +30,7 @@ own, so hovering either shows the box's title.
 
 How, in CSS alone with no resize listener (`src/renderer/components/session-strip-layout.ts`,
 `STRIP_FIGURES_GIVE_CLASS` and its siblings): the three sit in a wrapping flex row one line high
-that clips up and down, the pattern of planning #525's give box, so a figure is either whole on the
+that clips up and down, the pattern of the give box, so a figure is either whole on the
 first line or on the clipped second one. A flex line always takes its first item, so the first item
 is an empty one with the line's 16 px height and no width, and the cost can leave the line too. The
 row's order is the drop order (last in, first out), so the box is not reversed. The + and - are one
@@ -48,7 +48,7 @@ lines changed and the cost: 1086.22, 1034.13 and 963.57 px with a level; 1096.59
 973.95 px without. With room every item is where it was on 5dc34ccfe, to 0.05 px.
 
 Tests. The e2e spec's sixth case (working, level) now asserts nothing in the row is cut instead of
-the ratchet against planning #525's base; a seventh does the same with no level, and asserts the
+the ratchet against the base; a seventh does the same with no level, and asserts the
 fault with the classes of 5dc34ccfe and of beta.28 first. Both sweep the width to a quarter pixel
 for the order (the track at its floor and the window dropped before the duration goes; then + and -
 together; then the cost; nothing cut at any of those widths, and, 40 px under the cost's last width,

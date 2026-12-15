@@ -1,4 +1,4 @@
-## 2026-11-27 -- The app renews a still-valid Claude sign-in itself (nubbymong/aicc_planning#444)
+## 2026-11-27 -- The app renews a still-valid Claude sign-in itself
 
 2.1.3-beta.20 plan phase 4 (track C). The Account usage page asked accounts
 that were still signed in to "Refresh sign-in"; the app now renews them and

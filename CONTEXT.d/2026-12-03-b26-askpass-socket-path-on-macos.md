@@ -1,4 +1,4 @@
-## 2026-12-03 -- planning #487: the askpass server's socket fits its path limit whatever the temporary folder is
+## 2026-12-03 -- the askpass server's socket fits its path limit whatever the temporary folder is
 
 The beta.26 aggregate's macOS unit run (Test (macos-latest) at c428cc29a) failed 68 of 33230
 tests. One is the probe P2 short-name test, at the same line and with the same assertion as on

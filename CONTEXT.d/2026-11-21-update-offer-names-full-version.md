@@ -1,4 +1,4 @@
-## 2026-11-21 -- The update check names the offered version in full (aicc_planning#369)
+## 2026-11-21 -- The update check names the offered version in full
 
 Fixed in the 2.1.3-beta.11 release PR, with the test carried from the final-head
 re-review of #750. Display only.
@@ -43,5 +43,5 @@ a model's own versions name every supported version, so a new config starts on
 the head of the list; replacing `versions.every(...)` in `idsEveryCodexLists`
 with `false` turns it red. Its WP1 matched line count moved from 42 to 43.
 
-**Owed.** Recorded on the ADR-009 list before stable (aicc_planning#320), failing
+**Owed.** Recorded on the ADR-009 list before stable, failing
 closed because it edits an IPC handler file.

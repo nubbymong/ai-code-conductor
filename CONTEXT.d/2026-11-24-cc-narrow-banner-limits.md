@@ -1,6 +1,6 @@
 ## 2026-11-24 -- A narrowed Claude Code tab: its banner once when the console paints its own re-wrap first; a selection and a scrolled-up view kept
 
-Plan 2.1.3-beta.17, section C5b (aicc_planning#414, a follow-up to C5 under "never ship a known
+Plan 2.1.3-beta.17, section C5b (a follow-up to C5 under "never ship a known
 bug"). C5's review and join recorded three limits of its narrowing placement (consoleRepaint.ts,
 `bringRowsDown`). Each was measured first; all three were real, and each is fixed.
 
@@ -54,7 +54,7 @@ bug"). C5's review and join recorded three limits of its narrowing placement (co
   characters as one cell (2), no-cell characters as one cell (2). Counted on the 18 tests of
   console-repaint-narrow-keep.test.ts after it: the selection's columns not cut to the width (1),
   `<=` for `<` in the view's at-once check (1), the view moved at once in every case (2).
-- **Not handled.** A selection selected again is made by `select` (a start and a length), so one that ended on a line's first cell ends on the last cell of the row before and its copy loses that last line break; its text is kept at a later change of the columns by lineSelectionKeep.ts (aicc_planning#422, #424). `rowsOfPaint` has a limit with input
+- **Not handled.** A selection selected again is made by `select` (a start and a length), so one that ended on a line's first cell ends on the last cell of the row before and its copy loses that last line break; its text is kept at a later change of the columns by lineSelectionKeep.ts. `rowsOfPaint` has a limit with input
   no console paint holds. **Not checked here:** the app's xterm in Electron with its WebGL renderer
   (jsdom lays nothing out: the tests measure its cell as 9x17).
   The VM line on C5b's head 5a7cf0f2 ran after this was written: PASS (WINDOWS_1).

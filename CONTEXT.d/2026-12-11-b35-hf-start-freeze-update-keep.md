@@ -1,10 +1,10 @@
-## 2026-12-11 -- beta.35 lane HF: no re-lock of ~/.claude at a session start (planning #579); an unfinished start keeps the update's mark (planning #580)
+## 2026-12-11 -- beta.35 lane HF: no re-lock of ~/.claude at a session start; an unfinished start keeps the update's mark
 
 Two faults seen together at the update from 2.1.3-beta.33 to beta.34 on the
 owner's machine, and again after a reboot (a 21 s freeze report from
 beta.34).
 
-### Part 1, planning #579: the session start re-locked ~/.claude on the main thread
+### Part 1: the session start re-locked ~/.claude on the main thread
 
 Cause. Every local Claude Code start wrote three token-bearing files into
 ~/.claude (settings-<sid>.json with the hooks token, mcp-<sid>.json with the
@@ -108,7 +108,7 @@ start-off-thread.ts (new, shared by the writers and the step ahead).
 Nothing in the SSH statusline blast radius is touched (pty-manager.ts is
 not).
 
-### Part 2, planning #580: the update's kept sessions ended by the start after an unfinished one
+### Part 2: the update's kept sessions ended by the start after an unfinished one
 
 Cause, proven with a red test. At the update, releaseForUpdate let go of five
 sessions and wrote the running mark (app-running.json) with reason update.
@@ -155,7 +155,7 @@ so this is explained by inference from the log, not reproduced.
 An independent review of the first build led to one fix round, folded into
 the design described above.
 
-ADR-009 note for planning #320: this lane touches credential file and folder
+ADR-009 note: this lane touches credential file and folder
 hardening (per-session-settings.ts, session-hooks-writer.ts, the new
 session-token-files.ts and start-off-thread.ts, spawn-folders-ahead.ts,
 canvas-plugin.ts, help-workspace.ts, ask-mod.ts, account-profiles.ts) and the
@@ -198,13 +198,10 @@ standing rule, and these go into the one pre-stable round.
 - MINOR 3: the changelog line says what is true now: tabs started together
   each get their files, and only if the files cannot be made does a session
   start without the hooks or tools, which its tab says, with a Restart.
-- NIT 4: "(#579)" in the title of 56970b0c9 means planning #579, not this
-  repository's #579; the commit is not rewritten, and later commits say
-  "planning #579".
 - NIT 5: prepareHelpWorkspaceAhead joins a call already running for the same
   folder, as prepareSessionStagingDir does.
 
-ADR-009 note for planning #320, round 2: the preload's pty.spawn result type
+ADR-009 note, round 2: the preload's pty.spawn result type
 (withoutAppTools) and the pty:spawn IPC answer gained one boolean; the token
 writers now take blanks set aside per session (session-token-files.ts,
 per-session-settings.ts, session-hooks-writer.ts, spawn-folders-ahead.ts).
@@ -239,7 +236,7 @@ Betas skip the adversarial pass; these join the pre-stable round.
   does not, as a newer start of the tab shares the set by its id, and one that
   throws keeps it until ten minutes or its Restart.
 
-ADR-009 note for planning #320, round 3: the session-end paths of
+ADR-009 note, round 3: the session-end paths of
 sessions/launch-bindings.ts (what unbindLaunchFiles and removeFailedLaunchFiles
 give back), pty:spawn's refusal paths (ipc/pty-handlers.ts) and the token
 blanks' failure handling (hooks/session-token-files.ts) changed. Betas skip
@@ -266,7 +263,7 @@ the adversarial pass; these join the pre-stable round.
   spawn-folders-off-main-thread); mutants of the new guards, each killed by a
   test and each file restored (those of NIT 3 are gone with it, round 5).
 
-ADR-009 note for planning #320, round 4: the take-over path of
+ADR-009 note, round 4: the take-over path of
 sessions/launch-bindings.ts (what a take-over gives back) changed. No
 direct-write path was added: a token is still written only into a blank proven
 protected, and a start without its files is still refused. Betas skip the
@@ -291,5 +288,5 @@ adversarial pass; these join the pre-stable round.
 - Proof: the files NIT 3 touched equal round 3's, except the NIT 1 and NIT 2
   hunks; the NIT 1 and NIT 2 tests pass; their mutants still die.
 
-ADR-009 note for planning #320, round 5: nothing new. The two token writers'
+ADR-009 note, round 5: nothing new. The two token writers'
 failure handling and pty:spawn's answer are as they were at round 3.

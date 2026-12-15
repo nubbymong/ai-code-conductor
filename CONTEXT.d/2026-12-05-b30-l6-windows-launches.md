@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L6: launches on a Windows machine through the session helper (steps L6.1 to L6.6 and L5's six hand-offs)
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas with every section 13 default standing. Lane L6 builds what a tab starts on a Windows
 machine. Base: the beta.30 aggregate at 40ed31131 (beta.29 with L1, L7 part 1, L4, L2, L3, the
 helper fix H1 and the whole of L5).

@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L4: the helper's tools mode (planning #535)
+## 2026-12-08 -- beta.32 lane L4: the helper's tools mode
 
 Plan v3.3 (D7, D31, D32, D33, D35; section 5's L4 tests). Base c13fb10ef. The owner
 approved the beta.32 scope on 2026-12-08 ("Yes") and the build ("Dont worry just get on with

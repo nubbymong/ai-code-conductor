@@ -1,6 +1,6 @@
 ## 2026-11-19 -- What a held Claude Code or Codex session still needs from the app run that started it (the list for S16's second half)
 
-Plan 2.1.3-beta.12, section B3 (aicc_planning#356). Docs only: no code, no test, no ADR edit.
+Plan 2.1.3-beta.12, section B3. Docs only: no code, no test, no ADR edit.
 On This computer, with "Claude Code and Codex sessions through the session helper" on (off by
 default). S15 ends with this beta's B1 and B2: a held session keeps its Conductor tools while its
 link to the app drops and comes back inside one app run. S16's second half is the next step: an

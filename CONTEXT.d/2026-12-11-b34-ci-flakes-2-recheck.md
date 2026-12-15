@@ -94,7 +94,7 @@ carries this commit; not recorded here, the run is dispatched after this commit 
 Nothing: a doc comment, test changes, and an End that takes its mark back in one more case no
 user can reach. No changelog entry (the cut writes it). No Feature Guide, tips, tour or README line.
 
-### For the ADR-009 pass before stable (planning #320)
+### For the ADR-009 pass before stable
 
 One addition to the list in the lane's first fragment: pty-manager.ts endSshRemoteForRestart now
 takes the Restart's mark back when End throws or rejects as well as when it answers with another

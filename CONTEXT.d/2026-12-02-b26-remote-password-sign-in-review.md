@@ -1,6 +1,6 @@
-## 2026-12-02 -- planning #487 review fixes: key sign-in kept, passphrases and typed passwords asked, short askpass path
+## 2026-12-02 -- review fixes: key sign-in kept, passphrases and typed passwords asked, short askpass path
 
-The review of the password sign-in work (planning #487) found a regression and an
+The review of the password sign-in work found a regression and an
 unbuilt half; both are fixed on this branch.
 
 - Regression (key configs): the askpass server read the saved password per machine
@@ -37,5 +37,5 @@ unbuilt half; both are fixed on this branch.
 - Rust: helper/src/askpass.rs waits 120 s now; no cargo on the authoring PC, so
   CI's Helper job is its first compile.
 - ADR-009: the change touches IPC and preload and the askpass path; its
-  adversarial pass is deferred to the pre-stable round (planning #320), which
+  adversarial pass is deferred to the pre-stable round, which
   lists the files the recheck fixes touched.

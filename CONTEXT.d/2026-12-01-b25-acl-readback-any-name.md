@@ -1,6 +1,6 @@
 ## 2026-12-01 -- The folder-rights read-back reads any account name and any path
 
-aicc_planning#474, for the beta after 2.1.3-beta.24. On Windows the step that makes the app's
+For the beta after 2.1.3-beta.24. On Windows the step that makes the app's
 folders owner-only (`hardenDirAclWindows`, and its off-thread twin
 `hardenCredentialDirOffThread` from #451) read a folder's list from what `icacls <folder>`
 printed, decoded as UTF-8. icacls prints in the console's OEM code page, so a read-back missed

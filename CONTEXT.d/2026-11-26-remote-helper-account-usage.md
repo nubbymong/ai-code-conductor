@@ -1,6 +1,6 @@
 ## 2026-11-26 -- remote: a helper tab names its account, and shows weekly limits and extra usage where this computer holds the account (3a, 3b)
 
-2.1.3-beta.19 section 3 (aicc_planning#434), step 3a: built against section
+2.1.3-beta.19 section 3, step 3a: built against section
 1.1's field mode contract with a fake field mode in the unit tests; step 3b
 merged 1.1's frozen head (feat/helper-until-ended-holder at d0c31e35) and
 its real field mode.

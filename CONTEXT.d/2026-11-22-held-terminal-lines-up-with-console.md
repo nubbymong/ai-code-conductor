@@ -1,6 +1,6 @@
 ## 2026-11-22 -- A restored held terminal lines up with its console
 
-Plan 2.1.3-beta.13, section A4 (aicc_planning#382), on top of A2. A1's VM line showed two faults
+Plan 2.1.3-beta.13, section A4, on top of A2. A1's VM line showed two faults
 in every restore of a plain terminal on Windows, both already in beta.12's evidence. A read-only
 probe settled both causes from recorded bytes and @xterm/headless runs.
 

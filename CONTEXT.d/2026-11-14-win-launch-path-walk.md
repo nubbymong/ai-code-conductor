@@ -1,4 +1,4 @@
-## 2026-11-14 -- Windows: a launch no longer walks PATH on the main process's own thread (planning #309, item 7)
+## 2026-11-14 -- Windows: a launch no longer walks PATH on the main process's own thread
 
 **Problem.** On Windows a launch names Claude Code by the full path found in a folder PATH names, or starts nothing, and it cannot wait. It reads the answer a walk off the event loop kept (the CLI check walks every 30 s and its answer is used for a minute). With no recent answer it walked PATH itself, in place, on the main process's own thread. A PATH folder on a share that does not answer can hold one file test for tens of seconds, and for that long no window repaints and no terminal gets its output. The start-up fix (2026-11-13) moved the start's own walk off that thread; the walk a launch makes at any later time was left as it was. The realistic case is a launch soon after the computer wakes: the kept answer is older than a minute and the share is not back yet. A launch that opens the resume list walked PATH the same way for node.exe.
 

@@ -1,6 +1,6 @@
 ## 2026-12-01 -- 2.1.3-beta.24: the Claude CLI readiness check reads Claude Code's own state file
 
-**Problem (aicc_planning#471).** At a start after a version change, with no
+**Problem.** At a start after a version change, with no
 saved config or command button, the app shows the Claude CLI Setup screen
 again unless `isCliReady()` (`src/main/ipc/setup-handlers.ts`) says the setup
 was done. It looked only for the folder Claude Code makes under

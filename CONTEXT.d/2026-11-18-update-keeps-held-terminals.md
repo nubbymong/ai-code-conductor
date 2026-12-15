@@ -90,7 +90,7 @@ The orchestrator accepts them or has the last group split out:
   folder removal tried while it runs: the lock on its running exe stops it,
   and a file in that folder it is not using can go first. Seen on the VM
   (beta.7 and N both report helper 0.1.0). Older code, not changed here; an
-  aicc_planning ticket is owed (filed by the orchestrator).
+  a ticket is owed (filed by the orchestrator).
 
 **Not changed.** The installer, its arguments and the electron-builder
 config; the away clock; pty-manager.ts; any IPC channel or preload API. The
@@ -130,6 +130,6 @@ M21 to M24 the four HelperPty race guards (reconnect, giveUp, attach's
 catch, after attach's reply): one flow test each. M25 no "update" reason:
 3 (manager and flow).
 
-**Owed before stable.** ADR-009 pass (aicc_planning #320 list): the release
+**Owed before stable.** ADR-009 pass: the release
 ordering, a launch failure, a discarded state, a holder pid reused while
 released, and the update's ends of kept terminals on a discard.

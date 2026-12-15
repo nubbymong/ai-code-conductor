@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L1: the Accounts dashboard's data in main, and the session-accounts record (planning #534)
+## 2026-12-07 -- beta.31 lane L1: the Accounts dashboard's data in main, and the session-accounts record
 
 Premise: the owner approved the beta.31 scope on 2026-12-07 ("Yes") and plan v4 on the Agent
 Canvas at 07:29Z ("Approved"). #534 (Accounts = dashboard + right bar, v3 approved 2026-12-06)

@@ -1,6 +1,6 @@
 ## 2026-11-30 -- A check that finds nothing clears the update offer, and the newest check wins
 
-aicc_planning#461, for 2.1.3-beta.23. Main kept one cached release from the last update
+For 2.1.3-beta.23. Main kept one cached release from the last update
 check (`src/main/ipc/update-handlers.ts`). It was written only when a check found a release
 and never cleared. After a switch to the stable channel, where nothing is newer, it still held
 the beta offer: `update:getVersion` kept naming the beta, and an install started from a surface

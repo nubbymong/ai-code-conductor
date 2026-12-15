@@ -1,4 +1,4 @@
-## 2026-11-14 -- Hooks: a replaced child's late messages, and the heartbeat after off and on (planning #309, items 1 to 3)
+## 2026-11-14 -- Hooks: a replaced child's late messages, and the heartbeat after off and on (items 1 to 3)
 
 Three minors left over from the one-supervisor change (same day), all in the hooks service. None of them loses a hook event.
 

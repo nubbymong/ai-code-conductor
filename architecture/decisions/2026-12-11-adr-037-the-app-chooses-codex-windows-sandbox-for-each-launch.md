@@ -104,7 +104,7 @@ the user's: Codex writes it when the user answers its question.
   update number.
 - The lane's rc leg on macOS (Codex 0.172.0) found that the composer
   reader refused a footer Codex wraps inside its folder. That reader's fix
-  (planning #582) rides with this lane and is recorded in its CONTEXT.d
+  rides with this lane and is recorded in its CONTEXT.d
   entry; it changes nothing decided here. Review round 4 added the
   Windows shape (a folder with no hyphen or space moved whole onto row
   two) and Codex's own rule after a "/". Review round 5 took the break

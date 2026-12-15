@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The helper gains a relay mode that carries a session's tool calls through its holder (dormant)
 
-Plan 2.1.3-beta.10, section B2 (aicc_planning#338). The first step of ADR-030 slice S15. Nothing in
+Plan 2.1.3-beta.10, section B2. The first step of ADR-030 slice S15. Nothing in
 the app starts the relay or acks `mcp`, so no tool call goes this way yet and nothing a user sees
 changes.
 
@@ -55,4 +55,4 @@ changes.
   admit's terminal check removed), with the hook mode acking `HOLDER_CAPS` and a relay that hangs
   on a lost holder, ran together once in CI on a commit the next one reverts (run 44503142737,
   Windows, macOS and Linux): each failed the test aimed at it, and no other test failed. ADR-009
-  pass owed before stable (aicc_planning#320).
+  pass owed before stable.

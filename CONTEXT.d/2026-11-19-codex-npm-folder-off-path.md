@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Codex installed with npm on Windows is found off PATH, and the page offers to add its folder
 
-Section C2 of the 2.1.3-beta.10 plan; aicc_planning#288, option A.
+Section C2 of the 2.1.3-beta.10 plan; option A.
 
 **The bug.** `npm install -g @openai/codex` on Windows puts codex.cmd in npm's
 own default folder, %APPDATA%\npm. The Node.js installer adds that folder to
@@ -57,6 +57,6 @@ place of its not-found line, and the button sends the provider id alone and
 checks again.
 
 **Owed.** The VM check runs at the beta.10 release smoke, on the release PR's
-installer, as ccctest. An ADR-009 pass is owed before stable (aicc_planning
-#320 list): one more fixed folder whose base is an environment value, and a
+installer, as ccctest. An ADR-009 pass is owed before stable:
+one more fixed folder whose base is an environment value, and a
 PATH write offered for it.

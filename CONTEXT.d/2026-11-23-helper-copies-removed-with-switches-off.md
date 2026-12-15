@@ -1,6 +1,6 @@
 ## 2026-11-23 -- with both helper switches off, a start removes the old helper copies (2.1.3-beta.15 B1)
 
-aicc_planning#397 (beta.15 scope item 6) and #388's hand-built item.
+Beta.15 scope item 6.
 
 - **The gap.** The manager removes old helper version folders after its
   listing (bringUp), and the manager is made only with a switch on, a running

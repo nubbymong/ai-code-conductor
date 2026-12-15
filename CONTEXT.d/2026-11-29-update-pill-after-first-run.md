@@ -1,6 +1,6 @@
 ## 2026-11-29 -- The footer Update pill checks again when the update channel changes
 
-aicc_planning#455, for 2.1.3-beta.22. Found by the beta.21 post-publish smoke (row U3): on a
+For 2.1.3-beta.22. Found by the beta.21 post-publish smoke (row U3): on a
 beta build's first run the footer Update pill never showed the waiting beta.21. The footer
 mounts under the first-run pages and checked once, while the saved channel was still the
 stable default (app.log: two checks on `channel: stable`, both "Up to date"). Onboarding's

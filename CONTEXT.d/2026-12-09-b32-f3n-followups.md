@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.32 round F3n, the independent recheck of F3 (lane L16 and the Accounts and Machines pages): seven findings (planning #567, #540, #534)
+## 2026-12-09 -- beta.32 round F3n, the independent recheck of F3 (lane L16 and the Accounts and Machines pages): seven findings
 
 Branch fix/b32-f3-followups, base 1d0ab3bb7. The owner approved the beta.32 scope on 2026-12-08
 ("Yes") and said "Dont worry just get on with it i trust your judgement" to the build. The

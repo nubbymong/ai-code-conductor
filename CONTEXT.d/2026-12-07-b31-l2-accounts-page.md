@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L2: the Accounts page as a dashboard with a right bar (planning #534)
+## 2026-12-07 -- beta.31 lane L2: the Accounts page as a dashboard with a right bar
 
 Premise: the owner approved the Accounts dashboard design v3 on 2026-12-06, the beta.31 scope
 ("Yes") and plan v4 ("Approved") on 2026-12-07. Built from plan v4, section 3.1, on lane L1's

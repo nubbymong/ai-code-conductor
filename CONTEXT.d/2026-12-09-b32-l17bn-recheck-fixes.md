@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.32 lane L17bn, the independent recheck of lane L17b's fix round: four findings and a CI failure (planning #552)
+## 2026-12-09 -- beta.32 lane L17bn, the independent recheck of lane L17b's fix round: four findings and a CI failure
 
 Plan v3.3 lane L17bn, on branch feat/b32-l17b-services, on top of d7a27abce. The owner approved
 the beta.32 scope on 2026-12-08 ("Yes", with #566 and the sidebar refresh added the same day)
@@ -6,7 +6,7 @@ and said "Dont worry just get on with it i trust your judgement" to the build. T
 standing rule for bugs that were already there, quoted exactly (2026-11-01): "pre existing
 issues need to be fixed ... not left ... we dont just leave things as issues what are they - if
 they need to be fixed we fix them". The owner's rule for UI text (2026-12-08): no explanatory
-sentences; a state plus 1-3 word actions (planning #565). An independent Opus recheck of the
+sentences; a state plus 1-3 word actions. An independent Opus recheck of the
 lane's first fix round found two MINORs and two NITs in the Services overlay, and the
 orchestrator found a MINOR in CI. All five are fixed here.
 

@@ -1,7 +1,7 @@
 # ADR-033: Canvas decisions have one owner each, and the session helper pumps hook events
 
 - Status: Accepted (owner approval of the 2.1.3-beta.31 scope, "Yes", and of
-  plan v4 on the Agent Canvas, "Approved", both 2026-12-07; planning #536).
+  plan v4 on the Agent Canvas, "Approved", both 2026-12-07).
   Built by lanes L6 (the app's side) and L13 (the helper's side); recorded by
   lane L11.
 - Date: 2026-12-07
@@ -17,7 +17,7 @@ input that names the canvas. Before 2.1.3-beta.31 the app typed that line at
 the session's idle prompt, and a gate that could not type it within 120 s
 dropped it. On 6 December four decisions were lost that way; the loss was
 said only on the canvas page; and the helper's hook feed lost the turn
-openings the app could have used instead (planning #536, RC1, RC2 and RC5).
+openings the app could have used instead (RC1, RC2 and RC5).
 
 The owner's direction on the ticket: the session helper receives each
 decision for its tab, holds it, and delivers it at the next real chance it

@@ -1,4 +1,4 @@
-## 2026-12-04 -- beta.28: a plain SSH tab's usage reaches its account (planning #516), and the Accounts page's rows (planning #517)
+## 2026-12-04 -- beta.28: a plain SSH tab's usage reaches its account, and the Accounts page's rows
 
 Premise: after beta.27 shipped the Accounts page, two faults were open. (1) An account used only
 from another machine over plain SSH read "Not in use" at its last background reading, while the

@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.32 round F5n, the independent recheck of F5: three MINOR findings on the Services overlay and its title bar cap (planning #552, #565)
+## 2026-12-09 -- beta.32 round F5n, the independent recheck of F5: three MINOR findings on the Services overlay and its title bar cap
 
 Branch fix/b32-f5-followups, base 396447ff0. The owner approved the beta.32 scope on 2026-12-08
 ("Yes") and said "Dont worry just get on with it i trust your judgement" to the build. The

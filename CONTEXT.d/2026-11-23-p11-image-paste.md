@@ -1,6 +1,6 @@
 ## 2026-11-23 -- P11 measured; a local Claude Code session gets an image as its own paste
 
-Plan 2.1.3-beta.16, section X1 (aicc_planning #405).
+Plan 2.1.3-beta.16, section X1.
 
 Probe P11 (helper/probes/p11-probe.cjs with p11-model-stand-in.cjs) ran on the
 Windows test machine, build 22621, on node-pty's bundled ConPTY, with Claude

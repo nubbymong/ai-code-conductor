@@ -1,6 +1,6 @@
 ## 2026-11-25 -- A full uninstall removes this user's Codex pick folders from the temp folder
 
-Plan 2.1.3-beta.18, section 7.1 (aicc_planning#407, the uninstall half), at origin/beta d0be048e.
+Plan 2.1.3-beta.18, section 7.1 (the uninstall half), at origin/beta d0be048e.
 
 - **The premise, read at the base.** beta.17 C4 sweeps the `ccc-codex-pick-*` folders a kill left
   in the temp folder at the app's start only (src/main/index.ts, the Codex provider's

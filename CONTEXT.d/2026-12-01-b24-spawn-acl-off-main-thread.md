@@ -1,6 +1,6 @@
 ## 2026-12-01 -- A session start makes its folders owner-only off the main thread
 
-aicc_planning#451, for 2.1.3-beta.24. On Windows the first local Claude Code start of a run held
+For 2.1.3-beta.24. On Windows the first local Claude Code start of a run held
 the main thread for every icacls run its spawn made: each writer (the status-URL file, the
 settings file, the MCP config into `~/.claude`, and the canvas plugin's six folders) makes its
 folder owner-only and then writes, in one synchronous call, and "owner-only" is icacls started

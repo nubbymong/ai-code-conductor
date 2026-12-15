@@ -1,9 +1,9 @@
 ## 2026-12-01 -- the note above a terminal lost again within a minute says it was not restarted (2.1.3-beta.25)
 
-aicc_planning#479. A VM run on the published 2.1.3-beta.24 ended a held
+A VM run on the published 2.1.3-beta.24 ended a held
 terminal's holder twice, 46 s apart. The first loss restarted the tab, and
 its note above the terminal said so. The second loss was inside the
-once-a-minute limit (aicc_planning#473), so nothing started. The terminal
+once-a-minute limit, so nothing started. The terminal
 printed "...so it was not restarted. Use Restart to start it again.", but
 the note above it still said the app had started it again.
 

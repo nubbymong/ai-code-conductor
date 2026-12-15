@@ -1,20 +1,20 @@
 ## 2026-11-15 -- Services and Tokenomics fixes for 2.1.3-beta.5: the logging PID, no "no price" for a model with no tokens, dead progress rows, unchanged subagent folders
 
-One branch, four items carried from the beta 4 planning records (aicc_planning #312 and #306 items 2 and 4). The owner approved the 2.1.3-beta.5 plan on the Agent Canvas on 2026-11-15.
+One branch, four items carried from the beta 4 planning records. The owner approved the 2.1.3-beta.5 plan on the Agent Canvas on 2026-11-15.
 
-### The Session logging card shows its worker's PID (planning #312)
+### The Session logging card shows its worker's PID
 
 **Problem.** `forkTranscriptsWorker` (`src/main/logging/fork-transcripts-worker.ts`) read `proc.pid` once, in the line after `utilityProcess.fork`. A utility process has no PID until it has spawned, which is after `fork` returns, so the value was always undefined and the card showed "-" for the life of the worker. The Tokenomics supervisor already read its worker's PID when the row was built.
 
 **Change.** The handle's `pid` is now a function, read each time the row is built (`LogSupervisor.getDiagnosticsSnapshot`), and an optional `onSpawn` callback (the process's `spawn` event) pushes the row the moment the PID exists. The row shows no PID while the worker is down (crashed, degraded) and for a failed fork, for a value that is not a process id, and when asking throws. A spawn reported by a worker that has since been replaced pushes nothing.
 
-### A model with no tokens is not "no price" (planning #312)
+### A model with no tokens is not "no price"
 
 **Problem.** `tkUnpricedNotice` named every model in `summary.unpriced`, and the breakdown legend listed every model split row with no cost. `<synthetic>` (the CLI's own transcript entries, which carry no usage) has no price and no tokens, so Tokenomics said "<synthetic> has no price yet (0 tokens)" and the legend had a "System, no price" row.
 
 **Change.** Both ignore a model with no tokens in the figures (`src/renderer/components/tokenomics/tk-labels.ts`, `ModelCacheDonut.tsx`). Any unpriced model with zero tokens is hidden, not only `<synthetic>`. A real unpriced model with tokens is named as before.
 
-### The projects folder is opened by its real path; rows of gone transcripts are dropped (planning #306 item 2)
+### The projects folder is opened by its real path; rows of gone transcripts are dropped
 
 **Problem.** The worker kept the Claude projects folder under the path it was given. When that folder is itself a link (the profile's home), the same transcripts were indexed under the link's path and again under the real one. `tk_files` was never pruned, so rows for deleted transcripts and for the second path accumulated and were counted in the Services health figure.
 
@@ -28,7 +28,7 @@ One branch, four items carried from the beta 4 planning records (aicc_planning #
 
 **Cost to know about.** For a user whose projects folder is a link, the first walk after the upgrade reads every transcript again from its first byte under the real path (the rows were keyed by the link's path) and then drops the old rows. Totals do not move: events are keyed by turn.
 
-### Sweeps skip unchanged subagent folders (planning #306 item 4)
+### Sweeps skip unchanged subagent folders
 
 **Change.** A folder named `subagents`, and the folders below it, is not listed again by a full walk when its state (modified time, id, size) is the same as at the walk that last read it and it had been left alone for 2 s before that. Its transcripts are not asked about and count as found, so their rows are kept. The folders below it are asked about again at each walk, so a change deeper down is found. A transcript added to the folder changes it, so it is read.
 

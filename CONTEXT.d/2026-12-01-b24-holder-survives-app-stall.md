@@ -1,6 +1,6 @@
 ## 2026-12-01 -- a held session outlives a stalled app, and a lost one starts again (2.1.3-beta.24)
 
-aicc_planning#473. The owner's app (2.1.3-beta.21) wrote nothing to its log
+The owner's app (2.1.3-beta.21) wrote nothing to its log
 for seven minutes; every local holder dropped its silent connection after
 60 s and then ended on its 120 s away clock, so the re-attach found no pipe
 and every held tab exited with -1. The owner: "Yes they should have resumed

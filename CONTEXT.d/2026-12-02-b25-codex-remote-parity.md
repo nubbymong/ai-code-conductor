@@ -1,6 +1,6 @@
 ## 2026-12-02 -- What a local Codex session has, for a Codex session on a Linux machine (plan phase 3)
 
-aicc_planning#481, for 2.1.3-beta.25 (the remote helper plan, phase 3: tools, hooks, typing, status
+For 2.1.3-beta.25 (the remote helper plan, phase 3: tools, hooks, typing, status
 line, Watchdog). Built on the phase 2 launch (`providers/codex/remote-launch.ts`).
 
 - **Hooks.** The keep-list is the kind, Codex's conversation id, and the turn, tool and call ids the

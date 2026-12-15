@@ -1,4 +1,4 @@
-## 2026-11-24 -- The Live button after any scroll up, and a triple-click's line across a change of the columns (aicc_planning#421, #422; beta.17 C10)
+## 2026-11-24 -- The Live button after any scroll up, and a triple-click's line across a change of the columns (beta.17 C10)
 
 Both were seen by the beta.17 VM line for C5b on the C5b head and on the published beta.16
 (runs tv-b1 and pv-b1; ta-a2 and pa-a2), so they were pre-existing, and both were measured on
@@ -71,4 +71,4 @@ the app's xterm (@xterm/xterm 6.0.0 in jsdom) before any fix.
   stays on its row as xterm keeps it (xterm moves no selection with its re-wrap), as before:
   measured, a drag over "$ she" under a 25-cell line copies "xxxxx" after a narrowing from 30 to
   20 columns. The brief kept drags as they are; it is xterm's own behaviour, on beta.16 too.
-  Handled since by C11 (aicc_planning#424, 2026-11-24-terminal-partial-selection-keep.md).
+  Handled since by C11 (2026-11-24-terminal-partial-selection-keep.md).

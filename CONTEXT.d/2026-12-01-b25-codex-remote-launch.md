@@ -1,6 +1,6 @@
 ## 2026-12-01 -- Codex sessions on a Linux machine through the session helper (plan phase 2)
 
-aicc_planning#481, for 2.1.3-beta.25 (the remote helper plan, phase 2: Codex launch through the
+For 2.1.3-beta.25 (the remote helper plan, phase 2: Codex launch through the
 helper). Owner approved the plan's scope on 2026-12-01.
 
 - **The launch.** The Codex package has a remote launch beside Claude Code's

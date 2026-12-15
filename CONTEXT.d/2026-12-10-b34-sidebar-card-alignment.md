@@ -144,7 +144,7 @@ the al,ignment of the left panels is now off". Lane SA (branch fix/b34-sidebar-c
   assertion for .sv-dot. Red under each of: the filter without sv-dot, a state rule on the dot added
   to styles.css, and the dot's rule renamed so the check reads nothing.
 
-### For the ADR-009 pass before stable (planning #320)
+### For the ADR-009 pass before stable
 
 - Nothing on a security-sensitive path: renderer layout (Sidebar.tsx), tests and the changelog.
   No IPC, preload, Conductor MCP, PTY argv, credential, updater or webPreferences change, and no

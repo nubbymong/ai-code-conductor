@@ -59,4 +59,4 @@ names an end on this computer (a signal, or an exit outside 0 to 255, printed
 signed): "the ssh link on this computer ended before the session helper
 answered (ssh exit -1)".
 
-Owed: ADR-009 pass before stable (aicc_planning #320 list), with section 3.2's.
+Owed: ADR-009 pass before stable, with section 3.2's.

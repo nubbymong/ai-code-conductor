@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L15n: two wording fixes after the channels review (planning #544, part 1)
+## 2026-12-07 -- beta.31 lane L15n: two wording fixes after the channels review
 
 Premise: the independent review of lane L15s (branch tip 0a5c736ae) found two words-only
 NITs. Authority as for lane L15: the owner approved the beta.31 scope on 2026-12-07 and asked

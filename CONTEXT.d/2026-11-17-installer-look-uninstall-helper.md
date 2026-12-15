@@ -71,7 +71,7 @@ test parts now fetch electron-builder's own (`scripts/ci/fetch-makensis.mjs`),
 and a Windows CI run without one fails. `installer-branding-guard.test.ts`
 pins the same macros statically, everywhere. Runs and mutants are in the PR.
 
-**One installer look (aicc_planning#295).** The installer mixed a dark
+**One installer look.** The installer mixed a dark
 theme with the light system dialog: Modern UI's `MUI_BGCOLOR` and
 `MUI_TEXTCOLOR` colour only the header and the Welcome and Finish pages, the
 Data and Resources pages painted themselves dark with `SetCtlColors`, and

@@ -1,6 +1,6 @@
 ## 2026-11-18 -- The installer closes only this user's copy of the app from the folder it installs to, without tasklist or taskkill
 
-Plan 2.1.3-beta.8, section C3 (aicc_planning #319).
+Plan 2.1.3-beta.8, section C3.
 
 - **What changed.** `customCheckAppRunning` (build/installer.nsh), which electron-builder inserts
   in both passes (the top of the install section, and the uninstaller's `un.checkAppRunning`),

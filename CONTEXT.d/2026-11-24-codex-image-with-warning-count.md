@@ -1,7 +1,7 @@
 ## 2026-11-24 -- An image goes into a Codex session as Codex's own paste while Codex shows its warning count
 
-Plan 2.1.3-beta.17, section C9 (aicc_planning#420), a follow-up to C6 (aicc_planning#415, Codex
-image paste) and C7 (aicc_planning#371, the warning row readers), found where the two met at the
+Plan 2.1.3-beta.17, section C9, a follow-up to C6 (Codex
+image paste) and C7 (the warning row readers), found where the two met at the
 aggregate's C7 join. Base: loop/beta/beta17-aggregate at 1320cde5.
 
 - **The bug.** C6 was built before C7. Its image rule refused while Codex showed its warning

@@ -31,5 +31,5 @@ Plan 2.1.3-beta.8, section C1.
   fields only in the schema it generates), so the keys' spelling is pinned by the unit tests
   instead: the `-c` overrides of the review, analysis and Insights runs are each checked exactly. A live
   review is still the owner's test.
-- **Owed before stable.** ADR-009 pass (aicc_planning #320 list): the CLI argv of the three
+- **Owed before stable.** ADR-009 pass: the CLI argv of the three
   background runs.

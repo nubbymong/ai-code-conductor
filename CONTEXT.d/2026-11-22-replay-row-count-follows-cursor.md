@@ -1,6 +1,6 @@
 ## 2026-11-22 -- A held terminal's replay is counted with the cursor's row followed at the holder's size
 
-Plan 2.1.3-beta.13, section A2 (aicc_planning#374, P2.1), on top of A1. The replay-tail Reader
+Plan 2.1.3-beta.13, section A2 (P2.1), on top of A1. The replay-tail Reader
 counted every line feed and wrap as a new row. A Windows console writes a wrapped line with a
 jump back to the row above, so a line the tab shows in 3 rows counted 5, and a restored tab was
 shown about 6,000 rows of a replay where about 10,000 fit.

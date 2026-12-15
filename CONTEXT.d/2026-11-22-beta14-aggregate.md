@@ -53,31 +53,30 @@ Tips, the tour and the Feature Guide cards: nothing (no new page or panel).
 README.md: C9's Codex line came with its branch; nothing else.
 
 **Sections with no fragment of their own.**
-- A1 (S16 step 4, aicc_planning#387 with #359): an update keeps a held agent
+- A1 (S16 step 4): an update keeps a held agent
   session's CLI running and records it; the next start still ends it until the
   take-over (step 5).
-- C2 (aicc_planning#389, follow-up of #382): a soft reset on either screen
+- C2: a soft reset on either screen
   stops the replay's clear. Nothing more is written about it here (plan rule
   12).
-- C1 (aicc_planning#386, #364, #363, #385; a measurement on the published
+- C1 (a measurement on the published
   beta.13, no branch): 12 of 12 first Claude Code tabs were 103 columns at
   1024x768, so #386's first screen is fixed; the app runs elevated there and
   Codex 0.157.1 runs; a console host is left only when the program ends by
   itself (C5 fixes it); a quit with Close sessions left the settings file
   that the next start rewrote (C3 fixes it).
-- C7 (aicc_planning#377, run by the orchestrator): the Rocky Linux 10 host did
+- C7 (run by the orchestrator): the Rocky Linux 10 host did
   not answer its one 8 s connect on 2026-11-22, so P3 and P6 there are owed to
   beta.15.
 
-**Held out: C8** (aicc_planning#374's P3.1). Its VM line failed when the window
+**Held out: C8** (the P3.1). Its VM line failed when the window
 grew between runs (3 of 3) and passed when it shrank (3 of 3). The cause is the
 console's redraw after a resize, which a live resize shares, in code C8 did
-not change: aicc_planning#394. Its lines are not applied, and the app-knowledge
+not change. Its lines are not applied, and the app-knowledge
 entry on a window resized between runs stays true.
 
 **Process.** The provider-name ratchet and `tests/wp1/traceability.test.ts`
 are now run by name on each join: a section missed each, and CI found it.
 Two sections' tests can break only once merged (C3's sweep test with C4's
 new signature), so a join now runs the tests of every function two sections
-both change. C8 was held out on its VM line, not on a review. Tickets filed
-this beta, in aicc_planning: #393, #394, #395, #396.
+both change. C8 was held out on its VM line, not on a review.

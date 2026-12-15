@@ -1,6 +1,6 @@
 ## 2026-12-01 -- 2.1.3-beta.25: Sentinel's state read is answered while Sentinel is off
 
-**Problem (aicc_planning#480).** Every start with Sentinel off logged
+**Problem.** Every start with Sentinel off logged
 `Error occurred in handler for 'sentinel:getState': Error: No handler
 registered for 'sentinel:getState'`. Main registered all of Sentinel's IPC
 handlers inside the `isSentinelEnabled` gate in `src/main/index.ts`, but the

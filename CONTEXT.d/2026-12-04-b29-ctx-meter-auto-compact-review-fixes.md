@@ -1,6 +1,6 @@
-## 2026-12-04 -- beta.29: review fixes for the context meter's auto-compact level (planning #525)
+## 2026-12-04 -- beta.29: review fixes for the context meter's auto-compact level
 
-The review of the planning #525 build found one MAJOR and three NITs. Each is fixed on the same
+The review of the build found one MAJOR and three NITs. Each is fixed on the same
 branch. Round 1 measured the MAJOR and left one choice for the owner; round 2 made it, as the
 lead's call (below).
 
@@ -39,7 +39,7 @@ card. The 48 px floor was a mockup detail the lead added; the owner never asked 
 - At 1280x768 on a helper tab nothing in the strip's row is to be cut: on a fresh tab, on a Fable
   5.2 tab with a level, and on a working session with a level.
 - As the strip tightens, the context track gives way first, from 64 px down to the 24 px floor it
-  had before planning #525 (`min-w-6`). Only then does the window in brackets, " (1.0m)", drop,
+  had before the context give box (`min-w-6`). Only then does the window in brackets, " (1.0m)", drop,
   whole, so the strip reads "258k / 400k"; the figure's title keeps "258k / 400k (1.0m)", one hover
   away. With no level the figure is "258k / 1.0m" and nothing drops from it.
 - The percentage and the "tokens / level" part are never cut. The 70/85 colour steps, the level
@@ -56,7 +56,7 @@ whole. With the context bar turned off the figure keeps its window in its own te
 track to give way first.
 
 Measured with the same headless probe (1024 px strip, helper tab, 212.9 px controls), before
-planning #525 (619eb1dbd), at round 1 (0f655c4f2) and now:
+619eb1dbd: at round 1 (0f655c4f2) and now:
 
 - Fresh tab, "500 / 1.0m": 0 px (the track 44.3 px); 4 px; 0 px (the track 44.3 px).
 - Fable 5.2 tab, "258k / 400k (1.0m)": no level figure before; 61 px; 0 px (the window dropped,
@@ -66,7 +66,7 @@ planning #525 (619eb1dbd), at round 1 (0f655c4f2) and now:
   (the window dropped, the track at 24 px, "-38" cut by 10 px of 23.3, "2h 14m" gone).
 
 So the first item holds for the first two cases and not for the third. That row was already cut
-before planning #525, and with the window dropped it is cut by 11 px less than then. No further
+before the context give box, and with the window dropped it is cut by 11 px less than then. No further
 give-way item is invented here: the 62 px residue, with "-38" and "2h 14m" at the row's right end,
 is an open point for the owner.
 
@@ -76,7 +76,7 @@ track at or above 24 px. The fifth also asserts the window hidden at 1024 px wit
 title, the window shown where the figure ends when there is room, and, bisecting the strip's width,
 the track at its floor at the last width that still shows the window. A sixth case, the working
 session with a level, asserts the window dropped, the track at its floor, the context reading
-whole, and the row cut no more than before planning #525, and notes its residue. The spec ran
+whole, and the row cut no more than before the context give box, and notes its residue. The spec ran
 green (6 of 6) in the scratch headless harness, and red under three mutants: the 48 px floor put
 back on the track (cases 1, 5 and 6; the track pushed 3.7 px and 18.7 px out of its box), a 48 px
 floor on the track and its box together (the row cut by 4 px and 19 px), and a box that does not

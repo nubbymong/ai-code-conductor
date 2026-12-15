@@ -122,10 +122,10 @@ and however slow the process-table read is". That is met for one path only:
 | Windows | the root's own row still listed at the leftovers read | fixed, 9cf7c2777 |
 | Windows | the quit's window | tightened, 9aef0f58b |
 | Windows, POSIX | a step that ends nothing | says why, bef2c5ed1 |
-| Windows | a helper whose parent no read saw running after the helper started | OPEN; filed as aicc_planning#545 (private) |
+| Windows | a helper whose parent no read saw running after the helper started | OPEN |
 | POSIX | a helper still in the run's group while a recorded member runs | ended (group signal), unchanged |
-| POSIX | a helper still in the run's group, no recorded member running | OPEN; reasoned, not measured; filed as aicc_planning#545 (private) |
-| POSIX | a recorded helper that left the run's group | OPEN; reasoned, not measured; filed as aicc_planning#545 (private) |
+| POSIX | a helper still in the run's group, no recorded member running | OPEN; reasoned, not measured |
+| POSIX | a recorded helper that left the run's group | OPEN; reasoned, not measured |
 
 Windows, open. Once a helper's parent has exited, only a read that saw that parent running after
 the helper started ties the helper to the run (`:1203-1210`); with no such read, a stranger could
@@ -160,7 +160,7 @@ time (`:968`), and never ends a pid.
   POSIX helper the reads record while still in the group, as at `fake-cli.test.ts:441` (it starts
   before the first output, which is read), is ended today.
 
-The three open rows are one follow-up in the private planning repo, aicc_planning#545, filed by the
+The three open rows are one follow-up in the private planning repo, filed by the
 orchestrator with its premise review (problem, evidence, still open, why now); this lane filed no issue.
 
 Pre-existing and unchanged: the clock disagreement at the end of the root's lifetime in the exit
@@ -177,7 +177,6 @@ again; the autumn repeated hour of CIM's local start times.
   says which path the step took. The assertion is still `.toBe(false)`; `GONE_MS` (8000) and `exitMs` are
   unchanged, so nothing is widened. Proved by typecheck and a mutant of the message's words here, and by
   one CI dispatch with windows_tests (the file runs only there).
-- MINOR, fixed: the three OPEN rows of the scope matrix cite aicc_planning#545 (private).
 
 ### ADR-009 note for #320
 

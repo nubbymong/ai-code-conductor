@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.31 lane L2f: the Accounts page drops its explanatory text (planning #534)
+## 2026-12-08 -- beta.31 lane L2f: the Accounts page drops its explanatory text
 
 Premise: the owner, looking at the beta.30 Accounts page on 2026-12-08: "Whats all of this fluff
 text at bottom of accounts" ... "It reads like a word document not a dashboard." On the beta.31

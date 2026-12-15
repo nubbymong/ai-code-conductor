@@ -1,4 +1,4 @@
-## 2026-12-01 -- 2.1.3-beta.24: the Windows uninstaller removes its caches, and the user's data when asked (aicc_planning#468)
+## 2026-12-01 -- 2.1.3-beta.24: the Windows uninstaller removes its caches, and the user's data when asked
 
 **Problem.** A Windows uninstall removed the program files and nothing else.
 It left `HKCU\Software\AI Code Conductor` (which decides first run), the

@@ -1,6 +1,6 @@
 ## 2026-11-21 -- Codex's screen reader reads the hint rows probe P19's second run recorded
 
-Plan 2.1.3-beta.12, section C3 (aicc_planning #357), built on A2 step 2's reviewed head
+Plan 2.1.3-beta.12, section C3, built on A2 step 2's reviewed head
 (6abb571f, test/p19-second-run-corpus). One file of product code: src/shared/codex-screen.ts.
 
 - **The measurement (A2 as it left the corpus).** All 33 recordings P19's second run added read
@@ -34,7 +34,7 @@ Plan 2.1.3-beta.12, section C3 (aicc_planning #357), built on A2 step 2's review
   signed-in Codex shows the count in normal use is not measured.
 - **Result.** 12 of the 33 now read their state: 0.170.0's ready screen (4 systems), its agents
   form and its rebound key (macOS and the bundled ConPTY each); 0.157.1's rebound key (2) and its
-  queue hint (2, busy). Left in KNOWN_MISREADS, all unrecognised, all on aicc_planning#357:
+  queue hint (2, busy). Left in KNOWN_MISREADS, all unrecognised:
   - **A wrapped footer (8).** Codex 0.170.0 adds the thread's title to its footer once a prompt
     is sent. On macOS and Windows the probe's folder and title did not fit in 120 columns, and the
     footer took two rows (mid-reply, after-reply and the queue hint). The plan keeps a wrapped

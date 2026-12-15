@@ -1,6 +1,6 @@
 ## 2026-11-20 -- The Codex review row says the computer's own Codex sign-in cannot review, and links to Accounts
 
-Ticket aicc_planning #367, for 2.1.3-beta.11. A wording and link change in
+For 2.1.3-beta.11. A wording and link change in
 Settings, General, Built-in Tools, Code review. No behaviour change in what
 can or cannot review.
 

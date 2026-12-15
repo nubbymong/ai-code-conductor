@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L18: a session name of any length in the prompt box border (planning #568)
+## 2026-12-08 -- beta.32 lane L18: a session name of any length in the prompt box border
 
 Premise: the owner reported on beta.31, 2026-12-08: "Another bug cant send a command prompt
 now". The screenshot shows a Claude Code tab with its prompt box drawn and taking keys, and the

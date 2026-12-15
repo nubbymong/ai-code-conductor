@@ -1,8 +1,8 @@
-## 2026-12-03 -- beta.26: Restart Claude Code (or Codex) on its machine, keeping the conversation (planning #498)
+## 2026-12-03 -- beta.26: Restart Claude Code (or Codex) on its machine, keeping the conversation
 
 Premise PARTLY open at 71b2becb8. Already there: a helper tab with the away clock (Connection SSH)
 ends its holder at a Restart and launches its CLI again on its conversation (`--resume <id>`, else
-`--continue`; aicc_planning#484 and planning #489). Still open: an SSH Persistent tab kept until it
+`--continue`). Still open: an SSH Persistent tab kept until it
 is ended let go of its holder at a Restart and attached to it again (RemoteHelperPty.kill releases
 an until-ended holder; index.ts keptShown), so a CLI that installed an update of itself there ran
 on and the update never applied; nothing read Claude Code's "Update installed ... restart to apply"
@@ -46,7 +46,7 @@ What changed (helper path only; the usual SSH path and a local Restart are untou
   Claude Code's real update line (auto-update off), a Codex restart and the renderer (unit tested),
   and macOS or Windows machines.
 
-ADR-009 paths touched (adversarial pass deferred to pre-stable, planning #320): ipc-channels,
+ADR-009 paths touched (adversarial pass deferred to pre-stable): ipc-channels,
 preload, remote-machines-handlers, remote-helper/index.ts and session.ts (ending remote sessions).
 No credential, password or argv construction changed. pty-manager.ts unchanged. No Rust change.
 

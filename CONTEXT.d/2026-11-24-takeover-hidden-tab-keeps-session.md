@@ -1,6 +1,6 @@
 ## 2026-11-24 -- A restored tab not on screen keeps the session an update kept for it until it is shown
 
-Plan 2.1.3-beta.17, section B1c (aicc_planning#423), on B1 (#412) and B1b (#419). Windows,
+Plan 2.1.3-beta.17, section B1c, on B1 (#412) and B1b (#419). Windows,
 behind the agent sessions' switch. It changes one rule of B1's fragment
 (2026-11-24-takeover-kept-agent-session.md, "One no tab takes over within 5 minutes"): the 5
 minutes now stop while the session's tab is restored and not yet shown.
@@ -10,7 +10,7 @@ minutes now stop while the session's tab is restored and not yet shown.
   300000 ms"), and its running turn with it. The cause (lines at fd31052b): App.tsx renders every restored tab's
   TerminalView, a hidden one with `display: none` (App.tsx:1103-1164, :1127), and TerminalView
   waits a frame at a time for a pane with a size (initTerminal, TerminalView.tsx:713-716;
-  fitAndSpawn, :1033-1036, aicc_planning#398), so its `pty.spawn` (:1268-1269), and with it the
+  fitAndSpawn, :1033-1036), so its `pty.spawn` (:1268-1269), and with it the
   take-over (pty-manager.ts:6054, takeOverKeptLaunch), runs only once the tab is shown. The
   5-minute limit (manager.ts KEPT_TAKE_OVER_WAIT_MS) ran from the start all the same. Proven
   red in a unit test on B1b's head fd31052b before any change.

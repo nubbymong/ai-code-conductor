@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.32 round D32n, the independent recheck of D32: dompurify to 3.5 and the Dependabot bumps (planning #320, #565)
+## 2026-12-09 -- beta.32 round D32n, the independent recheck of D32: dompurify to 3.5 and the Dependabot bumps
 
 Branch deps/b32-d32-security, base f24694e82. The owner approved the beta.32 scope on 2026-12-08
 ("Yes") and said "Dont worry just get on with it i trust your judgement" to the build. The
@@ -62,7 +62,7 @@ package.json, the lockfile and one new test. No source file changed.
 - tar 7 to 8: a major of build tooling that app-builder-lib pins to `^7.5.7`; a dev dependency that
   never ships. Not moved.
 
-### ADR-009 note (planning #320)
+### ADR-009 note
 
 Not a security-sensitive path: no IPC or preload channel, Conductor MCP server, PTY argv, credential
 or keychain code, updater verification or `webPreferences` is touched, and no runtime dependency

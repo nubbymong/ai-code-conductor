@@ -4,7 +4,7 @@ Since #458 (beta.22) a sign-in tab on this computer starts Claude Code itself
 under its account. pty-manager's account check asked `assertAccountActive`
 only for a spawn that is not shell-only, and a sign-in tab is shell-only, so
 an account set to Make inactive could open a sign-in tab and, after /login,
-be used as a full Claude Code session (aicc_planning#463). The owner chose
+be used as a full Claude Code session. The owner chose
 REFUSE: inactive means the account is not used.
 
 On `fix/b23-signin-tab-inactive`:
@@ -54,7 +54,7 @@ On `fix/b23-signin-tab-inactive`:
   named with Go to. This predates the fix (beta.22) and is outside the
   ticket's scope; it needs the owner's word on the behaviour (refuse Make
   inactive while a sign-in tab is open on the account, or leave it) and a
-  follow-up ticket in aicc_planning.
+  follow-up ticket.
 
 The Feature Guide's accounts text quotes the new sentence. Tests:
 `tests/unit/main/sign-in-tab-starts-claude.test.ts` (refused at once and

@@ -1,6 +1,6 @@
 ## 2026-12-04 -- beta.29 lane L3: a machine's helper row is its system and architecture, never its architecture alone
 
-Premise (aicc_planning#490, plan section 5.2): every lookup of a machine's helper took its
+Premise (plan section 5.2): every lookup of a machine's helper took its
 `uname -m` answer alone (`linuxHelperRow(arch)`, `bundledSha256(arch)`, the review proof record
 keyed `x86_64` and `aarch64`). Once L1's table has a Mac row, that key collides: an Intel Mac
 answers `x86_64`, as Linux x86-64 does, so a Mac record would read the Linux file's hash, route

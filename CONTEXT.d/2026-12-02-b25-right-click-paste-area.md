@@ -1,6 +1,6 @@
 ## 2026-12-02 -- A right-click pastes only on the input line
 
-aicc_planning#497, for 2.1.3-beta.25. Owner report: with Classic terminal copy/paste on (the
+For 2.1.3-beta.25. Owner report: with Classic terminal copy/paste on (the
 default), a right-click anywhere in a terminal with nothing selected pasted the clipboard into
 the prompt, the top right corner of the pane included. Owner direction: right-click paste
 works as is, only the area that counts is wrong.

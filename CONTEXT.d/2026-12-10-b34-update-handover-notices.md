@@ -1,4 +1,4 @@
-## 2026-12-10 -- beta.34 lane UH: the restore notice after an update (planning #532 frames b and c)
+## 2026-12-10 -- beta.34 lane UH: the restore notice after an update
 
 The approved update hand-over mockup v1 (2026-12-05) had three frames. Frame
 (a), the update dialog, shipped as KeepRunningDialog. Frames (b) and (c) were
@@ -114,7 +114,7 @@ the owner's helper-update rule.
   kept, because the route at its start says that, not Machine not added.
 
 ### Security-sensitive touches (ADR-009; betas skip the pass, for the
-### pre-stable round, planning #320)
+### pre-stable round)
 
 1. New IPC channel update:restoreOutcomes (ipc-channels.ts, preload
    update.restoreOutcomes, electron.d.ts, ipc/update-handlers.ts).

@@ -1,4 +1,4 @@
-## 2026-12-03 -- planning #487: the askpass broker's close() while its server is still starting
+## 2026-12-03 -- the askpass broker's close() while its server is still starting
 
 The independent recheck of the askpass socket path fix (98f590b41) passed it with one NIT
 (F1), and the owner's rule is that a fault found in review is fixed, not listed. This
@@ -31,7 +31,7 @@ round fixes F1 and the older race under it.
   Each of 9 mutants is red under them, the always-clear one included; the pre-fix source fails
   all three runs.
 - **Security.** No password is logged, put in an argument or an environment variable; the
-  folder's 0700 and the askpass's checks of it are untouched. Files touched for planning #320:
+  folder's 0700 and the askpass's checks of it are untouched. Files touched:
   `src/main/remote-helper/askpass.ts` and `tests/unit/remote-helper/askpass-socket-folder.test.ts`.
 - **Unproven here:** a real socket was not used for the race (the fake server decides when a
   listen ends, as the real one does on its own later tick), and no real macOS run was made.

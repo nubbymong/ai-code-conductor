@@ -1,4 +1,4 @@
-## 2026-12-02 -- beta.26: password sign-in through the remote session helper (ADR-030 P2; planning #487)
+## 2026-12-02 -- beta.26: password sign-in through the remote session helper (ADR-030 P2)
 
 Premise re-checked at 981a076a (the b26 remote track, after #485 and #486): OPEN. `routeSshTab`
 sent every tab whose config keeps a password the usual way (`if (ssh.password) return

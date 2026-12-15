@@ -1,6 +1,6 @@
 ## 2026-11-19 -- S13: three ways a session's screen can have one owner, with numbers
 
-Section B3 of the 2.1.3-beta.10 plan (aicc_planning #339). A record so beta.11
+Section B3 of the 2.1.3-beta.10 plan. A record so beta.11
 can plan ADR-030 slice S13 (one screen) from facts. Nothing is built, and
 ADR-030 is unchanged: which way S13 goes is the owner's choice (the plan's
 Question 3). Code read at beta 32fb8b36; helper facts that depend on the relay

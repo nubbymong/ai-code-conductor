@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L9, the independent recheck's two findings (planning #550)
+## 2026-12-08 -- beta.32 lane L9, the independent recheck's two findings
 
 Plan v3.3 lane L9, on branch fix/b32-l9-sign-in-link, base 7eb4c2b4c; the lane's own fragment is
 `2026-12-08-b32-l9-sign-in-link.md`. The owner approved the beta.32 scope on 2026-12-08 ("Yes") and

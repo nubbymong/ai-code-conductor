@@ -1,6 +1,6 @@
 ## 2026-11-21 -- A launch's bindings move out of pty-manager.ts (S16 step 3)
 
-Plan 2.1.3-beta.13, section B1 (aicc_planning#375). No change in behaviour: the
+Plan 2.1.3-beta.13, section B1. No change in behaviour: the
 same calls in the same order, with the same log lines. pty-manager.ts goes from
 8,187 lines to 7,773, and `PTY_MANAGER_LINE_CAP` is lowered to match. The SSH
 branch is not touched (no hunk lies between its first line and the Codex

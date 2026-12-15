@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Release: the Windows job fetches the NSIS compiler before its own test run
 
-The 2.1.3-beta.9 cut (release run 44624973440, aicc_planning #361 for the cause of the test run).
+The 2.1.3-beta.9 cut (release run 44624973440).
 
 - What happened. The reuse lookup found no green ci.yml run for the release
   tree, so build-windows ran the suite itself (about 32 minutes). One test
@@ -19,5 +19,4 @@ The 2.1.3-beta.9 cut (release run 44624973440, aicc_planning #361 for the cause 
   release.yml, green with the fix.
 - Why the lookup missed (not fixed here): it reads the 30 newest commits with
   green runs, and the release PR's green run (started 06:07Z, tested-tree step at 06:17Z) was older than that on
-  a day of many PR runs. aicc_planning #361 proposes a direct lookup through the
-  release commit's PR.
+  a day of many PR runs.

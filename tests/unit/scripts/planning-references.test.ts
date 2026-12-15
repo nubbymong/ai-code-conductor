@@ -11,13 +11,9 @@
 //     in the SSH statusline blast radius, where a change waits for the live SSH
 //     matrix (AGENTS.md).
 //
-// So a new matching line anywhere else fails, a comment, a test title, a string
-// and a workflow step name alike, and a listed file with one line more or one
-// fewer fails too.
-//
-// For now the dated records (DATED_RECORDS: the running log and the decision
-// records) are left out: the last commit of the sweep that brought this rule
-// rewrites them and takes them off.
+// So a new matching line anywhere else fails, a comment, a test title, a string,
+// a workflow step name and a line of the running log or a decision record
+// alike, and a listed file with one line more or one fewer fails too.
 //
 // A reference is the repository's name (the second half of PLANNING_REPO,
 // written with an underscore or a hyphen, in any case), with or without a
@@ -71,12 +67,9 @@ const FROZEN: Listed = {
   'src/main/providers/claude/ssh-shim.ts': { lines: 5, why: 'in the SSH statusline blast radius (AGENTS.md): a change to it, a comment included, waits for the live SSH matrix' },
 }
 
-/** Left out for now: the dated records, which the sweep's last commit rewrites (a folder ends with /). */
-const DATED_RECORDS: readonly string[] = ['CONTEXT.d/', 'architecture/decisions/']
-
 type Hit = { path: string; line: number; text: string }
-type Lists = { closed: Listed; frozen: Listed; datedRecords: readonly string[] }
-const LISTS: Lists = { closed: CLOSED, frozen: FROZEN, datedRecords: DATED_RECORDS }
+type Lists = { closed: Listed; frozen: Listed }
+const LISTS: Lists = { closed: CLOSED, frozen: FROZEN }
 
 /** Every hit outside the lists, and what each listed file holds against its count. */
 function judge(hits: readonly Hit[], lists: Lists) {
@@ -85,7 +78,7 @@ function judge(hits: readonly Hit[], lists: Lists) {
   for (const p of [...Object.keys(lists.closed), ...Object.keys(lists.frozen)]) listed[p] = 0
   for (const h of hits) {
     if (h.path in listed) listed[h.path]++
-    else if (!lists.datedRecords.some((p) => h.path.startsWith(p))) stray.push(`${h.path}:${h.line}: ${h.text.trim()}`)
+    else stray.push(`${h.path}:${h.line}: ${h.text.trim()}`)
   }
   const expected: Record<string, number> = {}
   for (const [p, e] of [...Object.entries(lists.closed), ...Object.entries(lists.frozen)]) expected[p] = e.lines
@@ -139,7 +132,6 @@ describe('the rule, on made-up lines held in memory', () => {
   const lists: Lists = {
     closed: { 'closed/one.mjs': { lines: 1, why: 'made up' } },
     frozen: { 'frozen/one.md': { lines: 1, why: 'made up' } },
-    datedRecords: ['records/'],
   }
   const hit = (path: string, text: string, line = 1): Hit => ({ path, line, text })
 
@@ -190,9 +182,9 @@ describe('the rule, on made-up lines held in memory', () => {
     expect(r.stray).toEqual([])
   })
 
-  it('a dated record is left out until the sweep\'s last commit, and nothing else is', () => {
-    expect(judge([hit('records/2026-01-01-note.md', `the row (${ref})`)], lists).stray).toEqual([])
-    expect(judge([hit('recordsx/note.md', `the row (${ref})`), hit('docs/records/note.md', `the row (${ref})`)], lists).stray).toHaveLength(2)
+  it('a dated record holds none either: a running-log fragment or a decision record with one fails', () => {
+    const r = judge([hit('CONTEXT.d/2026-01-01-note.md', `the row (${ref})`), hit('architecture/decisions/2026-01-01-adr-001-note.md', `the row (${ref})`)], lists)
+    expect(r.stray).toHaveLength(2)
   })
 
   it('git grep reads a pattern that starts with a dash as a pattern, not as an option', () => {

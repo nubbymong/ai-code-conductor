@@ -1,4 +1,4 @@
-## 2026-12-10 -- beta.33 lane V5 recheck: the journals script's sh block now runs on a real sh in CI (planning #570)
+## 2026-12-10 -- beta.33 lane V5 recheck: the journals script's sh block now runs on a real sh in CI
 
 The independent recheck of V5's review round found one MINOR: the `journals` script (a temporary
 name written under noclobber, a hard link to the real name, then the removal of the temporary name)
@@ -42,7 +42,7 @@ windows-arm64. The branch tip after this fragment is one docs-only commit above 
 
 - linux-x64 (image ubuntu-26.04), linux-arm64 (ubuntu-24.04-arm) and macos-arm64 (macos-26-arm64):
   the journals file ran 8 of 8 on each, the verdict step passed (`vitest-ran: 8 of 8 tests passed`),
-  and the leg's summary row reads `journals script real-shell rows (sh, aicc_planning#570): passed`.
+  and the leg's summary row reads `journals script real-shell rows (sh): passed`.
   The eight cases, each passed on each of the three legs, from the report each leg uploaded:
   1. copies the old id's `subagents/` under the new id, the workflow journal at
      `workflows/<run>/journal.jsonl`, the user's own (umask 077);

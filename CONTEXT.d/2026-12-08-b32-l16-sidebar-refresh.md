@@ -1,6 +1,6 @@
 ## 2026-12-08 -- beta.32 lane L16: the sidebar refresh (cards, tabs, title-bar caps, top, Quick Start)
 
-Planning #567, plan v3.3 lane L16. Base 01ef58533. Built from the approved sidebar mockup v7
+Plan v3.3 lane L16. Base 01ef58533. Built from the approved sidebar mockup v7
 (v6 approved on canvas 6c79d992240ffd63898464e0, R6, with note a7; then the Fable fixes, the
 Services R1 harness pill, both a3 rules and R2b). Quick Start's rows and the Saved and Running
 switch are built as v7 draws them; the Accounts page mockup v1, approved later the same day for
@@ -47,7 +47,7 @@ review of the real UX after".
   its own mark, v7's "unkept". A closed group, section or "Ungrouped" heading flags how many of
   its cards need you (amber, the same beat) and how many carry an alert (the worst one's mark).
   In forced colours only the card the list's ring is on keeps an outline. A seam is left for
-  lane L13's line (planning #562): it widens `outputMoving`, and the state pill has its slot.
+  lane L13's line: it widens `outputMoving`, and the state pill has its slot.
 - The tab headers (`TabBar.tsx`). v7's tab layer: a low raised surface, its dot its light, the
   open tab lit in its own colour; a page tab takes the accent. A tab says what its card says
   (same rule): lane L19's needs-you mark and light are kept (the identity pulse it also had is

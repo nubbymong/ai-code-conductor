@@ -1,6 +1,6 @@
 ## 2026-11-26 -- remote: an SSH Persistent tab runs through the holder until it is ended (1.2, with 6.3)
 
-Plan 2.1.3-beta.19, section 1.2 with 6.3 (aicc_planning#437). Base: origin/beta at cc36c7f3. Built in two steps: 1.2a against section 1.1's contract with a fake helper; 1.2b merged the frozen heads of 1.1, 1.3, 5 and 3 and runs the real helper in remote-helper-e2e. The switch stays off by default.
+Plan 2.1.3-beta.19, section 1.2 with 6.3. Base: origin/beta at cc36c7f3. Built in two steps: 1.2a against section 1.1's contract with a fake helper; 1.2b merged the frozen heads of 1.1, 1.3, 5 and 3 and runs the real helper in remote-helper-e2e. The switch stays off by default.
 
 - **Route.** With the switch on, an SSH Persistent Claude Code tab goes through the helper when the machine's last Check read logind as not ending the user's processes at logout and the tab is not under tmux (its own last start, a restored tab with no mark, a registry tmux entry, or an open usual-path tab of its config). A tab keeps the path it started on.
 - **The mark.** The saved session carries `remoteVia: 'helper'` and the machine's device id, written at the start that goes through the helper. A marked tab never takes the usual SSH path: where the helper cannot take it, nothing starts and the tab says the step.

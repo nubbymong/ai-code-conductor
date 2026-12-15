@@ -1,4 +1,4 @@
-## 2026-12-10 -- beta.34 lane S22: one record per tab (S2.2) and the output pipeline reads it (S2.3) (planning #307 phase 3)
+## 2026-12-10 -- beta.34 lane S22: one record per tab (S2.2) and the output pipeline reads it (S2.3)
 
 Plan S2 steps S2.2 and S2.3, on lane base 73433be9d (beta.33's release commit). No release, no
 order and no ownership changed; H3 is not in this lane; no UI, provider or transport part moved.

@@ -1,6 +1,6 @@
 ## 2026-11-24 -- A restored tab not on screen: its kept session's hook events reach it at once, and its hook record is kept at the take-over
 
-Plan 2.1.3-beta.17, section B1e (aicc_planning#423; vm:B1d's notes on the record and on
+Plan 2.1.3-beta.17, section B1e (vm:B1d's notes on the record and on
 Claude Code's approval question), on B1d. Windows, behind the agent sessions' switch. This
 fragment supersedes, where it says otherwise, two bullets of B1d's fragment
 (2026-11-24-takeover-hidden-tab-serves-tools.md): "As B1 defines it, unchanged" (its last

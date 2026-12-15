@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L17 step L17.1: the holder reports its own health (planning #552)
+## 2026-12-08 -- beta.32 lane L17 step L17.1: the holder reports its own health
 
 Plan v3.3, lane L17 (placed in beta.32 on 2026-12-08 after the owner approved the Services
 mockup v3, review R3). Base 2561867f4 (the beta.32 integration branch with L0, L1, L2 and

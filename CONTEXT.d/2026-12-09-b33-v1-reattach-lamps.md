@@ -6,7 +6,7 @@ The approved mockups it follows: "Notices and dialogs" v1 (owner, "Approved v1 -
 objected to: re-attaching has no pulse, a kept tab is a light and a link mark, Close all sits
 apart on the left) and "Accounts and Machines" v3 (canvas 0ea53e5e02a94fb13646076c, R3, note
 a3). Where the code and the mockup differed, the mockup won. The owner's rules held throughout:
-no explanatory sentence in a surface (planning #565), a reason only as a hover; gentle
+no explanatory sentence in a surface, a reason only as a hover; gentle
 transitions, nothing jumps, reduced motion respected; nothing moves the status line.
 
 What changed (base fb8685b05):

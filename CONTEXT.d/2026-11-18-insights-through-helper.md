@@ -107,6 +107,6 @@ it once no run needs the switch), `insightsPtys` and `killInsightsPty`, and
 the quit special case they carry (#317).
 
 **Owed.** The VM check of this section, at the release smoke. ADR-009 pass
-before stable (aicc_planning #320 list): a new caller of the holder's launch;
+before stable: a new caller of the holder's launch;
 attack the environment carried into the launch frame, a run adopted or
 re-attached, and the fallback.

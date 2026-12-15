@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The tool host can serve a session's tool calls over its holder's tool stream (dormant)
 
-Plan 2.1.3-beta.11, section B1 (aicc_planning#343). The second step of ADR-030 slice S15, built on
+Plan 2.1.3-beta.11, section B1. The second step of ADR-030 slice S15, built on
 the relay of beta.10 (#733). Nothing at run time changes: app-wiring.ts gives the session helper no
 tool functions yet (section B2 does), so no connection the app makes asks for `mcp`.
 
@@ -43,6 +43,6 @@ tool functions yet (section B2 does), so no connection the app makes asks for `m
   session-helper-connection.test.ts and session-helper-manager.test.ts; the fake holder now stands
   in for a relay. The existing assertion that a manager without the tool functions acks only `core`
   and `local` is unchanged.
-- **Owed before stable** (aicc_planning #320): an ADR-009 pass on this new way into the tool host:
+- **Owed before stable** an ADR-009 pass on this new way into the tool host:
   a stream that claims another session, a stream that outlives its session or its launch, a
   message that kills the app's connection, and a tool set wider than the session's route gives.

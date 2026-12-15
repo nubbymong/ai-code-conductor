@@ -1,4 +1,4 @@
-## 2026-11-30 -- 2.1.3-beta.23: personal values out of the public test fixtures (aicc_planning#470)
+## 2026-11-30 -- 2.1.3-beta.23: personal values out of the public test fixtures
 
 The repo is public, and its tests and a few source comments carried values
 from the development PC: real account profile ids, the owner's Windows user

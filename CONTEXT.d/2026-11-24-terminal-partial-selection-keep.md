@@ -1,6 +1,6 @@
-## 2026-11-24 -- A drag over part of a line keeps its text across a change of the columns (aicc_planning#424; beta.17 C11)
+## 2026-11-24 -- A drag over part of a line keeps its text across a change of the columns (beta.17 C11)
 
-Found by C10 (aicc_planning#422) and there on the published beta.16 too; fixed under "never ship a
+Found by C10 and there on the published beta.16 too; fixed under "never ship a
 known bug". This supersedes the "Not handled" bullet of
 2026-11-24-terminal-live-button-and-line-selection.md (C10: a partial drag below a re-wrapped line
 "stays on its row as xterm keeps it") and that fragment's "A partial drag ... left as xterm keeps
@@ -8,7 +8,7 @@ them"; and the first sentence of the "Not handled" bullet of 2026-11-24-cc-narro
 (C5b): any selection C5b selects again is now kept at the next change of the columns.
 
 - **Measured first**, on the app's xterm (@xterm/xterm 6.0.0 in jsdom, no module wired; the
-  aicc_planning#424 measurement block of terminal-line-selection.test.ts). xterm keeps a drag by its
+  measurement block of terminal-line-selection.test.ts). xterm keeps a drag by its
   cells and moves none with its re-wrap. A drag over "$ she" under a 25-cell line copies "xxxxx"
   after 30 to 20 columns. A drag over part of a 45-cell wrapped line across its row break
   ("CCCCCDDDDD") copies "CCCCC" at 20 columns and "CCCCCDDDDDDDDDDEEEEE\n$ she" at 50. A drag over

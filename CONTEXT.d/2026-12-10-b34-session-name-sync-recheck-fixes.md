@@ -67,7 +67,7 @@ mutant of the code or words it pins (logged outside the repo) and green after.
 - A /rename typed after a /clear or an in-session /resume is not taken until
   the next start, on every tab kind (unchanged).
 
-### ADR-009 notes for planning #320 (betas skip the pass)
+### ADR-009 notes (betas skip the pass)
 
 - providers/claude/ssh-shim.ts is in the SSH statusline blast radius and is
   listed for #320. The change is two host-controlled fields on a status the

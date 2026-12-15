@@ -1,4 +1,4 @@
-## 2026-12-03 -- planning #488 live check fix round: sudo-rs on the runner, and a sudo that asks for nothing
+## 2026-12-03 -- the sudo live check fix round: sudo-rs on the runner, and a sudo that asks for nothing
 
 The first dispatch of the Remote helper e2e job at 540a87d45 went red in two of the sudo check's
 eight steps (the wrong saved password, and a second sudo after `sudo -k`): each timed out
@@ -37,7 +37,7 @@ is sudo-rs.
   driver tests' connection stand-in in `remote-sudo.test.ts` passed where a HolderConnection is
   typed (eight errors the project's typecheck, which skips tests, never saw); it now goes
   through one cast.
-- **Security notes for planning #320.** Touched: `src/main/remote-helper/session.ts`
+- **Security notes.** Touched: `src/main/remote-helper/session.ts`
   (`SUDO_STEP`), `tests/live/remote-sudo.live.ts`, `tests/unit/remote-helper/remote-sudo.test.ts`,
   `tests/unit/remote-helper/post-connect-sh.test.ts`, `helper/src/sudo.rs` and
   `helper/tests/sudo.rs` (comments only), the protocol and ADR-030. A form run as typed is given

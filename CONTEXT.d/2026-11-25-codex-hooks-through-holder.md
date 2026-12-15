@@ -1,6 +1,6 @@
 ## 2026-11-25 -- hooks: a held Codex session's hook events go through its holder (section 5)
 
-2.1.3-beta.18 section 5 (aicc_planning#433, ADR-030 S12's remaining step), on
+2.1.3-beta.18 section 5 (ADR-030 S12's remaining step), on
 section 3.1's helper (the hook mode reads its store and session from
 AICC_HELPER_STORE and AICC_HELPER_SESSION; a launch may declare `hookKinds`;
 a holder that offers `status` takes them). Windows, behind the agent sessions'

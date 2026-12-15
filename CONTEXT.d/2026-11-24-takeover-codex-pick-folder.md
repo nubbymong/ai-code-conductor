@@ -1,7 +1,7 @@
 ## 2026-11-24 -- A Codex session kept on its resume list keeps its pick folder through an update
 
-Plan 2.1.3-beta.17, section B1b (aicc_planning#419), a follow-up of B1's take-over
-(aicc_planning#412, S16 step 5). Windows, behind the agent sessions' switch.
+Plan 2.1.3-beta.17, section B1b, a follow-up of B1's take-over
+(S16 step 5). Windows, behind the agent sessions' switch.
 
 - **Measured first (rule 34).** tests/unit/main/launch-bindings-kept-pick.test.ts runs the
   real launch bindings, the real Codex provider and its real watcher on real folders. On B1's
@@ -33,7 +33,7 @@ Plan 2.1.3-beta.17, section B1b (aicc_planning#419), a follow-up of B1's take-ov
   telemetry.ts removeCodexPickFolder): the start ended it, its tab did not take it over, a
   quit or a new start of its tab came first, or the update did not go ahead. A take-over whose
   bindings fail removes it too. Only while it is still the folder made; never recursively.
-  The start-up sweep of left-behind pick folders (C4, aicc_planning#407) stays the backstop for
+  The start-up sweep of left-behind pick folders (C4) stays the backstop for
   a kill.
 - **Not helped.** An update from the published beta.16: its own code removes the folder at the
   release. The first update that keeps the folder is one from a version with this fix.

@@ -1,7 +1,7 @@
 # ADR-034: Extra CLI arguments are taken with a check and a mark, or refused with their own reason
 
 - Status: Accepted (owner approval of the 2.1.3-beta.31 scope, "Yes", and of
-  plan v4 on the Agent Canvas, "Approved", both 2026-12-07; planning #544,
+  plan v4 on the Agent Canvas, "Approved", both 2026-12-07;
   plan decision D18). Built by lanes L15 (channels), L16 (the table, the
   marks, the screen reading) and L16g (the named top border in the other
   readers); recorded by lane L11b.

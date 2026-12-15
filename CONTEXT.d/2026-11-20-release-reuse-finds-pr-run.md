@@ -1,6 +1,6 @@
 ## 2026-11-20 -- A beta release finds its release PR's green CI run directly
 
-Plan 2.1.3-beta.10, the cut's SDLC fix (`aicc_planning#361`).
+Plan 2.1.3-beta.10, the cut's SDLC fix.
 
 - **The miss.** In the 2.1.3-beta.9 release (run 44624973440, 22:04Z on 19 Nov), the reuse step
   printed "No reuse: no green ci.yml run for a commit with tree

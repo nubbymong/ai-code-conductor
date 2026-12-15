@@ -83,7 +83,7 @@ pin followed the new Restart sentence), beta33-release-copy.test.ts (its package
 red on the lane base, because the cut had already moved package.json to beta.34; it now lets
 beta.34 through).
 
-### For the ADR-009 pass before stable (planning #320)
+### For the ADR-009 pass before stable
 
 Betas skip the pass. Nothing on the ADR-009 list is touched: no IPC or preload channel, no MCP
 server code, no PTY argv, no credential or keychain code, no updater path, no webPreferences, no

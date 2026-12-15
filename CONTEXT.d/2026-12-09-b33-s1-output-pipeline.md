@@ -113,8 +113,8 @@ reading tests (terminalview-context-reading) still hold for both kinds.
 
 Inside the parse, the two guards that the gate made always true: the `shellOnly &&` in front of
 the attention timer is gone (it had no rule behind it). `terminalTextIsStatusSource` stays, as
-the one named reader of whose text may set cost, 5h and 7d: it is a documented rule (planning
-#508) and the cheap defence if the gate is ever widened; its comment says so. The comment above
+the one named reader of whose text may set cost, 5h and 7d: it is a documented rule
+and the cheap defence if the gate is ever widened; its comment says so. The comment above
 it is cut down to the terminal-tab case and points to the gate.
 
 ### Batching hook (not built here)
