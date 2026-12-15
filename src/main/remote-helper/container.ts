@@ -50,7 +50,7 @@ import type { ContainerEntry } from '../../shared/container-entries'
 import { afterHashLine, newNonce, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type SshRunner, type SshTarget } from './ssh-exec'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import { hostHelperRow, type BundledHostHelper } from './manifest'
-import { assistantPathsOf, hostPath, hostText, placeholderPlace, type BundledHelpers, type RemoteMachineRecord } from './machines'
+import { assistantPathsOf, hostPath, hostText, placeholderPlace, scriptHostOf as machineScriptHostOf, type BundledHelpers, type RemoteMachineRecord } from './machines'
 import { parseSelfTestResult, parseVersionLine, sudoSecretFits } from '../session-helper/protocol'
 import { DID_RE } from './scripts'
 import { hostFlavour } from './host-flavour'
@@ -309,13 +309,13 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
     const winHost = windowsHostOf(host)
     const asked = winHost ? 'plain' : sudoPolicyOf(entry, password)
     let facts = await factsOf(d, target, entry, 'inspect', asked, password, hostDid, winHost)
-    if (!facts.ok) return refusedFacts(facts, entry, asked)
+    if (!facts.ok) return refusedFacts(facts, asked)
     if (facts.facts.system !== 'linux') return { ok: false, reason: 'containerNotSupported', why: 'its container runs Windows, and the session helper runs in a Linux container' } as const
     if (facts.facts.state !== 'running') {
       // A container the entry only joins is not started for a tab; one it starts is, and read again.
       if (entry.mode !== 'start') return { ok: false, reason: 'containerStopped', why: `its container is ${facts.facts.state}, and its entry joins a running container` } as const
       facts = await factsOf(d, target, entry, 'start', asked, password, hostDid, winHost)
-      if (!facts.ok) return refusedFacts(facts, entry, asked)
+      if (!facts.ok) return refusedFacts(facts, asked)
       if (facts.facts.state !== 'running') return { ok: false, reason: 'containerStopped', why: `its container did not start (it is ${facts.facts.state})` } as const
     }
     const how = facts.facts
@@ -370,11 +370,11 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
 }
 
 /** What an `ok: false` answer of the machine-side script says, as a refusal of the start (or an Error where nothing says a state). */
-function refusedFacts(f: { ok: false; word: string | null; ssh?: string }, entry: Pick<ContainerEntry, 'sudo'>, asked: 'plain' | 'n' | 'stdin'): ContainerOpen {
+function refusedFacts(f: { ok: false; word: string | null; ssh?: string }, asked: 'plain' | 'n' | 'stdin'): ContainerOpen {
   if (f.ssh !== undefined) throw new Error(`the machine could not be reached: ${f.ssh}`)
   switch (f.word) {
     case 'no-container': return { ok: false, reason: 'containerNotFound', why: 'its machine\'s engine has no container of that name' }
-    case 'no-engine': return { ok: false, reason: 'containerNoEngine', why: noEngineWhy(entry) }
+    case 'no-engine': return { ok: false, reason: 'containerNoEngine', why: noEngineWhy(asked) }
     case 'no-sudo': return { ok: false, reason: 'containerSudo', why: noSudoWhy(asked) }
     case 'no-ticket': return { ok: false, reason: 'containerNoEngine', why: 'its machine\'s sudo keeps no ticket between two commands (its timestamp_timeout is 0), so a saved sudo password cannot start the engine there; give its user the engine\'s own rights, or a sudo rule that asks no password for the engine' }
     case 'cannot-start': return { ok: false, reason: 'containerStopped', why: 'its container could not be started' }
@@ -383,12 +383,14 @@ function refusedFacts(f: { ok: false; word: string | null; ssh?: string }, entry
 }
 
 /**
- * Why the machine has no container engine to run, in the words that name what to change: where the entry says sudo,
- * the engine or sudo is not installed there; where it says no sudo, the engine is not installed or its user may not
- * run it (the entry may need sudo). A daemon that is down reads the same way (the engine is there and does not answer).
+ * Why the machine has no container engine to run, in the words that name what to change: where the way asked for is sudo
+ * (the entry says sudo, and the machine takes one), the engine or sudo is not installed there; where it is plain, the engine
+ * is not installed or its user may not run it (the entry may need sudo). A daemon that is down reads the same way (the engine
+ * is there and does not answer). It is the policy ASKED, not the entry's tick: a Windows machine has no sudo, so it asks
+ * plain whatever the entry says, and its refusal does not blame a sudo it never ran.
  */
-function noEngineWhy(entry: Pick<ContainerEntry, 'sudo'>): string {
-  if (!entry.sudo) return 'its machine\'s container engine could not be run for it'
+function noEngineWhy(asked: 'plain' | 'n' | 'stdin'): string {
+  if (asked === 'plain') return 'its machine\'s container engine could not be run for it'
   return 'its machine\'s container engine, or its sudo, could not be run for it'
 }
 
@@ -440,10 +442,12 @@ async function tabEnded(d: ContainerDeps, host: RemoteMachineRecord, entry: Cont
 
 /**
  * 2.1.3-beta.39 (PR 4): the machine's own table for the machine-side `container` script when the machine is a Windows one (its ssh
- * shell's row gives the form and the status carrier), none (the sh table) otherwise.
+ * shell's row gives the form and the status carrier), none (the sh table) otherwise. The machine's one definition (machines.ts
+ * scriptHostOf) says which; this only leaves the sh table to the runner's default.
  */
 function windowsHostOf(host: RemoteMachineRecord): ScriptHost | undefined {
-  return hostFlavour(host) === 'windows' ? { flavour: 'windows', ...(host.outerShell ? { outerShell: host.outerShell } : {}) } : undefined
+  const h = machineScriptHostOf(host)
+  return h.flavour === 'windows' ? h : undefined
 }
 
 /**

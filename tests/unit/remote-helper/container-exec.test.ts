@@ -82,8 +82,8 @@ describe('the exec line of a container tab', () => {
     expect(hostScriptCommand('probe', [NONCE, DID, INSTALL], { flavour: 'posix' }).command).toBe(scriptCommand('probe', [NONCE, DID, INSTALL]))
   })
 
-  it('a Windows machine is never asked to enter a container in this build', () => {
-    expect(() => hostScriptCommand('probe', [NONCE, DID, INSTALL], { flavour: 'windows', container: BOX('plain') })).toThrow(/POSIX machine/)
+  it('the Windows table is never asked to hold a container: a container\'s own record is a POSIX one, which carries the Windows machine in via', () => {
+    expect(() => hostScriptCommand('probe', [NONCE, DID, INSTALL], { flavour: 'windows', container: BOX('plain') })).toThrow(/container's own record is a POSIX one/)
   })
 
   it('scriptHostOf reads the container of a record that has one, and none of a record that has none', () => {

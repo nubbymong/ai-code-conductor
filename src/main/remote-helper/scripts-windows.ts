@@ -958,7 +958,9 @@ const W_CONTAINER_BODY: readonly string[] = [
   "if($u[0]){if((AiccRun 'ps -q')[0]){AiccNo 'no-engine'};AiccNo 'no-container'}",
   "$f=$u[1];if($f -cnotmatch '^[0-9a-f]{64}$'){AiccNo 'no-container'}",
   "if($M -ceq 'start' -and (AiccRun ('start '+$f))[0]){AiccNo 'cannot-start'}",
-  `$s=(${wInspect('State.Status', '$f')})[1];if($s -cnotmatch '^[a-z]{1,32}$'){$s='unknown'}`,
+  // The state's read is checked by its exit, as the sh script does (`st=$(...) || no no-container`): a container removed between the id's read and
+  // this one is gone, not stopped. An answer that is no state word (empty, or longer than any) is still read as unknown, as there.
+  `$q=${wInspect('State.Status', '$f')};if($q[0]){AiccNo 'no-container'};$s=$q[1];if($s -cnotmatch '^[a-z]{1,32}$'){$s='unknown'}`,
   `$w=(${wInspect('Platform', '$f')})[1];if($w -cne 'windows'){$w='linux'}`,
   'AiccOut id $f;AiccOut state $s;AiccOut platform $w;AiccOut sudo plain;AiccOut end ok',
 ]
