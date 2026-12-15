@@ -451,9 +451,10 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   above and the container's own consent. A container whose mounts share the
   user's home is therefore not told apart in this build.
 - **Containers from a Windows machine and a Mac (CON39 PR 4).** A container on
-  a Windows machine adds two commands the app builds, both from the closed
-  script list and from checked values only: the machine-side facts script in
-  the Windows table, and the exec wrapper. The wrapper starts the engine with
+  a Windows machine adds two commands the app builds, both from checked values
+  only: the machine-side facts script, which is on the closed script list (in
+  the Windows table), and a fixed exec wrapper around the closed list's
+  scripts (a fixed spec of its own beside the list). The wrapper starts the engine with
   the container's id (64 hex, read by the facts script at that start), the fixed
   frame, and the sh script's values; the sh script's text, which is one of the
   fixed scripts and the only thing the container's shell runs, is the first

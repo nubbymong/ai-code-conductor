@@ -9,8 +9,9 @@ container tab through the session helper, and the tmux-order fix). Branch
 
 A Windows machine with Docker Desktop (Linux containers) or podman now takes a
 container tab through the session helper placed in the container, as a Linux
-machine or a Mac does. The container side is PR 2's, unchanged. Host side, on
-the closed script list:
+machine or a Mac does. The container side is PR 2's, unchanged. Host side, two
+pieces: the facts script on the closed script list, and a fixed exec wrapper
+around the closed list's scripts (a fixed spec of its own beside the list):
 
 - The machine-side `container` script has a Windows row
   (`scripts-windows.ts` :1635 `container`, its body :950): operation, engine,
