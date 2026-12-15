@@ -6,7 +6,7 @@ import { followInstalledCodexModels } from '../installed-codex-models'
 
 /** `configDir`: the CONFIG folder in use (index.ts passes config-manager's
  *  getConfigDir), so the model data's last good copy follows a Resources
- *  folder chosen at first-run setup (aicc_planning#452). */
+ *  folder chosen at first-run setup. */
 export function registerRegistryHandlers(resourcesDir: string, configDir?: () => string): void {
   initModelRegistry(resourcesDir, configDir)
   onRegistryReload((reg) => {
@@ -15,7 +15,7 @@ export function registerRegistryHandlers(resourcesDir: string, configDir?: () =>
     }
   })
   ipcMain.handle(IPC.REGISTRY_GET, () => getRegistry())
-  // aicc_planning#362: the Codex models are the installed Codex's own list
+  // The Codex models are the installed Codex's own list
   // once it is read, read again whenever what the app finds of Codex changes
   // (installed-codex-models.ts). The accounts service is up by now
   // (index.ts makes it first); none (its start failed): the registry alone.

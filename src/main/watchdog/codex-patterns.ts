@@ -1,5 +1,5 @@
 // P3.10 (row 43): the Session Watchdog's detectors for a Codex session --
-// Codex's own words and screen, never Claude Code's (aicc_planning#72: a CLI
+// Codex's own words and screen, never Claude Code's (a CLI
 // without its own patterns has that check reported unavailable, never run with
 // another CLI's). Pure functions over the rendered pane, as patterns.ts is.
 //
@@ -217,7 +217,7 @@ export function parseCodexResetTime(message: string, now: Date = new Date()): Pa
  * app's own Codex commands use). A prompt or picker up is a 'menu' (Enter
  * would choose in it), text in the composer a 'draft'; a turn running, the
  * start-up, or a screen that cannot be read defer as a 'menu' too. Fails
- * closed: no screen, no send. `title` (2.1.3-beta.13 B2, aicc_planning#370):
+ * closed: no screen, no send. `title` (2.1.3-beta.13 B2):
  * the pane's window title, read with the screen, so a turn shown only by the
  * title's spinner defers too.
  */

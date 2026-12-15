@@ -1,6 +1,6 @@
 /**
  * Sign-in through the app's askpass for the session helper's ssh
- * (2.1.3-beta.26, planning #487; ADR-030 probe P2;
+ * (2.1.3-beta.26; ADR-030 probe P2;
  * docs/remote/helper-protocol.md section 3, as built in this preview).
  *
  * The ssh the remote module starts (an exec, a session's bridge) may be given
@@ -31,8 +31,8 @@
  *     refusal is known. While it is held back, every ssh to that machine
  *     signs in by key exactly as before (no askpass, BatchMode on), within
  *     an asking window or past it: nothing is asked for it, and no step
- *     reaches its password prompt (the live check of planning #487).
- *   - What the user types (planning #487's prompts): a key's passphrase, at
+ *     reaches its password prompt.
+ *   - What the user types: a key's passphrase, at
  *     ssh's own `Enter passphrase for key '<file>': `, and a password for a
  *     machine none of whose configs keeps one the app can use (none saved, or
  *     ones it cannot use, below), at the password prompt above.
@@ -44,7 +44,7 @@
  *     what the user started on that machine: the rest of its asking window as
  *     it stood when they answered, so the next steps of an Add, a Check or a
  *     tab's start (each its own ssh) do not ask again (the recheck of
- *     planning #487, F2); and for the rest of the run when they tick Keep. A
+ *     F2); and for the rest of the run when they tick Keep. A
  *     held answer the machine refused is dropped at once. An automatic step
  *     (a reconnect, the start-up list, a restored tab) shows no dialog: it
  *     answers from what is held, or refuses, and its failure says that
@@ -55,7 +55,7 @@
  *     PasswordAuthentication=no), so it never reaches a password prompt it
  *     cannot answer: an askpass that fails there leaves ssh to send an empty
  *     password, a failed try the machine counts against the account (the
- *     recheck of planning #487, F1). A password question the user cancels, or
+ *     F1). A password question the user cancels, or
  *     lets time out, ends that ssh before the askpass answers (SignInLease.
  *     setAbort), for the same reason: the askpass's own refusal would be sent
  *     as one empty password, a failed try the user's cancel must not make
@@ -108,8 +108,8 @@
  * looked up once (deps.shortPath, windowsShortPath); a folder with no ASCII
  * short name keeps password sign-in off, and says why. That is the Windows
  * ssh client's limit alone: on macOS and Linux the program is given to ssh
- * as it is, whatever letters its folder's name has (2.1.3-beta.30, planning
- * #491; deps.needsAsciiProgram).
+ * as it is, whatever letters its folder's name has (2.1.3-beta.30;
+ * deps.needsAsciiProgram).
  *
  * This file imports nothing of Electron.
  */
@@ -180,7 +180,7 @@ export interface SignInLease {
   /** With userOnly: no password answer can come to that ssh (the user is not at
    *  that machine with a dialog to show, and no typed password is held for it),
    *  so it turns password sign-in off (ssh-exec.ts execArgv) and never reaches
-   *  a prompt it cannot answer (the recheck of planning #487, F1). */
+   *  a prompt it cannot answer. */
   noPassword?: boolean
   /** The askpass is waiting on the user now (a dialog): the exec's own timer
    *  waits too (ssh-exec.ts). */
@@ -189,7 +189,7 @@ export interface SignInLease {
    *  ssh. A password question the user cancels (or lets time out) calls it
    *  before the askpass answers: ssh is blocked on that answer, and given none
    *  it sends an empty password, a failed try the machine counts against the
-   *  account (the second recheck of planning #487, F3). Its end then says the
+   *  account. Its end then says the
    *  sign-in was cancelled (ASKPASS_TEXT.cancelled). */
   setAbort?(abort: () => void): void
   /** That ssh ended: what it ended with. Answers the words its failure
@@ -234,12 +234,12 @@ export interface SshSignIn {
    *  long) holds nothing back: the user's own dialogs still open (the second
    *  recheck, F1). */
   asking?(target: SshTarget): void
-  /** 2.1.3-beta.32 (plan D41; planning #551): the password the user typed for
+  /** 2.1.3-beta.32 (plan D41): the password the user typed for
    *  `target` and the machine did not refuse, while it is held (for the run,
    *  or to the end of what they started there); else null. Connect reads it
    *  once its look signed in, so Add can keep it under the machine's id. */
   typed?(target: SshTarget): string | null
-  /** 2.1.3-beta.32 (step L5.5; planning #551): a password the user typed for
+  /** 2.1.3-beta.32 (step L5.5): a password the user typed for
    *  `target` in the Add panel, before ssh asked (Connect). It opens an
    *  asking window there (the user is at that machine) and is held for what
    *  they started there to the end of that window, exactly as an answer to
@@ -319,8 +319,7 @@ export const ASKPASS_TEXT = {
   notSent: (why: string) => `it did not take a key sign-in, and its config's saved password was not sent: ${why}`,
   /** A Permission denied on an ssh to a machine whose configs keep no
    *  password, where the app has a problem of its own (`why`: noProgram,
-   *  nonAscii, oldSsh), so it asks for nothing, a press of Check included
-   *  (planning #487's recheck at the lane merge, F2). */
+   *  nonAscii, oldSsh), so it asks for nothing, a press of Check included. */
   cannotAsk: (why: string) => `it did not take a key sign-in, and the app cannot ask for a key's passphrase or a password here: ${why} (sign in with a key that has no passphrase, or one ssh-agent holds)`,
   passwordRefused: 'it did not take the saved password of its config (correct it in the config, then press Check on the Machines page)',
   otherPrompt: 'it did not take a key sign-in, and asked for something the app does not answer (a one-time code, or a question other than ssh\'s own password or key passphrase prompt)',
@@ -518,8 +517,8 @@ export class AskpassBroker implements SshSignIn {
    *  saved password: one the user typed is held for the run, or they are at
    *  that machine (`ask`) and a dialog can be shown (what they typed for what
    *  they started there is held only to the end of that window, so it needs
-   *  no term of its own). Otherwise its password prompt would go unanswered
-   *  (the recheck of planning #487, F1). */
+   *  no term of its own). Otherwise its password prompt would go unanswered.
+   */
   private passwordMay(key: string, ask: boolean): boolean {
     // 2.1.3-beta.32 (step L5.5): or one is held for what they started there
     // (give: typed in the Add panel), which needs no dialog to answer.
@@ -529,7 +528,7 @@ export class AskpassBroker implements SshSignIn {
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
     // close() may run at any await below (the lookup, the jump check, the
     // server): a lease that began before one is not handed out after it, and
-    // starts no server of its own then (the second recheck of planning #487).
+    // starts no server of its own then.
     const generation = this.generation
     if (version) this.version = version
     if (this.shortLookup) await this.shortLookup
@@ -563,7 +562,7 @@ export class AskpassBroker implements SshSignIn {
     // step reaches the machine's password prompt (one the askpass leaves
     // unanswered still ends in a password try ssh sends empty, which the
     // machine can count against the account), and nothing is asked for that
-    // machine (the live check of planning #487). A saved password the app
+    // machine. A saved password the app
     // cannot use (configs that keep different passwords, one that does not
     // read or is too long) is not held back: an ssh to such a machine at the
     // user's press (Add, Check, Remove, a tab) still gets the user's own
@@ -1068,7 +1067,7 @@ export function savedPasswordFor(configs: unknown, target: SshTarget, load: (con
 }
 
 /**
- * 2.1.3-beta.32 (plan D41, D56; planning #551): the password for a target,
+ * 2.1.3-beta.32 (plan D41, D56): the password for a target,
  * the machine's own first (machines.ts machinePasswordFor: the credential
  * store's entry under the id of the machine added at it), then the configs'
  * (savedPasswordFor). A machine entry the store could not read says so; one

@@ -157,7 +157,7 @@ export function deleteCredential(configId: string): boolean {
 }
 
 /**
- * 2.1.3-beta.32 (plan D41, D56; planning #551): a machine's own password, for
+ * 2.1.3-beta.32 (plan D41, D56): a machine's own password, for
  * a machine added by Connect with Password. Kept in the same encrypted file
  * under `machine:<its id>`, a key the renderer's credential door never takes
  * (credential-key.ts: a colon is not in its shape), so only main reads,

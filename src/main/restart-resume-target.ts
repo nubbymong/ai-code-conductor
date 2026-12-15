@@ -31,7 +31,7 @@ import { onFreshStart } from './fresh-conversation'
 export interface ResumeTarget { uuid: string; cwd: string }
 
 /**
- * aicc_planning#235: the conversation a Claude Code launch of `sessionId` may
+ * The conversation a Claude Code launch of `sessionId` may
  * resume, its restored tab's target or the one its Restart carries on with.
  * A conversation that another tab's live run is on (that tab's exact bind
  * owns it, the transcript binder's one-owner rule) is not resumed: two CLIs
@@ -61,7 +61,7 @@ export function resumableTarget<T extends ResumeTarget>(sessionId: string, targe
 const readableRuns = new Map<string, boolean>()
 /** What a Restart's kill read, by session id, until the next spawn of the id takes it. */
 const keptByRestart = new Map<string, ResumeTarget>()
-// planning #533: a tab that asks for a new conversation lets go of the target its Restart's kill read
+// A tab that asks for a new conversation lets go of the target its Restart's kill read
 // (fresh-conversation.ts), even when that start is then refused.
 onFreshStart((sessionId) => { keptByRestart.delete(sessionId) })
 
@@ -123,7 +123,7 @@ export function noteKillForResume(sessionId: string, reason: 'restart' | 'close'
   if (target) keptByRestart.set(sessionId, target)
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-tab stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function resumeStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

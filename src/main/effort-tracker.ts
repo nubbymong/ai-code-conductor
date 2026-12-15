@@ -129,7 +129,7 @@ export function startEffortTracker(): void {
   onHookEvent(track)
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether the last effort level is
+/** beta.34 S2.1.2: whether the last effort level is
  *  held for `sessionId` (lastBySession), for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function effortHeldForTest(sessionId: string): boolean {

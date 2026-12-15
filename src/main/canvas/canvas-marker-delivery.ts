@@ -48,12 +48,12 @@
 // Claude Code marker whose type request was already sent (at most one per
 // session, the one at the head of its chain): the renderer may still type it.
 // Its canvas is told it was not sent all the same, and main logs the late
-// answer (claude-marker-typing.ts). 2.1.3-beta.25 (aicc_planning#484): a
+// answer (claude-marker-typing.ts). 2.1.3-beta.25: a
 // Claude Code marker whose line is typed in an SSH Persistent tab through the
 // session helper, and whose Enter still goes as that tab lets go of its
 // session, is not told then: it is sent, or told once its Enter did not go.
 //
-// 2.1.3-beta.31 (aicc_planning#536; plan section 3.4, D6, D9): every
+// 2.1.3-beta.31 (plan section 3.4, D6, D9): every
 // decision filed here goes first into the app's record of it
 // (decision-inbox.ts), which is its one door: the typing chain claims a
 // Claude Code marker there before it types it, the composer door of a
@@ -115,7 +115,7 @@ export interface CanvasMarkerWiring {
    * the record says it waits (2.1.3-beta.37). `from` carries the event's
    * agent id and tool name, so
    * the queue can tell the main agent's turn from its agents' tool calls
-   * (aicc_planning#409; canvas-marker-queue.ts noteHookEvent).
+   * (canvas-marker-queue.ts noteHookEvent).
    */
   subscribe?: (cb: (sessionId: string, event: string, from?: HookEventFrom) => void) => void
   /** P4.1: a marker that did not reach the agent, with the canvas it was
@@ -531,7 +531,7 @@ export function _resetCanvasMarkerQueueForTest(): void {
   setClaudeMarkerDoor(null)
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session stores holds `sessionId` (the queue's own record included),
  *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts).
  *  Reads; never writes. */

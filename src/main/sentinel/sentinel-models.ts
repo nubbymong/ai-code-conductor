@@ -170,7 +170,7 @@ export function modelCoverageFindings(
  *   live      the installed CLI's own list, read from it
  *             (`codex debug models --bundled`, see the Codex package's
  *             model-catalogue.ts). The Codex picker offers exactly that list
- *             (aicc_planning#362, withInstalledCodexModels), so no model can
+ *             (withInstalledCodexModels), so no model can
  *             be missing from the picker and none the list drops is still
  *             offered: no model notice is raised, only a registry that lists
  *             a Codex id twice;
@@ -181,8 +181,8 @@ export function modelCoverageFindings(
  *             older than FIXTURE_STALE_DAYS. A Codex model the registry still
  *             offers that the list no longer names is said.
  *
- * Neither mode says that a listed model is missing from the registry: since
- * aicc_planning#362 the picker takes Codex's models from the installed Codex
+ * Neither mode says that a listed model is missing from the registry:
+ * the picker takes Codex's models from the installed Codex
  * itself, and the release gate (scripts/release-gate.mjs, check 3) no longer
  * asks for a registry row per listed model either.
  */
@@ -213,14 +213,14 @@ function usableCodexLiveList(live: CodexLiveModelList | null | undefined): Codex
   return live && typeof live.version === 'string' && Array.isArray(live.models) && live.models.length > 0 ? live : null
 }
 
-/** Versions as a sentence names them: "a", "a and b", "a, b and c"
- *  (aicc_planning#346). */
+/** Versions as a sentence names them: "a", "a and b", "a, b and c".
+ */
 function versionList(versions: readonly string[]): string {
   return versions.length > 1 ? `${versions.slice(0, -1).join(', ')} and ${versions[versions.length - 1]}` : versions.join('')
 }
 
 /** The registry as the Codex picker sees it: with a live list, the installed
- *  Codex's own models (aicc_planning#362); without one, the registry alone. */
+ *  Codex's own models; without one, the registry alone. */
 function pickerRegistry(registry: ModelRegistry, liveList: CodexLiveModelList | null): ModelRegistry {
   return liveList ? withInstalledCodexModels(registry, liveList) : registry
 }
@@ -346,7 +346,7 @@ export function modelCheckFailedFinding(message: string, now: number = Date.now(
 // shipped with this build alone (unreadable, stale, and the Claude half's
 // retired arm) closes once a completed check no longer raises it: that list
 // is fixed for a build, so it cannot flap. Codex's "not in the model picker"
-// is raised by no build since aicc_planning#362, and closes at once.
+// is raised by no build, and closes at once.
 
 const MISSING = 'models:missing:'
 const RETIRED = 'models:retired:'
@@ -423,7 +423,7 @@ export function staleModelFindingIds(
  * The Codex half, by the same rule, after a COMPLETED check. `live` is the
  * installed CLI's own list read this run (null: the shipped list answered).
  *
- *  - models:codex-missing:<id>    always: no build since aicc_planning#362
+ *  - models:codex-missing:<id>    always: no build
  *                                 raises it (the picker offers the installed
  *                                 Codex's own list), so one an earlier build
  *                                 raised closes at the first completed check.
@@ -450,7 +450,7 @@ export function staleCodexModelFindingIds(
   // The picker's own answer for every model these findings name, by the
   // check's rule (evaluateCodexModelCoverage): offered by one pickable Codex
   // entry, or listed more than once. With a live list the picker is that
-  // list (aicc_planning#362).
+  // list.
   const picker = pickerRegistry(registry, liveList)
   const named = [...new Set([CODEX_DUPLICATE, CODEX_RETIRED].flatMap((p) => openModelIds(findings, p)))]
   const answer = named.length ? evaluateCodexModelCoverage(picker, { models: named.map((id) => ({ id })) }) : null

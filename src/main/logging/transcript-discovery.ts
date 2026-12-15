@@ -39,7 +39,7 @@
  * This is the app's one rule for the folder name: the Claude CLI setup check
  * (ipc/setup-handlers.ts isCliReady) and the GitHub Session Context
  * (github/session/transcript-loader.ts) use claudeProjectDirName below too.
- * aicc_planning#467 removed an older helper that kept spaces, underscores and dots.
+ * An older helper that kept spaces, underscores and dots is gone.
  *
  * ─── Canonicalization ────────────────────────────────────────────────────────
  * In CCC, Claude sessions run under per-profile fake HOMEs:

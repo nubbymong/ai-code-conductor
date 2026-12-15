@@ -14,7 +14,7 @@
 //      background Agent, a Workflow) closes its tool call at once and the main
 //      turn can end while the agent runs on, so signals 1 and 2 have both let
 //      go by then and signal 3 cannot see it (plan 2.1.3-beta.32: the capture
-//      in tests/fixtures/b32-capture/linux-x64; planning #561). Only
+//      in tests/fixtures/b32-capture/linux-x64). Only
 //      `agent_id` counts: `agent_type` is also set on the main thread of a
 //      session started with `--agent`, which would then never show its own
 //      effort. An event with no `agent_id` (an older Claude Code) is decided
@@ -218,7 +218,7 @@ export function _resetBackgroundContextForTest(): void {
   namesAgentsBySession.clear()
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function backgroundStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

@@ -64,7 +64,7 @@ export interface VisionResult {
   data?: any
   error?: string
   /** `screenshot`'s picture, held in memory and never written to a file
-   *  (2.1.3-beta.32, planning #554): its JPEG bytes as base64. */
+   *  (2.1.3-beta.32): its JPEG bytes as base64. */
   image?: { base64: string; mimeType: 'image/jpeg' }
 }
 
@@ -389,7 +389,7 @@ export class VisionManager {
         }
 
         case 'screenshot': {
-          // 2.1.3-beta.32 (planning #554): the picture is returned from
+          // 2.1.3-beta.32: the picture is returned from
           // memory and written nowhere. Until this beta each one was saved in
           // the shared screenshots folder and kept for good, and the tool read
           // it back from there. A session that wants a copy asks for one
@@ -624,7 +624,7 @@ export function tryReconnectGlobalVision(): void { if (globalManager) globalMana
 /** Candidate executable paths per browser. Pure + exported for unit testing —
  *  `platform` is a parameter because process.platform is baked at test runtime,
  *  and `env` likewise because the Windows list is environment-dependent: the
- *  per-user install hangs off %LOCALAPPDATA% (aicc_planning#43), so a win32
+ *  per-user install hangs off %LOCALAPPDATA%, so a win32
  *  list is three entries when that variable is set, two when it is not.
  *
  *  Moved to ./browser-paths so a caller wanting one list of paths does not pull
@@ -937,7 +937,7 @@ async function endTrackedStartedBrowser(t: StartedBrowser): Promise<EndResult> {
  *  ends the browser it tracked in its place. Without that wait the Stop
  *  would find the first browser gone and stop tracking it, the check's
  *  answer would then be dropped, and the browser in its place would run on
- *  past the quit (aicc_planning#454). It waits only for a check that is for
+ *  past the quit. It waits only for a check that is for
  *  the browser tracked when the Stop came, and then ends only the browser
  *  that check tracked. So a Stop after a relaunch ends the new browser at
  *  once, without waiting for an older check, and no check's answer makes a
@@ -1062,8 +1062,8 @@ function startedBrowserGone(t: StartedBrowser): boolean {
  * Windows the program started can hand off to another browser process on
  * the same debug port and profile and exit, and that process is the app's
  * vision browser from then on: on the 2.1.3-beta.21 smoke Edge pid 9228
- * exited within 2 s and pid 8740 ran on in its place, past the quit
- * (aicc_planning#454). It is found the way a launch finds one an earlier run
+ * exited within 2 s and pid 8740 ran on in its place, past the quit.
+ * It is found the way a launch finds one an earlier run
  * left (scanAppVisionBrowsers): a main browser process whose command line
  * names this debug port and one of this port's profile folders. The user's
  * own browser never names those, so it is never found here. Exactly one

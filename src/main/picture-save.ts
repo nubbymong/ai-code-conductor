@@ -1,6 +1,6 @@
 /**
  * `vision_screenshot`'s `saveTo` (2.1.3-beta.32, plan v3.3 D19, D20, section
- * 3.2 L2.3; planning #554): the one way a picture is kept now. By default the
+ * 3.2 L2.3): the one way a picture is kept now. By default the
  * tool returns the picture and keeps nothing; a session that wants a copy
  * names a file in its own folders, and this module decides whether that file
  * may be written, then writes it.

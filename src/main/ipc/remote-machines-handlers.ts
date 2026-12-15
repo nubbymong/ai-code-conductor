@@ -67,7 +67,7 @@ import { appWindowSender } from './trusted-sender'
  * tab's status line, hook events and tool streams go: the status strip's
  * ingest, the session signals module, and the tool host, which serves a
  * tab's tool streams as its session with no credential. On Windows, macOS
- * and Linux alike from 2.1.3-beta.30 (planning #491; until then on Windows
+ * and Linux alike from 2.1.3-beta.30 (until then on Windows
  * only). A run with no folder for the machine records (a dev or end-to-end
  * data root that is not a full path: session-helper/install.ts
  * instanceRecordPath) plugs in none of it: there the state says so, every
@@ -85,7 +85,7 @@ const remoteSignals: RemoteSignalDeps = {
     recordHeldToolSession(appPtyId, provider)
     return serveToolStream(appPtyId, link)
   },
-  // 2.1.3-beta.19 section 3 (aicc_planning#434): the account each start read
+  // 2.1.3-beta.19 section 3: the account each start read
   // on the host: the tab's label, and its weekly bars and extra usage from
   // this computer's own reading of that account, through the provider
   // package's usage source (none: nothing is looked up).
@@ -218,7 +218,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   const where = { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }
   const recordsFile = instanceRecordPath('remote-machines.json', { isPackaged: app.isPackaged, userData: () => app.getPath('userData') })
   let machines: RemoteMachines | null = null
-  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the
+  // 2.1.3-beta.26: a key passphrase or a password the
   // session helper's ssh asks the user for, shown in the app window and
   // answered from it only (IPC.REMOTE_SIGN_IN_ANSWER below).
   const signInDialogs = new SignInDialogs({
@@ -236,10 +236,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // index.ts machinesUnavailable).
     setRemoteMachinesUnavailable(REMOTE_UNAVAILABLE_TAB_WHY)
   }
-  // 2.1.3-beta.30 (planning #491, plan step L2.2): on every system; until
+  // 2.1.3-beta.30 (plan step L2.2): on every system; until
   // then on Windows only.
   if (recordsFile) {
-    // 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+    // 2.1.3-beta.26: a machine whose saved config keeps a
     // password signs in with it through the app's askpass: this computer's
     // own session helper program, asked by ssh, answered by this run's
     // askpass server (remote-helper/askpass.ts: a named pipe on Windows, a
@@ -272,7 +272,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       log: logInfo,
     })
     void signIn.warm().catch(() => { /* problem() says why */ })
-    // 2.1.3-beta.32 (step L5.5; planning #551): every ssh to a machine added
+    // 2.1.3-beta.32 (step L5.5): every ssh to a machine added
     // with a key file of its own is given it (-i and IdentitiesOnly), read
     // from its record by user, address and port at each ssh: only the path,
     // never the file.
@@ -286,13 +286,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its
-      // accounts' last read, and (2.1.3-beta.31, planning #534) the app's
+      // accounts' last read, and (2.1.3-beta.31) the app's
       // record of the sessions it ran there, so a session left running there
       // stops counting its account as In use. The list calls this as it
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did) },
-      // 2.1.3-beta.21 (aicc_planning#446): a Check reads the machine's Codex
+      // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
       reviewer: codexRemoteReview,
       // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
@@ -343,7 +343,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         return { ...(email ? { email } : {}), method: getAuthMethod(id) }
       },
     })
-    // 2.1.3-beta.21 (aicc_planning#446): a remote tab's codex_review runs on
+    // 2.1.3-beta.21: a remote tab's codex_review runs on
     // its machine: its record, the read of the change there and the run there.
     const reviewMachines = machines
     const reviewCtx = () => ({ runner, installId: reviewMachines.installId(), log: logInfo })
@@ -367,7 +367,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   }
   const refuse = (message: string): RemoteActionResult => codedRemote({ ok: false, message })
 
-  // 2.1.3-beta.26 (planning #487): the user's answer to one sign-in question, from the app window only.
+  // 2.1.3-beta.26: the user's answer to one sign-in question, from the app window only.
   ipcMain.handle(IPC.REMOTE_SIGN_IN_ANSWER, (event, a: unknown): boolean => {
     if (!trusted(event)) { logWarn('[machines] a sign-in answer refused: not the app window'); return false }
     return signInDialogs.answer(a)
@@ -395,7 +395,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         ...(bundledCode ? { bundledCode } : {}),
         machines: m.views(shaFor),
         candidates: m.candidates(configs),
-        // 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine.
+        // 2.1.3-beta.32 (plan D40): the Add list by machine.
         addMachines: m.addMachines(configs),
       }
     }, (): RemoteMachinesState => ({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
@@ -410,7 +410,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     return codedConsent(await answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
-  // 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
+  // 2.1.3-beta.32 (plan D38, D40, D41): Connect, Add by the
   // machine itself, from the app window only. Step L5.5 (plan A8, A9): the
   // Add panel's key file path and the password typed there cross too, each
   // checked by its own rule in RemoteMachines.connect; the password goes to
@@ -425,7 +425,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req, readConfig('configs')), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
-  // 2.1.3-beta.32 (step L5.5; planning #551): Browse for the Add panel's key
+  // 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key
   // file, from the app window only. The system's own file picker, over the
   // app window, opening in ~/.ssh with hidden files shown; the answer is the
   // path picked, or null. The app never opens or reads the file: Connect
@@ -468,7 +468,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     }, () => refuse(MACHINES_NO_ANSWER)))
   })
 
-  // 2.1.3-beta.32 (plan D39, A8; planning #551): Rename in place, from the app
+  // 2.1.3-beta.32 (plan D39, A8): Rename in place, from the app
   // window only: a device id and a name the list bounds (machineNameProblem);
   // '' returns the machine to its own name. Nothing reaches the machine.
   ipcMain.handle(IPC.MACHINES_REMOTE_RENAME, async (event, did: unknown, name: unknown): Promise<RemoteActionResult> => {
@@ -555,7 +555,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     return codedRemote(await answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteTab(sessionId, did as string | undefined), () => refuse(MACHINES_NO_ANSWER)))
   })
 
-  // planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+  // Restart Claude Code, or Codex, on its machine: the tab's
   // next Restart ends its CLI there and launches it again on its conversation.
   // Nothing is ended here; the renderer's Restart follows an ok.
   ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {

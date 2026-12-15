@@ -579,8 +579,7 @@ export function findOnWindowsPath(
  *  and a walk that waited there for another file passes the folder without
  *  a test of its own once the first one says the folder cannot be reached.
  *  Before, the walks for git, the GitHub CLI, npm, the Node.js tools check
- *  and the version probe each held a thread of their own there (planning
- *  #310, item 5).
+ *  and the version probe each held a thread of their own there.
  *
  *  PATH's order holds as before: the walk waits for each folder's answer,
  *  however long it takes, and never goes past a folder that has not

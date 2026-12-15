@@ -12,7 +12,7 @@ import {
  * start: switching it on or off takes effect after a restart, so this runs
  * once.
  *
- * aicc_planning#480: the renderer asks for Sentinel's state at every start
+ * The renderer asks for Sentinel's state at every start
  * (sentinelStore.hydrate), whether Sentinel is on or off. With no handler for
  * that channel, Electron logged "No handler registered for 'sentinel:getState'"
  * at every start with Sentinel off. So the read-only state channel is

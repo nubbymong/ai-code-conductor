@@ -1,5 +1,5 @@
-// Whether a session start may run icacls on the main thread (2.1.3-beta.35,
-// planning #579). A module of its own, with no imports, so the writers it is
+// Whether a session start may run icacls on the main thread (2.1.3-beta.35).
+// A module of its own, with no imports, so the writers it is
 // asked by (account-profiles.ts, the token-file writer, the help folder, the
 // Ask Conductor mod) can ask it without a cycle.
 //

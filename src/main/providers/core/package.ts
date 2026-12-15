@@ -128,7 +128,7 @@ export interface InstalledCli {
 }
 
 /** One model the installed CLI offers in its own model picker (P3.9, row 39),
- *  with the reasoning levels the CLI lists for it (aicc_planning#362: the
+ *  with the reasoning levels the CLI lists for it (the
  *  Codex picker's effort list). `efforts` is absent when the CLI gives none. */
 export interface ModelCatalogueEntry {
   id: string
@@ -160,7 +160,7 @@ export interface ProviderSetupOperations {
    *  range in a version finding). Absent: the package states no range. */
   readonly supportedVersions?: { minimum: string; maximumTested: string }
   /** Present when the CLI can list the models its own picker offers without
-   *  a sign-in or the network (P3.9; aicc_planning#362: the Codex model
+   *  a sign-in or the network (P3.9; the Codex model
    *  picker's list, and Sentinel's). It runs only the executable discovery
    *  last proved, in no account's folder. */
   modelCatalogue?(opts?: { signal?: AbortSignal }): Promise<ModelCatalogueResult>
@@ -417,14 +417,14 @@ export interface ReviewRunInput {
    *  project or user instructions, nothing the working folder holds. A
    *  package that cannot run one that way refuses it. Absent: a review. */
   purpose?: 'review' | 'analysis'
-  /** nubbymong/aicc_planning#446: the model the review runs on, one main
+  /** The model the review runs on, one main
    *  took from its allow-list for the reviewing provider when the review was
    *  asked for (codex-review-mcp-tool.ts). The package checks it again before
    *  it is one argv element (Codex `-m <id>`, Claude Code `--model <id>`).
    *  Absent: the CLI's own default. A review on the session's machine
    *  carries it to the helper unchanged. */
   model?: string
-  /** nubbymong/aicc_planning#446: the reasoning effort, from main's
+  /** The reasoning effort, from main's
    *  allow-list as `model` is (Codex `-c model_reasoning_effort=<level>`,
    *  Claude Code `--effort <level>`). Absent: Codex's medium, Claude Code's
    *  own default. */
@@ -441,7 +441,7 @@ export interface ReviewUsage {
  *  settled (a stop whose kill was still under way, or a run that had exited
  *  while what it left was still being ended) says when that has finished,
  *  whatever its outcome; it never rejects. The caller holding the account's
- *  lease lets go only then. `reportedModels` (nubbymong/aicc_planning#446):
+ *  lease lets go only then. `reportedModels`:
  *  the models the CLI's own result names as having answered (Claude Code:
  *  its result's model usage), each a plain model name; absent when it names
  *  none, and then the review's footer says the model is not confirmed. */
@@ -451,14 +451,14 @@ export type ReviewRunResult =
 
 export interface ProviderReviewOperations {
   run(input: ReviewRunInput): Promise<ReviewRunResult>
-  /** 2.1.3-beta.21 (aicc_planning#446): a review on another machine, the one
+  /** 2.1.3-beta.21: a review on another machine, the one
    *  a remote session runs on. Absent: this provider's CLI does not review
    *  on another machine. */
   remote?: ProviderRemoteReview
 }
 
 /**
- * 2.1.3-beta.21 (aicc_planning#446): what a review on another machine takes
+ * 2.1.3-beta.21: what a review on another machine takes
  * from the reviewing provider's package. Pure: nothing here starts a process
  * or reads a file. Core runs the CLI on the machine through the session
  * helper's one-shot run mode (src/main/remote-helper/review.ts), with the

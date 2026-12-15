@@ -50,7 +50,7 @@ export const TMUX_LIVENESS_FOUND = '__CCC_TMUX_FOUND__'
  */
 /**
  * Every place a tmux binary can live on a host we support, as HOST-AUTHORED
- * LITERALS (rc.14 review F11, aicc_planning#55). The probe runs over a
+ * LITERALS (rc.14 review F11). The probe runs over a
  * NON-LOGIN ssh exec whose PATH is minimal: on macOS a Homebrew tmux lives in
  * /opt/homebrew/bin (arm64) or /usr/local/bin (intel), which only a login shell
  * adds to PATH -- so `command tmux` alone came back empty there, the probe
@@ -73,7 +73,7 @@ export function buildTmuxListCommand(): string {
   // prints the FOUND marker and lists. `command -v` for the on-PATH form, `-x`
   // for the fixed paths; both are POSIX sh. Everything stays a literal.
   //
-  // rc.15 review R8 (aicc_planning#55 adjacent): `ls` runs FIRST, with its exit
+  // rc.15 review R8: `ls` runs FIRST, with its exit
   // status and its output (stdout AND stderr) captured; only then is FOUND
   // printed, carrying the status, followed by the captured lines. FOUND used to
   // precede the listing with stderr discarded, so a client that existed but

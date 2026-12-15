@@ -1,5 +1,5 @@
 // The Codex package's door members (2.1.3-beta.18 section 4,
-// aicc_planning#432; ADR-030 component rows 3 and 14): how each door of the
+// ADR-030 component rows 3 and 14): how each door of the
 // session input module types into a Codex session. The module tested for
 // Codex at each of its doors and called the submit primitive itself; it now
 // asks the session's own provider, and these map each door to that same
@@ -7,7 +7,7 @@
 // submitCodexClipboard) with the door's own waits, exactly as the module
 // handed them before: nothing typed, its order or its timing changed. (The
 // image member, over submitCodexImage, went with the path route in
-// 2.1.3-beta.22: aicc_planning#459.) They are built over the run screen's
+// 2.1.3-beta.22.) They are built over the run screen's
 // own primitives (`base`), which index.ts hands in, so a test can hand
 // fakes of them.
 import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
@@ -25,7 +25,7 @@ export type CodexScreenPrimitives = Required<Pick<SessionRunScreen, 'has'>> & Pi
   submit(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult>
 }
 
-/** 2.1.3-beta.31 (aicc_planning#538, plan D24): a prompt sent without the
+/** 2.1.3-beta.31 (plan D24): a prompt sent without the
  *  characters the composer dropped, and how many (`leftOut`). The shared
  *  answer type (PromptButtonResult, src/shared/types.ts) names no count; the
  *  answer carries it whole over IPC, and the command bar reads it
@@ -64,7 +64,7 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  and Ask Conductor use it, waiting for the ready, empty composer; its
      *  answer is the answer. A text over the door's `maxCodePoints` is not
      *  handed to it: nothing is typed, and the answer is not sent
-     *  (`refused-text`). 2.1.3-beta.31 (aicc_planning#538 change 4): a text
+     *  (`refused-text`). 2.1.3-beta.31: a text
      *  with a line break, a tab or a character outside the BMP is handed with
      *  `paste`, so the primitive writes it as one bracketed paste and sends
      *  Enter once the composer shows it, as for any text: a written message,

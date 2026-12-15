@@ -1,5 +1,5 @@
 /**
- * A spawn that starts a new conversation (2.1.3-beta.31, planning #533, plan
+ * A spawn that starts a new conversation (2.1.3-beta.31, plan
  * D32; the main side of open PR #651, re-applied at today's resume picks).
  *
  * The spawn option `freshConversation: true` comes from a Switch Account's

@@ -154,7 +154,7 @@ export async function readClipboardFilePaths(): Promise<string[]> {
  * FILE, copy it (format-preserving) into the screenshots dir, and return its
  * path. Returns {error} for no usable image / oversize. (Unit 5 W1)
  *
- * 2.1.3-beta.32 (planning #554, plan D21, D22): the copy's name carries the
+ * 2.1.3-beta.32 (plan D21, D22): the copy's name carries the
  * mark of a picture this build wrote (shared/pictures.ts tempPictureName),
  * it is made exclusively and readable by this user only (as writeTempPicture
  * writes), and its date is set to now, not the copied file's: the caller puts

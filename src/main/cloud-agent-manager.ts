@@ -238,7 +238,7 @@ export function initCloudAgentManager(windowGetter: () => BrowserWindow | null):
 }
 
 /**
- * The settings folder moved while the app runs (aicc_planning#452): first-run
+ * The settings folder moved while the app runs: first-run
  * setup chose the resources folder after start, and the list read at start
  * came from the old folder's CONFIG. Saved as it is, it would replace the agents
  * a chosen folder that was already in use holds (a new computer pointed at an
@@ -371,7 +371,7 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   persist()
   broadcastStatus(agent)
 
-  // rc.15 review R5 (aicc_planning#49): a Cancel (or a Remove) can land while
+  // rc.15 review R5: a Cancel (or a Remove) can land while
   // dispatch is parked on an await below -- the account refresh, the program
   // lookup. cancelAgent finds no process then and marks the record cancelled;
   // the resumed dispatch must see that and spawn nothing, or the work runs

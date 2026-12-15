@@ -1,6 +1,6 @@
 /**
- * Which remote tabs may ask for a review on their machine (2.1.3-beta.21,
- * nubbymong/aicc_planning#446), by app session id: the machine and the tab's
+ * Which remote tabs may ask for a review on their machine (2.1.3-beta.21),
+ * by app session id: the machine and the tab's
  * working folder there. A Claude Code tab through the session helper
  * registers at its start (./index.ts remoteHelperPty), once per start, and
  * its registration goes with the session's (conductor-mcp-server.ts

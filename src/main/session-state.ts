@@ -277,7 +277,7 @@ function settleOwedClear(): boolean {
  * writes, so a crash mid-copy would leave session-state.json corrupted.
  * The Copilot review on 6384814 (P7.7.14) caught this.
  *
- * aicc_planning#466: the staged file is flushed to the disk (fsync) before
+ * The staged file is flushed to the disk (fsync) before
  * the rename, so an OS crash or power loss just after a save cannot leave
  * session-state.json replaced by an empty or partial file.
  */

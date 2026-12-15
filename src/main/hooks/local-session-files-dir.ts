@@ -7,7 +7,7 @@ import path from 'node:path'
  * imports of the app's, so the start can name the folder without loading the
  * writers' graph.
  *
- * 2.1.3-beta.35 (planning #579): the app no longer makes this folder
+ * 2.1.3-beta.35: the app no longer makes this folder
  * owner-only. It is the user's own Claude Code folder, and its access list is
  * left as the user and their other tools set it. Each token-bearing file the
  * app writes here is protected on its own instead (session-token-files.ts):

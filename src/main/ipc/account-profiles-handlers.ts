@@ -123,8 +123,8 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   // Usage track MP3 (D5): while Claude Code is switched off no credential
   // file is read; the answer is no accounts (Insights then shows no sign-in
   // warning). The rule is main's own, set at start (setClaudeAccountDataAllowed).
-  // `quiet` (the Account usage page's re-read while it is on screen,
-  // nubbymong/aicc_planning#509) leaves out the duplicate warning, which the
+  // `quiet` (the Account usage page's re-read while it is on screen)
+  // leaves out the duplicate warning, which the
   // page's opening read has already logged; anything else sent is not quiet.
   handle(IPC.ACCOUNT_PROFILES_AUTH_INFO, (_e, p?: unknown) => {
     try {
@@ -138,7 +138,7 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   })
 
   // All-accounts usage overview: what main holds for each profile, never a
-  // request (nubbymong/aicc_planning#509): an account in use reads live from
+  // request: an account in use reads live from
   // its session, an idle one shows its last reading, and only main's own
   // background check (usage-checker.ts) reads one from Anthropic. Nothing a
   // renderer sends can start that check.
@@ -195,7 +195,7 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
       return []
     }
   })
-  // nubbymong/aicc_planning#445: each profile's last known figure, marked
+  // Each profile's last known figure, marked
   // stale, for the Account usage page to draw every card at once. Read-only:
   // takes no input (anything sent is ignored), reads cached figures only (no
   // network, no credential read; none while Claude Code is off, which
@@ -210,7 +210,7 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   })
   // One profile's usage now, from what main holds (accountUsageNow): never a
   // request and never a token renewal, whatever is sent: nothing this channel
-  // does can rotate a token (nubbymong/aicc_planning#509).
+  // does can rotate a token.
   handle(IPC.ACCOUNT_USAGE_FETCH_ONE, (_e, p: { id: string }) =>
     p && isValidProfileId(p.id) ? accountUsageNow(p.id) : null,
   )

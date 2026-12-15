@@ -71,7 +71,7 @@ export interface CanvasToolDeps {
    */
   getLastCompletedCanvasState?: (sessionId: string) => CanvasState | null
   /**
-   * 2.1.3-beta.31 (planning #536, RC3): one canvas by id, only when this
+   * 2.1.3-beta.31 (RC3): one canvas by id, only when this
    * session owns it (current, completed or earlier); null for any other
    * (canvas-store getOwnCanvasStateById). The canvas-id read of
    * canvas_snapshot, canvas_review and canvas_version_verdict: the marker line
@@ -272,7 +272,7 @@ export interface CanvasToolDeps {
    */
   completeCanvas: (sessionId: string, canvasId: string) => CanvasState | { error: string }
   /**
-   * 2.1.3-beta.31 (planning #536, lane L7): canvas_inbox's pull of the
+   * 2.1.3-beta.31 (lane L7): canvas_inbox's pull of the
    * session's decisions that have not reached the agent (canvas/decision-inbox.ts
    * pullDecisions): each is claimed before it is listed, so listing one
    * delivers it and nothing else types or hands it again; one whose offer to
@@ -873,7 +873,7 @@ function sessionCompletedACanvas(sessionId: string, deps: CanvasToolDeps): boole
 }
 
 /**
- * 2.1.3-beta.31 (planning #536, RC3): the canvas `canvasId` names when it is
+ * 2.1.3-beta.31 (RC3): the canvas `canvasId` names when it is
  * a string other than the current canvas's id, read by id (only a canvas this
  * session owns: deps.getOwnCanvasState); null when the session owns no such
  * canvas; undefined when there is nothing to look up (no id, an id of another
@@ -903,7 +903,7 @@ export async function runCanvasSnapshot(
     // flight (#366) the self-check must reach the drafting canvas, which the
     // user-facing binding deliberately does not follow until the ready-mark.
     state = (deps.getAgentCanvasState ?? deps.getCanvasState)(sessionId)
-    // 2.1.3-beta.31 (planning #536, RC3): a canvas named by id that is not
+    // 2.1.3-beta.31 (RC3): a canvas named by id that is not
     // the current one is read by id, only when this session owns it (a
     // completed canvas included). Checked, never trusted: an id of any other
     // shape, or another session's, is refused below.
@@ -1061,7 +1061,7 @@ export async function runCanvasReview(
   let byId = false
   try {
     state = deps.getCanvasState(sessionId)
-    // 2.1.3-beta.31 (planning #536, RC3): the canvas the marker line names,
+    // 2.1.3-beta.31 (RC3): the canvas the marker line names,
     // read by id when it is not the current one, only when this session owns
     // it, and never through the newest-completed fallback below (review ids
     // repeat across canvases).
@@ -1185,7 +1185,7 @@ export async function runCanvasReview(
   // envelope's outside is operator voice, and nothing user- or page-authored
   // may ride there.
   const notes = [
-    // 2.1.3-beta.31 (planning #536, RC3): which canvas answered, so a review id
+    // 2.1.3-beta.31 (RC3): which canvas answered, so a review id
     // that repeats across canvases is never read as another canvas's.
     `canvas ${state.canvasId}${state.completed ? ', completed' : ''}`,
     `review ${payload.review.id}, ${payload.review.status}, frozen against ${payload.review.versionId}`,
@@ -1738,7 +1738,7 @@ function describePickFailure(err: unknown): string {
   return 'the review store refused the change.'
 }
 
-/** 2.1.3-beta.31 (planning #536, RC3): the canvas a version verdict call
+/** 2.1.3-beta.31 (RC3): the canvas a version verdict call
  *  names (or the session's open one), only one this session owns, and whether
  *  it is the one open in this session (a write goes only there). */
 function versionVerdictRead(canvasId: unknown, sessionId: string, deps: CanvasToolDeps): { state: CanvasState; open: boolean; currentId: string | null } | { error: string } {
@@ -1792,7 +1792,7 @@ function verdictLines(state: CanvasState, versionId: string | undefined): { line
 const INBOX_REPLY_MAX = 50
 
 /**
- * 2.1.3-beta.31 (planning #536, plan section 3.4, lane L7): canvas_inbox. The
+ * 2.1.3-beta.31 (plan section 3.4, lane L7): canvas_inbox. The
  * session's decisions that have not reached the agent, pulled: each claimed
  * first, then listed, and so delivered (a listed one leaves the inbox); one
  * whose offer is open is named as arriving. Every word here is the app's: the
@@ -2089,7 +2089,7 @@ export function registerCanvasTools(
       // approval completes it) brings that canvas back first, when no other
       // canvas of the session is open.
       let reopenCompletedId: string | null = null
-      // 2.1.3-beta.31 (planning #536, RC3): a canvas named by id, or a status
+      // 2.1.3-beta.31 (RC3): a canvas named by id, or a status
       // read, answers from that canvas's own record (only a canvas this
       // session owns), and a write to a canvas that is completed or not the
       // one open in this session is refused with its verdicts read instead.

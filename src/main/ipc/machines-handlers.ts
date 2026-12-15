@@ -150,7 +150,7 @@ export function registerMachinesHandlers(
   const trusted = appWindowSender(getWindow)
   const fromApp = (event: IpcMainInvokeEvent): boolean => trusted(event)
 
-  // 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading,
+  // 2.1.3-beta.32 (plan D55): This computer's tools reading,
   // by a call of its own, so nothing else waits for it.
   ipcMain.handle(IPC.MACHINES_TOOLS, async (event, refresh: unknown): Promise<ThisComputerToolsAnswer> => {
     if (!fromApp(event)) {
@@ -166,7 +166,7 @@ export function registerMachinesHandlers(
       return failedStatus(MACHINES_NOT_APP)
     }
     const status = await answer('status', MACHINES_STATUS_TIMEOUT_MS, () => getSource().status(), () => failedStatus(MACHINES_NO_ANSWER))
-    // 2.1.3-beta.23 (aicc_planning#464): this computer's system, for its card,
+    // 2.1.3-beta.23: this computer's system, for its card,
     // whatever the source says of the helper. A read that fails adds nothing.
     try {
       return { ...status, system: readThisComputerSystem() }

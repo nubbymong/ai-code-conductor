@@ -1,8 +1,7 @@
 /**
  * window-close-coordinator.ts -- ONE state machine for "may the app go away?"
  *
- * Two doors lead out of the app and they used to disagree (rc.14 review F2,
- * aicc_planning#46):
+ * Two doors lead out of the app and they used to disagree (rc.14 review F2):
  *
  *  - Closing the WINDOW: the `close` event is prevented, the renderer is asked
  *    (`window:closeRequested`), and the window closes only after
@@ -166,7 +165,7 @@ export function createCloseCoordinator(deps: CloseCoordinatorDeps): CloseCoordin
 }
 
 /**
- * What `window-all-closed` does (rc.15 review R6, aicc_planning#53 adjacent).
+ * What `window-all-closed` does (rc.15 review R6).
  * Everywhere but macOS the app quits, and before-quit tears everything down. On
  * macOS the app stays resident for a Dock reopen -- but the window's sessions
  * are gone with the renderer, and main-owned PTYs must not keep executing

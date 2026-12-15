@@ -1236,7 +1236,7 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
 }
 
 /**
- * The line a sign-in tab on this computer types (nubbymong/aicc_planning#458):
+ * The line a sign-in tab on this computer types:
  * the installed Claude Code (`claudeBin`, resolveClaudeForPty's answer), in
  * `cwd`, with no options, no resume list and no conversation to resume.
  *

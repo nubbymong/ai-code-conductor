@@ -1,6 +1,6 @@
 /**
  * The app's own record of the sessions it started and the account each runs
- * on (nubbymong/aicc_planning#534; plan section 3.1 and D3), kept in
+ * on (plan section 3.1 and D3), kept in
  * session-accounts.json after a tab closes, so the Accounts page can count a
  * session that has no tab in this window. Ids and a title only: no
  * credential, no terminal text.

@@ -151,7 +151,7 @@ export function createCodexReviewOperations(deps: { platform?: NodeJS.Platform; 
       // tools, no instructions from the folder; cli-runner.ts, `analysis`),
       // on Codex's own default model and effort: one asked for with either
       // starts nothing. A review is the `review` constant plus the two
-      // allow-listed values main chose (ADR-031, nubbymong/aicc_planning#446).
+      // allow-listed values main chose (ADR-031).
       const analysis = input.purpose === 'analysis'
       if (analysis && (input.model !== undefined || input.effort !== undefined)) {
         return { ok: false, code: 'not-started', message: 'Codex could not be started: a text-only analysis runs on the default model and effort.' }

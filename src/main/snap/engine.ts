@@ -1,7 +1,7 @@
 /**
  * Snap on Windows with the session helper's capture mode and the app's own
- * overlay (ADR-030 S8 step 2, D3 and D4; plan 2.1.3-beta.16 A1,
- * aicc_planning#401). One press:
+ * overlay (ADR-030 S8 step 2, D3 and D4; plan 2.1.3-beta.16 A1).
+ * One press:
  *
  *   1. the helper writes one picture of each display into a folder of the
  *      app's own (helper-capture.ts), ended through its handle if it has not
@@ -12,7 +12,7 @@
  *      rectangle in DIP inside one display, that display whole, or nothing;
  *   4. the answer is cut from that display's picture at its physical pixels
  *      and kept by the caller, in memory (today's 1920 cap; since
- *      2.1.3-beta.32, planning #554, no file).
+ *      2.1.3-beta.32, no file).
  *
  * Exit 3 (no desktop to capture: an SSH session, a service, a locked screen or
  * an elevation prompt) captures nothing. Anything else that goes wrong (exit

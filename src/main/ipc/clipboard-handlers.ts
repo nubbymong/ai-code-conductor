@@ -43,8 +43,8 @@ export function registerClipboardHandlers(): void {
     logInfo(`[input-diag] ${String(line).slice(0, 400)}`)
   })
 
-  // No clipboard:saveImage channel since 2.1.3-beta.22 (ADR-032,
-  // aicc_planning#459): the renderer asked for a saved picture's path only on
+  // No clipboard:saveImage channel since 2.1.3-beta.22 (ADR-032):
+  // the renderer asked for a saved picture's path only on
   // the path route behind the test switch, deleted with it. The old SSH
   // path's fetch request saves in main (saveClipboardImage, below, through
   // the paste module) and the renderer is handed the file's name only.
@@ -54,8 +54,8 @@ export function registerClipboardHandlers(): void {
  * The clipboard's picture saved as a JPEG in the shared screenshots folder
  * (a copied image FILE copied there when the clipboard holds no bitmap,
  * BUG-8), or why there is none: since 2.1.3-beta.21 (ADR-032 decision 9) the
- * old SSH path's save for its fetch request. Since 2.1.3-beta.32 (planning
- * #554, plan D21) the file carries the mark of a picture this build wrote,
+ * old SSH path's save for its fetch request. Since 2.1.3-beta.32 (plan
+ * D21) the file carries the mark of a picture this build wrote,
  * is readable by this user only, and is on main's fetch list: it goes 60
  * seconds after the host fetch tool first fetches it, or 10 minutes after it
  * was written (../pictures-sweep.ts).

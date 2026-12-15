@@ -27,10 +27,10 @@ export function registerResumeHandlers(): void {
   // hooks on — that folder scan is what resumed a sibling card's conversation
   // for same-repo sessions. Its callers are Save and close (App.tsx) and, from
   // 2.1.3-beta.24, a tab whose held terminal was lost, which starts again on
-  // the conversation this names for its own id (aicc_planning#473,
-  // renderer/utils/heldTerminalLost.ts). Restore does not come here: it
+  // the conversation this names for its own id
+  // (renderer/utils/heldTerminalLost.ts). Restore does not come here: it
   // resumes what session-state.json names, or the row when that file is
-  // behind it (aicc_planning#466: the session:load step,
+  // behind it (the session:load step,
   // session-restore-newest.ts has the rules). Returns {uuid,cwd} or null;
   // fully fail-safe (any miss => null) so the renderer's save-time enrichment
   // simply omits the field, and a lost tab starts as its own Restart does.

@@ -1,6 +1,5 @@
 /**
- * A terminal's console host ends with its program (aicc_planning #363,
- * Windows only).
+ * A terminal's console host ends with its program (Windows only).
  *
  * On the ConPTY built into Windows a terminal's console host (conhost.exe, a
  * child of this main process) ends only when its pseudoconsole is closed.

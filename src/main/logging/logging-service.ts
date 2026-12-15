@@ -49,7 +49,7 @@ let _binder: TranscriptBinder | null = null
 export function initLogging(opts: {
   emit: (channel: string, payload: unknown) => void
   dbPath: string
-  /** aicc_planning#466: told the session id of every committed exact bind
+  /** Told the session id of every committed exact bind
    *  that moved a session to another conversation (a /clear or /resume
    *  rebind, or a run's first bind; never a repeat of the same path), so main
    *  saves the session state at once (session-durability.ts persistOnMove).
@@ -75,7 +75,7 @@ export function initLogging(opts: {
   // Diagnostics flow to the main app.log via the injected logInfo (paths only) so
   // first-/resumed-session bind failures are visible after the fact.
   // #480: `persist` writes the durable session->conversation record on every
-  // exact bind. aicc_planning#466: the start reads it back (session:load,
+  // exact bind. The start reads it back (session:load,
   // session-restore-newest.ts) and takes it over the saved tab state when
   // that is behind it; Save and close reads it when a tab has no live exact bind
   // (resume-handlers.ts).
@@ -90,7 +90,7 @@ export function initLogging(opts: {
     // next conversation this card binds after a /clear rotates the uuid, and
     // (b) bounds the registry — a later rename writes directly via the now-known
     // exact path and needs no pending entry.
-    // aicc_planning#466: and the session state is saved at once, so a hard
+    // And the session state is saved at once, so a hard
     // stop after a /clear or /resume restores the tab on its new conversation.
     onExactBind: (sessionId, path) => {
       try {

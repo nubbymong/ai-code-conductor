@@ -243,7 +243,7 @@ export class PtyIntegrityMonitor {
     }
   }
 
-  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+  /** beta.34 S2.1.2: whether each per-session store
    *  holds `sessionId`, and whether its count read any byte, for the teardown
    *  ledger only. Reads; never writes. */
   storesForTest(sessionId: string): Readonly<Record<string, boolean>> {

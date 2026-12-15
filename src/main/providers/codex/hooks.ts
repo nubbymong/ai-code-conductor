@@ -508,7 +508,7 @@ export const CODEX_HOOK_STALE_MS = 24 * 3600 * 1000
  *  own hook root, preparedCodexHookRoot, and nowhere else): its own prefix,
  *  real folders only (never a link or junction), older than
  *  CODEX_HOOK_STALE_MS, emptied as removeCodexHookFile does. A folder `kept`
- *  names (2.1.3-beta.14, S16 step 4, aicc_planning#359: a session an app
+ *  names (2.1.3-beta.14, S16 step 4: a session an app
  *  update kept running still reads its hook file) stays, whatever its age.
  *  Returns how many were removed. */
 export function sweepStaleCodexHookFolders(root: string, now: number = Date.now(), maxAgeMs: number = CODEX_HOOK_STALE_MS, kept: Iterable<string> = []): number {

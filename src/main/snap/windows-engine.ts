@@ -1,6 +1,6 @@
 /**
- * The new Snap's ports in the running app (plan 2.1.3-beta.16 A1,
- * aicc_planning#401): Electron's displays and images, the helper beside the
+ * The new Snap's ports in the running app (plan 2.1.3-beta.16 A1):
+ * Electron's displays and images, the helper beside the
  * app, a press folder under the user data folder, and the bound.
  * engine.ts holds what a press does; this file only connects it.
  */
@@ -18,8 +18,8 @@ import { openSnapOverlays } from './overlay'
 import type { Picture } from './bmp'
 
 /** One press of the new Snap, with the app's own overlay (overlay.ts, ADR-030
- *  D4). `keep` is today's cap, kept in memory (no file since 2.1.3-beta.32,
- *  planning #554); it answers the picture's key. */
+ *  D4). `keep` is today's cap, kept in memory (no file since 2.1.3-beta.32);
+ *  it answers the picture's key. */
 export function snapOnWindows(keep: (picture: Picture) => string): Promise<SnapOutcome> {
   const parent = () => path.join(app.getPath('userData'), CAPTURE_PARENT)
   return snapWithHelper<NativeImage>({

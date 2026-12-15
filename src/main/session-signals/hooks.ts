@@ -249,7 +249,7 @@ export function _resetHookSignalsForTest(): void {
   helperLostLogged.clear()
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session stores of a tab whose hooks come through the helper holds
  *  `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */

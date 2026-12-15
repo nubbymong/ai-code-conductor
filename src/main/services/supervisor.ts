@@ -2,7 +2,7 @@
  * supervisor.ts — the ONE supervisor every supervised service runs on.
  *
  * It owns what the hooks, logging and usage-index services used to each keep a
- * copy of (planning #307, point 8): forking the child, noticing its exit, the
+ * copy of (point 8): forking the child, noticing its exit, the
  * backoff, the restart budget, the manual restart, and shutdown. A service
  * keeps only what is its own: the messages it exchanges with its child, its
  * health row, its buffers. It is told what happened through the hooks below

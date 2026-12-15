@@ -295,7 +295,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
   let firstSweepDone = false
   /**
-   * aicc_planning#302: Claude transcripts the watcher reported as written
+   * Claude transcripts the watcher reported as written
    * since the last sweep. Every change event and a 5 s timer used to re-walk
    * all of ~/.claude/projects (thousands of files) and re-check each one;
    * with many working sessions that kept a core busy. An incremental sweep
@@ -932,7 +932,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
   /**
    * 2.1.3-beta.5: drop the file-progress rows of transcripts that no longer
-   * exist (aicc_planning#306, item 2). The table is otherwise never pruned, so
+   * exist. The table is otherwise never pruned, so
    * a real history held tens of thousands of rows for deleted files and for
    * the same files under a second path (the profile folder's link), all of
    * which a health figure counted.

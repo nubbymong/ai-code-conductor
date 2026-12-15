@@ -1,7 +1,7 @@
 /**
  * The Windows table: the fixed scripts the app runs on a Windows machine
  * (2.1.3-beta.30, plan lane L5, step L5.1; plan sections 4.3 C1, C2 and C3;
- * planning #492 and #530, ADR-030 D10). The sh table (scripts.ts) stays as it
+ * ADR-030 D10). The sh table (scripts.ts) stays as it
  * is: a machine's flavour picks the table (host-scripts.ts).
  *
  * C1, the command. An exec on a Windows machine runs in its OpenSSH server's
@@ -929,7 +929,7 @@ const WINDOWS_SPECS = {
    *     drive folder of the logon's Path, then in `%USERPROFILE%\.local\bin`
    *     and `%APPDATA%\npm` (`cli-<name>`, '' for none), by File.Exists,
    *     which answers false for a name it cannot read;
-   *   - 2.1.3-beta.32 (plan D39; planning #551): the machine's own name,
+   *   - 2.1.3-beta.32 (plan D39): the machine's own name,
    *     its ComputerName (`host-name`), which machines.ts readHostName keeps
    *     as text from another machine. (It reads no host key, plan D40:
    *     the probe is at its command's length bound, WINDOWS_SCRIPT_MAX.)
@@ -1030,7 +1030,7 @@ const WINDOWS_SPECS = {
     values: [W_FOLDER, W_HASHES],
     body: [...W_BASE, ...W_LAUNCH, "$g='version'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
   },
-  /** 2.1.3-beta.32 (plan D34; planning #535): `aicc-helper tools`, through
+  /** 2.1.3-beta.32 (plan D34): `aicc-helper tools`, through
    *  the launcher, as `version` runs. It only reads. */
   tools: {
     values: [W_FOLDER, W_HASHES],
@@ -1094,8 +1094,8 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
-   * Step L5.5: the hold with the away clock in an exec that stays open
-   * (planning #489): once the record is out it prints ANCHOR_HELD and waits
+   * Step L5.5: the hold with the away clock in an exec that stays open:
+   * once the record is out it prints ANCHOR_HELD and waits
    * until the app ends the exec's standard input with the tab. A machine
    * whose holders stay in the ssh logon's job (L4.4's `inside`) starts every
    * tab's holder so: the holder lives as long as this exec.
@@ -1518,7 +1518,7 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
-   * 2.1.3-beta.33 (aicc_planning#570): the sh table's `journals`, by .NET
+   * 2.1.3-beta.33: the sh table's `journals`, by .NET
    * alone. The projects folder is `<profile folder>\<RF>\projects`; the
    * project folder `PF` in it must be a real folder reached through no link
    * or junction (AiccLk: a Windows path has no `pwd -P` here, so where the

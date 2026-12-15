@@ -141,7 +141,7 @@ function trustAccepted(state: Record<string, unknown>, keys: Set<string>, platfo
  * not on the computer they run on). Ready on any one of:
  *
  * - The folder Claude Code makes under ~/.claude/projects/ for `folder`,
- *   named by the app's one rule (claudeProjectDirName, aicc_planning#467).
+ *   named by the app's one rule (claudeProjectDirName).
  *   Claude Code makes it once a message is sent there.
  * - Folder trust accepted in Claude Code's state file (~/.claude.json,
  *   projects, hasTrustDialogAccepted true) for `folder` or for any folder
@@ -157,7 +157,7 @@ function trustAccepted(state: Record<string, unknown>, keys: Set<string>, platfo
  *   first-run setup (sign-in included) is done (hasCompletedOnboarding true).
  *   Claude Code trusts the home folder for one session only: after Yes it
  *   records the folder with trust false and makes no project folder (seen on
- *   Linux with Claude Code 2.1.332, aicc_planning#471). So a setup finished
+ *   Linux with Claude Code 2.1.332). So a setup finished
  *   there with no message sent leaves nothing else, and the screen would
  *   otherwise come back on every new version on macOS and Linux.
  *

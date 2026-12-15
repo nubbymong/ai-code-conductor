@@ -50,8 +50,8 @@ export function registerChannelHandlers(): void {
   ipcMain.handle(IPC.CHANNELS_RENDERER_READY, () => {
     // Genuine-only (v1.5.17): the renderer mounts its pending-permissions +
     // attention listeners here, but CCC no longer gates permissions, and the
-    // gateway's hold-open path was deleted in 2.1.3-beta.14
-    // (aicc_planning#358). Kept as a handshake the renderer still calls;
+    // gateway's hold-open path was deleted in 2.1.3-beta.14.
+    // Kept as a handshake the renderer still calls;
     // returning ok keeps the contract stable.
     return { ok: true }
   })

@@ -39,7 +39,7 @@ export interface CreateHooksHostOptions {
  * - control messages from parent drive register/unregister/start/stop.
  * The gateway answers every hook request at once; nothing is held open here
  * for a decision (2.1.3-beta.14 deleted the dormant permission hold and its
- * two messages, aicc_planning#358).
+ * two messages).
  */
 export function createHooksHost(transport: HostTransport, opts?: CreateHooksHostOptions): HooksHost {
   const createGateway = opts?.createGateway ?? ((o: HooksGatewayOptions) => new HooksGateway(o))

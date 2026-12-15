@@ -67,7 +67,7 @@ async function readManifest(file: string): Promise<{ ok: true; json: unknown } |
 }
 
 /* ---------------------------------------------------------------------------
- * The host helper table (2.1.3-beta.29, plan section 5.1; aicc_planning#490).
+ * The host helper table (2.1.3-beta.29, plan section 5.1).
  *
  * One row per system and architecture a machine can be added on, each with
  * the one helper file for it, in this fixed order: linux-x64, linux-arm64,
@@ -86,8 +86,8 @@ async function readManifest(file: string): Promise<{ ok: true; json: unknown } |
  * The Linux-only names of before this table, by architecture alone, are gone
  * (plan step L7.2): every caller reads these.
  *
- * 2.1.3-beta.30 (plan lane L1, sections 4.3 C6 and C8, and 4.6; planning
- * #492 and #530): the types name a Windows system and its two rows,
+ * 2.1.3-beta.30 (plan lane L1, sections 4.3 C6 and C8, and 4.6):
+ * the types name a Windows system and its two rows,
  * `windows-x64` and `windows-arm64`, each found by the Windows probe's
  * system and architecture answers (`AMD64`, `ARM64`), by equality, as
  * above. A row names its own helper file (`aicc-helper` for every row

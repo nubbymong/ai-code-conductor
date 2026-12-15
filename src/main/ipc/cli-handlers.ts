@@ -99,7 +99,7 @@ export function registerCliHandlers(): void {
   // "Ask Command Center": stage (refresh) the help workspace and return its
   // path; the renderer launches a normal Claude session with this cwd so the
   // CLAUDE.md + app-knowledge.md docs prime the session.
-  // 2.1.3-beta.35 (planning #579): once main has armed it (Windows), the
+  // 2.1.3-beta.35: once main has armed it (Windows), the
   // folder is made ready off the main thread first, and the check that
   // follows runs no icacls on it (a folder not made ready is refused: null).
   ipcMain.handle(IPC.HELP_WORKSPACE, async () => {

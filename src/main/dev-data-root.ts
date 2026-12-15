@@ -1,6 +1,5 @@
 /**
- * The data root of a dev or end-to-end run: the one place the rule is written
- * (aicc_planning#335).
+ * The data root of a dev or end-to-end run: the one place the rule is written.
  *
  * The rule: `CCC_E2E_DATA_DIR` first, packaged or not, because an end-to-end
  * run's root is disposable and is never a real user's install; else
@@ -13,7 +12,7 @@
  * (data-paths.ts), and helperRootDir and instanceRecordPath
  * (session-helper/install.ts). Each decides what it does when there is no
  * root, or when the root is not a full path; none keeps its own copy of the
- * rule (aicc_planning#345 moved the first two here).
+ * rule (the first two moved here).
  *
  * The same file holds the one check on `LOCALAPPDATA` that the folders built
  * without such a root share (fullLocalAppData), for the same reason: a

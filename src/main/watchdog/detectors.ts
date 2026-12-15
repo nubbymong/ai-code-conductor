@@ -1,5 +1,5 @@
 // P3.10 (row 43): what the Session Watchdog reads a pane with. Each CLI has its
-// own (aicc_planning#72): Claude Code's are patterns.ts's, Codex's are
+// own: Claude Code's are patterns.ts's, Codex's are
 // codex-patterns.ts's. `available`: which checks the CLI's own patterns can run
 // at all; one it has none for is off and cannot be switched on (a CLI without
 // its own patterns has that check reported unavailable, never run with another

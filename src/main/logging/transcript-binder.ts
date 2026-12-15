@@ -94,7 +94,7 @@ export interface TranscriptBinderDeps {
    * known) can be written to the `<uuid>.ccc-name.json` sidecar the moment the
    * path becomes available. Fire-and-forget; keeps the binder pure. No-op default.
    * Not fired for a repeat of the path already bound (the dedupe in
-   * commitExact), so aicc_planning#466 saves the session state from here
+   * commitExact), so the session state is saved from here
    * only when a session moved (logging-service.ts).
    */
   onExactBind?: (sessionId: string, canonicalPath: string) => void
@@ -144,7 +144,7 @@ export interface TranscriptBinder {
    */
   getExactResumeTarget(sessionId: string): string | null
   /**
-   * aicc_planning#104: the canonical path of the session's latest committed
+   * The canonical path of the session's latest committed
    * EXACT bind this app run, or null when it has had none. Unlike
    * getExactResumeTarget it is kept when the run ends (endRun: the CLI
    * exited or crashed, the tab still open) and when a new run starts
@@ -154,13 +154,13 @@ export interface TranscriptBinder {
    */
   getLastExactResumeTarget(sessionId: string): string | null
   /**
-   * aicc_planning#104: drop the last exact bind of every session not in
+   * Drop the last exact bind of every session not in
    * `open`, the sessions main's latest session save holds. A session no save
    * holds any more was closed.
    */
   retainLastExact(open: ReadonlySet<string>): void
   /**
-   * aicc_planning#235: the session whose live run owns the conversation (its
+   * The session whose live run owns the conversation (its
    * exact bind, the one-owner rule below), or null when no live session does.
    * The conversation id is matched whatever its case. A launch asks it before
    * it resumes a conversation, so a second tab never starts on a conversation
@@ -184,7 +184,7 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
 
   const sessions = new Map<string, SessionState>()
 
-  // aicc_planning#104: each session's latest committed exact bind this app
+  // Each session's latest committed exact bind this app
   // run. Not part of SessionState: endRun and registerRun leave it alone, and
   // only retainLastExact (a session closed) removes an entry.
   const lastExact = new Map<string, string>()
@@ -321,7 +321,7 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
     // its retries) so it can't later re-bind on top of the exact path.
     cancelHeuristic(s)
 
-    // aicc_planning#104: recorded before the dedupe, so a repeat of the bound
+    // Recorded before the dedupe, so a repeat of the bound
     // path (every hook and status line tick) puts back an entry a save
     // dropped while the session was briefly missing from it.
     lastExact.set(sessionId, canonical)
@@ -340,7 +340,7 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
     if (uuid) {
       uuidOwners.set(uuid, sessionId)
       s.ownedUuid = uuid
-      // aicc_planning#235: the conversation is this session's now. Another
+      // The conversation is this session's now. Another
       // session's kept last exact bind of it (its CLI exited with the tab
       // still open, then this tab took the conversation with /resume) no
       // longer says which conversation that tab is on, so main's save stops
@@ -352,7 +352,7 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
     supervisor.bindTranscript(sessionId, canonical, 'exact')
     // #480: durable record, keyed by sessionId, of the exact conversation. The
     // start prefers it over session-state.json when that file is behind it
-    // (aicc_planning#466, session-restore-newest.ts has the rules).
+    // (session-restore-newest.ts has the rules).
     if (uuid) persist(sessionId, canonical, uuid)
     // #536: the transcript path is now known — write any pending CCC name sidecar.
     onExactBind(sessionId, canonical)

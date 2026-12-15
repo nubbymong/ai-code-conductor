@@ -51,7 +51,7 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
   const creds = readJson(credentialsFile)?.claudeAiOauth
   const account = readJson(join(home, '.claude.json'))?.oauthAccount
   const oauthEmail: string | undefined = account?.emailAddress
-  // nubbymong/aicc_planning#511: the plan name the account itself reports,
+  // The plan name the account itself reports,
   // which Claude Code keeps beside the email (from the OAuth profile answer's
   // organization.plan_display_name). Display text only; its shape is checked
   // where it is shown (shared/account-plan.ts).
@@ -59,7 +59,7 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
   // The organisation Claude Code records beside them (oauthAccount
   // .organizationName): display text only, under the same shape rule, a
   // string, trimmed, at most ORGANIZATION_NAME_MAX characters; anything else
-  // is left out (nubbymong/aicc_planning#499: the account's line names it, as
+  // is left out (the account's line names it, as
   // its Settings row did from a CLI status run).
   const organizationName = organizationNameOf(account?.organizationName)
 
@@ -83,7 +83,7 @@ export function readProfileAuthInfo(profileId: string, accountEmail?: string): P
     refreshTokenExpiresAt: positiveNumber(creds.refreshTokenExpiresAt),
     subscriptionType: typeof creds.subscriptionType === 'string' ? creds.subscriptionType : undefined,
     // The plan's usage tier, a raw code: display data, not a secret, and no
-    // longer the plan pill's text (nubbymong/aicc_planning#511).
+    // longer the plan pill's text.
     ...(typeof creds.rateLimitTier === 'string' ? { rateLimitTier: creds.rateLimitTier } : {}),
     ...(planDisplayName !== undefined ? { planDisplayName } : {}),
     ...(organizationName !== undefined ? { organizationName } : {}),
@@ -161,7 +161,7 @@ export function signedInAsOther(label: string | null | undefined, signedInAs: st
 
 /**
  * Why a profile must be signed in again although it holds a sign-in, from the
- * cross-check above (nubbymong/aicc_planning#444). It stops the Account usage
+ * cross-check above. It stops the Account usage
  * page reading the account, so it is narrower than the panel's duplicate
  * warning (duplicateOfProfileIds, unchanged):
  * - `duplicate`: another profile is ACTIVE (in `activeIds`), holds a sign-in
@@ -201,7 +201,7 @@ export function readClaudeSignInProblem(profileId: string): UsageSignInProblem |
 /** signInProblemOf for every profile from one read (the profile list and
  *  every profile's files once, no warning logged), for a pass over all of
  *  them: the page's stream asks it once, not once per account
- *  (setClaudeSignInProblems; nubbymong/aicc_planning#509). */
+ *  (setClaudeSignInProblems). */
 export function readClaudeSignInProblems(): (profileId: string) => UsageSignInProblem | null {
   const profiles = listProfiles()
   const active = new Set(profiles.filter((p) => isAccountActive(p)).map((p) => p.id))

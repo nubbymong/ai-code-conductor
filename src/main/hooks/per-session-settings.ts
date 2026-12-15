@@ -96,7 +96,7 @@ export interface WriteSessionSettingsOptions {
  * caught that. The UX problem it was added for — a 37 KB document flooding the
  * approval prompt — is already fixed by `htmlPath` being one line.
  */
-// 2.1.3-beta.31 (planning #536): canvas_inbox too. It takes no argument but
+// 2.1.3-beta.31: canvas_inbox too. It takes no argument but
 // the session the connection is bound to, and lists that session's own canvas
 // decisions not yet with the agent, so the agent can always pull one.
 const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review', 'mcp__conductor__canvas_inbox']
@@ -113,7 +113,7 @@ const ASK_TOOL_PERMISSIONS = ['mcp__conductor__app_state']
  * up, the deployed script failed its launch check, or the settings file was
  * not written. Such a session reports no usage figure, so the Usage page
  * fetches its account as it does an account no session uses (account-usage.ts,
- * setLiveUsageSessionReports; aicc_planning#378). Set at each launch's settings
+ * setLiveUsageSessionReports). Set at each launch's settings
  * write, or read back when a tab takes over a session an update kept running
  * (noteKeptLaunchStatusLine), and cleared when the session's settings are
  * removed at its end.
@@ -127,7 +127,7 @@ export function sessionLaunchedWithoutAppStatusLine(sessionId: string): boolean 
 }
 
 /**
- * 2.1.3-beta.17 (S16 step 5, aicc_planning#412): a session an app update kept
+ * 2.1.3-beta.17 (S16 step 5): a session an app update kept
  * running, taken over by its restored tab with no launch, so this run wrote no
  * settings file for it: whether its launch got the app's status line is read
  * back from the settings file that launch wrote and the update kept. The
@@ -302,7 +302,7 @@ export function writeLocalSessionMcpConfig(sessionId: string, includeConductor =
   const cfg = { mcpServers }
   const cfgPath = getLocalSessionMcpConfigPath(sessionId)
   // The conductor entry carries the session's token; an empty mcpServers
-  // carries none (planning #579: a secret is written only into a file the
+  // carries none (a secret is written only into a file the
   // app proved owner-only, session-token-files.ts).
   return atomicJsonWrite(cfgPath, cfg, 'conductor' in mcpServers, sessionId)
 }
@@ -426,7 +426,7 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
  * the token-bearing `mcp-<sid>.json` uses (session-token-files.ts: owner-only
  * from its first byte, ~/.claude's own access list left alone, and no program
  * started: this runs on the spawn path and, at a start, for each session an
- * update kept, planning #579). An address carries the session's status
+ * update kept). An address carries the session's status
  * token, so on Windows it is written only into a file the app proved
  * owner-only (refused, with the reason logged, when none is to hand); the
  * empty file a kept session's hold writes carries none and goes straight to
@@ -463,8 +463,8 @@ export function removeLocalSessionSettings(sessionId: string): void {
   launchedWithoutAppStatusLine.delete(sessionId)
   // The token files set aside for its start are NOT given back here: this
   // also removes a kept session's files, and that session shares its id with
-  // its tab's start, which may be going on as a fresh launch (planning #579
-  // review round 3). launch-bindings.ts gives the set back at the session's
+  // its tab's start, which may be going on as a fresh launch.
+  // launch-bindings.ts gives the set back at the session's
   // own end and at a failed launch's unwinding.
   try {
     fs.unlinkSync(getLocalSessionSettingsPath(sessionId))
@@ -491,11 +491,11 @@ export function removeLocalSessionMcpConfig(sessionId: string): void {
  * it goes through the token-file writer (session-token-files.ts: ~/.claude
  * made through mkdirSecure, refusing a pre-planted reparse point; the file
  * owner-only from its first byte, staged and renamed; ~/.claude's own access
- * list left alone, and no program started, planning #579), and does NOT fall
+ * list left alone, and no program started), and does NOT fall
  * back to a plain writeFileSync -- the old fallback followed a planted symlink
  * at the target and dropped the mode. Fail closed: leave the previous file,
  * log, and never throw (this runs on the spawn path). A write of the token
- * refused because no owner-only file was ready for it (planning #579) also
+ * refused because no owner-only file was ready for it also
  * removes the previous file, so the spawn launches without --mcp-config (it
  * passes the flag only for a file that is there) and says so: the session
  * starts without the app's MCP server rather than on a file the app could not

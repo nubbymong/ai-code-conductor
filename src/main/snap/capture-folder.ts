@@ -1,6 +1,6 @@
 /**
- * The folder one Snap press's pictures are written to (plan 2.1.3-beta.16 A1,
- * aicc_planning#401): `<parent>/press-<random>`, where the parent is a folder
+ * The folder one Snap press's pictures are written to (plan 2.1.3-beta.16 A1):
+ * `<parent>/press-<random>`, where the parent is a folder
  * of the app's own under its user data folder (never Windows Temp). It is
  * removed on every path of the press, and the parent with it when it is left
  * empty. A press also removes any press folder an earlier run left (an app

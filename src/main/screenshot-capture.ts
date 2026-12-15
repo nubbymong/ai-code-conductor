@@ -13,7 +13,7 @@ import { screenCaptureAllowed, type ScreenPermissionDeps } from './screenshot-pe
 import type { SnapNotCaptured } from '../shared/snap-engine'
 
 /**
- * 2.1.3-beta.32 (plan v3.3 section 3.2 L2.1 and L2.6; planning #554): Snap
+ * 2.1.3-beta.32 (plan v3.3 section 3.2 L2.1 and L2.6): Snap
  * keeps its picture in memory and writes no file, for every kind of session,
  * with both Snaps (the new one and the previous one). Until this beta each
  * press saved a JPEG in the shared screenshots folder, kept for good.
@@ -184,7 +184,7 @@ function removePreviousSnapListeners(): void {
 
 /**
  * The previous Snap's page (the package's own page, with no window of its
- * own) closed once its press has settled (aicc_planning#408): at once when
+ * own) closed once its press has settled: at once when
  * its overlay window is gone, else when the package says the overlay closed
  * (its `windowClosed`, after its own end of the capture). The package is
  * made again, with a new page, at the next press. A press that took it up

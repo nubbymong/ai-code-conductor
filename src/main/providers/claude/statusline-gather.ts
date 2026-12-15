@@ -7,7 +7,7 @@
  * read the signed-in account from ~/.claude.json (5 MB cap), then fetch the
  * account's usage from the Anthropic OAuth usage endpoint with the machine's
  * own token (5 minute on-disk cache per account, 5 s timeout, fail-to-null —
- * the statusline must never block claude). nubbymong/aicc_planning#509: the
+ * the statusline must never block claude). The
  * read is made at most once per 5 minutes per account (it was once a
  * minute), and none at all while the app's rate limit pause holds: main
  * writes the pause's end, and nothing else, to `ccc-usage-pause.json` beside

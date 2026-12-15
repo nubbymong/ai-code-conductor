@@ -66,7 +66,7 @@ type SaveSessions = (sessions: SavedSession[]) => Promise<void>
 interface RegisterDeps {
   /** The folder github-config.json and github-cache.json live in (CONFIG). A
    *  function is asked at each use, so the files follow a CONFIG folder that
-   *  moves while the app runs (first-run setup, aicc_planning#452). */
+   *  moves while the app runs (first-run setup). */
   resourcesDir: string | (() => string)
   getWindow: () => BrowserWindow | null
   loadSessions: LoadSessions
@@ -185,7 +185,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
    *  rolled back, and its poll then answers ok. */
   const savingFlows = new Map<string, OAuthFlow>()
 
-  // aicc_planning#504: a GitHub sign-in belongs to the window document that
+  // A GitHub sign-in belongs to the window document that
   // started it. When that document goes (a reload or a navigation commits in
   // its main frame, an error page takes its place, its renderer crashes, or
   // its webContents is destroyed), its sign-ins are cancelled as the card's

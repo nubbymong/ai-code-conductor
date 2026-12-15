@@ -1,5 +1,5 @@
 // The folders a local Claude Code session start writes into, made owner-only
-// AHEAD of the spawn and off the main thread (aicc_planning#451).
+// AHEAD of the spawn and off the main thread.
 //
 // A local Claude Code spawn writes its settings (carrying the hooks token), its
 // MCP config (the MCP token) and its status-URL file (the status token) into
@@ -10,7 +10,7 @@
 // the main thread for every icacls run, fifteen of them back to back across
 // ~/.claude and the plugin's six folders: 1.15-1.36 s under load on CI.
 //
-// 2.1.3-beta.35 (planning #579): ~/.claude itself is no longer made
+// 2.1.3-beta.35: ~/.claude itself is no longer made
 // owner-only, by anyone. It is the user's own Claude Code folder: when another
 // tool added a reader to it, making it owner-only again rewrote every file
 // under it, and a writer that came to it before this step had answered did
@@ -24,7 +24,7 @@
 // write with no proven blank to hand is not made (the session starts without
 // that file, and says so).
 //
-// Review round 2 (planning #579): a start also SETS ASIDE every blank its
+// Review round 2: a start also SETS ASIDE every blank its
 // spawn and its holder's launch will write into (startTokenFiles,
 // reserveStartTokenFilesNow; session-token-files.ts reserveSessionTokenFiles),
 // before its spawn: tabs started together each get every file. One that
@@ -81,7 +81,7 @@ let armed = false
 
 /** Main has started: from here a local Claude Code start on Windows makes its
  *  folders owner-only ahead of its spawn, off the main thread, and its spawn
- *  rebuilds no canvas plugin on the main thread (planning #579). */
+ *  rebuilds no canvas plugin on the main thread. */
 export function armSpawnFoldersAhead(): void {
   armed = process.platform === 'win32'
   armStartOffThread()
@@ -132,8 +132,8 @@ export function spawnFoldersWantHardeningAhead(): boolean {
   }
 }
 
-/** A local Claude Code start's own ask of the step ahead (review round 2,
- *  planning #579): the token files its spawn and its holder's launch will
+/** A local Claude Code start's own ask of the step ahead:
+ *  the token files its spawn and its holder's launch will
  *  write, set aside for it by its session id. */
 export interface StartTokenFiles {
   sessionId: string
@@ -141,7 +141,7 @@ export interface StartTokenFiles {
 }
 
 /** What the start of `sessionId` sets aside: a whole start's, for a tab whose
- *  session an update kept too (review round 3, planning #579): its take-over
+ *  session an update kept too: its take-over
  *  can be refused (another account, the helper updating or quitting), and the
  *  start then goes on as a fresh launch that writes them all. What a
  *  take-over that succeeded leaves of the set (it writes one) goes back to the
@@ -192,12 +192,11 @@ export function startWithoutTokenFiles(sessionId: string): boolean {
  * icacls run, and as long again. The work takes a second or so even under
  * load; a start still waiting past this is waiting on a run that does not
  * answer. It then goes on: the spawn's writers start no icacls, and a token
- * file with no proven blank to hand is not written (planning #579). The work
+ * file with no proven blank to hand is not written. The work
  * runs on to
  * its own end, each run bounded by its own limit. A start that asks again
  * (pty-handlers.ts) does not get this bound afresh: the ask again joins the
- * same work, so the start waits only what its earlier wait left of it
- * (aicc_planning#513 review).
+ * same work, so the start waits only what its earlier wait left of it.
  */
 export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
 
@@ -213,7 +212,7 @@ export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
  * on to its own end). `waitMs` is what the start has left of
  * SPAWN_FOLDERS_WAIT_MS, all of it on its first wait.
  *
- * With `start` (review round 2, planning #579), it also settles only once
+ * With `start`, it also settles only once
  * that start's token files are set aside for it, or the batch made for them
  * has failed (session-token-files.ts reserveSessionTokenFiles: its own bound,
  * TOKEN_FILES_WAIT_MS, which `waitMs` does not cut short): a start never

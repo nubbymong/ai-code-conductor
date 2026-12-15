@@ -342,7 +342,7 @@ export function helloAck(hooks = false, mcp = false, screen = false, title = fal
 // -- the session's sudo asks (section 15, capability `sudo`) ------------------
 
 /** The session's sudo asks through the holder (section 15, from
- *  2.1.3-beta.26; planning #488, ADR-030 parity row Containers and sudo):
+ *  2.1.3-beta.26; ADR-030 parity row Containers and sudo):
  *  `sudo` in a tab's post-connect command runs the helper's asker mode as its
  *  askpass (helper/src/sudo.rs), which sends `sudo.ask` to the holder; the
  *  holder passes it to the connection attached to the terminal when that one
@@ -481,7 +481,7 @@ export const HOOK_KINDS_MAX = 16
  *  holder that offers `status` does (2.1.3-beta.18, helper/src/serve.rs). */
 export const HOOK_KINDS_OFFERED_WITH = STATUS_CAP
 /** The capability whose offer says a holder takes `appPid` in a launch and in
- *  an attach (2.1.3-beta.24, aicc_planning#473; helper/src/serve.rs APP_CAP):
+ *  an attach (2.1.3-beta.24; helper/src/serve.rs APP_CAP):
  *  the app's own process, while which runs a clock holder does not end by its
  *  away clock; an attach that names it puts it in place of the one before.
  *  Only offered; the app sends the field and acks nothing for it. */
@@ -551,7 +551,7 @@ export interface HookEventFrame {
   payload: Record<string, unknown>
   /** How many events the holder dropped just before this one. */
   lost?: number
-  /** 2.1.3-beta.31 (planning #536, plan step L13.4, fact F12): three numbers
+  /** 2.1.3-beta.31 (plan step L13.4, fact F12): three numbers
    *  a holder adds to an event only on a connection that acked INBOX_CAP.
    *  readEventFrame takes them only for such a connection (its `counts`),
    *  and refuses an event that carries any of them on any other. `spent`:
@@ -600,7 +600,7 @@ export function readEventFrame(m: unknown, size: number, kinds: readonly string[
 
 // ── the session's canvas decisions (capability `inbox`, 2.1.3-beta.31) ────────
 //
-// Planning #536; plan section 3.4 (D6 one owner per decision, D15 at least
+// Plan section 3.4 (D6 one owner per decision, D15 at least
 // once, D17 the hook pump). The shapes the app (lane L6) and the helper (lane
 // L13, steps L13.2 to L13.4) build to. docs/remote/helper-protocol.md takes
 // the section with step L13.2. Lane L6 reads them (readInboxStateFrame,

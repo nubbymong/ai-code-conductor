@@ -3,7 +3,7 @@
 // operations exists -- the argv is a constant per operation, so no user or
 // provider text ever reaches a command line -- and every run gets the
 // allowlisted environment the caller built with codexCliEnv. One operation
-// adds to its constant (ADR-031, nubbymong/aicc_planning#446): a review's
+// adds to its constant (ADR-031): a review's
 // argv is the `review` constant plus two allow-listed values, its model and
 // its reasoning effort, each one whole argv element from a fixed list main
 // checked, its form checked again here (codexReviewArgs) and held to
@@ -84,7 +84,7 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   // medium reasoning effort (model_reasoning_effort=medium), so its depth
   // stays what it was. The config's agents setting is off too
   // (agents.enabled=false), as in the analysis and Insights runs below.
-  // nubbymong/aicc_planning#446: this is the review with nothing chosen,
+  // This is the review with nothing chosen,
   // word for word; a chosen model and a chosen effort are added by
   // codexReviewArgs below, and nothing else of it moves.
   'review': [
@@ -256,8 +256,8 @@ export function codexCommandLine(
   return cliCommandLine(executable, NO_COMMAND_RUNS.has(operation) ? withNoCommandSandbox(args, platform) : args, platform, env, 'Codex')
 }
 
-/** The reasoning efforts a review's argv is built with
- *  (nubbymong/aicc_planning#446): the Codex CLI's own values less 'none',
+/** The reasoning efforts a review's argv is built with:
+ *  the Codex CLI's own values less 'none',
  *  which means "no override" to every launch -- the set a cloud agent passes
  *  (CODEX_AGENT_EFFORTS) too. */
 export const CODEX_REVIEW_EFFORTS: readonly string[] = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])

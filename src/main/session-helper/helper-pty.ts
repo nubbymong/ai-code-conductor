@@ -48,7 +48,7 @@
  *
  * A Windows console's output is right only at the size it was made for, and a
  * restored tab's first size can differ for a moment from the one it settles
- * at (2.1.3-beta.13, plan section A1, aicc_planning#374). So a take-over
+ * at (2.1.3-beta.13, plan section A1). So a take-over
  * whose holder offers the screen reads asks the holder's size first
  * (`screen.read`), and while the program runs its replay, cut or whole, is
  * held until it is all in and the tab is at that size, or until the size
@@ -58,7 +58,7 @@
  * the holder's size with the replay, so its terminal writes the replay at
  * that size and is fitted to the tab after it; the holder hears the tab's
  * size only once the tab gives it after that fit, or FIT_WAIT_MAX_MS later
- * (2.1.3-beta.15, plan section C8 (planned for beta.14), aicc_planning#392). With no tab to tell
+ * (2.1.3-beta.15, plan section C8 (planned for beta.14)). With no tab to tell
  * (setReplayAtHolderSizeNotice unset) the replay is shown at the tab's size,
  * as before. A whole replay is shown as it is, with no notice. A holder
  * without the screen reads and a read that fails are shown as before, with no
@@ -84,7 +84,7 @@
  * it, and its program's wait for one is long over. So the replay, up to the
  * attach's ring_end, loses each of them (replay-queries.ts), and neither the
  * tab nor main's colour answer answers them into a program that no longer
- * waits (2.1.3-beta.13, plan section A3, aicc_planning#360). A query cut by
+ * waits (2.1.3-beta.13, plan section A3). A query cut by
  * ring_end is finished by the live output after it, and answered once. A
  * launch's output and an attach again's replay were never shown, and a
  * program may still wait for those answers: they go to the tab untouched.
@@ -127,7 +127,7 @@ export interface HelperPtyDriver {
   ending(sid: string, done: Promise<void>): void
   /** This terminal is attached to its tab, or no longer is. */
   attachedChanged(sid: string, attached: boolean): void
-  /** 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 1): the
+  /** 2.1.3-beta.31 fix round 1: the
    *  holder answered this terminal's `term.attach` on `conn` (a launch's, a
    *  take-over's, an attach again's): `conn` is now the connection attached
    *  to the terminal, the one its holder takes the inbox frames from (it
@@ -138,7 +138,7 @@ export interface HelperPtyDriver {
   /** 2.1.3-beta.34: the launch on `conn` is about to be sent, with nothing
    *  else to wait for: the last moment what the launched program reads at its
    *  start may change. A launch whose program is the CLI itself (the direct
-   *  start, planning #556) can read its files before the holder's answer
+   *  start) can read its files before the holder's answer
    *  reaches the app, so what it must find switched is switched here, not in
    *  `launched`. */
   beforeLaunch?(conn: HolderConnection): void
@@ -167,7 +167,7 @@ export interface HelperPtyDriver {
    *  Only for this launch: the usual way keeps the spawn's own environment. */
   launchHooks?(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined
   /** The app's own process id for a launch or an attach on `conn` (`appPid`,
-   *  2.1.3-beta.24, aicc_planning#473): a clock holder on this computer then
+   *  2.1.3-beta.24): a clock holder on this computer then
    *  does not end by its away clock while this process runs, so a stalled
    *  main process finds its terminals still held. Named at every attach too
    *  (a take-over after an update or a crash, the Machines page's Re-attach,
@@ -187,13 +187,13 @@ export interface HelperPtyDriver {
   /** What the holder's `term.launched` said of that socket (`wayland`, as it
    *  came: the driver reads it), for a launch that asked; never otherwise. */
   waylandLaunched?(answer: unknown): void
-  /** 2.1.3-beta.31 (planning #536): the launch on `conn` asks its holder to
+  /** 2.1.3-beta.31: the launch on `conn` asks its holder to
    *  keep the session's canvas decisions (`inbox`: true). Only true for a
    *  connection that acked `inbox` (so its holder takes the field), for a
    *  session whose provider reads a hook's reply. False or absent: the frame
    *  as before. */
   launchInbox?(conn: HolderConnection): boolean
-  /** 2.1.3-beta.24 (aicc_planning#473): a tab's terminal on this computer
+  /** 2.1.3-beta.24: a tab's terminal on this computer
    *  whose holder was gone when it went to attach again (its connection had
    *  dropped, and the holder ended meanwhile). Set: the tab is told, just
    *  before it reads the terminal as ended (heldTerminalLostNotice), so it
@@ -317,7 +317,7 @@ const CUT_CHARACTER_MAX = 3
 export const HOLD_MAX_MS = 2_000
 /** A take-over's replay waits at most this long for the tab to reach the
  *  holder's size, from when that size is known; then it is written at the
- *  holder's size and the tab fitted after it (aicc_planning#392), and the log
+ *  holder's size and the tab fitted after it, and the log
  *  says both sizes. Set from the longest
  *  wait the VM's restores saw, with margin (2.1.3-beta.13, plan sections A2
  *  and A4): counted from the spawn, 1,417 ms in A2's line and 1,334 ms in
@@ -349,7 +349,7 @@ export function setReplayAtHolderSizeNotice(notice: ReplayAtHolderSizeNotice | u
 }
 
 /**
- * 2.1.3-beta.24 (aicc_planning#473): how a tab is told that its terminal's
+ * 2.1.3-beta.24: how a tab is told that its terminal's
  * holder could not be attached again, just before the terminal's exit
  * (LOST_EXIT_CODE) reaches it: the tab then starts again on its own,
  * resuming its conversation, instead of staying ended
@@ -533,7 +533,7 @@ export class HelperPty implements IPty {
    *  or none, leaves it false. */
   private atHolderSize = false
   /** The size wait's cap passed with the tab at another size and its replay
-   *  still held, and a tab can be told (aicc_planning#392): that replay is
+   *  still held, and a tab can be told: that replay is
    *  shown at this size, its holder's, and no size goes to the holder before
    *  it. showHeld takes it. */
   private replayAt: { cols: number; rows: number } | undefined
@@ -629,7 +629,7 @@ export class HelperPty implements IPty {
   get heldRecord(): HolderRecord | undefined { return this.inner ? undefined : this.record }
   /** True once release() let go of the holder for an app update. */
   get isReleased(): boolean { return this.released }
-  /** aicc_planning#514: whether release() would let go of the holder now (a
+  /** Whether release() would let go of the holder now (a
    *  holder that has been attached, not starting, ending, over or released);
    *  release() asks this, and so does the update dialog's count (manager.ts
    *  keptThroughUpdate), which lets go of nothing. */
@@ -639,7 +639,7 @@ export class HelperPty implements IPty {
    *  agent session keeps for the take-over in its restored tab. */
   get launchShape(): { cwd: string; bundled: boolean } { return { cwd: this.spec.cwd, bundled: this.spec.conpty === 'bundled' } }
   /**
-   * 2.1.3-beta.14 B2 (aicc_planning#388): the holder's screen read, while
+   * 2.1.3-beta.14 B2: the holder's screen read, while
    * this terminal goes through a holder whose connection acked `screen` and
    * `title`; each call reads on the connection in use then (an attach
    * again's too), and rejects while there is none. Undefined on the usual way
@@ -707,7 +707,7 @@ export class HelperPty implements IPty {
     }
     // A replay still to be shown at its holder's size: no size goes before
     // it. Once it is shown, the tab's next size is its own after the write and
-    // the fit, and what the wait put off goes with it (aicc_planning#392).
+    // the fit, and what the wait put off goes with it.
     if (this.replayAt) { this.sizeChanged = true; return }
     if (this.fitWait !== undefined) { this.endFitWait(true); return }
     if (this.attached && this.conn) this.sendResize()
@@ -751,7 +751,7 @@ export class HelperPty implements IPty {
    * round past it needs another press, so no loop comes of it. A holder that
    * is known gone by then (its endpoint is not there, or it refuses the
    * attach) is lost as at any attach again (heldTerminalLostNotice: the tab
-   * starts again on its own, aicc_planning#473); one that does not answer,
+   * starts again on its own); one that does not answer,
    * at the connect (holderMayStillRun) or to the attach itself (a hello but
    * no reply in time: attach()), leaves the link off again, its holder kept,
    * with Reconnect taking another press. A press never ends a holder that may
@@ -802,7 +802,7 @@ export class HelperPty implements IPty {
     this.showHeld()
     this.setDetached()
     this.stopRedraw()
-    // aicc_planning#423 (B1f): one that takes hook events lets go by a detach
+    // B1f: one that takes hook events lets go by a detach
     // (connection.ts letGo), so a later event waits in its holder for the
     // next start; any other closes as before.
     if (conn?.hooks) this.letGone = conn.letGo()
@@ -894,7 +894,7 @@ export class HelperPty implements IPty {
         // 2.1.3-beta.25 plan phase 5: only for a launch that asks for the
         // data-control socket, to a holder that takes it.
         ...(wayland ? { wayland: true } : {}),
-        // 2.1.3-beta.31 (planning #536): only for a launch that asks its
+        // 2.1.3-beta.31: only for a launch that asks its
         // holder to keep the session's canvas decisions, on a connection that
         // acked `inbox`.
         ...(inbox ? { inbox: true } : {}),
@@ -980,8 +980,8 @@ export class HelperPty implements IPty {
    * The size wait ends: the tab reached the holder's size (`reached`), or the
    * cap passed. One log line either way, naming the tab and the size it
    * started at. At the cap, a replay still held is shown at the holder's
-   * size, with the tab told, when a tab can be told (replayAt,
-   * aicc_planning#392); else at the tab's size, as before. A held replay that
+   * size, with the tab told, when a tab can be told (replayAt);
+   * else at the tab's size, as before. A held replay that
    * is all in is shown now, then what the wait put off goes out: the redraw
    * after a gap, else the tab's size; for a replay shown at the holder's
    * size, or still to be, it goes once the tab gives its size after the fit
@@ -1057,7 +1057,7 @@ export class HelperPty implements IPty {
 
   private async attach(conn: HolderConnection, from: number, mode: AttachMode): Promise<void> {
     this.attaching = true
-    // 2.1.3-beta.24 (the reviewer of aicc_planning#473): every attach names
+    // 2.1.3-beta.24: every attach names
     // this process to a holder on this computer that takes it, so a terminal
     // this process took over is kept through its stall as one it launched is.
     const appPid = this.appPidFor(conn, 'the attach')
@@ -1150,7 +1150,7 @@ export class HelperPty implements IPty {
     // After a gap the redraw ends at the tab's size, so this one is not sent
     // as well; while the size wait is on, the wait's end sends it, and while
     // a replay still waits to be shown at its holder's size, the tab's size
-    // after it does (aicc_planning#392).
+    // after it does.
     if (this.sizeChanged && !this.redraw && !this.sizeWait && !this.replayAt && this.fitWait === undefined) this.sendResize()
     this.flushQueued(conn)
     // The replay may have been shown already, before this attach was settled.
@@ -1318,7 +1318,7 @@ export class HelperPty implements IPty {
    * yet, has the held text's rows counted with the cursor's row followed
    * (2.1.3-beta.13, plan section A2), and so has one shown nothing yet whose
    * terminal takes the holder's size for this piece after the size wait's cap
-   * (replayAt, aicc_planning#392: counted at that size, the budget then kept
+   * (replayAt: counted at that size, the budget then kept
    * to what a narrower tab keeps after its fit); what is shown then starts
    * on the tab's last row, with the notice on the row above it, and the
    * scrollback is cleared where the empty rows above the notice have just
@@ -1334,15 +1334,14 @@ export class HelperPty implements IPty {
     clearTimeout(held.timer)
     const text = held.parts.join('')
     // The size wait's cap passed with the tab at another size: shown at the
-    // holder's size, which the tab's terminal takes for it (aicc_planning#392).
+    // holder's size, which the tab's terminal takes for it.
     const at = this.replayAt
     this.replayAt = undefined
     // A whole replay left nothing out: shown as it is.
     if (held.whole) {
       if (text) this.showReplay(text, at)
       // Nothing to write at the holder's size, so the tab is told nothing and
-      // no fit follows: the size the wait put off goes now, as at the cap
-      // (aicc_planning#392's hand-built item).
+      // no fit follows: the size the wait put off goes now, as at the cap.
       else if (at && this.sizeChanged && this.conn && this.attached && !this.ending && !this.exited && !this.replaced && !this.released) {
         this.driver.log(`[session-helper] ${this.sid} (tab ${this.label}): its replay had nothing to show, so nothing was written at its holder's size and the tab's size ${this.size.cols}x${this.size.rows} goes to the holder now`)
         this.sendResize()
@@ -1393,7 +1392,7 @@ export class HelperPty implements IPty {
   /**
    * What showHeld shows. At its holder's size (`at`): the tab is told that
    * size and this text's length first, so it writes this text, its next
-   * output, at that size and is fitted after it (aicc_planning#392); while
+   * output, at that size and is fitted after it; while
    * the terminal goes on, what the size wait put off then waits for the tab's
    * size (fitWait). A tab that could not be told is shown it as it comes.
    */
@@ -1455,7 +1454,7 @@ export class HelperPty implements IPty {
     // were it not, it goes first all the same.
     this.showHeld()
     // Shown at its holder's size: the tab's size after its fit runs this
-    // (endFitWait, aicc_planning#392).
+    // (endFitWait).
     if (this.fitWait !== undefined) return
     this.redraw = undefined
     this.redrawOwed = undefined
@@ -1569,7 +1568,7 @@ export class HelperPty implements IPty {
       // its link off, for its tab's Reconnect.
       if (record && this.handReconnects && !this.ending) { this.waitForReconnect(`${why}, and it was attached again ${REATTACH_TRIES} times within a minute`); return }
       // Given up on, its holder ended: lost like a holder that is gone, so a
-      // tab's terminal starts again on its own (aicc_planning#473; an app that
+      // tab's terminal starts again on its own (an app that
       // stalls in short bursts under a busy session ends up here, and the
       // tab's once-a-minute limit keeps that from becoming a loop).
       this.lost(`${why}, and it was attached again ${REATTACH_TRIES} times within a minute`)
@@ -1607,7 +1606,7 @@ export class HelperPty implements IPty {
       if (this.released) return
       if (!this.ending && this.handReconnects && holderMayStillRun(err)) { this.waitForReconnect(because); return }
       // Its holder is gone (it ended while nothing reached it): the tab is
-      // told first, so it starts again on its own (aicc_planning#473).
+      // told first, so it starts again on its own.
       this.lost(because)
       return
     }
@@ -1739,7 +1738,7 @@ export class HelperPty implements IPty {
    * Send the holder its end over `conn`, or over a connection of its own when
    * that one is gone. Answers the code the holder reported; null when it did
    * not answer within END_WAIT_MS. Then it is gone, or it ends by its away
-   * clock, but one kept by this app's process (`appPid`, aicc_planning#473)
+   * clock, but one kept by this app's process (`appPid`)
    * that runs on and does not answer ends only once this process is gone
    * (docs/remote/helper-protocol.md section 15, the away clock).
    */
@@ -1789,7 +1788,7 @@ export class HelperPty implements IPty {
   }
 
   /**
-   * 2.1.3-beta.24 (aicc_planning#473): its holder could not be attached
+   * 2.1.3-beta.24: its holder could not be attached
    * again (it was gone, it was ending, or the connection kept dropping). A
    * tab's terminal on this computer (restartsWhenLost) tells its tab first,
    * so the tab starts again on its own; then it gives up as before, and the

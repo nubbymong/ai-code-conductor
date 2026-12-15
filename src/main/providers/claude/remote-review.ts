@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 4 (nubbymong/aicc_planning#482): a Claude Code
+// 2.1.3-beta.25 plan phase 4: a Claude Code
 // review on another machine, the one a remote Codex session runs on (core's
 // ProviderRemoteReview), the mirror of the Codex package's remote-review.ts.
 // Pure: it starts nothing and reads no file. Core runs Claude Code there

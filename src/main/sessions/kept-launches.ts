@@ -1,5 +1,5 @@
-// An app update keeps a held agent session's CLI running (S16 step 4,
-// aicc_planning#387 with #359; Windows, with the agent sessions' switch on).
+// An app update keeps a held agent session's CLI running (S16 step 4;
+// Windows, with the agent sessions' switch on).
 // This is the seam between the session helper (session-helper/manager.ts),
 // which decides which sessions an update keeps and records them, and a
 // launch's bindings (launch-bindings.ts), which know what a launch put on
@@ -9,14 +9,14 @@
 //
 // A kept session's files stay through its kill: its per-session settings
 // file, MCP config and status URL file, its launch's hook folder, and the
-// resume list's pick folder (aicc_planning#419).
+// resume list's pick folder.
 // What the launch bound in this run's memory still goes at the kill, as
 // before: this run is ending, and a take-over (S16 step 5) makes it again.
 //
-// 2.1.3-beta.17 (S16 step 5, aicc_planning#412): the next start's restored
+// 2.1.3-beta.17 (S16 step 5): the next start's restored
 // tab asks, through the same seam, for the session the helper keeps for it
 // (takeKeptSession), and the launch bindings make the take-over's bindings.
-// aicc_planning#423 (B1d): a session kept for a restored tab that is not shown
+// B1d: a session kept for a restored tab that is not shown
 // yet is served its Conductor tool calls through the same seam until then
 // (serveKeptLaunch), and what that bound goes when it is kept no longer
 // (unserveKeptLaunch).
@@ -27,8 +27,8 @@ import type { ResumePick } from '../providers/types'
 /** What the release records of a session it keeps, as this run knows it:
  *  the conversation it is on, the account it runs on (an opaque id; null for
  *  the provider's default account, or not known), and the folder of its
- *  launch's hook file (null when its launch has none). `pick`
- *  (aicc_planning#419): a launch through the resume list's pick file, its
+ *  launch's hook file (null when its launch has none). `pick`:
+ *  a launch through the resume list's pick file, its
  *  folder as made and the decision read last. */
 export interface KeptLaunchFacts {
   conversation: string | null
@@ -53,11 +53,11 @@ export interface KeptLaunchBindings {
    *  its hook folder and its pick folder. Only once the session is no longer
    *  kept: it ended, or it is being ended. */
   remove(kept: KeptLaunch): void
-  /** aicc_planning#423: the next start keeps the session for its tab. What
+  /** The next start keeps the session for its tab. What
    *  its launch left that names the last run's address and credential, which
    *  this run refuses, is emptied until the take-over writes it again. */
   hold?(kept: KeptLaunch): void
-  /** aicc_planning#423 (B1d): the session kept for a restored tab that is not
+  /** B1d: the session kept for a restored tab that is not
    *  shown is served its Conductor tool calls under the tab's id until the
    *  take-over: the tool host's record, the review and canvas registrations
    *  (`cwd`: the tab's configured folder), and the hook file in its kept hook
@@ -123,7 +123,7 @@ export function removeKeptLaunch(k: KeptLaunch): void {
   }
 }
 
-/** A session the next start keeps for its tab (aicc_planning#423): what its
+/** A session the next start keeps for its tab: what its
  *  launch left naming the last run's address is emptied. Never throws. */
 export function holdKeptLaunch(k: KeptLaunch): void {
   try {
@@ -210,12 +210,12 @@ export interface RestoredTab {
 }
 
 /** What the renderer says of its tabs that a session kept for a restored tab
- *  waits on (aicc_planning#423): the tabs Resume restored, a tab shown and
- *  starting now, and a tab closed; and (aicc_planning#515) the tabs an
+ *  waits on: the tabs Resume restored, a tab shown and
+ *  starting now, and a tab closed; and the tabs an
  *  after-update restore will bring back. */
 export interface KeptTabSignals {
   restored(tabs: ReadonlyArray<RestoredTab>): void
-  /** aicc_planning#515: the tabs an after-update restore brings back, named
+  /** The tabs an after-update restore brings back, named
    *  at the renderer's startup load, before any is in its store. */
   comingBack?(sessionIds: ReadonlyArray<string>): void
   shown(sessionId: string): void
@@ -244,7 +244,7 @@ export function keptTabClosed(sessionId: string): void {
   try { tabSignals?.closed(sessionId) } catch { /* a quit ends it */ }
 }
 
-/** aicc_planning#423 (B1e): true while the helper keeps a session for this
+/** B1e: true while the helper keeps a session for this
  *  tab that the tab has not taken over: from the start that kept it until
  *  its take-over or its end. What it says then (its hook events, its status
  *  line) reaches the tab, and a transcript it names is bound by nothing

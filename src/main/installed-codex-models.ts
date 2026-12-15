@@ -1,4 +1,4 @@
-// The Codex model picker's own list (aicc_planning#362): the models the
+// The Codex model picker's own list: the models the
 // installed Codex lists in its own picker, read from it (`codex debug models
 // --bundled`, the Codex package's model-catalogue.ts, through the accounts
 // service's readModelCatalogue, which applies main's launch rule and runs

@@ -1,6 +1,6 @@
 // The paste route of a tab through the session helper on its machine (plan
 // 2.1.3-beta.21 phase 5, block 5.1, its App bullet; ADR-032 decisions 2, 3,
-// 5 and 9; aicc_planning#447). The paste module (./index.ts) hands it a
+// 5 and 9). The paste module (./index.ts) hands it a
 // helper tab's press and Snap through its seam, setRemotePasteRoute; the IPC
 // layer registers it (src/main/ipc/paste-handlers.ts).
 //
@@ -56,11 +56,11 @@
 // for no stand-in (plan Q7: the second CLI's remote sessions come in
 // 2.1.3-beta.24, after probe PR2), and an attach to a session kept for the
 // tab after the app restarts whose own stand-in is not there any more (from
-// 2.1.3-beta.25, aicc_planning#484, such an attach reads it: the remote
+// 2.1.3-beta.25, such an attach reads it: the remote
 // helper's remoteTabPaste). A tab on the old SSH path never reaches this
 // route (plan Q9: the paste module keeps today's fetch request for it).
 //
-// EVERY APP SYSTEM. From 2.1.3-beta.30 (planning #491, plan step L2.3) the
+// EVERY APP SYSTEM. From 2.1.3-beta.30 (plan step L2.3) the
 // route serves the app on Windows, macOS and Linux alike: it reads this
 // computer's clipboard (the paste module's readers for each system) and the
 // CLI's own clipboard on the host, so nothing in it depends on the system
@@ -131,7 +131,7 @@ export const HELPER_TOO_LARGE_NOTE = `Image too large to send to the session's m
 export const HELPER_NOT_CONNECTED_NOTE = 'This tab is not connected to its machine right now, so nothing was pasted. Try again once it is back.'
 export const HELPER_NOT_SENT_NOTE = 'The picture could not be sent to the session\'s machine, so nothing was pasted.'
 export const HELPER_NO_PLACEHOLDER_NOTE = 'The picture was sent to the session\'s machine, but the session did not show it. Press Alt+V in the session to paste it.'
-/** 2.1.3-beta.31 (lane L7f, planning #536): the route's line for a picture
+/** 2.1.3-beta.31 (lane L7f): the route's line for a picture
  *  the app cannot tell was not shown (its prompt may have been sent, or could
  *  not be read; shared/clipboard-paste.ts notSeenNote), naming the session's
  *  machine as this route's lines do. */

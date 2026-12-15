@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): main's answer to the restore notice after an
  * app update the user chose Keep running for. For each tab the restore
  * brought back (shared/update-handover.ts HandoverTab), what came of its

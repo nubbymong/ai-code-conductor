@@ -1,6 +1,6 @@
 /**
- * A remote session's files on its host (2.1.3-beta.18, plan section 3.2;
- * aicc_planning#431): what core hands the two fixed scripts that read and
+ * A remote session's files on its host (2.1.3-beta.18, plan section 3.2):
+ * what core hands the two fixed scripts that read and
  * write them (./scripts.ts `reads` and `files`) and what it makes of their
  * answers. The names and the reads come from the tab's provider package (its
  * remote launch, providers/types.ts ProviderRemoteLaunch); core checks each

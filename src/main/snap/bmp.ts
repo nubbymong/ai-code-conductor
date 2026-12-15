@@ -1,6 +1,6 @@
 /**
  * The pictures the session helper's capture mode writes, read and cut in
- * memory (ADR-030 D3; plan 2.1.3-beta.16 A1, aicc_planning#401).
+ * memory (ADR-030 D3; plan 2.1.3-beta.16 A1).
  *
  * The mode writes each display as a 32-bit BMP: a 54-byte header (a file
  * header and a BITMAPINFOHEADER), no compression, the rows from the bottom as

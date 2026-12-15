@@ -1,5 +1,5 @@
 // The Claude Code package's run screen (2.1.3-beta.18 section 4,
-// aicc_planning#432; ADR-030 component rows 3 and 14): how each door of the
+// ADR-030 component rows 3 and 14): how each door of the
 // session input module types into a Claude Code session, on this computer,
 // held by the session helper, or over SSH. These were the module's own
 // rules, typed for every session that was not Codex; they moved here as they
@@ -81,7 +81,7 @@ const PROMPT_ON_SCREEN: PromptButtonResult = { outcome: 'not-sent', reason: 'pro
 const PROMPT_GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
 
 /**
- * planning #568 (2.1.3-beta.32, lane L18): a prompt button's refusal for a
+ * 2.1.3-beta.32, lane L18: a prompt button's refusal for a
  * reading that is not a question, with the why word that was read. The bare
  * reason `prompt-on-screen` says a question or a picker was on the screen
  * (as Codex's own refusal does), so it is given alone only for one
@@ -134,7 +134,7 @@ function promptNotUp(sessionId: string, read: PromptReading | null, held: boolea
 }
 
 /**
- * aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): null when Claude
+ * 2.1.3-beta.31, lane L16.4: null when Claude
  * Code's prompt box is up to take a prompt button's text or an Announce,
  * else the answer that says why nothing was typed. Read on the tab's
  * holder's screen when the door hands it (`typing.heldScreen`), else on its
@@ -152,7 +152,7 @@ function promptNotUp(sessionId: string, read: PromptReading | null, held: boolea
  * typed through as the Watchdog's retry is). A run that ended or restarted
  * meanwhile answers `session-gone`. Until 2.1.3-beta.31 a prompt button's
  * text and its Enter were typed with no reading at all. Since 2.1.3-beta.32
- * (planning #568) a refusal for a reading that is not a question carries its
+ * a refusal for a reading that is not a question carries its
  * why word, and every refusal logs it (promptNotUp).
  */
 export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping): Promise<PromptButtonResult | null> {
@@ -220,14 +220,14 @@ async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDe
  * gives the retry's and a prompt button's Enter), and only while the run is
  * still the one the line went to.
  *
- * 2.1.3-beta.25 (aicc_planning#484): that Enter is owed to the session
+ * 2.1.3-beta.25: that Enter is owed to the session
  * (`typing.owedWrite`), so a tab kept until it is ended (SSH Persistent)
  * that is closed, restarted or quit in the gap lets go of its session only
  * once the Enter went, and the note is sent rather than left typed at the
  * prompt there. While such a let-go waits, the chain does not tell the
  * canvas the note was not sent (`stillGoes`): its Enter's own answer does.
  *
- * 2.1.3-beta.31 (aicc_planning#536, plan D14): on a tab whose holder's
+ * 2.1.3-beta.31 (plan D14): on a tab whose holder's
  * screen the door hands (`typing.heldScreen`), the prompt is read there, not
  * on the renderer's view, which may be hidden behind the canvas pane: a
  * probe reads it, and a type reads it again and types the line only while it
@@ -255,7 +255,7 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
 /** Why Claude Code's prompt on a holder's screen does not read ready and
  *  empty, in one word, or null when it does (shared/claude-screen.ts, the
  *  reading the renderer's view gets). Throws when the screen cannot be read.
- *  2.1.3-beta.31 (planning #536, RC1; lane L7): the word is followed by the
+ *  2.1.3-beta.31 (RC1; lane L7): the word is followed by the
  *  rule that held it and the row counts (claudeWhyTag), as the renderer's
  *  answer is, so the typing's "held:" log line names which rule held a
  *  marker on a held tab; never a row's text. */
@@ -306,8 +306,8 @@ export function holderMarkerReader(line: string, typing: RunScreenTyping, enterA
 }
 
 // The saved image's path as a bracketed paste (2.1.3-beta.16 X1.2), the
-// `image` member, went with the path route in 2.1.3-beta.22 (ADR-032,
-// aicc_planning#459): every picture now goes in as Claude Code's own
+// `image` member, went with the path route in 2.1.3-beta.22 (ADR-032):
+// every picture now goes in as Claude Code's own
 // clipboard paste (pasteClaudeClipboard, below).
 
 /** ADR-032: how often the clipboard paste reads Claude Code's prompt for its
@@ -321,7 +321,7 @@ export interface ClaudeClipboardDeps {
   placeholders: () => Promise<number | null>
   sleep: (ms: number) => Promise<void>
   now: () => number
-  /** 2.1.3-beta.31 (planning #536, RC1; plan S28): why the last count found
+  /** 2.1.3-beta.31 (RC1; plan S28): why the last count found
    *  no prompt (its why word and counts), or undefined when it found one or
    *  the reader keeps no why. */
   notSeen?: () => ClaudePasteNotSeen | undefined
@@ -334,7 +334,7 @@ export interface ClaudeClipboardDeps {
   seen?: ClaudePasteSeen
 }
 
-/** 2.1.3-beta.31 (lane L7f, planning #536): the prompts a session's main
+/** 2.1.3-beta.31 (lane L7f): the prompts a session's main
  *  agent sent in a window, by the `prompt` of their UserPromptSubmit hooks as
  *  the app's hook feed carries it (secrets redacted, a long text cut): how
  *  many went, and the most image placeholders ("[Image #N]") one of them
@@ -392,7 +392,7 @@ export interface ClaudePasteNotSeen {
  * is typed and nothing is taken back (the caller says the picture is on the
  * clipboard). No path anywhere.
  *
- * 2.1.3-beta.31 (lane L7f, planning #536; the owner's report of 2026-12-08 on
+ * 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08 on
  * beta.30): a prompt the user sends reads empty, so a picture they sent
  * before a reading saw its placeholder never raised the count, and the hint
  * said the session did not show it. A paste the user already sent is never
@@ -496,7 +496,7 @@ export interface ClaudePlaceholderReading {
   notSeen: () => ClaudePasteNotSeen | undefined
 }
 
-/** 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): holderPlaceholders,
+/** 2.1.3-beta.31 (RC1; plan section 3.4): holderPlaceholders,
  *  keeping why its last reading found no prompt, with the holder's size (the
  *  restarts of 6 Dec could leave a holder at a size its tab is not at: the
  *  holder's screen is drawn at its own size, the tab's view may not be). */
@@ -659,7 +659,7 @@ async function claudeClipboard(sessionId: string, key: string, sentence: string 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
 /** The Claude Code package's run screen (SessionProvider.runScreen), with
- *  aicc_planning #544 part 2's (L16.4) reading of whether its prompt is up
+ *  L16.4's reading of whether its prompt is up
  *  to take typed text: the shape session-input reads (PromptRefusalReader,
  *  declared there once), given here. */
 export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader> = {
@@ -670,7 +670,7 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader>
   has: () => false,
   retry: (sessionId, text, opts, typing) => retryClaudeLine(sessionId, text, opts, typing),
   prompt: (sessionId, text, opts, typing) => sendClaudePrompt(sessionId, text, opts, typing),
-  // aicc_planning #544 part 2 (L16.4): the door's "Type it only" reads the
+  // L16.4: the door's "Type it only" reads the
   // prompt the same way before it types (session-input typePrompt). Not yet
   // a member of SessionRunScreen (providers/types.ts): read where a run
   // screen has it.
@@ -681,7 +681,7 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader>
   clipboard: (sessionId, key, sentence, opts, typing) => claudeClipboard(sessionId, key, sentence, opts, typing),
   // A held terminal's lone Enter typed while it was detached goes this long
   // after the frame before it at the attach again (2.1.3-beta.18 fix round;
-  // since 2.1.3-beta.19 section 6.2, aicc_planning#440, each provider's own
+  // since 2.1.3-beta.19 section 6.2, each provider's own
   // declaration): Claude Code (2.1.332, measured) takes a control character
   // as a key only in a read shorter than 64 characters, so an image request
   // and its Enter queued during a link drop were typed and not sent once the
@@ -689,7 +689,7 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader>
   heldEnterWaitMs: PROMPT_ENTER_DELAY_MS,
 }
 
-// 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code reads a hook's
+// 2.1.3-beta.31 (plan section 3.4): Claude Code reads a hook's
 // reply (a Stop's `decision: block`, a prompt's added context), so its
 // sessions' canvas decisions may be kept with their holder or carried in the
 // gateway's reply (canvas/decision-inbox.ts readsHookReply).

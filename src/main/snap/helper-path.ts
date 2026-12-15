@@ -1,5 +1,5 @@
 /**
- * Which helper a Snap press runs (plan 2.1.3-beta.16 A1, aicc_planning#401).
+ * Which helper a Snap press runs (plan 2.1.3-beta.16 A1).
  *
  * In an installed app, the helper the installer put beside it
  * (session-helper/install.ts bundledHelperPath). An end-to-end run starts the

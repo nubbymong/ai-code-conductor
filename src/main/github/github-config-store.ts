@@ -102,7 +102,7 @@ export class GitHubConfigStore {
 
   /** The folder the file is in, asked for at each use: given as a function, it
    *  follows a CONFIG folder that moves while the app runs (first-run setup
-   *  chooses the resources folder after start, aicc_planning#452). */
+   *  chooses the resources folder after start). */
   private readonly folder: () => string
 
   constructor(dir: string | (() => string)) {

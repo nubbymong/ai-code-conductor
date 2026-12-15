@@ -1300,7 +1300,7 @@ export function getCanvasStateById(canvasId: string): CanvasState | null {
 }
 
 /**
- * 2.1.3-beta.31 (planning #536, RC3): one canvas by id, for the session that
+ * 2.1.3-beta.31 (RC3): one canvas by id, for the session that
  * owns it (its record's `sessionId`), whether it is the session's current
  * canvas, a completed one, or an earlier one; null for an id of the wrong
  * shape, an unknown canvas, and a canvas another session owns. The read the
@@ -2293,7 +2293,7 @@ function isLiveOrUnknown(sessionId: string, isSessionLive: (sid: string) => bool
  */
 /**
  * SETTLED is DONE, not resumable (owner, 2026-09-06: "if something was signed
- * off then it should be done") -- rc.15 review R10 (aicc_planning#52 adjacent):
+ * off then it should be done") -- rc.15 review R10:
  * ONE predicate for the resume list, the resume action and the completion
  * guard's version/debt terms, so the three can never disagree over a record.
  * A canvas is settled when:
@@ -3343,7 +3343,7 @@ export function _resetCanvasStoreForTest(): void {
   _canvasRecordKey = null
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session root stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function rootStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

@@ -1,5 +1,4 @@
-// A codex_review on the machine a remote session runs on (2.1.3-beta.21,
-// nubbymong/aicc_planning#446).
+// A codex_review on the machine a remote session runs on (2.1.3-beta.21).
 //
 // A Claude Code tab through the session helper on a Linux machine asks for a
 // Codex review there: the change is read on that machine, by review-diff.ts's

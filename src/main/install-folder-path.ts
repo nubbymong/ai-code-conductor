@@ -14,7 +14,7 @@
 // missed there too. And `npm install -g @openai/codex` on Windows puts
 // codex.cmd in npm's own default folder, %APPDATA%\npm, which the Node.js
 // installer adds to the PATH of the account that ran it only: on another
-// account the check finds nothing either (aicc_planning#288).
+// account the check finds nothing either.
 //
 // So when a check finds nothing, main looks in the publisher's fixed folder,
 // computed here from the user's home folder and nothing else; npm's folder
@@ -123,7 +123,7 @@ const WINDOWS_NAMES: Partial<Record<ProviderId, () => readonly string[]>> = Obje
 export const POSIX_PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"'
 export const FISH_PATH_LINE = 'fish_add_path $HOME/.local/bin'
 
-/** The command the surface gives to copy and run once (aicc_planning#194):
+/** The command the surface gives to copy and run once:
  *  a bare export line changes only the terminal it is pasted into,
  *  so the login shell the app asks would still lack the folder. printf puts the
  *  line on a line of its own, also after a file whose last line has no
@@ -308,7 +308,7 @@ function processPathKeys(env: Record<string, string | undefined>): Set<string> {
  *  the app started, through a variable it does not have (%NVM_SYMLINK%,
  *  say), so its folder can be looked in only after a restart. One the PATH
  *  holds was unexpanded at the start too, so a restart would leave it so
- *  (aicc_planning#190: a dangling %JAVA_HOME%\bin must not advise a
+ *  (a dangling %JAVA_HOME%\bin must not advise a
  *  restart after every restart). */
 function namesVariableSetSinceStart(reg: RegistryPaths, env: NodeJS.ProcessEnv): boolean {
   const had = processPathKeys(env)

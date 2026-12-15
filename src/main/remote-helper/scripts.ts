@@ -38,13 +38,13 @@
  * helper its launch named): a Check's `sweep` removes it once no kept
  * session's own files name it, at that same Check when none does then, else
  * at a later one, and says which it removed and which it kept
- * (2.1.3-beta.19; per folder and named from 2.1.3-beta.24,
- * aicc_planning#442). From 2.1.3-beta.18 (plan section
+ * (2.1.3-beta.19; per folder and named from 2.1.3-beta.24).
+ * From 2.1.3-beta.18 (plan section
  * 3.2) `~/.aicc/<did>/sessions/<sid>/` (0700) holds one session's own files,
  * which its provider's launch gives (`files`): written before its launch,
  * removed at its end (`unsession`), and by the next Check once its holder is
- * gone (`sweep`, which names each one it removes from 2.1.3-beta.25,
- * aicc_planning#475). From 2.1.3-beta.19 to 2.1.3-beta.24 (section 6.3) the
+ * gone (`sweep`, which names each one it removes from 2.1.3-beta.25).
+ * From 2.1.3-beta.19 to 2.1.3-beta.24 (section 6.3) the
  * list of kept sessions the app takes at start-up and when the Machines page
  * opens (a script of its own then, `sessions`) removed them too, on a
  * connection the user did not start; from 2.1.3-beta.25 that list is `list`,
@@ -53,7 +53,7 @@
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
  * clipboard stand-in's two scripts the `files` script writes there
  * (CLIP_STAND_IN); it goes with the folder. From 2.1.3-beta.25
- * (aicc_planning#484) a start that attaches to a kept session reads whether
+ * a start that attaches to a kept session reads whether
  * they are still there (`standin`, which writes nothing). From 2.1.3-beta.25
  * plan phase 5 (ADR-032 R4) a session's folder may also hold `wl`, the
  * session's private Wayland data-control socket, which the holder itself
@@ -77,7 +77,7 @@
  * CLI's own sign-out in one, then removes that folder only. Besides
  * `~/.aicc`, the only writes are the shared folders `account` makes in
  * `~/.claude` when one is missing (as the CLI would make it), what the
- * CLI's own sign-out changes, and (2.1.3-beta.33, aicc_planning#570) the
+ * CLI's own sign-out changes, and (2.1.3-beta.33) the
  * copies `journals` makes in `~/.claude/projects/<project folder>/`: one
  * conversation's `subagents/`, under the id a switched session goes on
  * under, never replacing a file there.
@@ -105,7 +105,7 @@ export const REMOTE_AWAY_SECS = 120
 export type HolderKind = 'away' | 'until-ended'
 export const HOLDER_KIND_RE = /^(away|until-ended)$/
 
-/** planning #489: the result line the `anchor` script prints once its hold
+/** The result line the `anchor` script prints once its hold
  *  printed the holder's record (`AICC-RESULT <nonce> anchored yes`); its exec
  *  stays open from then on. */
 export const ANCHOR_HELD = 'anchored yes'
@@ -113,7 +113,7 @@ export const ANCHOR_HELD = 'anchored yes'
 // ── the characters the scripts' patterns name ───────────────────────────────
 
 /** Digits and letters written out one by one, for the brackets of a shell
- *  pattern (2.1.3-beta.25, aicc_planning#475 recheck). A range there, such
+ *  pattern (2.1.3-beta.25). A range there, such
  *  as `a-z` or `0-9`, follows the host's locale in bash before 5.0, where
  *  globasciiranges is off (RHEL and Rocky 8 run bash 4.4 as /bin/sh): under
  *  a UTF-8 locale `[a-z]` also takes `Z` and an e with an acute accent,
@@ -235,11 +235,11 @@ const DELETE_SESSION_FOLDER = [
 /** The most session folders one Check's sweep removes, and the most the app
  *  names from one answer (machines.ts readSwept): every tab a quit or a
  *  dropped connection left since the last Check, with room to spare
- *  (2.1.3-beta.25, aicc_planning#475 review). */
+ *  (2.1.3-beta.25). */
 export const SWEEP_SESSIONS_MAX = 1024
 
 /** `z`: the bytes of the regular files in session folder "$S/$X", all the
- *  way down, from their metadata (2.1.3-beta.25, aicc_planning#475 recheck).
+ *  way down, from their metadata (2.1.3-beta.25).
  *  `find -type f`, which follows no link, gives each file to `ls -lnq`, which
  *  follows none either, and the fifth word of its line (after the mode, the
  *  link count, the owner and the group) is that file's size. No file's bytes
@@ -256,7 +256,7 @@ export const SWEEP_SESSIONS_MAX = 1024
 const FOLDER_BYTES = 'z=$(LS_BLOCK_SIZE=1 BLOCK_SIZE=1 find "$S/$X" -type f -exec ls -lnq -- {} + 2>/dev/null | { t=0; while read -r m k o g s n; do case "$s" in (*' + NOT_DIGIT + '*|""|0?*) continue;; esac; t=$((t+s)); done; echo $t; }); z=$((z+0))'
 
 /** At a Check only (`sweep`; 2.1.3-beta.18 section 3.2, per folder and named
- *  from 2.1.3-beta.25, aicc_planning#475): every session folder whose holder
+ *  from 2.1.3-beta.25): every session folder whose holder
  *  has no record goes, and one whose holder has a record is kept. A folder is
  *  read only when `sessions/` itself is a real folder of the user's, mode 0700,
  *  and it is one of those itself (`pv`: a link is not), with a session id's
@@ -288,7 +288,7 @@ const SWEEP_GONE_FOLDERS = [
 export const HELPER_FOLDER_ERE = '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}'
 
 /** At a Check only (`sweep`; 2.1.3-beta.19, per folder and named from
- *  2.1.3-beta.24, aicc_planning#442): the helper folders of earlier builds
+ *  2.1.3-beta.24): the helper folders of earlier builds
  *  (`helper/<version>-<hash12>/`, which the commit that installed this build's
  *  left in place) that no kept session uses go. A kept session's CLI runs the
  *  helper by the path its launch wrote into the session's own folder
@@ -399,7 +399,7 @@ const ONE_READ = [
   'r "f$j" ok "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; }',
 ]
 
-/** 2.1.3-beta.19 section 3 (aicc_planning#434): a field read's file, a path
+/** 2.1.3-beta.19 section 3: a field read's file, a path
  *  relative to the host user's home folder: plain names joined by `/`, none
  *  of them `.` or `..`. */
 export const FIELD_FILE_RE = /^(?!\.\.?(?:\/|$))[A-Za-z0-9._-]{1,128}(?:\/(?!\.\.?(?:\/|$))[A-Za-z0-9._-]{1,128}){0,15}$/
@@ -532,7 +532,7 @@ export const LOGIND_READS: readonly string[] = [
  *  reads below, and the review's git, REVIEW_GIT). */
 const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
 
-/** 2.1.3-beta.23 (aicc_planning#464): the probe's reads of what the machine
+/** 2.1.3-beta.23: the probe's reads of what the machine
  *  is, for its card's mark and name: the first 4 KiB of os-release (where
  *  os-release(5) puts it: /etc, else /usr/lib), the first 128 bytes of the
  *  device tree's model (an Arm board's, a Raspberry Pi's included), each
@@ -554,7 +554,7 @@ export const SYSTEM_READS: readonly string[] = [
   '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
 ]
 
-/** 2.1.3-beta.32 (plan D39, D43; planning #551): the probe's read of the
+/** 2.1.3-beta.32 (plan D39, D43): the probe's read of the
  *  machine's own name. A Mac's LocalHostName (`scutil`), else `hostname`,
  *  else `uname -n` where there is no `hostname`: the first line of the first
  *  that answers, its first 256 bytes, printed as hex (`hx`, SYSTEM_READS),
@@ -569,7 +569,7 @@ export const HOST_NAME_READS: readonly string[] = [
   'r host-name "$(printf "%s" "$hn" | head -c 256 | hx)"',
 ]
 
-/** 2.1.3-beta.32 (plan D40; planning #551): the machine's own ssh host public
+/** 2.1.3-beta.32 (plan D40): the machine's own ssh host public
  *  keys, so Connect can tell a machine added already at another address
  *  (machines.ts readHostKeys keeps each as its SHA-256 fingerprint). The
  *  first line of each file, its first 4096 bytes, printed as hex (`hx`,
@@ -593,7 +593,7 @@ const CLI_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/
 
 /**
  * Where a CLI is on a shell's PATH, past a shell function or an alias of the
- * same name (2.1.3-beta.30, plan step L5.8; planning #531): an rc file's
+ * same name (2.1.3-beta.30, plan step L5.8): an rc file's
  * `claude() { ... }` or `alias claude=...` made `command -v claude` answer
  * the name, not a path, so a Check found no Claude Code on a machine that
  * has it. In a subshell, so nothing of the user's shell changes; `unalias`
@@ -606,7 +606,7 @@ export function cliLookup(cli: string): string {
   return `(unalias ${cli}; unset -f ${cli}; command -v ${cli}) 2>/dev/null`
 }
 
-/** The probe's read of where `cli` is on the exec's PATH (planning #531). */
+/** The probe's read of where `cli` is on the exec's PATH. */
 export const cliPathRead = (cli: string): string => `r ${cli} "$( ${cliLookup(cli)})"`
 /** The probe's read of the version of the `cli` that lookup found, when it
  *  found one. `$W` runs the program, never a function or an alias of the same
@@ -614,7 +614,7 @@ export const cliPathRead = (cli: string): string => `r ${cli} "$( ${cliLookup(cl
 export const cliVersionRead = (cli: string): string => `${cliLookup(cli)} >/dev/null && r ${cli}-version "$($W ${cli} --version </dev/null 2>/dev/null | head -n 1)"`
 /** The same two reads in the login shell's `-il` run, inside its double
  *  quotes: `${v}` is a `$` the login shell expands, and `$W` is this exec's
- *  (planning #531: in an interactive shell an alias is in force too, and the
+ *  (in an interactive shell an alias is in force too, and the
  *  name after `command` or `timeout 10` is never read as one). */
 export const ilCliReads = (cli: string): string =>
   'echo AICC-RESULT $N il-' + cli + ' ${v}( ' + cliLookup(cli) + '); ' +
@@ -622,13 +622,13 @@ export const ilCliReads = (cli: string): string =>
 
 // ── 2.1.3-beta.21: a review on the machine a remote session runs on ──────────
 
-/** The probe's reads for a review on the machine (aicc_planning#446): where
+/** The probe's reads for a review on the machine: where
  *  `codex` is on the exec's PATH and its version, for every login shell (a
  *  Codex only the exec finds is the record's, with this version: the path
  *  and the version come from the same lookup, machines.ts), and the exec's
  *  git version. `W` is `timeout 10` where the machine has it, so a
  *  `codex --version` that does not answer cannot hold the probe, else
- *  `command` (2.1.3-beta.30, planning #531: the program, not a function of
+ *  `command` (2.1.3-beta.30: the program, not a function of
  *  its name). Whether reviews run on a machine is not read there: it is this
  *  build's record of the probes PV1 and PV2 by row (codex-review-remote.ts
  *  REMOTE_REVIEW_PROVEN). */
@@ -657,7 +657,7 @@ export const CLI_READ_MAX = 4 * 1024 * 1024 + 64 * 1024
 export const CLI_ARGS_RE = /^-{0,2}[a-z][a-z0-9-]{0,63}(?:,-{0,2}[a-z][a-z0-9-]{0,63}){0,7}$/
 
 /**
- * The hardened git of review-diff.ts, as a fixed script (aicc_planning#446):
+ * The hardened git of review-diff.ts, as a fixed script:
  * `dg` runs a diff with its output bounded and refused past the bound, never
  * cut (`M`); `gr` runs one small read. Both in the project folder `w`, with
  * every GIT_ variable removed, no optional index lock, no prompt and no lazy
@@ -758,7 +758,7 @@ const SPECS = {
    *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
    *  its card (SYSTEM_READS); from 2.1.3-beta.30 whether it is WSL behind a
    *  Windows ssh server (WSL_READS); from 2.1.3-beta.32 its own name
-   *  (HOST_NAME_READS, planning #551) and its ssh host keys (HOST_KEY_READS,
+   *  (HOST_NAME_READS) and its ssh host keys (HOST_KEY_READS,
    *  D40). Writes nothing. A Windows machine has
    *  its own probe (scripts-windows.ts). */
   probe: {
@@ -779,10 +779,10 @@ const SPECS = {
       'r path "$PATH"',
       'r lang "${LANG:-}"',
       ...LOGIND_READS,
-      // 2.1.3-beta.30 (planning #531): each CLI is looked up past a shell
+      // 2.1.3-beta.30: each CLI is looked up past a shell
       // function or an alias of its name (cliLookup), here and in the -il run.
       cliPathRead('claude'),
-      // 2.1.3-beta.21 (aicc_planning#446): where `codex` is and its version,
+      // 2.1.3-beta.21: where `codex` is and its version,
       // by the same lookup (its version only within 10 s where `timeout` is
       // there), and the exec's git, for a review on the machine.
       ...REVIEW_PROBE_READS,
@@ -887,7 +887,7 @@ const SPECS = {
     values: [FOLDER, HASH],
     text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" version']),
   },
-  /** 2.1.3-beta.32 (plan D34; planning #535): `aicc-helper tools`, through
+  /** 2.1.3-beta.32 (plan D34): `aicc-helper tools`, through
    *  the launcher: one line of JSON, the virtual machine and container tools
    *  there, as counts only (machine-tools.ts readToolsLine). It only reads. */
   tools: {
@@ -917,7 +917,7 @@ const SPECS = {
    *  clean-up, so a folder whose holder is gone goes, named, at the next
    *  Check (`sweep`). From 2.1.3-beta.19 (section 6.3) to 2.1.3-beta.24 the
    *  start-up list was a script of its own, `sessions`, that also removed
-   *  those folders, unnamed; from 2.1.3-beta.25 (aicc_planning#475) it is
+   *  those folders, unnamed; from 2.1.3-beta.25 it is
    *  this one. The helper's list mode still drops the store's records of
    *  holders that have ended, with their socket files, and the store's old
    *  temporary files (helper/src/store.rs list). */
@@ -940,7 +940,7 @@ const SPECS = {
       `exec "$P" hold --store "$A/store" --session "$X" --label "$L" --away ${REMOTE_AWAY_SECS} --detach`,
     ]),
   },
-  /** planning #489 (ADR-030 probe P3 on a clean-up host): the `hold` above
+  /** ADR-030 probe P3 on a clean-up host: the `hold` above
    *  with the away clock, in an exec that stays open. It prints the holder's
    *  record, or exits with the hold's own status (3 when a holder for that
    *  session runs already); once the record is out it prints ANCHOR_HELD and
@@ -997,7 +997,7 @@ const SPECS = {
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.19 section 3 (aicc_planning#434): `aicc-helper field` for
+  /** 2.1.3-beta.19 section 3: `aicc-helper field` for
    *  one string field of one file under the home folder (`Y`, the field
    *  read's file; `Z`, its dotted key), through the launcher: after the hash
    *  line the helper prints that string or nothing, and exits 0. File and
@@ -1047,7 +1047,7 @@ const SPECS = {
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.25 (aicc_planning#484): whether the clipboard stand-in a
+  /** 2.1.3-beta.25: whether the clipboard stand-in a
    *  kept session's own launch wrote (`files`, CLIP_STAND_IN) is still in its
    *  `bin/` folder, read when a start attaches to that session (an attach
    *  writes no files). `clip ok` when the session's folder and its `bin/`
@@ -1278,7 +1278,7 @@ const SPECS = {
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.21 (aicc_planning#446; ADR-030 protocol change 6,
+  /** 2.1.3-beta.21 (ADR-030 protocol change 6,
    *  docs/remote/helper-protocol.md section 4): the helper's one-shot run
    *  mode, through the launcher. After the hash line, `aicc-helper run
    *  --nonce <N> --timeout <T>` reads its request line and the program's
@@ -1296,7 +1296,7 @@ const SPECS = {
       'exec "$P" run --nonce "$N" --timeout "$T"',
     ]),
   },
-  /** 2.1.3-beta.21 (aicc_planning#446): the material of a review on the
+  /** 2.1.3-beta.21: the material of a review on the
    *  machine, read there by review-diff.ts's rules and printed as data
    *  (hex), written nowhere but the run's own folder in the device folder,
    *  `rv-<N>`, which goes when the script ends. Standard input: the project
@@ -1335,7 +1335,7 @@ const SPECS = {
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.21 (aicc_planning#446): one read a provider's CLI makes on
+  /** 2.1.3-beta.21: one read a provider's CLI makes on
    *  the machine, in a FRESH, EMPTY config folder made for it in the device
    *  folder (`cli-<N>/home`, named to the CLI by its config variable `E`)
    *  and removed after it: the Codex package's model list read (`codex debug
@@ -1375,7 +1375,7 @@ const SPECS = {
     ]),
   },
   /**
-   * 2.1.3-beta.33 (aicc_planning#570): a Switch Account that carried a
+   * 2.1.3-beta.33: a Switch Account that carried a
    * conversation (sessions/carried-journals.ts), on a machine. Claude Code
    * goes on under a new id there, and a workflow resume looks only under
    * it: this copies `<F>/<O>/subagents/` under `<F>/<T>/subagents/` in the

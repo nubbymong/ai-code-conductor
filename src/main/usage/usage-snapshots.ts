@@ -31,7 +31,7 @@ export interface UsageSnapshot {
   fetchedAt: number
   /** When `credits` were read, set only when that is not `fetchedAt`: a
    *  session's reading carries no credits, so the last fetched ones are kept
-   *  beside it with their own time (nubbymong/aicc_planning#509). */
+   *  beside it with their own time. */
   creditsFetchedAt?: number
 }
 

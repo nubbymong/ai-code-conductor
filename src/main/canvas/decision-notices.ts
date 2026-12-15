@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): the visible
+ * 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): the visible
  * failure. The session's canvas decisions that have not reached its agent,
  * from the app's record (decision-inbox.ts), for the tab's mark and the Agent
  * Canvas's notice (shared/canvas-decision-notice.ts), and the user's two

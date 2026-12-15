@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the helpers'
+ * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2): the helpers'
  * own reports, for the Services overlay.
  *
  * A session helper is one holder process per session, on this computer and

@@ -1,6 +1,6 @@
 /**
  * Console hosts a run of the app left when it was ended from outside
- * (aicc_planning #330, Windows only).
+ * (Windows only).
  *
  * Each terminal tab is a pseudoconsole, and Windows starts its console host
  * (conhost.exe, or node-pty's bundled OpenConsole.exe) as a child of this

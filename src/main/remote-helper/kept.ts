@@ -14,7 +14,7 @@
  * List mode is asked once per added machine at start-up and when the Machines
  * page opens (no daemon, no polling), and for a left-running entry's liveness;
  * End goes to one holder over a link of its own. The exec is scripts.ts
- * `list`, list mode and nothing else: from 2.1.3-beta.25 (aicc_planning#475)
+ * `list`, list mode and nothing else: from 2.1.3-beta.25
  * it removes no session folder and no helper copy, since it runs on
  * connections the user did not start for a clean-up (from 2.1.3-beta.19 to
  * 2.1.3-beta.24 it was a script of its own, `sessions`, that also removed the
@@ -56,7 +56,7 @@ export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; 
 
 /** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a
  *  tab's start run), through the launcher's checks (machines.ts
- *  launchFailure, which from planning #527 names its refusal too). It
+ *  launchFailure, which names its refusal too). It
  *  removes no session folder and no helper copy there (list mode drops only
  *  the store's records of holders that have ended, with their socket files,
  *  and the store's old temporary files). */
@@ -102,7 +102,7 @@ export function keptView(r: HolderRecord, did?: string): RemoteKeptSession {
     attached: r.attached,
     running: r.child === 'running',
     ...(known ? { accountId: known.accountId, ...(known.title ? { title: known.title } : {}) } : {}),
-    // 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started it, from its own record.
+    // 2.1.3-beta.32 (plan section 3.4): when the helper started it, from its own record.
     ...(Number.isSafeInteger(r.started) && r.started > 0 ? { startedAt: r.started } : {}),
   }
 }

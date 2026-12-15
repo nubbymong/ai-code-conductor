@@ -38,8 +38,8 @@ function savedSnapChoice(): unknown {
  * picture to the clipboard and presses the CLI's own paste key. So the
  * capture ends, and the Snap button is usable again, while the paste runs.
  * (The path route's answer, the saved file and the session's image line
- * behind the test switch, was deleted in 2.1.3-beta.22: aicc_planning#459.
- * Since 2.1.3-beta.32, planning #554, the picture is kept in memory only.)
+ * behind the test switch, was deleted in 2.1.3-beta.22.
+ * Since 2.1.3-beta.32, the picture is kept in memory only.)
  */
 export interface SnapPaste {
   /** A token for the picture kept under `key`, bound to the session the
@@ -52,7 +52,7 @@ const realSnapPaste: SnapPaste = {
   keep: (key, sessionId) => keepSnapForPaste(key, sessionId),
 }
 
-/** 2.1.3-beta.32 (plan D17, D18; planning #554): what the Settings line's two
+/** 2.1.3-beta.32 (plan D17, D18): what the Settings line's two
  *  calls read and do, a test's fakes or the real folder. */
 export interface PicturesCalls {
   summary(): Promise<PicturesSummaryAnswer>
@@ -101,7 +101,7 @@ export function registerScreenshotHandlers(getWindow: () => BrowserWindow | null
     return listWindows(getWindow())
   })
 
-  // 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures an earlier
+  // 2.1.3-beta.32 (plan D17, D18): the pictures an earlier
   // build kept, for the one Settings line. The app's own window only (its
   // main frame); neither call takes an argument, and Clear removes only the
   // app's pictures (the three name prefixes) directly in that one folder.

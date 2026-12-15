@@ -1,5 +1,5 @@
 // A claude_review on the machine a remote Codex session runs on (2.1.3-beta.25
-// plan phase 4, nubbymong/aicc_planning#482): the mirror of
+// plan phase 4): the mirror of
 // codex-review-remote.ts, the other way round.
 //
 // A Codex session through the session helper on a Linux machine asks for a

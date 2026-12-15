@@ -26,7 +26,7 @@ export class CacheStore {
   private mutex = new AsyncMutex()
 
   /** The folder, asked for at each use: given as a function, it follows a
-   *  CONFIG folder that moves while the app runs (aicc_planning#452). */
+   *  CONFIG folder that moves while the app runs. */
   private readonly folder: () => string
 
   constructor(dir: string | (() => string)) {

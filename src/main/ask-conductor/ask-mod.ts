@@ -122,7 +122,7 @@ function aheadDeps(): AskModAheadDeps {
  *    its owner off the main thread (hardenCredentialDirOffThread, with the
  *    read that proves it), so ensureAskMod's own hardening, on the main
  *    thread, finds it proven and starts no icacls. Past the wait, once main
- *    has armed it (Windows, planning #579), ensureAskMod starts no icacls
+ *    has armed it (Windows), ensureAskMod starts no icacls
  *    either: that launch goes without the mod; unarmed it hardens the folder
  *    itself, as before.
  * Resolves to the version to judge the mod by. Never rejects.
@@ -187,7 +187,7 @@ export function ensureAskMod(resourcesDir: string, appVersion = ''): string | nu
   const dir = askModDir(resourcesDir)
   try {
     mkdirSecure(dir)
-    // 2.1.3-beta.35 (planning #579): once main has armed it (Windows), a
+    // 2.1.3-beta.35: once main has armed it (Windows), a
     // session start runs no icacls on the main thread. A folder the work
     // ahead (askModAhead) did not prove in time is made owner-only off the
     // thread for the next launch, and this one starts without the mod.

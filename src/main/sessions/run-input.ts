@@ -1,5 +1,5 @@
 /**
- * A run's input (planning #307 phase 3, plan S2.4): the rule writePty
+ * A run's input (plan S2.4): the rule writePty
  * (pty-manager.ts) applies to a submitted write, over the state the run
  * carries (session-directory.ts RunInput).
  *

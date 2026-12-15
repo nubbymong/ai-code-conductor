@@ -80,7 +80,7 @@ export function forgetClaudeAccountCapture(sessionId: string): void { bySession.
 /** The session's end: its capture, and the account mark it had on another machine. */
 export function clearClaudeAccount(sessionId: string): void { forgetClaudeAccountCapture(sessionId); remoteProfileBySession.delete(sessionId) }
 
-// nubbymong/aicc_planning#509: a session on another machine (an SSH tab) runs
+// A session on another machine (an SSH tab) runs
 // on that machine's own sign-in, so it never enters the maps above. Its status
 // line names the account it is signed in as, and when this computer holds an
 // account profile with that email the Account usage page counts the account
@@ -354,7 +354,7 @@ export async function recheckAllAsync(): Promise<void> {
 }
 
 async function recheckAllAsyncInner(): Promise<void> {
-  // rc.15 review R2 (aicc_planning#50): the rotation follower runs ONCE per
+  // rc.15 review R2: the rotation follower runs ONCE per
   // DISTINCT profile per poll, before the per-session loop. Its state is per
   // profile, so calling it once per session let two sessions on one profile
   // arm the changed stamp and back it up inside the SAME poll -- the
@@ -401,7 +401,7 @@ async function credentialRotationStamp(profileId: string): Promise<string | null
 
 /**
  * Keep the canonical backup current through a mid-session token rotation
- * (rc.14 review F6, aicc_planning#50). Stat-only: the first observation just
+ * (rc.14 review F6). Stat-only: the first observation just
  * records the stamp; a later change re-snapshots the profile home into
  * canonical. `backupProfileHomeToCanonical` is itself EMAIL-GUARDED, so a
  * /login that switched the home to a different account is refused there --
@@ -494,7 +494,7 @@ export const _resetForTest = _resetClaudeAccounts
  *  poll ticks do not run concurrently. */
 export function __isRecheckInFlightForTest(): boolean { return recheckInFlight }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function identityStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

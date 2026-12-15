@@ -41,7 +41,7 @@ export const reviewArgsSchema = z.object({
   // Useful for large diffs that overshoot the cold-start budget on
   // mode='paths' with many files or mode='range' on multi-commit windows.
   timeoutSeconds: z.number().int().min(TIMEOUT_SECONDS_MIN).max(TIMEOUT_SECONDS_MAX).optional(),
-  // nubbymong/aicc_planning#446: the model and effort the review runs on.
+  // The model and effort the review runs on.
   // Any string here: each is checked against the reviewer's allow-lists when
   // the review runs (ReviewSpec.choose), where a value off them is refused
   // with them, so the caller learns what it can choose.
@@ -122,11 +122,11 @@ export function buildCodexPrompt(args: ReviewArgs, material: ReviewMaterial | nu
   return buildReviewPrompt(args, material, nonce, 'none')
 }
 
-// ── The model and effort a review runs on (nubbymong/aicc_planning#446) ──
+// ── The model and effort a review runs on ──
 //
 // The asking agent may choose both, from allow-lists read from the model
 // registry when the review RUNS (the installed Codex's own list once it has
-// been read, aicc_planning#362). A value off a list is refused with the list
+// been read). A value off a list is refused with the list
 // before anything is read, leased or run, never dropped: what the agent asked
 // for is what runs, or it is told why not. The footer and the log line name
 // the model and the effort and where each came from: the caller, the

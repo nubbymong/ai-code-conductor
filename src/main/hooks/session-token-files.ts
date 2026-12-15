@@ -1,5 +1,5 @@
 // The token-bearing files a local Claude Code session start writes into
-// ~/.claude, protected on their own (2.1.3-beta.35, planning #579).
+// ~/.claude, protected on their own (2.1.3-beta.35).
 //
 // A local session start writes three files into ~/.claude that carry a
 // session's secret: its settings once its hooks are in (the hooks token), its
@@ -29,7 +29,7 @@
 // first byte, and staying so wherever ~/.claude's own list goes. Nothing on
 // the main thread starts a program.
 //
-// Review round 2 (planning #579): a start SETS ASIDE every blank its writes
+// Review round 2: a start SETS ASIDE every blank its writes
 // will take before its spawn (reserveSessionTokenFiles: TOKEN_FILES_PER_START
 // and the two of their way back, counted from the code), and its writes take
 // those first (by its session id). One that cannot have them all from what
@@ -43,7 +43,7 @@
 // them, its writes are refused, the log says why and its tab says so
 // (pty-handlers.ts: "Started without app tools", Restart).
 //
-// Review round 3 (planning #579): a tab whose session the update kept sets
+// Review round 3: a tab whose session the update kept sets
 // aside a whole start's too, for its take-over can be refused and the start
 // then goes on as a fresh launch; a set is given back only at its session's
 // own end or at a failed or refused start (never at the kept session's
@@ -51,7 +51,7 @@
 // each write checks again; a start is counted among those waiting before its
 // first look at the store, so the batch that look starts is sized to it.
 //
-// Review round 4 (planning #579): what a take-over of a kept session leaves of
+// Review round 4: what a take-over of a kept session leaves of
 // its start's set (it writes one file of the seven) goes back to the store
 // as soon as it has written it (giveBackSessionTokenFiles), so a restore
 // after an update makes about one blank a tab, not seven; the rest of a
@@ -98,7 +98,7 @@ export const BLANK_PROOF_MS = 10 * 60 * 1000
 const BLANK_WANT_MARGIN_MS = 60 * 1000
 /**
  * The token files one local Claude Code start writes, counted from the code
- * (review round 2, planning #579; pinned, writer by writer, by
+ * (pinned, writer by writer, by
  * tests/unit/main/session-token-files-per-start.test.ts, which fails when a
  * writer is added):
  *   1. its status line's address (per-session-settings.ts
@@ -283,7 +283,7 @@ export function prepareSessionStagingDir(): Promise<boolean> {
 async function makeBlanks(): Promise<boolean> {
   const dir = localSessionStagingDir()
   tidyStagingDir(dir, lookAtStagingDir(dir))
-  // Review round 2 (planning #579): sized to what every start waiting still
+  // Review round 2: sized to what every start waiting still
   // needs, and the store's margin after them; at most BLANKS_BATCH_MAX.
   const want = Math.min(BLANKS_BATCH_MAX, Math.max(BLANKS_TARGET, stillNeeded() + BLANKS_LOW) - freshBlanks(BLANK_WANT_MARGIN_MS))
   if (want <= 0) return true
@@ -295,7 +295,7 @@ async function makeBlanks(): Promise<boolean> {
   const made: Array<{ file: string; name: string; id: string }> = []
   // Up to BLANKS_BATCH_MAX synchronous creates in one turn of the main
   // thread: noted, by their number alone, so freeze tracking names a stall in
-  // them (review round 3, planning #579).
+  // them.
   const endMake = noteMainThreadOp(`make of ${want} blanks`)
   try {
     for (let i = 0; i < want; i++) {
@@ -334,8 +334,7 @@ async function makeBlanks(): Promise<boolean> {
  *  ~/.claude) and listed, for the blanks another run left: the names in it
  *  that are blanks' and not this run's own (which are tracked here: a blank
  *  of this run is in the store, in a start's set, or in `dropped`, and is
- *  never looked at again by the sweep). One noted main-thread operation
- *  (review round 4, planning #579). */
+ *  never looked at again by the sweep). One noted main-thread operation. */
 function lookAtStagingDir(dir: string): string[] {
   const end = noteMainThreadOp('look at the staging folder')
   try {
@@ -369,8 +368,7 @@ function expireBlanks(): string[] {
  *  the folder is the app's own, so anything named so in it was the app's)
  *  removed when older than an hour; a dev build's younger ones are its own.
  *  An lstat and an unlink a blank, on the main thread under real-time
- *  scanning, as one noted operation by their number alone (review round 4,
- *  planning #579). */
+ *  scanning, as one noted operation by their number alone. */
 function tidyStagingDir(dir: string, earlier: string[]): void {
   const gone = expireBlanks()
   const n = gone.length + earlier.length
@@ -480,8 +478,8 @@ async function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | 'late'> 
 }
 
 /**
- * The start of `sessionId` given its `need` token files ahead of its spawn
- * (review round 2, planning #579): set aside from the store when it holds
+ * The start of `sessionId` given its `need` token files ahead of its spawn:
+ * set aside from the store when it holds
  * them, or else waited for, off the main thread: the start counts among those
  * waiting, so the batch it waits for (prepareSessionStagingDir, which a
  * start asked for meanwhile joins) is sized to what all of them still need;
@@ -500,7 +498,7 @@ export async function reserveSessionTokenFiles(sessionId: string, need: number, 
   let why = 'its token files could not be set aside'
   try {
     // Counted among those waiting before its first look at the store, so a
-    // batch that look starts is sized to it (review round 3, planning #579).
+    // batch that look starts is sized to it.
     waiting.set(sessionId, Math.max(need, waiting.get(sessionId) ?? 0))
     if (reserveNow(sessionId, need)) return true
     const began = performance.now()
@@ -553,8 +551,8 @@ export function sessionStartsWithoutTokenFiles(sessionId: string): boolean {
  * aside (spawn-folders-ahead.ts giveBackStartTokenFiles): what is still set
  * aside for it goes back to the store, and its mark of a start without its
  * files is forgotten. Not called from a kept session's cleanup: that session
- * shares its id with its tab's start, which may be going on as a fresh launch
- * (review round 3, planning #579). Never throws.
+ * shares its id with its tab's start, which may be going on as a fresh launch.
+ * Never throws.
  */
 export function forgetSessionTokenFiles(sessionId: string): void {
   try {
@@ -596,7 +594,7 @@ function takeBlankFor(sessionId: string | undefined): Blank | null {
  *  already): whatever this run proved about the staging folder is not serving
  *  it now. The store is dropped and the folder's proof forgotten
  *  (forgetHardenedDir), so the next start waits for a batch made and proven
- *  again. What other starts set aside is kept (review round 3, planning #579):
+ *  again. What other starts set aside is kept:
  *  each of those blanks is checked again at its own write (a real file, size 0,
  *  one name, its identity, ten minutes), so a start past its hold is not left
  *  without its files, with nothing on its tab, by a write that was not its own. */

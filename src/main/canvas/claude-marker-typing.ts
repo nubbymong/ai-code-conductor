@@ -3,7 +3,7 @@
 //
 // A marker line is typed only at Claude Code's ready, empty prompt, held until
 // then, in order, and ended with its run, as the status strip's controls type
-// only there. 2.1.3-beta.31 (aicc_planning#536, plan D9): it is never dropped
+// only there. 2.1.3-beta.31 (plan D9): it is never dropped
 // for being held long. Past CLAUDE_MARKER_HOLD_MS the app's record of the
 // decision is told, once, that it is still held and why (the prompt has not
 // read ready and empty), and it is read every CLAUDE_MARKER_SLOW_POLL_MS from
@@ -113,7 +113,7 @@
 // next marker of the session waits for it. When that run ends first (End or
 // close, Restart, a quit, Leave running), the line was typed and not sent:
 // the canvas is told it was not sent, the session gone (once, as any other
-// dropped marker). 2.1.3-beta.25 (aicc_planning#484): an SSH Persistent tab
+// dropped marker). 2.1.3-beta.25: an SSH Persistent tab
 // through the helper (kept until it is ended) that is closed, restarted or
 // quit in that gap lets go of its session only once that Enter went, so the
 // note is sent; while it waits, the Enter says it still goes (its
@@ -483,7 +483,7 @@ function reportDropped(tell: Undelivered | null, sessionId: string, canvasId: st
  *  the line the renderer has just typed alone. It types Enter once that line
  *  has gone, and only while the run is still the one the line went to.
  *  Resolves true when the Enter was typed, false when the run had ended.
- *  2.1.3-beta.25 (aicc_planning#484): `stillGoes`, when given, is true while
+ *  2.1.3-beta.25: `stillGoes`, when given, is true while
  *  that Enter still goes although its run is ending (an SSH Persistent tab
  *  through the helper lets go of its session only once it went). */
 export type ClaudeMarkerEnter = ((typedLine: string) => Promise<boolean>) & { readonly stillGoes?: () => boolean }
@@ -649,8 +649,8 @@ export function noteClaudeMarkerTurnBegun(sessionId: string): void {
  *  may still be answered, even typed: see the header). Synchronous, so the
  *  caller (forgetCanvasMarkers) can tell these before the markers its queue
  *  holds, which were filed after them. Idempotent: the session's chain is
- *  removed here, so a second call finds nothing. 2.1.3-beta.25
- *  (aicc_planning#484): the one waiting for its Enter is not told while that
+ *  removed here, so a second call finds nothing. 2.1.3-beta.25:
+ *  the one waiting for its Enter is not told while that
  *  Enter still goes (an SSH Persistent tab through the helper lets go of its
  *  session only once it went): it was sent, or its Enter's own answer tells
  *  it. */
@@ -691,7 +691,7 @@ export function _resetClaudeMarkerTypingForTest(): void {
   door = null
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether `sessionId` has a typing
+/** beta.34 S2.1.2: whether `sessionId` has a typing
  *  chain (chains), for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function markerChainHeldForTest(sessionId: string): boolean {

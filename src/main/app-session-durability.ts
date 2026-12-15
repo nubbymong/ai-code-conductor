@@ -13,13 +13,13 @@
  * flush never resurrects a discarded set (F1). The binder is read
  * lazily per call: it may init after this module loads.
  *
- * aicc_planning#466: persistOnMove saves the cached state when a tab's exact
+ * persistOnMove saves the cached state when a tab's exact
  * bind moves it to another conversation (index.ts wires it to the binder
  * through initLogging), and loadNewest, the session:load step, takes each
  * Claude tab's conversation record when the saved file is behind it
  * (session-restore-newest.ts has the rules).
  *
- * aicc_planning#235: every save, and the start, keeps one conversation on one
+ * Every save, and the start, keeps one conversation on one
  * tab (session-resume-enrich.ts, session-restore-newest.ts).
  */
 import { createSessionDurability, type SessionDurability } from './session-durability'
@@ -36,7 +36,7 @@ import { preferNewerConversationRecords, type ConversationRecord } from './sessi
 import { tryGetProvider } from './providers'
 
 /**
- * aicc_planning#466: a tab's durable conversation record (the transcripts
+ * A tab's durable conversation record (the transcripts
  * database's session_conversation row), read through the logging worker.
  * Null when it has none, or when logging is off this run (no worker: nothing
  * to wait for). Rejects while the worker cannot answer yet, so the caller
@@ -62,10 +62,10 @@ export function createAppSessionDurability(): SessionDurability {
       getExactResumeTarget: (id) => getTranscriptBinder()?.getExactResumeTarget(id) ?? null,
       getLatestTranscriptPath: (id) => getTranscriptBinder()?.getLatestTranscriptPath(id) ?? null,
       isExactBindSourceActive,
-      // aicc_planning#104: no binder (logging off at start): a session with no
+      // No binder (logging off at start): a session with no
       // bind is never given the target it was last saved with.
       isBinderAvailable: () => getTranscriptBinder() !== null,
-      // aicc_planning#104: a session's last exact bind this run, kept after
+      // A session's last exact bind this run, kept after
       // its CLI exits or while a Restart's next run has not bound yet.
       getLastExactResumeTarget: (id) => getTranscriptBinder()?.getLastExactResumeTarget(id) ?? null,
       resolveResumeTargetFromTranscript,
@@ -74,14 +74,14 @@ export function createAppSessionDurability(): SessionDurability {
       // the one its hook events named (remote-helper), so a restored tab
       // carries on with it there.
       getProviderResumeTarget: (id) => getKeptCodexConversation(id) ?? remoteTabResumeTarget(id) ?? null,
-      // planning #489's review (MINOR): a Claude tab through the session
+      // A Claude tab through the session
       // helper on another machine: the one its hook events there named.
       getRemoteResumeTarget: (id) => remoteTabResumeTarget(id) ?? null,
       // P3.6: the conversations a Switch account never carries, kept across a relaunch.
       getUncertainProviderConversations: uncertainCodexConversationIds,
       // P3.7: each conversation's running time, carried on across a relaunch.
       getConversationRunningTimes: conversationRunningTimesForSave,
-      // aicc_planning#235: a tab a save gives no conversation, since another tab has it.
+      // A tab a save gives no conversation, since another tab has it.
       log: logInfo,
     },
     save: saveSessionState,
@@ -92,7 +92,7 @@ export function createAppSessionDurability(): SessionDurability {
     // Fixer 11: the session:clear path (index.ts) clears through the core,
     // which drops the cache whatever the clear did. Looked up when called.
     clear: () => clearSessionState(),
-    // aicc_planning#104: a closed session's kept last exact bind is dropped.
+    // A closed session's kept last exact bind is dropped.
     retainSessions: (open) => { getTranscriptBinder()?.retainLastExact(open) },
     // P3.6: read back before any restored session respawns. P3.7: the running
     // times too, even when the uncertain list cannot be read back.
@@ -110,7 +110,7 @@ export function createAppSessionDurability(): SessionDurability {
         seedRestoredSessions(state)
       }
     },
-    // aicc_planning#466: at the session:load, a Claude tab whose conversation
+    // At the session:load, a Claude tab whose conversation
     // record the saved tab state is behind resumes the record's conversation
     // (session-restore-newest.ts has the rules). Which tabs is the provider
     // registry's answer, asked by each tab's own provider id: a provider

@@ -7,7 +7,7 @@
 // the clipboard paste for the sentence after a picture's placeholder
 // (./session-screen.ts, pasteClipboardIntoCodexComposer), which asks for no
 // take-back. (The 2.1.3-beta.17 C6 image path rule that used it the same way
-// went with the path route in 2.1.3-beta.22: aicc_planning#459.)
+// went with the path route in 2.1.3-beta.22.)
 //
 // PURE: the rule only. The session's screen, its writer, its liveness and the
 // clock are injected (the driver is ./session-screen.ts, which reads a bounded
@@ -39,7 +39,7 @@
 // that shows the text, and the answer is delivered only once the composer
 // reads empty after it (step 5).
 //
-// 2.1.3-beta.31 (aicc_planning#538 change 4, plan 3.5): a caller that asks
+// 2.1.3-beta.31 (plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
 // line break, a tab or a character outside the BMP. Such a text is written as
 // ONE bracketed paste, then confirmed on the composer's rows (or, from 1,001
@@ -198,7 +198,7 @@ export interface ComposerSubmitDeps {
    *  placeholder) gives the raw screen here, so a sentence that went reads as
    *  cleared at once instead of after the whole wait. */
   readScreenAfterEnter?: () => ScreenLine[] | null
-  /** 2.1.3-beta.13 B2 (aicc_planning#370): the session's window title now,
+  /** 2.1.3-beta.13 B2: the session's window title now,
    *  read with each screen. While a turn runs Codex puts a braille spinner at
    *  the start of it, its one busy sign while a reply streams (codexTitleBusy).
    *  Absent or null: not known, and the screen alone is read. */
@@ -247,7 +247,7 @@ export interface ComposerSubmitOptions {
    *  sentence sets it: Ctrl+U clears Codex's whole composer, the picture's
    *  placeholder with it, and that rule takes nothing back. */
   takeBack?: boolean
-  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the text is one of
+  /** 2.1.3-beta.25 plan phase 3: the text is one of
    *  Codex's own commands (`/plan`), whose popup replaces the footer once it
    *  is typed: it is confirmed as the app's Codex commands are
    *  (codexCommandTyped: the composer holding exactly it, and under it only
@@ -262,7 +262,7 @@ export interface ComposerSubmitOptions {
    *  it starts), nothing is typed, `interrupted` is told, and the answer is
    *  `session-gone`, as a withdrawn one's. Absent: the wait goes on. */
   firstReady?: { interrupted: () => void }
-  /** 2.1.3-beta.31 (aicc_planning#538 change 4): a text holding a line
+  /** 2.1.3-beta.31: a text holding a line
    *  break, a tab or a character outside the BMP is written as ONE bracketed
    *  paste (its line breaks as LF, pasteBody) instead of being refused, and
    *  confirmed as any text is: on the composer's rows up to 1,000 code
@@ -295,7 +295,7 @@ function readyState({ lines, title }: Shot, models: CodexFooterModels | null): R
   return read.screen === 'ready' && read.text === '' ? 'ready' : 'waiting'
 }
 
-/** The submit primitive's answer. 2.1.3-beta.31 (aicc_planning#538, F6;
+/** The submit primitive's answer. 2.1.3-beta.31 (F6;
  *  plan D24): a bracketed paste whose characters outside the BMP the composer
  *  dropped (on Windows, Codex 0.153.4 to 0.157.1), the rest of it shown whole,
  *  is sent without them: delivered, with `leftOut` the number of characters
