@@ -95,9 +95,12 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
   })
 
   it('the one counts line: counts only, never a host or a user', () => {
-    // The containers pass logs a line of its own when two configs name one container with other settings (none names it).
+    // The containers pass logs a line of its own for each config whose container settings differ from the entry it reads (none names it).
     expect(logs.filter((l) => !l.startsWith('[upgrade] containers'))).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch never saved; page due`])
-    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual(['[upgrade] containers: a config names a container with other settings than the entry its machine keeps for it; it reads that entry'])
+    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual([
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+    ])
     expect(logs.join('\n')).not.toMatch(/example|dev@|ccc-test|web/)
   })
 

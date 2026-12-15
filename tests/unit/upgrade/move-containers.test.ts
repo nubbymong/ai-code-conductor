@@ -74,7 +74,7 @@ describe('a machine added through the update page gets its entries in the same s
     expect((await c.m.add(q.token)).ok).toBe(true)
     const rec = c.m.list()[0]
     expect(rec.containers).toEqual([
-      { name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: expect.any(Number) },
+      { name: 'ccc-test', engine: 'docker', sudo: true, mode: 'join', shell: 'bash', addedAt: expect.any(Number) },
       { name: 'web', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: expect.any(Number) },
     ])
   })

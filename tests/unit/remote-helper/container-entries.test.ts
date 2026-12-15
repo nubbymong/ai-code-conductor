@@ -212,24 +212,40 @@ describe('the field map, over every 2.1.2 shape of the seeds', () => {
     expect(entryOf(map, 'dev@node.lan:22', 'api')).toEqual({ name: 'api', engine: 'podman', sudo: true, mode: 'join', shell: 'sh', addedAt: 5 })
   })
 
-  it('two configs naming one container with other settings: one entry (the first by config id), and one log line for the other', () => {
+  it('the 2.1.2 seed\'s sudo docker config: its container keeps sudo, whichever config comes first by id (the entry is written once and never written over)', () => {
     const map = containerMap(stableConfigs(), 5)
-    // cfg-l1-docker (no sudo) < cfg-l1-docker-sudo < cfg-l1-docker-term
-    expect(entryOf(map, L1, 'ccc-test')).toEqual({ name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 5 })
+    // cfg-l1-docker (no sudo) < cfg-l1-docker-sudo (sudo, a saved sudo password) < cfg-l1-docker-term (no sudo)
+    expect(entryOf(map, L1, 'ccc-test')).toEqual({ name: 'ccc-test', engine: 'docker', sudo: true, mode: 'join', shell: 'bash', addedAt: 5 })
     expect(map.machines.find((m) => m.target === L1)!.entries.filter((e) => e.name === 'ccc-test')).toHaveLength(1)
-    expect(map.log).toHaveLength(1)
-    // no name, host, user or config id in the line
-    expect(map.log[0]).not.toMatch(/ccc-test|linux1|dev|cfg-/)
+    // one line for each config whose settings differ from that entry: the two without sudo; none names a name, host, user or config id
+    expect(map.log).toEqual(["[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry", "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry"])
+    for (const l of map.log) expect(l).not.toMatch(/ccc-test|linux1|dev|cfg-/)
     // each config reads through to the one entry
     expect(map.configs.filter((c) => c.name === 'ccc-test').map((c) => c.configId).sort()).toEqual(['cfg-l1-docker', 'cfg-l1-docker-sudo', 'cfg-l1-docker-term'])
   })
 
-  it('the first by id wins whatever order the configs are in', () => {
-    const a = ssh('b-second', { runtime: { type: 'container', container: 'x', sudo: true } })
-    const b = ssh('a-first', { runtime: { type: 'container', container: 'x', sudo: false } })
+  it('two configs naming one container: sudo, start and sh are kept where ANY of them has them, whatever order the configs are in', () => {
+    const cases: Array<[string, Record<string, unknown>, Record<string, unknown>, Partial<ContainerEntry>]> = [
+      ['sudo', { sudo: true }, { sudo: false }, { sudo: true }],
+      ['start', { mode: 'start' }, { mode: 'exec' }, { mode: 'start' }],
+      ['sh', { shell: 'sh' }, { shell: 'bash' }, { shell: 'sh' }],
+    ]
+    for (const [what, has, lacks, want] of cases) {
+      for (const order of [[ssh('b-second', { runtime: { type: 'container', container: 'x', ...has } }), ssh('a-first', { runtime: { type: 'container', container: 'x', ...lacks } })],
+                           [ssh('a-first', { runtime: { type: 'container', container: 'x', ...has } }), ssh('b-second', { runtime: { type: 'container', container: 'x', ...lacks } })]]) {
+        const map = containerMap(configsOf(...order), 1)
+        expect(entryOf(map, 'dev@node.lan:22', 'x'), what).toMatchObject(want)
+        expect(map.log, what).toHaveLength(1)
+      }
+    }
+  })
+
+  it('the engine is the first config by id\'s, whatever order the configs are in (two engines cannot be merged)', () => {
+    const a = ssh('b-second', { runtime: { type: 'container', container: 'x', engine: 'docker' } })
+    const b = ssh('a-first', { runtime: { type: 'container', container: 'x', engine: 'podman' } })
     for (const order of [[a, b], [b, a]]) {
       const map = containerMap(configsOf(...order), 1)
-      expect(entryOf(map, 'dev@node.lan:22', 'x')?.sudo).toBe(false)
+      expect(entryOf(map, 'dev@node.lan:22', 'x')?.engine).toBe('podman')
       expect(map.log).toHaveLength(1)
     }
   })
