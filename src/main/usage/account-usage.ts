@@ -92,18 +92,35 @@ export interface ClaudeUsageRead {
 }
 
 let claudeRead: ClaudeUsageRead | null = null
+let saidNoReader = false
 /** The composition root hands the package's reader over, once (null: none). */
-export function setClaudeUsageRead(read: ClaudeUsageRead | null): void { claudeRead = read }
+export function setClaudeUsageRead(read: ClaudeUsageRead | null): void {
+  claudeRead = read
+  saidNoReader = false
+}
+
+/** With no reader handed over (never in the running app) nothing is read and
+ *  nothing is sent; the log says so once, with no account named, so a wiring
+ *  that lost the reader is found by its line and not by a card that never fills. */
+function noReaderHandedOver(): void {
+  if (saidNoReader) return
+  saidNoReader = true
+  logWarn('[usage] the usage module was handed no usage reader (the composition root hands it over): no account\'s usage is read')
+}
 
 /** A profile's stored sign-in, read by the package's reader. With no reader
- *  handed over (never in the running app) nothing is known: not a sign-out. */
+ *  handed over nothing is known: not a sign-out. */
 async function storedSignIn(profileId: string, isPrimary: boolean): Promise<UsageCredentials> {
-  return claudeRead ? claudeRead.token(profileId, isPrimary) : { token: null, expiresAt: 0, credsPath: null, signedIn: true }
+  if (claudeRead) return claudeRead.token(profileId, isPrimary)
+  noReaderHandedOver()
+  return { token: null, expiresAt: 0, credsPath: null, signedIn: true }
 }
 
 /** One GET of the usage host with `token`, by the package's reader. */
 async function usageFromHost(token: string): Promise<RawResult> {
-  return claudeRead ? claudeRead.fetch(token) : { ok: false, httpStatus: null, retryAfterMs: null }
+  if (claudeRead) return claudeRead.fetch(token)
+  noReaderHandedOver()
+  return { ok: false, httpStatus: null, retryAfterMs: null }
 }
 
 /**
