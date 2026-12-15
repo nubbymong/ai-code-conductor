@@ -10,9 +10,14 @@
  *   and says which standing in `tmux` (reason and words); nothing keeps such
  *   a tab by the helper: its session is tmux's, ended by End;
  * - every other rule still comes first: a machine not added, a failed Check,
- *   another helper, a container, a password the app cannot sign in with, a
- *   post-connect shell the helper cannot wrap; the NOT-YET ones still start
- *   on the usual path, with their own reason (no longer the tmux one);
+ *   another helper, a container the app cannot read or its machine keeps no
+ *   entry for, a password the app cannot sign in with, a post-connect shell
+ *   the helper cannot wrap; the NOT-YET ones still start on the usual path,
+ *   with their own reason (no longer the tmux one);
+ * - a container config under a tmux standing is attached to on its machine
+ *   (the tmux lane's step first in its launch, which ends it: the CLI never
+ *   starts there), and says so (`tmux.containerConfig`); the start after the
+ *   none mark has no standing and takes its container route;
  * - a tab with no tmux there never has the field: a Windows machine, a
  *   helper-only tab, a plain terminal, a plain SSH tab, a kept tab,
  *   and a restored tab where logind reads `on`.
@@ -113,16 +118,73 @@ describe('every other rule still comes first', () => {
   it('a saved password the app cannot use: nothing starts', () => {
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: null, savedPassword: 'none saved here' })).toMatchObject({ via: 'nothing', reason: 'passwordSaved' })
   })
+})
 
-  // 2.1.3-beta.39 (containers PR 2 merged with this lane): a config that runs in a container goes to the container's route, never to an attach on the machine: where the session under tmux is gone, an attach would start the CLI on the machine itself, outside the container the config names.
-  it('a container config under any standing goes to its container route, with no tmux field', () => {
-    const inBox = { ...PERSISTENT, runtime: { type: 'container', container: 'box' } } as SSHOptions
-    for (const standing of [OWN, RESTORED, CONFIG]) {
-      const r = route({ ssh: inBox, standing })
-      expect(r).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, container: { from: 'runtime', entry: { name: 'box' } } })
-      expect(r).not.toHaveProperty('tmux')
+// 2.1.3-beta.39 (containers PR 2 merged with this lane). The order is the tmux lane's contract (tmux-reattach.ts, session.ts
+// remoteLaunchSpec): a tab whose session an earlier build left under tmux starts with the attach step first in its launch, and
+// that step ends the launch with status 0 after an attach and on the none mark, so neither the post-connect wrapper nor the CLI
+// ever runs there. Where no session is left the step says so, main starts the tab again with its path set to `clock`, and no
+// standing reads it as under tmux: that start is the container's. The attach is never a second CLI on the machine.
+describe('a container config whose session an earlier build left under tmux: the step first, the container route after', () => {
+  const ENTRY = { name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 5 } as const
+  const KEPT: RemoteMachineRecord = { ...LINUX, containers: [ENTRY] }
+  const KEPT_ON: RemoteMachineRecord = { ...KEPT, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+  // The three ways a config names its container (container-target.ts).
+  const SHAPES: ReadonlyArray<readonly [string, SSHOptions]> = [
+    ['a Runtime of type container', { ...PERSISTENT, runtime: { type: 'container', container: 'box' } } as SSHOptions],
+    ['a containerRef', { ...PERSISTENT, containerRef: 'maps-dev' } as SSHOptions],
+    ['a docker exec line in its command', { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash' }],
+  ]
+  const standings = [['sessionUnderTmux', OWN], ['restoredUnmarked', RESTORED], ['configUnderTmux', CONFIG]] as const
+
+  for (const [shape, ssh] of SHAPES) {
+    for (const [reason, standing] of standings) {
+      it(`${shape}, ${reason}: the helper attaches on the machine (the away clock, not kept), and the route says it is a container config`, () => {
+        const r = route({ ssh, standing, machine: KEPT })
+        expect(r).toEqual({ via: 'helper', machine: KEPT, kind: 'away', noReattach: true, tmux: { ...tmux(reason), containerConfig: true } })
+        expect(r).not.toHaveProperty('container')
+      })
     }
-    expect(route({ ssh: inBox, standing: OWN, machine: ON })).not.toHaveProperty('anchored')
+
+    it(`${shape}: with no tmux standing (the start after the none mark, or a new tab) it takes its container route, never anchored`, () => {
+      for (const machine of [KEPT, KEPT_ON]) {
+        const r = route({ ssh, standing: NEW, machine })
+        expect(r).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, container: { entry: { engine: 'docker' } } })
+        expect(r).not.toHaveProperty('tmux')
+        expect(r).not.toHaveProperty('anchored')
+      }
+      // Where logind reads `on` a restore names no session under tmux: the container route, as any new tab.
+      const restored = route({ ssh, standing: RESTORED, machine: KEPT_ON })
+      expect(restored).toMatchObject({ via: 'helper', container: { entry: { engine: 'docker' } } })
+      expect(restored).not.toHaveProperty('tmux')
+    })
+
+    it(`${shape}: where logind ends processes at logout (on) its attach is anchored, as every tab's under tmux there`, () => {
+      expect(route({ ssh, standing: OWN, machine: KEPT_ON })).toEqual({ via: 'helper', machine: KEPT_ON, kind: 'away', anchored: true, noReattach: true, tmux: { ...tmux('sessionUnderTmux'), containerConfig: true } })
+    })
+
+    it(`${shape}: a Terminal only tab, a helper-only tab and a kept tab have no tmux session to attach to: the container route`, () => {
+      const rs = [
+        route({ ssh, standing: OWN, machine: KEPT, shellOnly: true }),
+        route({ ssh, standing: OWN, machine: KEPT, helperOnly: true }),
+        route({ ssh, standing: { ...OWN, marked: true }, machine: KEPT }),
+      ]
+      for (const r of rs) {
+        expect(r).toMatchObject({ via: 'helper', container: { entry: { engine: 'docker' } } })
+        expect(r).not.toHaveProperty('tmux')
+      }
+    })
+  }
+
+  it('a config with no container under tmux has no containerConfig on its tmux field', () => {
+    expect(route({ standing: OWN })).toEqual({ via: 'helper', machine: LINUX, kind: 'away', noReattach: true, tmux: tmux('sessionUnderTmux') })
+  })
+
+  it('the container rules that refuse still come first: a name its machine keeps no entry for, a name that does not read, a command kept on the usual path, a Windows machine', () => {
+    expect(route({ ssh: { ...PERSISTENT, containerRef: 'other-box' } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'nothing', reason: 'containerNotFound' })
+    expect(route({ ssh: { ...PERSISTENT, containerRef: 'bad name' } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
+    expect(route({ ssh: { ...PERSISTENT, postCommand: 'cd work', runtime: { type: 'container', container: 'box' } } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
+    expect(route({ ssh: SHAPES[0][1], standing: OWN, machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'windowsContainer' })
   })
 })
 

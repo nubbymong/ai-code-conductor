@@ -38,7 +38,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { endRemoteTmuxTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, restoredTabStanding, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { CLIP_STAND_IN_WRAPPER, RemoteHelperPty, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { CLIP_STAND_IN_WRAPPER, POST_CONNECT_ENV, RemoteHelperPty, SUDO_ENV, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { TMUX_ATTACHED_OSC, TMUX_NONE_OSC, TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -103,7 +103,8 @@ function plugIn(): void {
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    // containerDeps: a container config's start (the one after the none mark) reads its container through the machine's deps.
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32), containerDeps: () => ({ runner: ssh, installId: () => 'f'.repeat(32), bundled: async () => ({ ok: true as const, helpers: [] }), log: (m: string) => logs.push(m), sleep: async () => {} }) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -141,8 +142,9 @@ const rhPty = (...a: Parameters<typeof remoteHelperPty>): RemoteHelperPty | null
 const argv = (h: FakeHolder): string[] => (h.launch as { argv: string[] }).argv
 
 /** Starts tab `id` against a new holder and waits for its launch and attach. */
-async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; shown: () => string }> {
+async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}, prep?: (h: FakeHolder) => void): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; shown: () => string }> {
   const holder = new FakeHolder(remoteSessionId(id), id.slice(0, 40), store)
+  prep?.(holder)
   host(holder)
   const pty = rhPty(win as never, id, { ssh: s, configId: 'cfg-rocky', ...extra }, 100, 30)
   expect(pty, `${id} goes through the helper`).not.toBeNull()
@@ -545,6 +547,128 @@ describe('a tab whose session is gone starts again, kept, with no step (the none
       expect(startsAgain(id)).toEqual([])
     } finally {
       tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+})
+
+// 2.1.3-beta.39 (containers PR 2 merged with this lane). A config that runs in a container, whose session an earlier build
+// left under tmux, is attached to on its machine like any tab under tmux: the launch is the lane's step first, which ends it
+// (after an attach, and on the none mark), so the post-connect wrapper and the CLI never run. What the container route gives its
+// tab (the engine's sudo answer, the config's command) goes nowhere on that route: the saved sudo password is the engine's,
+// and a machine session must never be given it. Where no session is left, the start the none mark asks for takes the container
+// route, as any new tab of the config does.
+//
+// Mutants this must catch: the container return placed before the tmux return (the launch is a container's); the config's
+// command or the sudo answer carried into the step's launch; a start after the none mark that attaches again or runs on the
+// machine.
+describe('a container config whose session an earlier build left under tmux', () => {
+  const SECRET = 'correct horse battery'
+  /** A 2.1.2 docker exec line beside a saved sudo password: the one shape whose command the machine's launch would carry, and whose password the machine's session would be answered with. */
+  const BOX: SSHOptions = { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash', sudoPassword: SECRET }
+
+  it('the tab is attached on its machine: the step alone in its launch, with no command of the config\'s and no sudo answer; the engine\'s password goes nowhere', async () => {
+    const id = 'tab-box-1'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id, BOX, {}, (h) => { h.caps = [...h.caps, 'sudo'] })
+    try {
+      const a = argv(tab.holder)
+      expect(a.slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+      expect(a[4]).toBe(LINUX.claudePath)
+      expect(a[5]).toBe('tab-box-1')
+      const launch = tab.holder.launch as { argv: string[]; env: Record<string, string> }
+      // No post-connect wrapper and no command in its environment (the docker line is the way in, never run on the machine).
+      expect(launch.env).not.toHaveProperty(POST_CONNECT_ENV)
+      expect(JSON.stringify(launch)).not.toContain('docker exec')
+      // The sudo answer: none of its variables, no capability asked of the holder, and the password in no launch, argv or log.
+      expect(Object.keys(launch.env).filter((k) => (Object.values(SUDO_ENV) as string[]).includes(k))).toEqual([])
+      expect(tab.holder.attached?.ackedCaps).not.toContain('sudo')
+      expect(JSON.stringify(launch)).not.toContain(SECRET)
+      expect(logs.join('\n')).not.toContain(SECRET)
+      // It is on the machine (the tab attaches to tmux there), not in a container: no container read, nothing placed in one.
+      expect(ssh.scripts()).not.toContain('container')
+      expect(ssh.calls.every((c) => c.container === undefined)).toBe(true)
+      expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on dev@rocky.lan:22`) && !l.includes('in container') && l.includes('attaches to its session under tmux'))).toBe(true)
+      // Not kept by the helper: tmux keeps its session.
+      expect(tab.pty.untilEnded).toBe(false)
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('the standings reach the same launch: its own session in the left-running registry, a Re-attach', async () => {
+    const inBox: SSHOptions = { ...PERSISTENT, runtime: { type: 'container', container: 'box' } }
+    const id = 'tab-box-2'
+    registry = [left(id)]
+    const tab = await started(id, inBox)
+    try {
+      expect(argv(tab.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+      expect(argv(tab.holder)[5]).toBe('tab-box-2')
+      expect(ssh.scripts()).not.toContain('container')
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+    const again = 'tab-box-3'
+    const reattach = await started(again, { ...inBox, reconnect: true })
+    try {
+      expect(argv(reattach.holder).slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+      expect(ssh.scripts()).not.toContain('container')
+    } finally {
+      reattach.pty.kill()
+      forgetRemoteHelperTab(again)
+    }
+  })
+
+  it('the mark says Under tmux with End, as any tab\'s: its session is ended through the ender', async () => {
+    const id = 'tab-box-4'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id, BOX)
+    try {
+      tab.holder.output(TMUX_ATTACHED_OSC)
+      await until('the note', () => notes(id).length > 0)
+      expect(routeNoteFrom(notes(id)[0])?.reason).toBe('restoredUnmarked')
+      expect(infos(id)).toContainEqual({ tmuxPersistent: true })
+      expect(await endRemoteTmuxTab(id)).toEqual({ outcome: 'completed' })
+      expect(ssh.ends).toHaveLength(1)
+      expect(ssh.ends[0][ssh.ends[0].length - 1]).toContain("tmux kill-session -t '=ccc-tab-box-4'")
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('where its session is gone (the none mark): main asks for the start again, and that start takes the container route, not the machine\'s', async () => {
+    const id = 'tab-box-5'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id, BOX)
+    try {
+      tab.holder.output(TMUX_NONE_OSC)
+      await until('the word to start again', () => startsAgain(id).length > 0)
+      expect(startsAgain(id)).toEqual([{ sessionId: id, state: 'again' }])
+    } finally {
+      tab.pty.kill()
+    }
+    forgetRemoteHelperTab(id, true)
+    // The renderer's own Restart: the machine now answers only the read of the container (a stopped one: its state, a start of nothing).
+    const first = ssh.calls.length
+    ssh.host = {
+      answer: (c) => (c.script === 'container' ? { stdout: result(c.values[0], { id: 'ab'.repeat(32), state: 'exited', platform: 'linux', sudo: 'plain' }) } : { code: 1, stderr: 'an exec the container route never makes first' }),
+      bridge: () => null,
+    }
+    const again = rhPty(win as never, id, { ssh: BOX, configId: 'cfg-rocky' }, 100, 30)
+    try {
+      expect(again, 'the container route starts through the helper').not.toBeNull()
+      await until('the read of the container', () => ssh.calls.length > first)
+      const after = ssh.scripts().slice(first)
+      // The first thing it asks of the machine is its container: no attach to a session under tmux, no holder on the machine.
+      expect(after[0]).toBe('container')
+      expect(after).not.toContain('hold')
+      expect(after).not.toContain('bridge')
+      await until('its state', () => logs.some((l) => l.includes(`${id}: nothing started, because its container is exited`)))
+      expect(startsAgain(id)).toHaveLength(1)
+    } finally {
       forgetRemoteHelperTab(id)
     }
   })
