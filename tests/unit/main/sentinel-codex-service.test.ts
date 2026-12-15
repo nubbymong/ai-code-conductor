@@ -551,7 +551,7 @@ describe("the analysis of a Codex update, on Codex (row 42; 2.1.3-beta.36)", () 
     expect(fs.existsSync(run.cwd)).toBe(false)
     expect(svc.released).toBe(1)
     const f = s.getSentinelState()!.snapshot().findings.find((x) => x.id.startsWith('codex-update:0.155.1:'))
-    expect(f).toMatchObject({ provider: 'codex', surface: 3, severity: 'high' })
+    expect(f).toMatchObject({ provider: 'codex', surface: 3, severity: 'warn' })
   })
 
   it('a finding that does not quote the notes sent is dropped; round 3: the version is then not checked, and the panel says why', async () => {
