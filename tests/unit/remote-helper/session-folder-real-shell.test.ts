@@ -221,6 +221,8 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
     const envScript = (): string => {
       const file = path.join(base, 'print-env.js')
       report = path.join(base, 'env.json')
+      // The report of an earlier case must not read as this one's: a case that starts no CLI leaves none.
+      fs.rmSync(report, { force: true })
       fs.writeFileSync(file, "const e = process.env; require('fs').writeFileSync(e.AICC_E2E_REPORT, JSON.stringify({ cwd: process.cwd(), pct: e.AICC_E2E_PCT, after: e.AICC_E2E_AFTER, left: e.AICC_STEP_FOLDER ?? null, done: e.AICC_DONE ?? null }), 'utf8')\n")
       return file
     }
