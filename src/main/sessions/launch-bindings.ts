@@ -359,7 +359,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // the conversation it resumes by id, so a Switch Account that carried the
   // conversation copies its workflow journals under the new id the session
   // reports (carried-journals.ts). Any other launch arms nothing.
-  carryLaunched(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
+  carryLaunched(sessionId, claudeRunProvider ? { provider: runProvider, account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
   if (claudeRunProvider && resumeUuidForBind && effectiveLaunchCwd) {
     const resumed = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
     if (resumed) transcriptNamed(sessionId, resumed)
