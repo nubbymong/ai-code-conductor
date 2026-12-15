@@ -212,8 +212,8 @@ describe('the 2.1.3-beta.31 entry on extra CLI arguments (#544 part 2)', () => {
   it('every refusal says its own reason, and the two options the fold-in holds back stay refused with theirs', () => {
     const refused = line('now says its own reason under the field')
     expect(refused).toContain('such as Starting model, Permission mode or the resume list')
-    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
-    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('Permission mode')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
+    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('from Permissions')
     expect(claudeExtraArgsProblem('--resume')).toContain('the resume list')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     // No two refusing rows share a reason: there is no catch-all left.
@@ -394,8 +394,8 @@ describe('the tips, the cards, the user guide and README', () => {
     }
     expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
     expect(claudeExtraArgsProblem('--verbose')).toBeNull()
-    expect(body).toContain('such as **Starting model** for `--model`, or a **Terminal only** tab for one like `--print`.')
-    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
+    expect(body).toContain('such as **Model** for `--model`, or a **Terminal only** tab for one like `--print`.')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     expect(body).toContain('`--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')

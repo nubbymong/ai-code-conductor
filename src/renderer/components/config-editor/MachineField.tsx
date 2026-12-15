@@ -156,8 +156,8 @@ export function MachineField({ d, update, machines, isNew, initial, dirty, onAdd
               <MoreRow name="Mode" uxId="container-mode">
                 <span className="ce-selwrap">
                   <select className="cb-input ce-sel" value={d.runtime.mode} onChange={(e) => update((x) => ({ ...x, runtime: { ...x.runtime, mode: e.target.value as 'exec' | 'start' } }))} data-testid="runtime-mode" aria-label="Mode">
-                    <option value="exec">Exec</option>
-                    <option value="start">Start</option>
+                    <option value="exec">Exec into running</option>
+                    <option value="start">Start stopped</option>
                   </select>
                 </span>
               </MoreRow>
