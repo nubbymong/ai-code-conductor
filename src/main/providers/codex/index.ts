@@ -652,11 +652,10 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
  *  own code still does it (its icon), the seam gap `doneInAppCode` where the
  *  app's own code does an item added to the checklist later and the package has
  *  no member yet (its config options), or a known gap by name where Codex does
- *  not do a Full item the way
- *  Claude Code does (parity = the same as Claude Code; the gaps are where
- *  S2.11 starts). A gap may sit on a cell where the members exist: the status
- *  line on a machine has its remote status line, which reads the model and the
- *  reasoning level from the last turn only. Held to it by
+ *  not do an item the way Claude Code does (parity = the same as Claude Code;
+ *  the gaps are where S2.11 starts). A gap may sit on a cell where the members
+ *  exist: the status line on a machine has its remote status line, which reads
+ *  the model and the reasoning level from the last turn only. Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
 const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
@@ -671,9 +670,13 @@ const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'revi
 const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place. */
 const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
-/** An image reaches the program by its own clipboard paste (ADR-032); a machine's tab takes the same rule through
- *  the app's remote route. */
+/** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
+ *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
+ *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and data-control
+ *  socket come from the remote launch. The route serves a Linux host and a Windows host and no other, so on a macOS
+ *  machine there is no way to paste a picture: the cell at helperThere is that gap, pinned in the conformance test. */
 const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
+const CODEX_IMAGE_PASTE_ON_MACHINE: HarnessCell = { gap: 'pictureOnMacMachine' }
 /** Sign in: the account's sign-in status, sign-in and sign-out in its realm, and the window's methods. */
 const CODEX_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'] }
 export const CODEX_HARNESS: HarnessClaim = {
@@ -698,7 +701,7 @@ export const CODEX_HARNESS: HarnessClaim = {
     },
     statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL },
     modelEffort: { local: CODEX_MODEL_EFFORT, helperHere: CODEX_MODEL_EFFORT, helperThere: CODEX_MODEL_EFFORT },
-    imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE },
+    imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE_ON_MACHINE },
     agentTools: {
       local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] },
       helperHere: { members: ['session.heldToolLaunch'] },

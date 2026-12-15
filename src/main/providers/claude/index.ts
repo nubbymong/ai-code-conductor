@@ -363,9 +363,13 @@ const CLAUDE_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place
  *  (a run on another machine answers the harness's own picker). */
 const CLAUDE_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
-/** An image reaches the program by its own clipboard paste (ADR-032); a machine's tab takes the same rule through
- *  the app's remote route. */
+/** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
+ *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
+ *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and stand-in come
+ *  from the remote launch. The route serves a Linux host and a Windows host and no other, so on a macOS machine
+ *  there is no way to paste a picture: the cell at helperThere is that gap, pinned in the conformance test. */
 const CLAUDE_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
+const CLAUDE_IMAGE_PASTE_ON_MACHINE: HarnessCell = { gap: 'pictureOnMacMachine' }
 /** Sign in: the account's sign-in status and sign-out in its own profile home, the window's methods, and the tab
  *  Claude Code is started in so the user only signs in. */
 const CLAUDE_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods', 'session.localSignInTab'] }
@@ -383,7 +387,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     events: { local: CLAUDE_HOOKS, helperHere: CLAUDE_HOOKS, helperThere: { members: ['session.remoteLaunch.launch'] } },
     statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
     modelEffort: { local: CLAUDE_MODEL_EFFORT, helperHere: CLAUDE_MODEL_EFFORT, helperThere: CLAUDE_MODEL_EFFORT },
-    imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE },
+    imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE_ON_MACHINE },
     agentTools: { local: CLAUDE_IN_APP_CODE, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },

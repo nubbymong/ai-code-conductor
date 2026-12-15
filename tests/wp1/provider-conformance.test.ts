@@ -549,15 +549,17 @@ describe('the harness contract: each registered package claims a level, and is h
       || new RegExp(`^export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`, 'm').test(text)
   }
 
-  /** The gaps the stale rule calls closed: a gap whose item and place the other Full harness does with members this package has too. */
+  /** The gaps the stale rule calls closed: a gap whose item and place the other Full harness does with members this package has too:
+   *  its own, and its window's (`descriptor.<path>`, read on the window registered under this package's id). */
   const staleGaps = (own: ProviderPackage) => {
+    const ownWindow = windowOf(own.id)
     const out: Array<{ item: string; place: Place; other: string; members: readonly string[] }> = []
     for (const other of registered().filter((p) => p.id !== own.id && (claimOf(p) as { level?: unknown } | undefined)?.level === 'full')) {
       const theirs = cellsOf(other)
       for (const gap of cellsOf(own).filter((c) => 'gap' in c.cell && c.cell.gap !== SEAM)) {
         const there = theirs.find((c) => c.item === gap.item && c.place === gap.place)
         if (!there || !('members' in there.cell)) continue
-        if (there.cell.members.every((m) => memberProblem(own, m) === null)) out.push({ item: gap.item, place: gap.place, other: other.id, members: there.cell.members })
+        if (there.cell.members.every((m) => memberProblem(own, m, ownWindow) === null)) out.push({ item: gap.item, place: gap.place, other: other.id, members: there.cell.members })
       }
     }
     return out
