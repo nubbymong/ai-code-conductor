@@ -7,8 +7,9 @@
  *   else: no name, no image, no config text. How the machine runs its engine
  *   (its user's own rights, `sudo -n`, or the saved password as the first
  *   line of the exec's input, which the machine's own shell reads and gives
- *   to `sudo -S -v`, the exec itself then running under `sudo -n`) is one of
- *   three words.
+ *   to `sudo -S -v`, the exec itself then running under `sudo -n` as that
+ *   shell's own child, the shell staying until it ends) is one of three
+ *   words.
  * - The machine-side `container` script (scripts.ts): its values, its text
  *   (no quote, no backslash, no line end), and where its one secret goes.
  *
@@ -44,16 +45,21 @@ describe('the exec line of a container tab', () => {
     expect(containerExecCommand(BOX('stdin'), inner)).toBe(`${SUDO_STDIN_HEAD}docker exec -i ${ID} ${inner}`)
   })
 
-  it('the password line is read by the machine\'s own shell, whatever sudo does: the exec runs under sudo -n after an auth-only sudo -S -v, so a sudo that asks nothing never passes the line on into the container', () => {
-    // The first line of standard input is taken by `read` before sudo runs; sudo -S -v reads it only if it asks
-    // (a rule that asks nothing leaves it unread, and it is gone from the stream all the same); the exec itself
-    // is `sudo -n`, which never reads standard input for a password.
-    expect(SUDO_STDIN_HEAD).toBe(`/bin/sh -c 'IFS= read -r p; { printf "%s" "$p"; echo; } | sudo -S -v -p "" || exit 1; unset p; sudo -n "$@"' aicc `)
+  it('the password line is read by the machine\'s own shell and given to an auth-only sudo -S -v; the exec then runs under sudo -n, as a child of that same shell, which stays until it ends', () => {
+    // The first line of standard input is taken by `read` before sudo runs; sudo -S -v gets it; the exec itself
+    // is `sudo -n`, which never reads standard input for a password. A sudo with no terminal keys its ticket on
+    // its parent process, so the `-v` and the `-n` must be children of one shell: a `-c` string whose LAST
+    // command is `sudo -n` is run in place of the shell by dash and by bash 5.1 and later, which moves it under
+    // the shell's own parent (the real-shell rows, container-exec-head-sh.test.ts, run it on each shell).
+    expect(SUDO_STDIN_HEAD).toBe(`/bin/sh -c 'IFS= read -r p; { printf "%s" "$p"; echo; } | sudo -S -v -p "" || exit 1; unset p; sudo -n "$@"; exit $?' aicc `)
     const at = (s: string): number => SUDO_STDIN_HEAD.indexOf(s)
     expect(at('read -r p')).toBeGreaterThan(-1)
     expect(at('read -r p')).toBeLessThan(at('sudo -S -v'))
     expect(at('sudo -S -v')).toBeLessThan(at('sudo -n "$@"'))
     expect(SUDO_STDIN_HEAD).not.toContain('-S -k')
+    // The script does not end with the sudo command: the shell's own `exit` is what ends it.
+    expect(SUDO_STDIN_HEAD).not.toMatch(/sudo -n "\$@"' aicc $/)
+    expect(SUDO_STDIN_HEAD).toMatch(/sudo -n "\$@"; exit \$\?' aicc $/)
     // No backslash, and no variable the exec sees: the line's variable is gone before the engine runs.
     expect(SUDO_STDIN_HEAD).not.toContain('\\')
     expect(SUDO_STDIN_HEAD).toContain('unset p;')
@@ -146,8 +152,8 @@ describe('the machine-side `container` script', () => {
     expect(text).toContain('{ printf "%s" "$pw"; echo; } | sudo -S -k -p ""')
     expect(text).toContain('{ printf "%s" "$pw"; echo; } | sudo -S -v -p ""')
     expect(text).not.toMatch(/echo "?\$pw|set -x|set -v|printf[^;]*\$pw[^;]*>&2/)
-    // It reads the line only when the policy says so, and only the first one.
-    expect(text).toContain('if [ "$P" = stdin ]; then read -r pw || pw=; fi')
+    // It reads the line only when the policy says so, and only the first one, whole: a blank at either end of the password is part of it.
+    expect(text).toContain('if [ "$P" = stdin ]; then IFS= read -r pw || pw=; fi')
     // It runs on the machine: no device folder, home or install check.
     expect(text).not.toContain('$HOME')
     expect(text).not.toContain('CHECKS')
@@ -161,8 +167,24 @@ describe('the machine-side `container` script', () => {
     expect(tryFn).toContain('inspect --type container')
     expect(tryFn).not.toContain('ps -q')
     // Only a miss under every way asks the engine itself (ps) whether it was the container or the engine that was not there.
-    expect(text).toContain('miss() { alive plain || { [ "$P" != plain ] && alive n; } || { [ "$P" = stdin ] && alive stdin; } || no no-engine; no no-container; }')
     expect(text).toContain('alive() { M=$1; fits "$1" || return 1; q ps -q >/dev/null 2>&1; }')
+    const missFn = text.slice(text.indexOf('miss() {'), text.indexOf('; case "$C" in'))
+    expect(missFn.length).toBeGreaterThan(40)
+    expect(missFn).toContain('alive plain && no no-container')
+    // The password is given to sudo once in a start: the way that uses it is tried once (`try stdin`), and a miss never tries it again.
+    expect(missFn).not.toContain('alive stdin')
+    expect(text.match(/\bau\b/g)?.length).toBe(2)
+    expect(text).toContain('then au >/dev/null 2>&1 || { A=bad; return 1; }; A=ok;')
+  })
+
+  it('a miss says which it was: no engine, no container, a password the machine\'s sudo did not take or none saved, or a sudo that keeps no ticket', () => {
+    const text = scriptText('container')
+    expect(text).toContain('miss() { command -v "$E" >/dev/null 2>&1 || no no-engine;')
+    // An engine or a sudo that is not installed is no engine; it is never said to need a sudo password.
+    expect(text).toContain('[ "$P" = plain ] || command -v sudo >/dev/null 2>&1 || no no-engine;')
+    // The engine's own client answers with no daemon: what sudo can run is told apart from what the daemon answers.
+    expect(text).toContain('[ "$A" = bad ] && no no-sudo; qn --version >/dev/null 2>&1 || { [ "$A" = ok ] && no no-ticket; no no-sudo; }; alive n && no no-container; no no-engine; }')
+    expect(scriptTextProblem(text)).toBeNull()
   })
 
   it('podman keeps a store for the user and another for root: with sudo on the entry the user\'s own store is never tried', () => {

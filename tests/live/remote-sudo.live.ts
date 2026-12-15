@@ -38,10 +38,14 @@
  * post-connect command runs sudo: answered once through the helper with the
  * saved password, nothing typed or shown, and the shell after it holds no
  * sudo function and none of the variables; a Terminal only tab in that
- * container, through the session helper placed in it (the engine run with
- * the saved sudo password, never the container), at its marker file, ended
- * with its shell, the helper's folder gone from the container after it; a
- * wrong saved password:
+ * container, through the session helper placed in it, at its marker file,
+ * ended with its shell, the helper's folder gone from the container after
+ * it (the runner's account is in the docker group, so the engine is run by
+ * the account itself); the same tab with the account kept from the engine
+ * (the socket's mode taken away, restored in a finally), so the engine runs
+ * under sudo with the saved sudo password read through: its ticket made by
+ * `sudo -S -v` is the one every later `sudo -n` of the same shell finds, the
+ * tab reads its marker, and the helper's folder goes; a wrong saved password:
  * sudo's first try is answered with it, its next is declined and asked in
  * the terminal (sudo's prompt, written there by the asker),
  * where the right one is typed, never shown, and the command runs;
@@ -103,6 +107,9 @@ const note = (k: string, v: unknown) => { readings[k] = v }
 let target: SshTarget
 let helper: BundledHostHelper
 let box = ''
+/** The mode of the engine's socket while a step has taken the account's own reach away (restored by that step's finally, and by afterAll if a step died first). */
+let socketMode: string | null = null
+const SOCKET = '/var/run/docker.sock'
 /** The account's password, read from its file; never written anywhere. */
 let password = ''
 let inUse = 0
@@ -232,6 +239,8 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  // A step that died between taking the account's reach to the engine away and its finally leaves the socket as it was found.
+  if (socketMode !== null && target) { sshRun(`sudo -n chmod ${socketMode} ${SOCKET}`); socketMode = null }
   // Nothing of the run carries the password: no log line, no reading, nothing a tab showed.
   const everything = JSON.stringify({ logs, readings, shown })
   const leaked = password !== '' && everything.includes(password)
@@ -299,10 +308,11 @@ describe('sudo and containers through the session helper', () => {
   })
 
   // 2.1.3-beta.39 (containers under machines): the tab runs in the container, through the session helper
-  // placed in it. The engine runs under the machine's sudo with the saved sudo password read through (the
-  // job's rule asks it for docker), the container's own shell is the tab, and when it ends the helper's
-  // folder is removed from the container. The app's own open (container.ts openContainer) and its own launch
-  // composition (plainTerminalLaunchOf) are what runs here, as the tab's start runs them.
+  // placed in it. The container's own shell is the tab, and when it ends the helper's folder is removed from
+  // the container. The runner's account is in the docker group, so here the engine is run by the account
+  // itself (the next row takes that away, and runs it under sudo). The app's own open (container.ts
+  // openContainer) and its own launch composition (plainTerminalLaunchOf) are what runs here, as the tab's
+  // start runs them.
   it('a Terminal only tab in the container, through the session helper placed in it: at its marker file; its shell ending ends the tab, with no line about the machine, and the helper\'s folder is gone from the container', async () => {
     const id = 'e2e-sudo-box'
     inUse = 1
@@ -345,6 +355,65 @@ describe('sudo and containers through the session helper', () => {
     await until('the app to say it removed the helper\'s folder', () => logs.some((l) => l.includes(`removed the session helper's folder from container ${box}`)), 60_000)
     // The other tabs of this file asked in their own post-connect commands; this tab's own line is the one that must be absent.
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: `) && l.includes('sudo in its post-connect command'))).toBe(false)
+  })
+
+  // The engine run under sudo with the saved sudo password read through: the account cannot reach the engine
+  // itself (its own rule lets it change the socket's mode, which is what the group gave it), so the open's
+  // first two ways fail and the third, the password as the first line of each exec's input, is the one that
+  // runs. A ticket sudo made for one process is found by the later `sudo -n` of the same shell only when
+  // that shell is still the parent, so this row is the real sudo's answer to that, which the stand-ins of
+  // the unit tests cannot give (container-exec-head-sh.test.ts keys theirs on the parent too).
+  it('a Terminal only tab in the container with the account kept from the engine: the engine runs under sudo with the saved sudo password read through, the tab reads its marker, and the helper\'s folder goes', async () => {
+    const id = 'e2e-sudo-box-stdin'
+    inUse = 1
+    const entry: ContainerEntry = { name: box, engine: 'docker', sudo: true, mode: 'join', shell: 'sh', addedAt: 1 }
+    const mode = sshRun(`stat -c %a ${SOCKET}`)
+    note('box-stdin-socket-mode', mode)
+    const was = mode.out.trim()
+    if (!/^[0-7]{3,4}$/.test(was)) throw new Error('the engine\'s socket mode did not read')
+    socketMode = was
+    let pty: RemoteHelperPty | null = null
+    let release: (() => void) | null = null
+    let restored = ''
+    try {
+      const taken = sshRun(`sudo -n chmod 0600 ${SOCKET}; echo "CHMOD:$?"; docker ps >/dev/null 2>&1; echo "OWN-REACH:$?"`)
+      note('box-stdin-reach', taken)
+      expect(taken.out).toContain('CHMOD:0')
+      // The account itself no longer reaches the engine; sudo with its password does.
+      expect(taken.out).not.toContain('OWN-REACH:0')
+      const opened = await openContainer({ ...machines.containerDeps(), log }, machine, entry, password)
+      note('box-stdin-open', opened.ok ? { ok: true, sudo: opened.machine.container?.sudo } : opened)
+      if (!opened.ok) throw new Error(`the container did not open: ${opened.reason} ${opened.why}`)
+      release = opened.release
+      expect(opened.machine.container?.sudo).toBe('stdin')
+      expect(logs.some((l) => l.includes(`a tab opens container ${box}`) && l.endsWith('with sudo and the config\'s saved password'))).toBe(true)
+      const { spec, sudo } = plainTerminalLaunchOf(id, { remotePath: '~' }, opened.machine, {}, 120, 30)
+      expect(sudo).toBeUndefined()
+      expect(JSON.stringify(spec)).not.toContain(password)
+      pty = new RemoteHelperPty({ appPtyId: id, machine: opened.machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', log })
+      open.add(pty)
+      shown[id] = ''
+      pty.onData((x) => { shown[id] += x })
+      await typeUntil(pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => shown[id].includes('inside-the-box'))
+      pty.write('exit\r')
+      await Promise.race([pty.ended, new Promise((_, no) => setTimeout(() => no(new Error('the tab did not end when its shell did')), 60_000))])
+    } finally {
+      if (pty) { open.delete(pty); pty.kill(); await pty.ended }
+      release?.()
+      inUse = 0
+      // The account's reach is put back as it was found, whatever the step did.
+      const back = sshRun(`sudo -n chmod ${was} ${SOCKET}; echo "RESTORED:$?"; stat -c %a ${SOCKET}`)
+      note('box-stdin-restored', back)
+      if (back.out.includes('RESTORED:0')) socketMode = null
+      restored = back.out
+    }
+    note('box-stdin-shown', shown[id])
+    expect(prompts(shown[id])).toBe(0)
+    await until('the helper\'s folder to be removed from the container', () => /NO-AICC-FOLDER/.test(sudoRun(`docker exec ${box} sh -c 'test ! -e "$HOME/.aicc" && echo NO-AICC-FOLDER'`).out), 60_000)
+    await until('the app to say it removed the helper\'s folder', () => logs.filter((l) => l.includes(`removed the session helper's folder from container ${box}`)).length >= 2, 60_000)
+    expect(restored).toContain('RESTORED:0')
+    expect(restored.trim().split('\n').pop()).toBe(was)
+    expect(socketMode).toBeNull()
   })
 
   // An ask the app declines is asked in the

@@ -254,6 +254,13 @@ describe('route: a Claude Code tab', () => {
     expect(HELPER_ONLY_STEP.postCommandShell).not.toMatch(/container/)
     expect(HELPER_ONLY_STEP.containerStopped).toMatch(/start its container/)
     expect(HELPER_ONLY_STEP.containerNotFound).toMatch(/container its machine keeps/)
+    // A container config's own command keeps the usual path (a lift of its own); a tab with no usual path says what mends it.
+    expect(ROUTE_WHY.containerPostCommand).toMatch(/container/)
+    expect(ROUTE_WHY.containerPostCommand).toMatch(/post-connect command/)
+    expect(HELPER_ONLY_STEP.containerPostCommand).toMatch(/post-connect command/)
+    // A sudo password the engine needs: its why and its step name the config's saved sudo password.
+    expect(ROUTE_WHY.containerSudo).toMatch(/sudo password/)
+    expect(HELPER_ONLY_STEP.containerSudo).toMatch(/sudo password/)
   })
 })
 

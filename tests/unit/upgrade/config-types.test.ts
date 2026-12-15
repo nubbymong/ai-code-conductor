@@ -77,6 +77,9 @@ const ROWS: Row[] = [
   r('docker', 'terminal', 'linux', 'helper'), r('dockerSudo', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
   r('runtime', 'second', 'linux', 'helper'), r('docker', 'cli', 'mac', 'helper'), r('runtime', 'cli', 'mac', 'helper'),
   r('runtime', 'terminal', 'windows', 'windowsContainer'), r('runtime', 'cli', 'windows', 'windowsContainer'),
+  // A container Runtime beside a command of its own (2.1.2's prep): the usual path, as it ran, on a Linux machine and a Mac; a Windows machine's container is windowsContainer first.
+  r('runtimeCmd', 'cli', 'linux', 'containerPostCommand'), r('runtimeCmd', 'terminal', 'linux', 'containerPostCommand'), r('runtimeCmd', 'second', 'linux', 'containerPostCommand'),
+  r('runtimeCmd', 'cli', 'mac', 'containerPostCommand'), r('runtimeCmd', 'cli', 'windows', 'windowsContainer'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
   r('cd', 'cli', 'fish', 'postCommandShell'),
   r('winCd', 'cli', 'pwshOld', 'windowsPostCommandShell'),
   r('winCd', 'cli', 'gitBash', 'windowsGitBashCli'), r('winCd', 'terminal', 'gitBash', 'helper'),
@@ -139,7 +142,7 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['configUnderTmux', 'password', 'postCommandOpens', 'postCommandShell', 'restoredUnmarked', 'sessionUnderTmux', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
+    const notYet = ['configUnderTmux', 'containerPostCommand', 'password', 'postCommandOpens', 'postCommandShell', 'restoredUnmarked', 'sessionUnderTmux', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

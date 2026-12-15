@@ -877,6 +877,63 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(read('src/main/remote-helper/index.ts')).toMatch(/function containerStartOf\([\s\S]*?openContainer\(cd, host, run\.entry, password\)/)
   })
 
+  // 2.1.3-beta.39, PR 2's second round: the runner's account is in the docker group, so the first container row
+  // ran the engine by the account itself and the saved-password way never ran on a real sudo (sudo-readings.json
+  // said "the engine run by its user"). The second row takes the account's reach to the engine's socket away
+  // (its own rule lets it change the mode), runs the way, and puts the mode back in a finally, with a fallback
+  // in afterAll for a step that died between.
+  it('has a container row with the account kept from the engine, the engine run under sudo with the saved password read through, the socket\'s mode put back in a finally', () => {
+    const live = read('tests/live/remote-sudo.live.ts')
+    const row = live.slice(live.indexOf("it('a Terminal only tab in the container with the account kept from the engine"), live.indexOf("it('a wrong saved password"))
+    expect(row.length).toBeGreaterThan(500)
+    // The reach is taken away by the account's own NOPASSWD rule, and read back as gone.
+    expect(row).toContain('sudo -n chmod 0600 ${SOCKET}')
+    expect(row).toContain('not.toContain(\'OWN-REACH:0\')')
+    // The way that ran is the saved password's: the record says stdin, and the app's own line says so.
+    expect(row).toContain("expect(opened.machine.container?.sudo).toBe('stdin')")
+    expect(row).toContain("l.endsWith('with sudo and the config\\'s saved password')")
+    // The tab reads its marker and the helper's folder goes.
+    expect(row).toContain("'cat /aicc-e2e-mark\\r'")
+    expect(row).toContain('NO-AICC-FOLDER')
+    // The mode is put back in the row's finally and, for a row that died, in afterAll.
+    const fin = row.slice(row.indexOf('} finally {'))
+    expect(fin).toContain('sudo -n chmod ${was} ${SOCKET}')
+    expect(live.slice(live.indexOf('afterAll(() => {'), live.indexOf('afterEach(async')).toContain('sudo -n chmod ${socketMode} ${SOCKET}')
+  })
+
+  // 2.1.3-beta.39, PR 2's second round (the independent review: the machine-side script's own file had never run, because
+  // the `test` job does not start on a dispatch, and the head's `sudo -n` ran in place of its shell on dash and on bash 5.1
+  // and later): the container script's real-shell file and the sudo head's, on every Linux entry, right after the container
+  // check's verdict and before the logind check, then their verdict, and their row in the leg's summary. Each registers
+  // a row for each shell that is there, so a run counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
+  it('then runs the container scripts\' real-shell rows on every Linux entry, right after the container check\'s verdict, retries off, with a report of its own, then its verdict, and its row is in the summary', () => {
+    const steps = job.steps
+    const ids = steps.map(stepId)
+    const at = ids.indexOf('Fail the container check when no test ran, or one did not pass') + 1
+    expect(at).toBeGreaterThan(0)
+    expect(ids[at]).toBe("Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)")
+    expect(ids[at + 1]).toBe('Fail the container real-shell rows when no test ran, or one did not pass')
+    expect(String(steps[at + 2].name)).toMatch(/^Provision a logind that ends/)
+    const [runStep, verdict] = [steps[at], steps[at + 1]]
+    for (const s of [runStep, verdict]) {
+      expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+      for (const m of [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+    }
+    const cmd = String(runStep.run).trim()
+    expect(cmd).toBe('npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"')
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-container-real-shell.json' })
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'container script and sudo head real-shell rows (sh family)' vitest-container-real-shell.json")
+    // Both files are host quarantine ones (CI only), and neither skips a row on a POSIX system.
+    for (const file of ['tests/unit/remote-helper/container-script-sh.test.ts', 'tests/unit/remote-helper/container-exec-head-sh.test.ts']) {
+      const text = read(file)
+      expect(text.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `), file).toBe(true)
+      expect(text, file).not.toMatch(/\bit\.skipIf|\.skip\(|\.todo\(/)
+    }
+  })
+
   // 2.1.3-beta.39 (containers under machines, PR 2): the probes of the session
   // helper inside a container, after the sudo check and its verdict, before the
   // logind check and the upload.

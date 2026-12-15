@@ -299,6 +299,16 @@ const ROWS: Row[] = [
   r('runtime', 'terminal', 'winCmd', OLD('windowsContainer')),
   r('runtime', 'second', 'winCmd', NONE('windowsContainer')),
   r('runtime', 'signIn', 'linuxOff', H('away')),
+  // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): the usual path, which runs it so,
+  // until a later step runs it on the machine before the container; the other assistant's tab starts nothing; a partner terminal and a sign-in tab are the machine's.
+  r('runtimeCmd', 'cli', 'linuxOff', OLD('containerPostCommand')),
+  r('runtimeCmd', 'cli', 'mac', OLD('containerPostCommand')),
+  r('runtimeCmd', 'terminal', 'linuxOff', OLD('containerPostCommand')),
+  r('runtimeCmd', 'second', 'linuxOff', NONE('containerPostCommand')),
+  r('runtimeCmd', 'partner', 'linuxOff', H('away')),
+  r('runtimeCmd', 'signIn', 'linuxOff', H('away')),
+  r('runtimeCmd', 'cli', 'none', NONE('notAdded')),
+  r('runtimeCmd', 'cli', 'winCmd', OLD('windowsContainer')),
   r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
@@ -392,11 +402,12 @@ const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}$
 // 2.1.3-beta.39: a container that is stopped, one the helper cannot run in and an engine that cannot be run are read at the START (container.ts),
 // not by a route rule; the one Not found row waits for a saved shape that writes a container name (the Add container page, PR 3), and
 // route-container-ref.test.ts has its rows.
-const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine']
+const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo']
 
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
+  containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): its lift runs it there, then the container step',
   windowsContainer: 'a tab in a container on a Windows machine (2.1.3-beta.39 PR 4 lifts it)',
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
@@ -425,7 +436,8 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(11)
+    // 12: `container` left the list (PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift).
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(12)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)

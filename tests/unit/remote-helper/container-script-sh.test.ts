@@ -15,9 +15,16 @@
  *   of the same name.
  * - Facts are read by the id the name gave, and a stopped container the entry
  *   starts is started by that id.
- * - A miss under every way says whether the engine or the container was not
- *   there.
- * - The saved sudo password is read from standard input once and never printed.
+ * - A miss under every way says which it was: no engine (or no sudo) there, no
+ *   container of that name, a sudo that did not take the saved password or
+ *   has none to take, or a sudo that keeps no ticket between two commands.
+ * - The saved sudo password is read from standard input once, whole (a blank
+ *   at either end is part of it), given to sudo once in a start, and never
+ *   printed.
+ *
+ * It runs on every system CI runs it on: dash on Ubuntu (the remote helper e2e
+ * job's two Linux entries run it, ci.yml, and the pull request's unit job),
+ * bash as sh on macOS (the pull request's unit job).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -46,6 +53,10 @@ interface Scene {
   password?: string
   /** No sudo at all. */
   noSudo?: boolean
+  /** No engine program at all (not installed). */
+  noEngineProgram?: boolean
+  /** A sudo that takes the password but keeps no ticket between two commands (timestamp_timeout=0). */
+  noTicket?: boolean
 }
 
 let dir = ''
@@ -56,6 +67,7 @@ const FAKES = (bin: string): string => `
 ticket="$AICC_DIR/ticket"; calls="$AICC_DIR/calls"
 ${bin}() {
   if [ "$AS_ROOT" = 1 ]; then store=$AICC_ROOT; ok=$AICC_ROOT_ENGINE; else store=$AICC_USER; ok=$AICC_USER_ENGINE; fi
+  [ "$1" = --version ] && return 0
   [ "$ok" = 1 ] || return 1
   case "$1" in
     ps) return 0;;
@@ -78,29 +90,31 @@ ${bin}() {
   return 1
 }
 sudo() {
-  [ -n "$AICC_NO_SUDO" ] && return 127
   n=0; S=0; V=0
   while [ "$#" -gt 0 ]; do case "$1" in -n) n=1; shift;; -S) S=1; shift;; -k) shift;; -v) V=1; shift;; -p) shift 2;; *) break;; esac; done
   given=
-  [ "$S" = 1 ] && { IFS= read -r given || given=; }
+  [ "$S" = 1 ] && { IFS= read -r given || given=; echo auth >> "$AICC_DIR/auths"; }
   if [ "$n" = 1 ]; then
     [ "$AICC_NOPASSWD" = 1 ] || [ -e "$ticket" ] || return 1
   elif [ -n "$AICC_PASSWORD" ]; then
     [ "$given" = "$AICC_PASSWORD" ] || return 1
-    : > "$ticket"
+    [ "$AICC_NOTICKET" = 1 ] || : > "$ticket"
   fi
   [ "$V" = 1 ] && return 0
   ( AS_ROOT=1; "$@" )
 }
+[ "$AICC_NO_SUDO" = 1 ] && unset -f sudo
+[ "$AICC_NO_ENGINE" = 1 ] && unset -f ${bin}
 `
 
-function run(scene: Scene, engine: 'docker' | 'podman', operation: 'inspect' | 'start', policy: 'plain' | 'n' | 'stdin', name: string, stdin = ''): { words: Map<string, string>; out: string; calls: string } {
+function run(scene: Scene, engine: 'docker' | 'podman', operation: 'inspect' | 'start', policy: 'plain' | 'n' | 'stdin', name: string, stdin = ''): { words: Map<string, string>; out: string; calls: string; auths: number } {
   const prefix = FAKES(engine)
-  const r = spawnSync('sh', ['-c', `${prefix}\n${scriptText('container')}`, 'aicc', NONCE, DID, INSTALL, operation, engine, policy, name], {
+  // The script runs on the shell's builtins and the stand-ins only: PATH is an empty folder, so no program of this system (a real docker, a real sudo) is ever found.
+  const r = spawnSync('/bin/sh', ['-c', `${prefix}\n${scriptText('container')}`, 'aicc', NONCE, DID, INSTALL, operation, engine, policy, name], {
     input: stdin,
     encoding: 'utf8',
     env: {
-      PATH: process.env.PATH ?? '',
+      PATH: dir.replace(/\\/g, '/'),
       AICC_DIR: dir.replace(/\\/g, '/'),
       AICC_USER: scene.user.join(' '),
       AICC_ROOT: scene.root.join(' '),
@@ -109,6 +123,8 @@ function run(scene: Scene, engine: 'docker' | 'podman', operation: 'inspect' | '
       AICC_NOPASSWD: String(scene.nopasswd),
       ...(scene.password !== undefined ? { AICC_PASSWORD: scene.password } : {}),
       ...(scene.noSudo ? { AICC_NO_SUDO: '1' } : {}),
+      ...(scene.noEngineProgram ? { AICC_NO_ENGINE: '1' } : {}),
+      ...(scene.noTicket ? { AICC_NOTICKET: '1' } : {}),
     },
     timeout: 20_000,
   })
@@ -118,7 +134,8 @@ function run(scene: Scene, engine: 'docker' | 'podman', operation: 'inspect' | '
     if (m) words.set(m[1], m[2])
   }
   const calls = existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8') : ''
-  return { words, out: r.stdout + r.stderr, calls }
+  const auths = existsSync(join(dir, 'auths')) ? readFileSync(join(dir, 'auths'), 'utf8').split('\n').filter((l) => l === 'auth').length : 0
+  return { words, out: r.stdout + r.stderr, calls, auths }
 }
 
 const SCENE: Scene = { user: [], root: [], userEngine: 1, rootEngine: 1, nopasswd: 0 }
@@ -166,16 +183,51 @@ describe.skipIf(process.platform === 'win32')('the container script, on a real s
     expect(r.out).not.toContain(SECRET)
   })
 
-  it('a wrong password under that policy is No engine, and nothing is printed of it', () => {
+  it('a wrong password under that policy is refused as a sudo password not taken, given to sudo once, and nothing is printed of it', () => {
     const r = run({ ...SCENE, userEngine: 0, root: [`box:${ID_ROOT}:running:linux`], password: SECRET }, 'docker', 'inspect', 'stdin', 'box', 'wrong\n')
-    expect(r.words.get('end')).toBe('refused no-engine')
+    expect(r.words.get('end')).toBe('refused no-sudo')
+    // One start gives sudo the password once: the step that finds the way, and no second try after a miss.
+    expect(r.auths).toBe(1)
     expect(r.out).not.toContain(SECRET)
     expect(r.out).not.toContain('wrong')
   })
 
+  it('a saved password with a blank at either end reaches sudo whole', () => {
+    const blanky = ` ${SECRET} `
+    const r = run({ ...SCENE, userEngine: 0, root: [`box:${ID_ROOT}:running:linux`], password: blanky }, 'docker', 'inspect', 'stdin', 'box', `${blanky}\n`)
+    expect(r.words.get('end'), r.out).toBe('ok')
+    expect(r.words.get('sudo')).toBe('stdin')
+    expect(r.auths).toBeGreaterThan(0)
+  })
+
+  it('a sudo that takes the password but keeps no ticket (timestamp_timeout=0) is its own refusal, never "no container", and the password is given once', () => {
+    const r = run({ ...SCENE, userEngine: 0, root: [`box:${ID_ROOT}:running:linux`], password: SECRET, noTicket: true }, 'docker', 'inspect', 'stdin', 'box', `${SECRET}\n`)
+    expect(r.words.get('end')).toBe('refused no-ticket')
+    expect(r.auths).toBe(1)
+    expect(r.out).not.toContain(SECRET)
+  })
+
+  it('a container that is not there, under a sudo that takes the password, is no container, the password given once', () => {
+    const r = run({ ...SCENE, userEngine: 0, root: [`other:${ID_ROOT}:running:linux`], password: SECRET }, 'docker', 'inspect', 'stdin', 'box', `${SECRET}\n`)
+    expect(r.words.get('end')).toBe('refused no-container')
+    expect(r.auths).toBe(1)
+  })
+
+  it('sudo on the entry, no saved password, and sudo -n refused: it needs a sudo password, which is not the engine being missing', () => {
+    const r = run({ ...SCENE, userEngine: 0, root: [`box:${ID_ROOT}:running:linux`], password: SECRET }, 'docker', 'inspect', 'n', 'box')
+    expect(r.words.get('end')).toBe('refused no-sudo')
+  })
+
+  it('an engine that is not installed is no engine, and never a sudo password asked for; so is a sudo that is not installed', () => {
+    expect(run({ ...SCENE, noEngineProgram: true }, 'docker', 'inspect', 'n', 'box').words.get('end')).toBe('refused no-engine')
+    expect(run({ ...SCENE, noEngineProgram: true }, 'docker', 'inspect', 'plain', 'box').words.get('end')).toBe('refused no-engine')
+    expect(run({ ...SCENE, userEngine: 0, noSudo: true }, 'docker', 'inspect', 'n', 'box').words.get('end')).toBe('refused no-engine')
+    expect(run({ ...SCENE, userEngine: 0, noSudo: true, password: SECRET }, 'docker', 'inspect', 'stdin', 'box', `${SECRET}\n`).words.get('end')).toBe('refused no-engine')
+  })
+
   it('a name no store has is no-container when an engine answers, and no-engine when none does', () => {
     expect(run({ ...SCENE, user: [`other:${ID_USER}:running:linux`] }, 'docker', 'inspect', 'plain', 'box').words.get('end')).toBe('refused no-container')
-    expect(run({ ...SCENE, userEngine: 0, rootEngine: 0 }, 'docker', 'inspect', 'n', 'box').words.get('end')).toBe('refused no-engine')
+    expect(run({ ...SCENE, userEngine: 0, rootEngine: 0, nopasswd: 1 }, 'docker', 'inspect', 'n', 'box').words.get('end')).toBe('refused no-engine')
     expect(run({ ...SCENE, userEngine: 0 }, 'docker', 'inspect', 'plain', 'box').words.get('end')).toBe('refused no-engine')
   })
 

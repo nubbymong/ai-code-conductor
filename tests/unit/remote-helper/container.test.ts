@@ -73,6 +73,8 @@ interface Scene {
   listFails: boolean
   /** The password sudo would take, when it asks. */
   password?: string
+  /** A refusal word the machine's script answers with, whatever is asked (a sudo that keeps no ticket: no-ticket). */
+  word?: string
   hostCalls: ExecCall[]
   boxCalls: ExecCall[]
 }
@@ -118,13 +120,15 @@ function inBox(c: ExecCall): { stdout?: string; code?: number } {
 
 function onHost(c: ExecCall): { stdout?: string; code?: number } {
   const [n, , , operation, engine, policy, name] = c.values
+  if (scene.word) return { stdout: `AICC-RESULT ${n} end refused ${scene.word}\n` }
   if (scene.noEngine) return { stdout: `AICC-RESULT ${n} end refused no-engine\n` }
   if (scene.noContainer || name !== ENTRY.name) return { stdout: `AICC-RESULT ${n} end refused no-container\n` }
   // The weakest policy that works, from the ones the app tried in order (the script tries plain, then sudo -n, then the password).
+  // A way the entry does not allow is No engine (no sudo asked for); where sudo is allowed, what stands in the way is the sudo's password.
   const works = RANK[policy as keyof typeof RANK] >= RANK[scene.need]
-  if (!works) return { stdout: `AICC-RESULT ${n} end refused no-engine\n` }
+  if (!works) return { stdout: `AICC-RESULT ${n} end refused ${policy === 'plain' ? 'no-engine' : 'no-sudo'}\n` }
   const used: 'plain' | 'n' | 'stdin' = scene.need
-  if (used === 'stdin' && c.stdin.toString().split('\n')[0] !== scene.password) return { stdout: `AICC-RESULT ${n} end refused no-engine\n` }
+  if (used === 'stdin' && c.stdin.toString().split('\n')[0] !== scene.password) return { stdout: `AICC-RESULT ${n} end refused no-sudo\n` }
   if (scene.state !== 'running' && operation === 'start') {
     if (scene.cannotStart) return { stdout: `AICC-RESULT ${n} end refused cannot-start\n` }
     scene.state = 'running'
@@ -319,12 +323,12 @@ describe('the engine\'s sudo', () => {
     }
   })
 
-  it('sudo that asks for a password with none saved is No engine, never a prompt, and says why in words: the engine needs sudo here and no sudo password is saved for this config', async () => {
+  it('sudo that asks for a password with none saved is Needs sudo password (Edit config mends it), never a prompt, and says why in words: the engine needs sudo here and no sudo password is saved for this config', async () => {
     scene.need = 'stdin'
     scene.password = SECRET
     const entry: ContainerEntry = { ...ENTRY, sudo: true }
     const r = await openContainer(deps(), HOST_WITH(entry), entry)
-    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    expect(r).toMatchObject({ ok: false, reason: 'containerSudo' })
     if (r.ok) return
     expect(r.why).toMatch(/needs sudo/)
     expect(r.why).toMatch(/no sudo password is saved/)
@@ -335,16 +339,35 @@ describe('the engine\'s sudo', () => {
     if (!plain.ok) expect(plain.why).not.toMatch(/sudo/)
   })
 
-  it('a saved password the machine\'s sudo does not take is No engine too, and says the saved password was not taken', async () => {
+  it('a saved password the machine\'s sudo does not take is Needs sudo password too (Edit config), and says the saved password was not taken', async () => {
     scene.need = 'stdin'
     scene.password = 'another'
     const entry: ContainerEntry = { ...ENTRY, sudo: true }
     const r = await openContainer(deps(), HOST_WITH(entry), entry, SECRET)
-    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    expect(r).toMatchObject({ ok: false, reason: 'containerSudo' })
     if (!r.ok) {
       expect(r.why).toMatch(/saved sudo password/)
       expect(r.why).not.toContain(SECRET)
     }
+  })
+
+  it('a sudo that takes the password and keeps no ticket between two commands is No engine, and says so in the words of the machine\'s sudo (not Not found, not a password to save)', async () => {
+    scene.word = 'no-ticket'
+    const entry: ContainerEntry = { ...ENTRY, sudo: true }
+    const r = await openContainer(deps(), HOST_WITH(entry), entry, SECRET)
+    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (!r.ok) {
+      expect(r.why).toMatch(/keeps no ticket/)
+      expect(r.why).not.toContain(SECRET)
+    }
+    expect(scene.boxCalls).toHaveLength(0)
+  })
+
+  it('an entry that says no sudo, on a machine where its user cannot run the engine, is No engine and names no sudo password', async () => {
+    scene.need = 'n'
+    const r = await openContainer(deps(), HOST_WITH(ENTRY), ENTRY)
+    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (!r.ok) expect(r.why).not.toMatch(/sudo password/)
   })
 
   it('the saved sudo password is the first line of the engine exec\'s input, and nowhere else: not in a command, a log line, the record or the container', async () => {

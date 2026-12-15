@@ -53,6 +53,8 @@ export const SAVED = {
   percent: { cfg: { ...BASE, detachable: false, postCommand: 'set APP=%USERPROFILE%' } },
   /** The structured container Runtime. */
   runtime: { cfg: { ...BASE, detachable: false, runtime: { type: 'container', container: 'web' } } },
+  /** 2.1.2's container Runtime beside a free-text command of its own ("prep": run on the machine, then the container step). */
+  runtimeCmd: { cfg: { ...BASE, detachable: false, postCommand: 'cd /srv/app && docker compose up -d', runtime: { type: 'container', container: 'web' } }, v212: true },
   /** A Runtime the app does not compose (a name it refuses). */
   runtimeBad: { cfg: { ...BASE, detachable: false, runtime: { type: 'container', container: 'web;rm -rf' } } },
   /** 2.1.2's container: the legacy docker post-connect command and its badge (the seed's Standard docker). */
@@ -116,6 +118,7 @@ export const SEED_SSH: Readonly<Record<string, SeedSsh>> = {
   'cfg-l1-sudo-script': { machine: 'l1', shape: 'sudoScript', kind: 'cli' },
   'cfg-l1-opens': { machine: 'l1', shape: 'opens', kind: 'cli' },
   'cfg-l1-runtime': { machine: 'l1', shape: 'runtime', kind: 'cli' },
+  'cfg-l1-runtime-cmd': { machine: 'l1', shape: 'runtimeCmd', kind: 'cli' },
   'cfg-l1-runtime-bad': { machine: 'l1', shape: 'runtimeBad', kind: 'cli' },
   'cfg-l1-docker': { machine: 'l1', shape: 'docker', kind: 'cli' },
   'cfg-l1-docker-sudo': { machine: 'l1', shape: 'dockerSudo', kind: 'cli' },

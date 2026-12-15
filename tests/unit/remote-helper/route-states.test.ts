@@ -72,6 +72,8 @@ describe('every reason key has a state and at most one action', () => {
       containerStopped: ['Stopped', 'Retry'],
       containerNotSupported: ['Not supported', null],
       containerNoEngine: ['No engine', 'Check'],
+      containerSudo: ['Needs sudo password', 'Edit config'],
+      containerPostCommand: ['Usual SSH path', null],
       windowsContainer: ['Usual SSH path', null],
       postCommandShell: ['Usual SSH path', null],
       windowsPostCommandShell: ['Usual SSH path', null],
@@ -234,5 +236,9 @@ describe('the toast: the state and the action by key, the sentence on its title'
     calls = []
     expect(await press('containerNoEngine')).toBe('Check')
     expect(calls).toEqual(['check did-1', 'restart tab-1'])
+    // A sudo password the config does not save, or the machine's sudo does not take, is mended in the config.
+    calls = []
+    expect(await press('containerSudo')).toBe('Edit config')
+    expect(calls).toEqual(['edit cfgA'])
   })
 })

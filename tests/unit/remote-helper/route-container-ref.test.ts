@@ -110,9 +110,38 @@ describe('route: a Runtime of type container', () => {
     }
   })
 
-  it('the config\'s own post-connect command runs in the container before its program (a Terminal only tab: before its shell)', () => {
-    const r = tab({ ...withRuntime('maps-dev'), postCommand: 'cd /srv && . ./env.sh' }, true)
-    expect(r).toMatchObject({ via: 'helper', container: { postCommand: 'cd /srv && . ./env.sh' } })
+  // Question 4's default, held: a 2.1.2 config with a Runtime container and a command of its own ("prep", on the machine, before the
+  // container step) keeps doing what it did, on the usual path, until a later step runs the command on the machine before the container.
+  describe.each(TABS)('%s with a command of its own beside the Runtime', (_k, shellOnly) => {
+    const CMD = 'cd /srv && docker compose up -d'
+    it('keeps the usual path (its command runs on the machine, then the container step, as today), in a reason of its own', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly)
+      expect(r).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
+      expect(r).not.toHaveProperty('container')
+    })
+
+    it('a blank command is no command: the container route, as before', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: '  ' }, shellOnly)).toMatchObject({ via: 'helper', container: { from: 'runtime' } })
+    })
+
+    it('a helper-only tab (no usual path) starts nothing and says the step that mends it', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { helperOnly: true })
+      expect(r).toMatchObject({ via: 'nothing', reason: 'containerPostCommand' })
+    })
+
+    it('a Windows machine\'s container still says windowsContainer first', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'windowsContainer' })
+    })
+
+    it('a machine not added, not checked, or a name that does not read says its own reason first', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: undefined })).toMatchObject({ reason: 'notAdded' })
+      expect(tab({ ...withRuntime('bad name'), postCommand: CMD }, shellOnly)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
+    })
+  })
+
+  it('a config that names its container by containerRef (nothing writes one yet) runs its command in the container\'s login shell, before its program: the other reading, named in the fragment', () => {
+    const r = tab({ ...withRef('maps-dev'), postCommand: 'cd /srv && . ./env.sh' }, true)
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'ref', postCommand: 'cd /srv && . ./env.sh' } })
   })
 })
 

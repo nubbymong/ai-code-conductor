@@ -7,7 +7,9 @@
  * 2.1.2): saved SSH configs on the leg's sshd, plain, Persistent and in a
  * container (one Terminal only config, and one that runs Claude Code: the 2.1.2
  * shape of this config, kept beside the Terminal only one the first pass of
- * containers under machines changed it into), one more on a second address of the same sshd that the page
+ * containers under machines changed it into; and one with a command of its own
+ * beside the container, which 2.1.2 ran on the machine before the container
+ * step), one more on a second address of the same sshd that the page
  * skips, and (POSIX entries) a session an older build left under tmux,
  * whose tmux session the spec starts on the runner first.
  *
@@ -21,7 +23,9 @@
  * container where the leg has Docker and a container (REMOTE_UPGRADE_CONTAINER:
  * the Linux x64 entry), says its engine is not there on the Mac entry, and takes
  * the usual SSH path on the Windows entry (a container on a Windows machine is
- * a later pull request's); the skipped machine's tab starts nothing
+ * a later pull request's); the container config with a command of its own keeps
+ * the usual SSH path on every entry, where 2.1.2 ran that command on the
+ * machine; the skipped machine's tab starts nothing
  * and says Needs helper: Install. A second start on the same folder shows
  * no page, and logs no counts line (the mark is there).
  */
@@ -51,6 +55,8 @@ const KEPT = { id: `cfgMigKept${RUN}`, label: `Mig kept ${RUN}` }
 const BOXED = { id: `cfgMigBoxed${RUN}`, label: `Mig boxed ${RUN}` }
 /** The 2.1.2 shape of the same config: a Claude Code session in the container (BOXED is its Terminal only twin). */
 const BOXED_CLI = { id: `cfgMigBoxedCli${RUN}`, label: `Mig boxed cli ${RUN}` }
+/** The same container beside a command of its own (2.1.2 ran it on the machine, before the container step): it keeps the usual SSH path. */
+const BOXED_CMD = { id: `cfgMigBoxedCmd${RUN}`, label: `Mig boxed cmd ${RUN}` }
 /** The leg's own running container (a Linux entry's, given by the job); where none is given the name is one no engine holds. */
 const BOX = process.env.REMOTE_UPGRADE_CONTAINER ?? `mig-${RUN}`
 const BOX_IS_THERE = Boolean(process.env.REMOTE_UPGRADE_CONTAINER)
@@ -107,6 +113,7 @@ function seed(dir: string): void {
     { ...base, id: KEPT.id, label: KEPT.label, sshConfig: ssh('127.0.0.1') },
     { ...base, id: BOXED.id, label: BOXED.label, shellOnly: true, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
     { ...base, id: BOXED_CLI.id, label: BOXED_CLI.label, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
+    { ...base, id: BOXED_CMD.id, label: BOXED_CMD.label, sshConfig: ssh('127.0.0.1', { detachable: false, postCommand: `echo mig-prep-${RUN}`, runtime: { type: 'container', container: BOX } }) },
     // A second address of the same sshd: another machine to the plan, skipped on the page.
     { ...base, id: SKIP.id, label: SKIP.label, shellOnly: true, sshConfig: ssh('localhost', { detachable: false }) },
   ])
@@ -242,10 +249,10 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await expect.poll(() => mainLines.some((l) => l.startsWith('[upgrade] old configs:')), { message: 'no counts line', timeout: 15_000 }).toBe(true)
     const counts = mainLines.find((l) => l.startsWith('[upgrade] old configs:'))
     note('counts', counts ?? null)
-    expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 5, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
+    expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 6, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
     expect(await rowOf(target('127.0.0.1')).getAttribute('data-state')).toBe('needsHelper')
     expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('needsHelper')
-    for (const c of [PLAIN, KEPT, BOXED, BOXED_CLI]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
+    for (const c of [PLAIN, KEPT, BOXED, BOXED_CLI, BOXED_CMD]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
     await expect(rowOf(target('localhost')).locator('[data-testid="machines-move-configs"]')).toHaveText(SKIP.label)
     if (!IS_WIN) await expect(page.locator(`[data-testid="machines-move-left-row"][data-session="${LEFT.id}"]`)).toHaveAttribute('data-state', 'underTmux')
     // Nothing reaches the machine before its Install.
@@ -333,6 +340,15 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
       else expect(refusal).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
       expect(refusal).not.toMatch(/last Check/)
     }
+    // The container beside a command of its own: 2.1.2 ran the command on the machine and then the container step, so the config keeps the usual
+    // SSH path on every entry (the helper placed in the container has no machine session to run it in yet), and the line names both.
+    from = mainLines.length
+    const boxedCmd = await launchConfig(BOXED_CMD.label)
+    const boxedCmdLine = await routeLine(boxedCmd, from)
+    note('boxed-cmd', boxedCmdLine)
+    if (IS_WIN) expect(boxedCmdLine).toMatch(/: the usual SSH path, because .*container/)
+    else expect(boxedCmdLine).toMatch(/: the usual SSH path, because .*container.*post-connect command/)
+    expect(boxedCmdLine).not.toMatch(/through the session helper/)
     from = mainLines.length
     const skipped = await launchConfig(SKIP.label)
     const skippedLine = await routeLine(skipped, from)
