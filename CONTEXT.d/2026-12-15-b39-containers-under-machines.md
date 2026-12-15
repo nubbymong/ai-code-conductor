@@ -65,7 +65,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
 - The new channel `machines:remote:saveContainer`
   (`src/shared/ipc-channels.ts` :339; handler
   `src/main/ipc/remote-machines-handlers.ts` :515; preload
-  `src/preload/index.ts` :1777; the request reader
+  `src/preload/index.ts` :1779; the request reader
   `src/shared/container-save.ts` :28; `RemoteMachines.saveContainer`
   `machines.ts` :2164). The request is exactly did, name, engine, mode, sudo
   and shell; the app window only; anything else is refused whole before the
