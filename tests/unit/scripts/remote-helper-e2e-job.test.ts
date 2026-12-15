@@ -868,11 +868,13 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
     const live = read('tests/live/remote-sudo.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_SUDO_FILE', 'REMOTE_SUDO_CONTAINER']) expect(live).toContain(v)
-    // The app's own way of making a Terminal only tab: its container's entry, its sudo answer, its launch.
-    // By the app's own function (the one plainTerminalPty starts it with), never a copy of it.
+    // The app's own way of making a Terminal only tab: its sudo answer, its launch; and (2.1.3-beta.39) of opening a container for a tab.
+    // By the app's own functions (the ones plainTerminalPty and its container start use), never a copy of them.
     expect(live).toContain('plainTerminalLaunchOf(id, ')
+    expect(live).toContain('openContainer(')
     expect(live).not.toMatch(/\bplainTerminalOf\(|\bremotePlainLaunchSpec\(/)
-    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, sshHere, m, /)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function containerStartOf\([\s\S]*?openContainer\(cd, host, run\.entry, password\)/)
   })
 
   // 2.1.3-beta.39 (containers under machines, PR 2): the probes of the session
@@ -884,9 +886,9 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
     expect(prov.if).toBe('${{ !cancelled() }}')
     expect(lines[0]).toBe('set -euo pipefail')
-    expect(lines).toContain("docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 1800'")
+    expect(lines).toContain("docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 7200'")
     // The second one is made and never started: the check starts it itself.
-    expect(lines).toContain("docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 1800'")
+    expect(lines).toContain("docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 7200'")
     const run = step('Run the container check on the machine')
     const cmd = String(run.run).trim()
     expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-container.live.ts '), cmd).toBe(true)
@@ -2755,7 +2757,12 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macRun.env?.REMOTE_APP_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
     expect(macRun.env?.REMOTE_APP_PASSWORD_USER).toBe('aiccpw')
     expect(macRun.env?.REMOTE_APP_KEYCHAIN).toBe(`${String(macStep('Make a keychain of the run\'s').env?.K)}/app.keychain-db`)
-    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'XDG_RUNTIME_DIR'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'])
+    // 2.1.3-beta.39: the upgrade spec's container config starts in the container check's own container (still running).
+    expect(linuxRun.env?.REMOTE_UPGRADE_CONTAINER).toBe('aicc-e2e-probe')
+    const order = names()
+    expect(order.findIndex((n) => n.startsWith('Run the app machine check, the real app on this runner (linux-x64'))).toBeGreaterThan(order.findIndex((n) => n.startsWith('Run the container check on the machine')))
+    expect(read('tests/e2e/upgrade-migration.spec.ts')).toContain('REMOTE_UPGRADE_CONTAINER')
     // The keyring and the D-Bus session in a runtime folder of the run's, made by the password step (0700 under its umask):
     // the logind check took /run/user/<uid> away, and a keyring there made no control socket (second dispatch: basic_text).
     expect(linuxRun.env?.XDG_RUNTIME_DIR).toBe('${{ runner.temp }}/app-e2e/xdg')
@@ -2936,7 +2943,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
-      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
+      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
     }
     expect(spec).toContain('safeStorage.getSelectedStorageBackend()')
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")

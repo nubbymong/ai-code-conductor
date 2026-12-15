@@ -5,7 +5,7 @@
  *
  * A data folder as 2.1.2 left it (stable channel, its notes last seen at
  * 2.1.2): saved SSH configs on the leg's sshd, plain, Persistent and in a
- * container, one more on a second address of the same sshd that the page
+ * container (a Terminal only config), one more on a second address of the same sshd that the page
  * skips, and (POSIX entries) a session an older build left under tmux,
  * whose tmux session the spec starts on the runner first.
  *
@@ -14,8 +14,12 @@
  * Install (no new helper folder appears); End ends the tmux session; Install
  * answers the Add panel's consent and puts a real helper there; Skip on the
  * other row; Continue ends the run. Then the plain and the Persistent tabs
- * start through the session helper, the container config takes the usual
- * SSH path (its NOT YET reason), the skipped machine's tab starts nothing
+ * start through the session helper; the container config (2.1.3-beta.39,
+ * containers under machines) starts through the helper placed in the leg's
+ * container where the leg has Docker and a container (REMOTE_UPGRADE_CONTAINER:
+ * the Linux x64 entry), says its engine is not there on the Mac entry, and takes
+ * the usual SSH path on the Windows entry (a container on a Windows machine is
+ * a later pull request's); the skipped machine's tab starts nothing
  * and says Needs helper: Install. A second start on the same folder shows
  * no page, and logs no counts line (the mark is there).
  */
@@ -43,6 +47,9 @@ const SSH_CONFIG = path.join(os.homedir(), '.ssh', 'config')
 const PLAIN = { id: `cfgMigPlain${RUN}`, label: `Mig plain ${RUN}` }
 const KEPT = { id: `cfgMigKept${RUN}`, label: `Mig kept ${RUN}` }
 const BOXED = { id: `cfgMigBoxed${RUN}`, label: `Mig boxed ${RUN}` }
+/** The leg's own running container (a Linux entry's, given by the job); where none is given the name is one no engine holds. */
+const BOX = process.env.REMOTE_UPGRADE_CONTAINER ?? `mig-${RUN}`
+const BOX_IS_THERE = Boolean(process.env.REMOTE_UPGRADE_CONTAINER)
 const SKIP = { id: `cfgMigSkip${RUN}`, label: `Mig skip ${RUN}` }
 /** The session an older build left under tmux (POSIX entries); its tmux session is ccc-<id>. */
 const LEFT = { id: `mig-left-${RUN}`, label: `Mig left ${RUN}` }
@@ -94,7 +101,7 @@ function seed(dir: string): void {
   write('configs.json', [
     { ...base, id: PLAIN.id, label: PLAIN.label, sshConfig: ssh('127.0.0.1', { detachable: false }) },
     { ...base, id: KEPT.id, label: KEPT.label, sshConfig: ssh('127.0.0.1') },
-    { ...base, id: BOXED.id, label: BOXED.label, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: `mig-${RUN}` } }) },
+    { ...base, id: BOXED.id, label: BOXED.label, shellOnly: true, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
     // A second address of the same sshd: another machine to the plan, skipped on the page.
     { ...base, id: SKIP.id, label: SKIP.label, shellOnly: true, sshConfig: ssh('localhost', { detachable: false }) },
   ])
@@ -281,7 +288,7 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     note('upgrade-lines', marks)
   })
 
-  test('after Continue: plain and Persistent tabs through the helper, the container config on its NOT YET path, the skipped machine\'s tab Needs helper', async () => {
+  test('after Continue: plain and Persistent tabs through the helper, the container config in the leg\'s container (or refused where the leg has none), the skipped machine\'s tab Needs helper', async () => {
     test.setTimeout(300_000)
     let from = mainLines.length
     const plain = await launchConfig(PLAIN.label)
@@ -298,7 +305,9 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     const boxed = await launchConfig(BOXED.label)
     const boxedLine = await routeLine(boxed, from)
     note('boxed', boxedLine)
-    expect(boxedLine).toMatch(/: the usual SSH path, because .*container/)
+    if (BOX_IS_THERE) expect(boxedLine).toMatch(new RegExp(`: a Terminal only tab in container ${escape(BOX)} through the session helper on `))
+    else if (IS_WIN) expect(boxedLine).toMatch(/: the usual SSH path, because .*container/)
+    else expect(boxedLine).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
     from = mainLines.length
     const skipped = await launchConfig(SKIP.label)
     const skippedLine = await routeLine(skipped, from)

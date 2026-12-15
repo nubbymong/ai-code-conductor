@@ -4070,8 +4070,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 1800'
-          docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 1800'
+          docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 7200'
+          docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 7200'
           for i in $(seq 1 40); do [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-probe)" = true ] && break; sleep 0.5; done
           [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-probe)" = true ] || { echo "::error::the container did not start"; exit 1; }
           [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-cold)" = false ] || { echo "::error::the second container is not stopped"; exit 1; }
@@ -4317,6 +4317,8 @@ jobs:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
           REMOTE_APP_PASSWORD_PORT: '2223'
           REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/app-e2e/password
+          # 2.1.3-beta.39: the upgrade spec's container config starts in this container (the container check's own, still running).
+          REMOTE_UPGRADE_CONTAINER: aicc-e2e-probe
           REMOTE_APP_SECRET_SERVICE: gnome-keyring
           REMOTE_APP_KEYRING_FILE: ${{ runner.temp }}/app-e2e/keyring
           XDG_RUNTIME_DIR: ${{ runner.temp }}/app-e2e/xdg

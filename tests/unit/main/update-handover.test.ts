@@ -46,8 +46,9 @@ describe('each route reason as the notice\'s state', () => {
     expect(handoverReasonOf('sudoNotByName')).toBe('sudoPassword')
     expect(handoverReasonOf('windowsSudo')).toBe('sudoPassword')
     expect(handoverReasonOf('windowsShell')).toBe('windowsShell')
-    expect(handoverReasonOf('container')).toBe('container')
     expect(handoverReasonOf('windowsContainer')).toBe('container')
+    // 2.1.3-beta.39 (containers under machines): the four states of a container start read as the container's.
+    for (const k of ['containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine'] as const) expect(handoverReasonOf(k), k).toBe('container')
     expect(handoverReasonOf('postCommandOpens')).toBe('postConnect')
     expect(handoverReasonOf('noHelper')).toBe('noHelperBuild')
     expect(handoverReasonOf('oldHelper')).toBe('helperUpdateFailed')

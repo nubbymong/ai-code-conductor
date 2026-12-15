@@ -1,7 +1,8 @@
 /**
- * Sudo in a post-connect command, and a Terminal only tab's container,
+ * Sudo in a post-connect command, and a Terminal only tab in a container,
  * through the session helper (2.1.3-beta.26; ADR-030 parity
- * row Containers and sudo): the app's own remote-helper code, under Node,
+ * row Containers and sudo; 2.1.3-beta.39: the container tab runs through the
+ * helper placed in the container): the app's own remote-helper code, under Node,
  * against the CI runner's key sshd over real ssh, with the real sudo and the
  * real helper (its asker mode, helper/src/sudo.rs, as sudo's askpass) and a
  * real container.
@@ -37,8 +38,10 @@
  * post-connect command runs sudo: answered once through the helper with the
  * saved password, nothing typed or shown, and the shell after it holds no
  * sudo function and none of the variables; a Terminal only tab in that
- * container, entered with sudo (its Runtime's own), at its marker file, and
- * back on the machine once it leaves the container; a wrong saved password:
+ * container, through the session helper placed in it (the engine run with
+ * the saved sudo password, never the container), at its marker file, ended
+ * with its shell, the helper's folder gone from the container after it; a
+ * wrong saved password:
  * sudo's first try is answered with it, its next is declined and asked in
  * the terminal (sudo's prompt, written there by the asker),
  * where the right one is typed, never shown, and the command runs;
@@ -78,7 +81,8 @@ import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../
 import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
-import { CONTAINER_LEFT } from '../../src/main/remote-helper/route'
+import { openContainer } from '../../src/main/remote-helper/container'
+import type { ContainerEntry } from '../../src/shared/container-entries'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { legOf } from './host-tools'
 import type { SSHOptions } from '../../src/main/ssh-options'
@@ -137,6 +141,14 @@ const prompts = (text: string): number => (text.match(new RegExp(PROMPT.source, 
 const OWN = 'AICC-SUDO-E2E-OUTPUT'
 function sshRun(command: string): { code: number | null; out: string } {
   const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; ${command}`), { input: Buffer.alloc(0), env: sshEnv(process.env), timeout: 60_000 })
+  const raw = String(r.stdout ?? '').replace(/\r\n/g, '\n')
+  const at = raw.indexOf(`${OWN}\n`)
+  return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
+}
+
+/** `command` on the machine under sudo with the account's password read through its standard input (the first line: sudo -S), never an argument or a variable. */
+function sudoRun(command: string): { code: number | null; out: string } {
+  const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; sudo -S -k -p '' ${command}`), { input: Buffer.from(`${password}\n`, 'utf8'), env: sshEnv(process.env), timeout: 60_000 })
   const raw = String(r.stdout ?? '').replace(/\r\n/g, '\n')
   const at = raw.indexOf(`${OWN}\n`)
   return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
@@ -286,30 +298,51 @@ describe('sudo and containers through the session helper', () => {
     ])
   })
 
-  it('a Terminal only tab in the container, entered with its Runtime\'s sudo: at its marker file, and back on the machine once it leaves', async () => {
+  // 2.1.3-beta.39 (containers under machines): the tab runs in the container, through the session helper
+  // placed in it. The engine runs under the machine's sudo with the saved sudo password read through (the
+  // job's rule asks it for docker), the container's own shell is the tab, and when it ends the helper's
+  // folder is removed from the container. The app's own open (container.ts openContainer) and its own launch
+  // composition (plainTerminalLaunchOf) are what runs here, as the tab's start runs them.
+  it('a Terminal only tab in the container, through the session helper placed in it: at its marker file; its shell ending ends the tab, with no line about the machine, and the helper\'s folder is gone from the container', async () => {
     const id = 'e2e-sudo-box'
     inUse = 1
-    // The container is alpine, which has no bash: its Runtime names sh, as a legacy `... exec -it <name> sh` line does.
-    const tab = plainTab(id, { runtime: { type: 'container', container: box, sudo: true, shell: 'sh' }, sudoPassword: password })
+    // The container is alpine, which has no bash: its entry names sh.
+    const entry: ContainerEntry = { name: box, engine: 'docker', sudo: true, mode: 'join', shell: 'sh', addedAt: 1 }
+    const opened = await openContainer({ ...machines.containerDeps(), log }, machine, entry, password)
+    note('box-open', opened.ok ? { ok: true } : opened)
+    if (!opened.ok) throw new Error(`the container did not open: ${opened.reason} ${opened.why}`)
+    const { spec, sudo } = plainTerminalLaunchOf(id, { remotePath: '~' }, opened.machine, {}, 120, 30)
+    // The engine's sudo is the machine's: the container's tab gets no answer of its own, and no launch holds it.
+    expect(sudo).toBeUndefined()
+    expect(JSON.stringify(spec)).not.toContain(password)
+    expect(JSON.stringify(spec)).not.toContain(box)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: opened.machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', log })
+    open.add(pty)
+    shown[id] = ''
+    pty.onData((x) => { shown[id] += x })
     try {
-      expect(tab.spec.env.AICC_POST_CONNECT).toBe(`sudo docker exec -it ${box} sh; ${CONTAINER_LEFT}`)
-      expect(tab.spec.argv.join(' ')).not.toContain(box)
-      await typeUntil(tab.pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => tab.out().includes('inside-the-box'))
-      const inside = tab.out().length
-      tab.pty.write('exit\r')
-      await until('the shell after the container to start', () => shellAfterUp(tab.out().slice(inside), '[Back on the machine, outside the container.]'))
-      tab.pty.write('echo "WHERE:$([ -e /aicc-e2e-mark ] && echo box || echo machine):$(command -v sudo)"\r')
-      await until('the machine\'s shell after the container', () => /WHERE:machine:\/\S*\/sudo/.test(tab.out().slice(inside)))
+      await typeUntil(pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => shown[id].includes('inside-the-box'))
+      // The helper is in the container, in the container's own home, and not on the machine.
+      const there = sudoRun(`docker exec ${box} sh -c 'ls -d "$HOME"/.aicc/*/helper | wc -l'`)
+      note('box-helper-folder', there)
+      expect(there.out.trim().split('\n').pop()).toBe('1')
+      pty.write('exit\r')
+      await Promise.race([pty.ended, new Promise((_, no) => setTimeout(() => no(new Error('the tab did not end when its shell did')), 60_000))])
     } finally {
-      await closeTab(tab.pty)
+      open.delete(pty)
+      pty.kill()
+      await pty.ended
+      opened.release()
       inUse = 0
     }
-    note('box-shown', tab.out())
-    // Leaving the container says so, once, before the machine's shell.
-    expect(tab.out().split('[Back on the machine, outside the container.]').length - 1).toBe(1)
-    expect(tab.out().indexOf('[Back on the machine, outside the container.]')).toBeGreaterThan(tab.out().indexOf('inside-the-box'))
-    expect(prompts(tab.out())).toBe(0)
-    expect(logs.some((l) => l === `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)).toBe(true)
+    note('box-shown', shown[id])
+    // Its shell ending is the tab's end: no line says the tab is back on the machine.
+    expect(shown[id]).not.toContain('Back on the machine')
+    expect(prompts(shown[id])).toBe(0)
+    // The last session of the container ended: its helper's folder goes, and nothing of the app stays there.
+    await until('the helper\'s folder to be removed from the container', () => /NO-AICC-FOLDER/.test(sudoRun(`docker exec ${box} sh -c 'test ! -e "$HOME/.aicc" && echo NO-AICC-FOLDER'`).out), 60_000)
+    expect(logs.some((l) => l.includes(`removed the session helper's folder from container ${box}`))).toBe(true)
+    expect(logs.some((l) => l.includes('sudo in its post-connect command'))).toBe(false)
   })
 
   // An ask the app declines is asked in the

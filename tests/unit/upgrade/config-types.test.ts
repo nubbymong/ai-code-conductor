@@ -72,9 +72,11 @@ const ROWS: Row[] = [
   r('cd', 'cli', 'linux', 'helper'), r('winCd', 'cli', 'windows', 'helper'),
   r('sudoNamed', 'cli', 'linux', 'helper'), r('sudoScript', 'cli', 'linux', 'helper'), r('winSudo', 'cli', 'windows', 'helper'),
   // NOT-YET shapes: the machine is added; Terminal only (and the partner) through the helper; the CLI on today's code, named on the tab.
-  r('docker', 'cli', 'linux', 'container'), r('dockerSudo', 'cli', 'linux', 'container'), r('runtime', 'cli', 'linux', 'container'),
-  r('docker', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
-  r('runtime', 'terminal', 'windows', 'windowsContainer'),
+  // 2.1.3-beta.39 (containers under machines): a container tab, a CLI tab (Claude Code or Codex) and a Terminal only tab alike, goes through the helper placed in the container, on a Linux machine and a Mac; a Windows machine's stays NOT YET (PR 4).
+  r('docker', 'cli', 'linux', 'helper'), r('dockerSudo', 'cli', 'linux', 'helper'), r('runtime', 'cli', 'linux', 'helper'),
+  r('docker', 'terminal', 'linux', 'helper'), r('dockerSudo', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
+  r('runtime', 'second', 'linux', 'helper'), r('docker', 'cli', 'mac', 'helper'), r('runtime', 'cli', 'mac', 'helper'),
+  r('runtime', 'terminal', 'windows', 'windowsContainer'), r('runtime', 'cli', 'windows', 'windowsContainer'),
   r('cd', 'cli', 'fish', 'postCommandShell'),
   r('winCd', 'cli', 'pwshOld', 'windowsPostCommandShell'),
   r('winCd', 'cli', 'gitBash', 'windowsGitBashCli'), r('winCd', 'terminal', 'gitBash', 'helper'),
@@ -137,7 +139,7 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['configUnderTmux', 'container', 'password', 'postCommandOpens', 'postCommandShell', 'restoredUnmarked', 'sessionUnderTmux', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
+    const notYet = ['configUnderTmux', 'password', 'postCommandOpens', 'postCommandShell', 'restoredUnmarked', 'sessionUnderTmux', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

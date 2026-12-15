@@ -11,7 +11,6 @@
  */
 import { describe, it, expect } from 'vitest'
 import { callsSudoByName, postCommandOpensShell, simpleCommands } from '../../../src/shared/post-connect-shape'
-import { CONTAINER_LEFT } from '../../../src/main/remote-helper/route'
 
 const OPENS: Array<[string, string]> = [
   ['a login shell as root', 'sudo -i'],
@@ -178,8 +177,9 @@ const BY_NAME: Array<[string, string]> = [
   ['in a command substitution', 'echo $(sudo cat /etc/x)'],
   ['in backquotes', 'echo `sudo cat /etc/x`'],
   ['quoted (a function is still found by its name)', "'sudo' -v"],
-  ['a container entry the app composes', 'cd /srv && sudo docker exec -it dev bash'],
-  ['a container entry the app composes, with its line after it', `cd /srv && sudo docker exec -it dev bash; ${CONTAINER_LEFT}`],
+  // 2.1.3-beta.39: the app composes no container entry any more; a docker line a config types itself (a Runtime on the host) is a command like any other.
+  ['a docker line a config types itself', 'cd /srv && sudo docker exec -it dev bash'],
+  ['a docker line a config types itself, with a line after it', "cd /srv && sudo docker exec -it dev bash; printf 'done\\n'"],
 ]
 const NOT_BY_NAME: Array<[string, string]> = [
   ['a script', './bring-up.sh'],
@@ -195,7 +195,7 @@ const NOT_BY_NAME: Array<[string, string]> = [
   ['an argument', 'echo sudo'],
   ['a comment', 'cd /srv # sudo -v'],
   ['make', 'make install'],
-  ['a container entry with no sudo, with its line after it', `./bring-up.sh && docker exec -it dev bash; ${CONTAINER_LEFT}`],
+  ['a docker line with no sudo, with a line after it', "./bring-up.sh && docker exec -it dev bash; printf 'done\\n'"],
   ['nothing', '   '],
 ]
 
