@@ -94,8 +94,12 @@ The new channel takes one boolean, strict, only from the app window's main frame
 and can only start or let go a worker the service already knows how to start.
 A renderer leaving lets go of its hold. The existing read handlers (summary,
 sessions, session detail, accounts, index status) have no sender check, as before,
-and each can now fork a worker: it runs for the 15 s query wait and the 60 s grace
-at most, about 75 s, and costs CPU and memory only; it returns nothing it did not
+and each can now fork a worker. For one read, that worker stays up for up to about
+90 s after it: the 15 s ready wait (`whenReady`, `DEFAULT_QUERY_TIMEOUT_MS` in
+`tk-supervisor.ts`), the query's own 15 s timeout, and the 60 s grace. It is a
+bound per read, not a cap: every read takes the grace back and arms it again when
+it lets go, so a caller that keeps reading keeps the worker up for as long as it
+keeps reading. It costs CPU and memory only; it returns nothing it did not
 already return. The reported transcript path is
 untrusted (it comes from a session): it is read only when its name is exactly
 `<session id>.jsonl`, it is a plain file (checked with lstat, never through a link),
