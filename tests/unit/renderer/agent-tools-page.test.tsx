@@ -273,6 +273,22 @@ describe('the switches', () => {
     expect(updateSettings).not.toHaveBeenCalled()
   })
 
+  // The state word is the one the Accounts providers draw beside a switch
+  // (ProvidersCard): 12 px, regular weight, --text-secondary, --text-muted
+  // for Off. Not a heavier weight in a brighter grey, which made the row's
+  // only word look like a heading.
+  it('the Agent Canvas state word is the app\'s state word: 12 px, regular, secondary; muted for Off', async () => {
+    await render()
+    const word = () => q('[data-testid="agent-tool-canvas-state"]') as HTMLElement
+    expect(word().className).toMatch(/\btext-xs\b/)
+    expect(word().className).not.toMatch(/font-(medium|semibold|bold)/)
+    expect(word().style.color).toBe('var(--text-secondary)')
+    setup({ conductorToolsEnabled: false })
+    await render()
+    expect(word().className).not.toMatch(/font-(medium|semibold|bold)/)
+    expect(word().style.color).toBe('var(--text-muted)')
+  })
+
   it('Code review ends in two switches, each led by its harness mark, the Claude one second', async () => {
     await render()
     const pairs = [...row('review').querySelectorAll('[data-testid^="review-switch-"]')] as HTMLElement[]
