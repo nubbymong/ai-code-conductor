@@ -25,8 +25,13 @@
  * - sshConfig.hasSudoPassword and the saved sudo password stay the config's:
  *   the entry holds no secret and the map never reads one.
  *
- * Two configs naming one container on one machine give ONE entry, from the
- * first config by id; the others read through to it, and each one whose
+ * Two configs naming one container on one machine give ONE entry, and the
+ * pass runs once and never writes over an entry, so the entry must be one every
+ * config can run on: the engine is the first config's by id (two engines cannot
+ * be merged), and sudo, start and sh are kept where ANY config has them (sudo
+ * not needed is harmless where the engine answers without it, sudo needed and
+ * left off is a refusal; start-if-stopped-then-join covers join; sh runs
+ * wherever bash does). The others read through to it, and each one whose
  * settings differ from it is one log line (never a name, a host or an id).
  *
  * Pure. It imports only what old-data.ts may (pinned by
@@ -67,9 +72,21 @@ function entryOf(c: OldContainer, at: number): ContainerEntry {
 
 const sameSettings = (a: ContainerEntry, b: ContainerEntry): boolean => a.engine === b.engine && a.sudo === b.sudo && a.mode === b.mode && a.shell === b.shell
 
+/** The entry every config naming one container can run on: `first`'s engine and name, the rest kept where any has them. */
+function mergedEntry(first: ContainerEntry, all: readonly ContainerEntry[]): ContainerEntry {
+  return {
+    ...first,
+    sudo: all.some((e) => e.sudo),
+    mode: all.some((e) => e.mode === 'start') ? 'start' : 'join',
+    shell: all.some((e) => e.shell === 'sh') ? 'sh' : 'bash',
+  }
+}
+
 /** The map, over the configs the old-data reader gave. `at`: the time the entries are added. */
 export function containerMap(configs: readonly OldConfig[], at: number): ContainerMap {
-  const machines = new Map<string, ContainerEntry[]>()
+  /** Each machine's containers, by name in the order their first configs (by id) name them: the first's entry and every config's own. */
+  const machines = new Map<string, Array<{ first: ContainerEntry; all: ContainerEntry[] }>>()
+  const named: Array<{ config: ContainerMapConfig; own: ContainerEntry }> = []
   const out: ContainerMap = { machines: [], configs: [], refused: [], log: [] }
   let over = 0
   // The first config by id wins: the order is the ids', whatever order the file kept.
@@ -83,19 +100,25 @@ export function containerMap(configs: readonly OldConfig[], at: number): Contain
     const target = `${ssh.user}@${ssh.host}:${ssh.port}`
     const entry = entryOf(ssh.container, at)
     const have = machines.get(target) ?? []
-    const first = have.find((e) => e.name === entry.name)
-    if (first) {
-      if (!sameSettings(first, entry)) out.log.push('[upgrade] containers: a config names a container with other settings than the entry its machine keeps for it; it reads that entry')
-    } else if (have.length >= CONTAINER_ENTRIES_MAX) {
+    const held = have.find((e) => e.first.name === entry.name)
+    if (held) held.all.push(entry)
+    else if (have.length >= CONTAINER_ENTRIES_MAX) {
       over++
       continue
     } else {
-      have.push(entry)
+      have.push({ first: entry, all: [entry] })
       machines.set(target, have)
     }
-    out.configs.push({ configId: c.id, target, name: entry.name })
+    const config = { configId: c.id, target, name: entry.name }
+    out.configs.push(config)
+    named.push({ config, own: entry })
   }
-  for (const [target, entries] of machines) out.machines.push({ target, entries })
+  for (const [target, held] of machines) out.machines.push({ target, entries: held.map((h) => mergedEntry(h.first, h.all)) })
+  // A config whose own settings differ from the entry it reads is one log line.
+  for (const { config, own } of named) {
+    const entry = out.machines.find((m) => m.target === config.target)?.entries.find((e) => e.name === config.name)
+    if (entry && !sameSettings(entry, own)) out.log.push("[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry")
+  }
   if (over > 0) out.log.push(`[upgrade] containers: ${over} configs name containers over the ${CONTAINER_ENTRIES_MAX} a machine keeps; they are left without an entry`)
   return out
 }
