@@ -96,8 +96,8 @@ What each became:
 
 - **Ledger rows (MAJOR)**: not done here, by the rule of this round (the
   orchestrator owns `tests/wp1/legacy-codex-ledger.json` and
-  `docs/wp1/legacy-codex-manifest.json`; nobody else edits them). Still owed;
-  see below.
+  `docs/wp1/legacy-codex-manifest.json`; nobody else edits them). Done by the
+  orchestrator at the merge; see below.
 - **The proof guard (MAJOR)**: it read the case title with `includes`, and the
   conformance test holds those words twice (a comment and the title), so the
   guard stayed green with the case deleted. It now needs an `it(` or `test(` at
@@ -160,24 +160,59 @@ What each became:
 - **ADR-009 wording (NIT)**: the residual case is named (below) and the control
   key is no longer called the thing that fails.
 
-### Owed to the orchestrator
+### Done at the merge (the orchestrator's)
 
-- The legacy Codex ledger and manifest are the orchestrator's, so this lane did
-  not edit them. The gate (`tests/wp1/legacy-codex-gate.test.ts`) reads, at this
-  tip, and no other line: `UNMATCHED (no ledger entry):
-  src/main/sentinel/sentinel-handled.ts [P14]` and
-  `tests/unit/main/sentinel-handled.test.ts [P13]`, with the manifest digest
-  drift those two files cause. Two 'added' rows in
-  `tests/wp1/legacy-codex-ledger.json` and `node
-  scripts/wp1/legacy-codex-manifest.mjs` on the merged tip clear it. The e2e
-  spec, the leftover-log test and the overlay test name no assistant (ids are
-  built from `SENTINEL_PROVIDERS`).
-- The ADR's number (054) is the next free one on this lane's base; renumber at
-  merge if another lane took it.
+- The legacy Codex ledger and manifest. This lane did not edit them; the gate
+  (`tests/wp1/legacy-codex-gate.test.ts`) read, at the lane tip `0a55a451c`, three
+  lines and no other: `UNMATCHED src/main/sentinel/sentinel-handled.ts [P14]`,
+  `UNMATCHED tests/unit/main/sentinel-handled.test.ts [P13]` and the manifest
+  digest drift those two files cause. Two 'added' rows now sit in
+  `tests/wp1/legacy-codex-ledger.json`, next to the other Sentinel rows (an
+  'added' row is accepted in the candidate phase). The bare
+  `node scripts/wp1/legacy-codex-manifest.mjs` only prints its usage: the rebind is
+  `--write docs/wp1/legacy-codex-manifest.json` (the manifest alone), then
+  `--skeleton tests/wp1/legacy-codex-ledger.json` (the ledger's own digest and
+  head; 0 undecided, 0 new, 0 dropped), then `--check ... --phase candidate`, which
+  says the ledger is complete (1286 matched paths). Always the candidate phase:
+  the default one prints a stale line for each retired delete row. It was done
+  on the lane branch before the merge (commit `c3a5bbee7`), so the lane's own CI
+  could go green. The e2e spec, the leftover-log test and the overlay test name
+  no assistant (ids are built from `SENTINEL_PROVIDERS`).
+- The ADR's number. 054 was taken on the aggregate by the container ADR; this
+  lane's ADR is ADR-055 (file name, heading and the two references above).
+- The changelog. The aggregate already had a 2.1.3-beta.39 entry; the lane's two
+  lines (a fix and an improvement) are appended to its changes, and
+  `CHANGELOG.md` is regenerated from it.
+
+### The recheck's four NITs, folded at the merge
+
+Each red before it was fixed (a test commit, then the fix commit).
+
+- **The count tip's cause (NIT)**: `tip.sentinel-mark` said amber means "what the
+  analysis of a new version finds"; the model checks raise amber warnings too
+  (one is a model the app cannot run). It now says amber is for warnings, and
+  `tests/unit/shared/app-knowledge.test.ts` holds that.
+- **Focus lost when a check starts (NIT)**: the findings go inert while their
+  assistant checks, and Chromium drops the focus of a control inside to the
+  page, which ends Escape. A layout effect on the row's busy state hands the
+  focus to the assistant's row first, only when a finding control holds it
+  (Dismiss, Mute and the chevron are each pinned; a focus on Re-run stays).
+- **Focus after a refused Dismiss (NIT)**: the focus has already moved to the
+  neighbour's Dismiss when main refuses, so a press of Enter again would dismiss
+  the neighbour, which cannot be undone. `dismiss` now hands back whether main
+  took it, and a refused one puts the focus back on its own Dismiss, only if the
+  focus is still on the neighbour it moved to.
+- **Two test gaps (NIT)**: the focus case now pushes the snapshot without the
+  dismissed finding after each press, so it proves the focus survives the
+  re-render (keying the rows by position instead of by id turns it red); and
+  `caseIsTitled` blanks block comments first (lines kept), so a case commented
+  out in a block comment that opens at the start of a line is not a proof. A `/*`
+  inside a string is read as the start of one, which can only refuse a proof it
+  should have found.
 
 ### CI
 
-Two dispatches of `ci.yml` on the lane branch, neither re-run.
+Three dispatches of `ci.yml` on the lane branch, none re-run.
 
 - Run 49499071199 at `bdee2506c` (`windows_tests`, `snap_e2e`,
   `codex_rc_version=0.177.4`): the Codex CLI rc legs green on Windows, macOS and
@@ -197,6 +232,9 @@ Two dispatches of `ci.yml` on the lane branch, neither re-run.
   part 4 is red on the legacy ledger gate alone (577 of 584 files passed, the two
   failed tests being the gate's), as it is on every lane that adds a file naming
   the second assistant until the orchestrator's rows land.
+- Run 49523500313 at `c3a5bbee7` (`windows_tests`, `remote_helper_e2e`,
+  `snap_e2e`), the tip with the two ledger rows: green on every job, part 4 of
+  4 included.
 
 ### ADR-009 note (for the one pre-stable round)
 
