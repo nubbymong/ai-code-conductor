@@ -184,6 +184,52 @@ export function usePageCloseEffect(fn: () => void): void {
   }, [host])
 }
 
+/** Are two lists of keys the same, member by member? */
+function sameKeys(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]))
+}
+
+/**
+ * An effect that RESETS, FILLS, FOCUSES or SCROLLS when something changes: it
+ * runs at the first set-up and whenever a key changes, and never because a
+ * hidden page was shown.
+ *
+ * Why it exists: a page that is not on screen has every effect cleaned up, and
+ * showing it sets every effect up again, whatever its deps (PageHost,
+ * activity-probe.test.tsx fact 1). A plain `useEffect(() => setName(view.name),
+ * [view.id])` therefore puts back what the user had typed, and a focus effect
+ * selects a name half written for the next key to replace. This is the one
+ * answer; the keys are the effect's own deps, and the same rule holds outside a
+ * page, where it behaves as the plain effect does.
+ *
+ * `effect` returns nothing (no cleanup): what must be let go at a hide is not
+ * a reset, and uses a plain effect. What must end only when the page really
+ * closes uses usePageCloseEffect. A key that changed while the page was hidden
+ * runs at the show, once. tests/unit/architecture/page-effects-run-once.test.ts
+ * fails a page effect that sets state, focuses, selects or scrolls and is
+ * neither on this hook nor on its short list of reasons.
+ */
+export function useOnChange(effect: () => void, keys: readonly unknown[]): void {
+  const ran = useRef<readonly unknown[] | null>(null)
+  useEffect(() => {
+    if (ran.current !== null && sameKeys(ran.current, keys)) return
+    ran.current = keys
+    effect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, keys)
+}
+
+/** useOnChange as a layout effect: it runs before paint (a focus, a scroll, a measure). */
+export function useOnChangeLayout(effect: () => void, keys: readonly unknown[]): void {
+  const ran = useRef<readonly unknown[] | null>(null)
+  useLayoutEffect(() => {
+    if (ran.current !== null && sameKeys(ran.current, keys)) return
+    ran.current = keys
+    effect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, keys)
+}
+
 /**
  * Wraps the content of a portal onto document.body. A portal leaves its tab's
  * box, so hiding the tab does not hide it: a session's or the sidebar's stays
