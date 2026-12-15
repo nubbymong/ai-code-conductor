@@ -89,6 +89,9 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     ['Vision', settings.conductorTools?.vision !== false],
     ['Codex review', settings.conductorTools?.codexReview !== false && codex === 'on'],
     ['Claude review', settings.conductorTools?.claudeReview !== false && claudeOn],
+    // 2.1.3-beta.39: the Agent Canvas has no switch of its own; its tools reach
+    // every session while the master is on, so the recap always names it.
+    ['Agent Canvas', true],
   ]
   const toolsOn = toolGates.filter(([, on]) => on).map(([name]) => name)
   const toolCount = toolsOn.length
