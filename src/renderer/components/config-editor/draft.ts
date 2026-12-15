@@ -347,6 +347,13 @@ export interface SaveOut {
 
 export const runtimeFormOf = (d: Draft): RuntimeForm => ({ engine: d.runtime.engine, mode: d.runtime.mode, sudo: d.runtime.sudo, shell: d.runtime.shell })
 
+/** A config off a Terminal config on This computer keeps what the Terminal config held, but not the flag of a secret whose entry the same save deletes. */
+function withoutSecretFlag(o: TerminalConfig['terminalOptions']): TerminalConfig['terminalOptions'] {
+  if (!o) return o
+  const { hasSecretArg: _flag, ...rest } = o
+  return Object.values(rest).some((v) => v !== undefined) ? rest : undefined
+}
+
 export function toConfig(d: Draft, c: SaveCtx): SaveOut {
   const initial = c.initial
   const isSsh = d.where === 'machine'
@@ -367,7 +374,7 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
             elevated: d.termElevated || undefined,
           }
         : undefined)
-    : initial?.terminalOptions
+    : withoutSecretFlag(initial?.terminalOptions)
 
   // Each harness writes its own options; the one that is not the tab keeps (or drops) what it had.
   let options: Partial<TerminalConfig> = {}
