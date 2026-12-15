@@ -436,8 +436,15 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   a name, an image or text of the config; the helper's folder is the
   container user's own (0700, files 0600) under a device id derived for the
   container; the saved sudo password reaches only the machine's sudo, as the
-  first line of an exec's input, and never the container, a launch, a log or a
-  record; no sudo answer is made for a container tab; and the folder, with a
+  first line of an exec's input that the machine's own shell reads before
+  anything runs (host-scripts.ts SUDO_STDIN_HEAD: `read`, then an auth-only
+  `sudo -S -v`, then the exec under `sudo -n`, so a sudo that asks nothing
+  cannot leave the line for the container to read), and never the container, a
+  launch, a log or a saved record (for the tab's life the app holds it in
+  memory on that tab's derived record, never saved, serialised or sent over
+  IPC); the engine's way in is chosen by the container being found under it
+  (a podman store of the user's is never read for an entry that says sudo);
+  no sudo answer is made for a container tab; and the folder, with a
   session's files in it, is removed when the last tab in the container ends,
   or at the next start, Check or Remove if it could not be then. What is NOT
   built, and is owed to the pre-stable round: the shared-mount inspection

@@ -27,7 +27,7 @@ describe('What\'s New (2.1.3-beta.39)', () => {
   })
 
   it('says where a config\'s own After connecting, run command runs now: in the container\'s login shell, before its program', () => {
-    const w = warnings.find((x) => x.includes('After connecting, run'))
+    const w = warnings.find((x) => x.startsWith('A config\'s After connecting, run'))
     expect(w, 'a warning on After connecting, run').toBeDefined()
     expect(w).toContain('container\'s login shell')
     expect(w).toContain('not on the machine')
@@ -43,7 +43,7 @@ describe('What\'s New (2.1.3-beta.39)', () => {
 describe('the Feature Guide', () => {
   it('no longer says a config that runs in a container enters it after the command in the machine\'s login shell', () => {
     expect(ALL).not.toContain('a config that runs in a container enters it after that command')
-    expect(ALL).not.toContain('runs first in the machine\'s login shell there, before any prompt shows, so there is no question to answer at all; when that command ends (you detach, for example), or you stop it with Ctrl-C, you are at your shell. A sudo that command calls by that name is answered with the config\'s saved sudo password through the helper (on a Mac, a saved sudo password has not been tried yet), and a config that runs in a container')
+    expect(ALL).not.toContain('and a config that runs in a container enters it after that command')
   })
 
   it('says a container tab\'s command runs in the container\'s login shell and its saved sudo password is the engine\'s alone', () => {

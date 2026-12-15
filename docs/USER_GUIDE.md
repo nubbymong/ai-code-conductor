@@ -97,7 +97,16 @@ instance of it. You can run many sessions from the same config.
   with *Check*. A config in a container on a Windows machine keeps the usual
   SSH path, and a Codex config there does not start. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
-  valid*, with *Edit config*.
+  valid*, with *Edit config*. The config's *After connecting, run* command runs
+  in the container's login shell, before the program, and not on the machine
+  first. *Start stopped* starts the container when it is stopped and then opens
+  a shell in it; it no longer attaches to the container's main process. A
+  container that has no Claude Code or Codex on the PATH of its login shell
+  says *Not supported* and names the container: install the program there. An
+  engine that needs sudo, with no sudo password saved for the config, says *No
+  engine* and says so; the app does not ask for one. The app's own tests show
+  all of this on a Linux machine with Docker; a Mac with Docker Desktop and
+  podman are built the same way and have not been tried.
 - **A second partner on This computer.** Every SSH tab has two partner
   terminals: the machine's, and one on **This computer**, a plain shell here
   in your home folder. **Partner** opens a menu of the two (the machine by its

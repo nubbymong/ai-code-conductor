@@ -1,7 +1,9 @@
 # ADR-054: A container is an entry under its machine; a config names "machine > container"
 
-- Status: Accepted (2.1.3-beta.39, lane CON39, PR 1). The four questions the
-  brief left open took its stated defaults (below).
+- Status: Accepted (2.1.3-beta.39, lane CON39, PR 1), amended in PR 2 (the
+  last section). The four questions the brief left open took its stated
+  defaults (below); PR 2 built two of them differently from the default as
+  stated, and says which.
 - Date: 2026-12-15
 - Related: ADR-053 is the last ADR on the beta.38 aggregate at this lane's
   base, so this is 054; another lane may take the number first, in which case
@@ -95,10 +97,12 @@ with Docker Desktop) all need the machine to say which containers it has.
 - Add container is built from the approved parts and a canvas mockup comes
   with its own PR (PR 3).
 - The engine's sudo: no new stored secret. `sudo -n`, else the config's saved
-  sudo password read through, else the sign-in dialog.
+  sudo password read through, else the sign-in dialog. (PR 2 built the first
+  two steps; the sign-in dialog step is not built, see the amendment.)
 - Nothing stays in a container between sessions.
 - A container config's own post-connect command runs on the machine before
-  the container step.
+  the container step. (PR 2 did not build this reading; the command runs in
+  the container's login shell instead, see the amendment.)
 
 ## Designs dropped
 
@@ -111,14 +115,16 @@ with Docker Desktop) all need the machine to say which containers it has.
 - Mirroring the entry's settings into every config's own runtime: a second
   home for the same field. Only the config being edited takes what its user
   changed, and only while its launch reads that runtime; the container tab
-  through the helper (PR 2) reads the entry and the mirror goes.
+  through the helper (PR 2) reads the entry, and the mirror goes once no tab
+  starts from the runtime (PR 4: a Windows machine's container still does).
 
 ## Consequences
 
-- Until the container tab goes through the session helper, a container tab
-  still starts on the usual SSH path from the config's own runtime, so the
-  editor writes a changed setting to both the entry and that runtime. The
-  next step makes the launch read the entry and removes the second write.
+- Until a container tab on every machine goes through the session helper, a
+  container tab on a Windows machine still starts on the usual SSH path from
+  the config's own runtime, so the editor writes a changed setting to both the
+  entry and that runtime. PR 2 makes the launch read the entry on a Linux
+  machine or a Mac; the second write goes in PR 4, with the Windows lift.
   A config that names the same container with settings other than the
   entry's shows the entry's in the editor and keeps its own until its user
   changes one.
@@ -126,3 +132,64 @@ with Docker Desktop) all need the machine to say which containers it has.
   older config is never rewritten: its fields stay readable.
 - The mark's `containers` flag is the first change to the beta.38 mark's
   shape; a reader that does not know it ignores it.
+
+## Amendment: the container tab through the session helper (PR 2)
+
+A config that runs in a container (a `containerRef`, a Runtime, or a typed
+docker or podman exec line) starts through the session helper on a Linux
+machine or a Mac, in a Linux container. Decisions:
+
+1. **One way in.** The helper is placed in the container for the tab and
+   removed with its last tab (nothing of the app stays in a container
+   between sessions). A tab's shell is the container's own login shell, and
+   when it ends the tab ends; the entering step and the "back on the
+   machine" line are gone. Every exec is a fixed script through the engine's
+   own exec by the container's id, read fresh at each start by the machine's
+   `container` script (the id is never saved).
+2. **The engine's sudo (question 2).** Built: the user's own rights, then
+   `sudo -n`, then the config's saved sudo password. Each way is chosen by
+   the container being found under it (never by the engine answering: podman
+   keeps one store for the user and another for root, so an entry that says
+   sudo never reads the user's own). The password is read by the machine's
+   shell from the exec's first input line, handed to an auth-only
+   `sudo -S -v`, and the exec runs under `sudo -n` (host-scripts.ts
+   SUDO_STDIN_HEAD), so a sudo that asks nothing cannot leave the line in the
+   stream for the container to read. **Not built: the sign-in dialog step.**
+   That dialog answers an ssh prompt only; a sudo prompt would need a channel
+   and a screen of its own, which belong with the Add container page (PR 3).
+   A container whose engine needs sudo, with no saved password, says
+   "No engine" and names that no sudo password is saved. Owner decision owed.
+3. **The post-connect command (question 4).** Not built as the default
+   states. The reading taken is the other one the brief allowed: the config's
+   own command runs in the container's login shell, before the program, with
+   no sudo answer. Running it on the machine first would run config text on
+   the machine outside the closed list of fixed scripts, a new shape of
+   command construction; it is put to the owner, with the consequence named
+   in What's New (a command that only works on the machine will not find what
+   it needs in the container). A docker or podman exec line in the command is
+   the way in and is not run.
+4. **The route reads the entry the update wrote.** `containerTargetOf` and the
+   update's field map (`containerMap`) read a config through one rule
+   (`containerOf`, `entryOf`), including a docker line beside a Runtime saved
+   as host: it is an entry, and its line is consumed.
+5. **Where the editor's mirror stays.** The Runtime section still writes the
+   config's own runtime beside the entry, because a container tab on a
+   Windows machine reads it; PR 4 removes the second write.
+6. **The old End.** A tab the session helper runs has no target for the old
+   End-remote exec (the config's runtime and saved sudo password would run a
+   second way into the container by name); closing the tab lets go of its
+   container (`pty-handlers.ts`, gated by `isRemoteHelperTab`). A tab on the
+   usual path keeps it.
+7. **What a start may cost a Check and a Remove.** A Check answers first and
+   sweeps a machine's containers after; a Remove waits for the sweep for at
+   most 90 s. An unreadable `list` while the helper is there leaves the
+   folder to the next sweep and removes nothing.
+8. **What was not done, named.** The entry's shell (bash or sh) is honoured
+   as sh or the container user's login shell only: a container's probe reads
+   the login shell and nothing else, and a lookup of bash would change the
+   shared probe script; saving the shell a start found on the entry is
+   PR 3's detection. A program update is refused for a tab in a container (the
+   program is the container's to install). Scope as shown: the app's own tests
+   run a Linux machine with Docker (x64 and arm64); a Mac with Docker Desktop,
+   podman, and a Windows machine are built the same way or not built, and are
+   not shown.
