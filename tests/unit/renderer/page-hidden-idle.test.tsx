@@ -29,6 +29,7 @@ import { resolve } from 'node:path'
 import { PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
 import type { ViewType } from '../../../src/renderer/types/views'
 import { PageHost, PageBody, type PageActions, type PageBodyProps } from '../../../src/renderer/components/PageHost'
+import type { SettingsTab, SettingsTabRequest } from '../../../src/renderer/components/SettingsPage'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -191,7 +192,7 @@ async function buildCases(): Promise<PageCase[]> {
   }
   const settingsOn = (tab: string): PageCase => ({
     page: 'settings', label: `settings, ${tab}`, reads: tab === 'general' ? 'tokenomics.accounts' : null, seed: seedCommon,
-    props: { settingsTab: tab as never },
+    props: { settingsTab: { tab: tab as SettingsTab, n: 1 } },
   })
   return [
     settingsOn('general'),
@@ -552,50 +553,70 @@ describe('a page shown again keeps what the user had open', () => {
   })
 
   // A link that names a Settings tab is a REQUEST, not a value: it counts every
-  // time it is used, so the same tab asked for again opens it again. App takes
-  // the ask back when the view leaves Settings (App.tsx), so the hidden page is
-  // handed nothing and the next use of the link hands the same tab again.
-  const askFor = (tab: string | null): PageCase => ({ ...CASES.find((x) => x.page === 'settings')!, props: { settingsTab: tab as never } })
+  // time it is used, so the same tab asked for again opens it again (SettingsTabRequest,
+  // handed down by App with a counter). App takes the ask back when the view leaves
+  // Settings, so a hidden page is handed nothing and the next use of the link hands
+  // the same tab again: to an effect keyed on the tab's name that is no change.
+  let asks = 0
+  /** A link used: a request of its own, counted as App counts. */
+  const ask = (tab: SettingsTab): SettingsTabRequest => ({ tab, n: ++asks })
+  const settingsWith = (request: SettingsTabRequest | null): PageCase => ({ ...CASES.find((x) => x.page === 'settings')!, props: { settingsTab: request } })
   const GITHUB_TAB = /GitHub integration|Loading GitHub config/
   const GENERAL_TAB = 'Default Working Directory'
   const ACCOUNTS_TAB = 'Resuming sessions'
   const nav = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label)
-  /** The view leaves Settings: the page hides first, with the ask still handed; App takes the ask back after (a hidden page runs no effect for it). */
-  const leave = async (tab: string) => { await hide(askFor(tab)); await hide(askFor(null)) }
-  const seeded = async (c: PageCase) => {
+  const onGeneral = () => {
+    expect(container.textContent, 'the reader is on General').toContain(GENERAL_TAB)
+    expect(container.textContent).not.toMatch(GITHUB_TAB)
+  }
+  /** The view leaves Settings: the page hides first, with its ask still handed; App takes the ask back once it is hidden (a hidden page runs no effect for it). */
+  const leave = async (request: SettingsTabRequest | null) => { await hide(settingsWith(request)); await hide(settingsWith(null)) }
+  /** Settings opened by a link on GitHub, and the reader moved on to General. */
+  const openedOnGithubThenGeneral = async () => {
+    const first = ask('github')
     const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
     useGitHubStore.setState({ config: null })
-    await mountShown(c)
+    await mountShown(settingsWith(first))
+    expect(container.textContent, 'opened on the tab the link named').toMatch(GITHUB_TAB)
+    await click(nav('General'))
+    onGeneral()
+    return first
   }
 
   it('Settings: opened on a tab, the reader moves to another, the page is left, and the link asks for the first again: it shows the first', async () => {
-    await seeded(askFor('github'))
-    expect(container.textContent, 'opened on the tab the link named').toMatch(GITHUB_TAB)
-    await click(nav('General'))
-    expect(container.textContent, 'the reader moved to General').toContain(GENERAL_TAB)
-    expect(container.textContent).not.toMatch(GITHUB_TAB)
-
-    // The view leaves Settings, and once the page is hidden App takes the ask back. Then the same link is used again.
-    await leave('github')
-    await showAgain(askFor('github'))
+    const first = await openedOnGithubThenGeneral()
+    await leave(first)
+    await showAgain(settingsWith(ask('github')))
     expect(container.textContent, 'the link names GitHub').toMatch(GITHUB_TAB)
     expect(container.textContent).not.toContain(GENERAL_TAB)
   })
 
-  it('Settings: a show that carries no link changes nothing, and neither does one that names the tab again after a hide', async () => {
-    await seeded(askFor('github'))
-    await click(nav('General'))
-    await leave('github')
-    await showAgain(askFor(null))
-    expect(container.textContent, 'a plain show').toContain(GENERAL_TAB)
-    expect(container.textContent).not.toMatch(GITHUB_TAB)
+  it('Settings: the link asks for the tab the page is already on the ask of, while the page is on screen on another tab: it shows it', async () => {
+    await openedOnGithubThenGeneral()
+    await act(async () => { root.render(tree(settingsWith(ask('github')), true)) })
+    await settle(0)
+    expect(container.textContent, 'the link names GitHub again').toMatch(GITHUB_TAB)
+    expect(container.textContent).not.toContain(GENERAL_TAB)
+  })
+
+  it('Settings: a show that carries no ask changes nothing', async () => {
+    const first = await openedOnGithubThenGeneral()
+    await leave(first)
+    await showAgain(settingsWith(null))
+    onGeneral()
+  })
+
+  it('Settings: a show that carries the ask it was last given changes nothing (the same request is not a new one)', async () => {
+    const first = await openedOnGithubThenGeneral()
+    await hide(settingsWith(first))
+    await showAgain(settingsWith(first))
+    onGeneral()
   })
 
   it('Settings: a link that names another tab opens that one', async () => {
-    await seeded(askFor('github'))
-    await click(nav('General'))
-    await leave('github')
-    await showAgain(askFor('accounts'))
+    const first = await openedOnGithubThenGeneral()
+    await leave(first)
+    await showAgain(settingsWith(ask('accounts')))
     expect(container.textContent).toContain(ACCOUNTS_TAB)
     expect(container.textContent).not.toContain(GENERAL_TAB)
   })

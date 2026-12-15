@@ -46,6 +46,22 @@ declare const __APP_VERSION__: string
 export const SETTINGS_TAB_IDS = ['general', 'accounts', 'statusline', 'uifont', 'shortcuts', 'github', 'commands', 'hooks', 'about'] as const
 export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
 
+/**
+ * A link that names a Settings tab, as App hands it down. A link is a REQUEST,
+ * not a value: `n` is a counter App bumps for every ask, so the same tab asked
+ * for again is a new request and opens the tab again, whether Settings is on
+ * screen on another tab or was left and comes back. A show with no ask (the
+ * rail's button) carries none and changes nothing. The tab's name cannot tell
+ * the two apart: App takes the ask back when the view leaves Settings, and a
+ * hidden page runs no effect, so a name that goes and comes back while hidden
+ * is no change to useOnChange.
+ */
+export interface SettingsTabRequest {
+  tab: SettingsTab
+  /** Counts every ask, App-wide, and never repeats. */
+  n: number
+}
+
 /** Tab ids that no longer exist, and the tab that replaced each. The Codex
  *  tab (WP2 commit 6g) became the Codex row of Settings, Accounts: its on/off
  *  switch, its status and install commands, and its accounts. */
@@ -117,6 +133,10 @@ interface SettingsPageProps {
   // modal "Set up now" + auto-detect banner Accept/Edit) to deep-link into
   // the GitHub tab instead of landing on the default General view.
   initialTab?: SettingsTab
+  // The counter of the ask `initialTab` came with (SettingsTabRequest.n). A
+  // new number is a new ask: the tab is opened again, even when it is the one
+  // already asked for.
+  tabRequest?: number
   // Called after the user triggers "Add another account" so the parent can
   // switch the view to Sessions (where the login shell opens).
   onNavigateToSessions?: () => void
@@ -131,7 +151,7 @@ interface SettingsPageProps {
   updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const updateAppMeta = useAppMetaStore((s) => s.update)
@@ -150,12 +170,15 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'general')
 
   // useState's initializer only reads initialTab once on mount. If a parent
-  // updates the deep-link prop while SettingsPage is already mounted (e.g.
-  // user is on Settings, a post-update trigger fires the onboarding modal,
-  // they click Set up now), the new tab wouldn't apply without this sync.
+  // asks for a tab while SettingsPage is already mounted (e.g. the user is on
+  // Settings, a post-update trigger fires the onboarding modal, they click Set
+  // up now), the new tab wouldn't apply without this sync.
+  // Keyed on the ASK, not on the tab's name (SettingsTabRequest): the same tab
+  // asked for again opens it again, and a page shown again with no ask keeps the
+  // tab the reader was on (useOnChange, so not at a show of a hidden page).
   useOnChange(() => {
     if (initialTab) setActiveTab(initialTab)
-  }, [initialTab])
+  }, [tabRequest])
   useEffect(() => {
     window.electronAPI.debug.isEnabled().then(debugEnabled => {
       if (debugEnabled !== settings.debugMode) {

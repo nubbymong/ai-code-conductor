@@ -27,7 +27,7 @@ import { setupClaudeMarkerHost } from './lib/claudePrompt'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
+import { openSettingsHandler, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
 import { PageHost, PageBody, type PageActions } from './components/PageHost'
 import SetupDialog from './components/SetupDialog'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
@@ -238,7 +238,15 @@ export default function App() {
   // Deep-link the Settings page to a specific tab the next time it opens.
   // Set by the onboarding "Set up now" button and the auto-detect banner
   // Accept/Edit actions; consumed once by SettingsPage's initialTab prop.
-  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTab | null>(null)
+  // An ask is a REQUEST, not a value (SettingsTabRequest): every one is counted,
+  // so the same tab asked for again opens it again, and the clear below, which
+  // a hidden Settings page does not see, cannot make the next ask look like the
+  // last one.
+  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTabRequest | null>(null)
+  const settingsAsks = useRef(0)
+  const askSettingsTab = useCallback((tab: SettingsTab) => {
+    setPendingSettingsTab({ tab, n: ++settingsAsks.current })
+  }, [])
 
   // Clear the pending tab once SettingsPage has consumed it (i.e. we've
   // navigated away from the settings view). A return visit then defaults to
@@ -269,7 +277,7 @@ export default function App() {
   // it, and a malformed CustomEvent detail opens none, since SettingsPage
   // would otherwise have no matching tab content).
   useEffect(() => {
-    const onOpenSettings = openSettingsHandler({ openTab: setPendingSettingsTab, showSettings: () => setView('settings') })
+    const onOpenSettings = openSettingsHandler({ openTab: askSettingsTab, showSettings: () => setView('settings') })
     window.addEventListener('app:openSettings', onOpenSettings)
     return () => window.removeEventListener('app:openSettings', onOpenSettings)
   }, [])
@@ -1163,7 +1171,7 @@ export default function App() {
                       useConfigStore.getState().updateConfig(id, patch),
                     profiles: useGitHubStore.getState().profiles,
                     navigateToGitHubSettings: () => {
-                      setPendingSettingsTab('github')
+                      askSettingsTab('github')
                       setView('settings')
                     },
                     // #441: flush the session store to disk first so the
@@ -1182,7 +1190,7 @@ export default function App() {
                 )
               }}
               onEdit={() => {
-                setPendingSettingsTab('github')
+                askSettingsTab('github')
                 setView('settings')
               }}
               onDismiss={async () => {
@@ -1599,7 +1607,7 @@ export default function App() {
               // because SettingsPage's activeTab is local state that
               // otherwise defaults to 'general' on mount.
               void dismissGitHubOnboarding()
-              setPendingSettingsTab('github')
+              askSettingsTab('github')
               setView('settings')
             }}
           />

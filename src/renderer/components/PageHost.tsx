@@ -1,7 +1,7 @@
 import { Activity, memo, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { ViewType } from '../types/views'
 import { PageCloseScope, TabOnScreen } from '../stores/paneOcclusionStore'
-import SettingsPage, { type SettingsTab } from './SettingsPage'
+import SettingsPage, { type SettingsTabRequest } from './SettingsPage'
 import GlobalLogsView from './GlobalLogsView'
 import InsightsPage from './InsightsPage'
 import CloudAgentsPage from './CloudAgentsPage'
@@ -90,8 +90,8 @@ export interface PageBodyProps {
   actions: PageActions
   /** The session whose log Logs opens on; only the Logs page is handed one. */
   logsSession: string | null
-  /** The tab Settings opens on; only the Settings page is handed one. */
-  settingsTab: SettingsTab | null
+  /** The ask for a Settings tab (a request, counted: the same tab asked again is a new one); only the Settings page is handed one. */
+  settingsTab: SettingsTabRequest | null
   /** An update is under way; only the Settings page is handed it. */
   updateBusy: boolean
   /** The machine Machines opens on; only the Machines page is handed one. */
@@ -110,7 +110,7 @@ export interface PageBodyProps {
 export const PageBody = memo(function PageBody({ page, shown, actions, logsSession, settingsTab, updateBusy, machineFocus, guideCard }: PageBodyProps): ReactElement | null {
   switch (page) {
     case 'logs': return <GlobalLogsView initialSessionId={logsSession} onInitialSessionConsumed={actions.onLogsSessionConsumed} />
-    case 'settings': return <SettingsPage initialTab={settingsTab ?? undefined} onNavigateToSessions={actions.onNavigateToSessions} onUpdateRequested={actions.onUpdateRequested} updateBusy={updateBusy} />
+    case 'settings': return <SettingsPage initialTab={settingsTab?.tab} tabRequest={settingsTab?.n} onNavigateToSessions={actions.onNavigateToSessions} onUpdateRequested={actions.onUpdateRequested} updateBusy={updateBusy} />
     case 'insights': return <InsightsPage onNavigateToSessions={actions.onNavigateToSessions} />
     case 'cloud-agents': return <CloudAgentsPage />
     case 'tokenomics': return <TokenomicsPage />

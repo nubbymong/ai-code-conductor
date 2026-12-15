@@ -87,7 +87,7 @@ describe('a deep link to a Settings tab', () => {
     const at = src.indexOf("window.addEventListener('app:openSettings', onOpenSettings)")
     expect(at).toBeGreaterThan(0)
     const handler = src.slice(src.lastIndexOf('const onOpenSettings = ', at), at)
-    expect(handler).toMatch(/^const onOpenSettings = openSettingsHandler\(\{ openTab: setPendingSettingsTab, showSettings: \(\) => setView\('settings'\) \}\)/)
+    expect(handler).toMatch(/^const onOpenSettings = openSettingsHandler\(\{ openTab: askSettingsTab, showSettings: \(\) => setView\('settings'\) \}\)/)
   })
 })
 
