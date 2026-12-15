@@ -26,10 +26,17 @@
  *   Check (sweepContainers); a container stopped before that keeps what was
  *   in it, named in the log and by leftoverContainers().
  * - The engine's sudo: the user's own rights first, then `sudo -n`, then (only
- *   where the config saves a sudo password) `sudo -S -k` with that password as
- *   the first line of the exec's input (host-scripts.ts). The password is the
- *   config's, read at the start and held by one closure; it is never a field of
- *   a machine record, never in a command, a log line or the container.
+ *   where the config saves a sudo password) the password as the first line of
+ *   the exec's input, read by the machine's own shell and handed to an
+ *   auth-only `sudo -S -v`, the exec itself running under `sudo -n`
+ *   (host-scripts.ts SUDO_STDIN_HEAD), so a sudo that asks nothing never
+ *   leaves the line for the container to read. Each way is chosen by the
+ *   container being found under it, never by the engine answering. The
+ *   password is the config's, read at the start and held in memory by one
+ *   closure that the tab's derived record points at (`container.sudoLine`,
+ *   for the tab's life, never saved, serialised or sent over IPC); it is
+ *   never a field of a saved machine record, never in a command, a log line
+ *   or the container.
  *
  * Imports no Electron module: the caller gives the ssh runner and the helper
  * files.
@@ -47,6 +54,18 @@ import type { RemoteRouteReason } from '../../shared/remote-machines'
 
 /** The reasons a start in a container refuses, each a reason key of the route's map (its state and action are REMOTE_ROUTE_STATES'). */
 export type ContainerReason = Extract<RemoteRouteReason, 'containerNotFound' | 'containerStopped' | 'containerNotSupported' | 'containerNoEngine'>
+
+/**
+ * A start in a container that cannot go on for a reason a state names, found after the container was opened (its
+ * launch asks of the container's own record something the container does not have: the CLI the tab runs). The
+ * session turns it into the same refusal an open's own `ok: false` makes: a route note, nothing started.
+ */
+export class ContainerRefusal extends Error {
+  constructor(readonly reason: ContainerReason, readonly why: string) {
+    super(why)
+    this.name = 'ContainerRefusal'
+  }
+}
 
 export type ContainerOpen =
   | {
@@ -239,7 +258,10 @@ async function sessionsIn(box: Box, helper: BundledHostHelper): Promise<number |
 async function removeFrom(d: ContainerDeps, box: Box, helper: BundledHostHelper, log: string): Promise<'removed' | 'busy' | 'unread'> {
   const n = await sessionsIn(box, helper)
   if (n === null) {
-    // No helper to ask (it was never placed, or is already gone): remove answers for itself.
+    // A list that could not be read while the helper IS there may be a holder of an earlier run's in the folder
+    // (a crash left it): nothing is removed, and the next sweep reads it again. Only where the helper is not there
+    // (it was never placed, or is already gone) is there no list to read, and remove answers for itself.
+    if (await helperIsThere(box, helper)) return 'unread'
     const { nonce, r } = await box.run('remove', [])
     const res = failed(r) ? null : readScriptResult(r.stdout, nonce)
     if (res?.ok) { d.log(log); return 'removed' }
@@ -280,13 +302,13 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
     const hostDid = host.did
     const asked = sudoPolicyOf(entry, password)
     let facts = await factsOf(d, target, entry, 'inspect', asked, password, hostDid)
-    if (!facts.ok) return refusedFacts(facts)
+    if (!facts.ok) return refusedFacts(facts, entry, asked)
     if (facts.facts.system !== 'linux') return { ok: false, reason: 'containerNotSupported', why: 'its container runs Windows, and the session helper runs in a Linux container' } as const
     if (facts.facts.state !== 'running') {
       // A container the entry only joins is not started for a tab; one it starts is, and read again.
       if (entry.mode !== 'start') return { ok: false, reason: 'containerStopped', why: `its container is ${facts.facts.state}, and its entry joins a running container` } as const
       facts = await factsOf(d, target, entry, 'start', asked, password, hostDid)
-      if (!facts.ok) return refusedFacts(facts)
+      if (!facts.ok) return refusedFacts(facts, entry, asked)
       if (facts.facts.state !== 'running') return { ok: false, reason: 'containerStopped', why: `its container did not start (it is ${facts.facts.state})` } as const
     }
     const how = facts.facts
@@ -340,14 +362,26 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
 }
 
 /** What an `ok: false` answer of the machine-side script says, as a refusal of the start (or an Error where nothing says a state). */
-function refusedFacts(f: { ok: false; word: string | null; ssh?: string }): ContainerOpen {
+function refusedFacts(f: { ok: false; word: string | null; ssh?: string }, entry: Pick<ContainerEntry, 'sudo'>, asked: 'plain' | 'n' | 'stdin'): ContainerOpen {
   if (f.ssh !== undefined) throw new Error(`the machine could not be reached: ${f.ssh}`)
   switch (f.word) {
     case 'no-container': return { ok: false, reason: 'containerNotFound', why: 'its machine\'s engine has no container of that name' }
-    case 'no-engine': return { ok: false, reason: 'containerNoEngine', why: 'its machine\'s container engine could not be run for it' }
+    case 'no-engine': return { ok: false, reason: 'containerNoEngine', why: noEngineWhy(entry, asked) }
     case 'cannot-start': return { ok: false, reason: 'containerStopped', why: 'its container could not be started' }
     default: throw new Error(`the machine did not answer about its container${f.word ? ` (${f.word})` : ''}`)
   }
+}
+
+/**
+ * Why no way of running the engine worked, in the words that name what to change. Where the entry says sudo, the
+ * machine's sudo is what stood in the way: with no saved sudo password it asked and nothing could answer (the sign-in
+ * dialog answers only an ssh prompt, so a sudo prompt is not asked of you, and this says so), and with one saved it did
+ * not take it. Where the entry says no sudo, the engine could not be run by its user and the entry may need sudo.
+ */
+function noEngineWhy(entry: Pick<ContainerEntry, 'sudo'>, asked: 'plain' | 'n' | 'stdin'): string {
+  if (!entry.sudo) return 'its machine\'s container engine could not be run for it'
+  if (asked === 'stdin') return 'its machine\'s container engine needs sudo here, and the saved sudo password was not taken'
+  return 'its machine\'s container engine needs sudo here, and no sudo password is saved for this config'
 }
 
 /** One tab's session in a container is over: when it was the last, wait for its holder to go, then remove the helper's folder. */
@@ -442,6 +476,24 @@ export async function sweepContainers(d: ContainerDeps, host: RemoteMachineRecor
   return out
 }
 
+
+/** How long a Remove waits for the sweep of its machine's containers before it lets go of it (the sweep goes on). */
+export const CONTAINER_SWEEP_WAIT_MS = 90_000
+
+/**
+ * `sweepContainers`, but its answer is waited for no longer than `ms`: a sweep reads each container through the
+ * machine's engine, which can take minutes where an engine does not answer, and a Remove's own window must not be
+ * held by it. Past the bound the answer is `'late'`; the sweep keeps running (it never throws) and logs for itself.
+ */
+export async function sweepContainersWithin(d: ContainerDeps, host: RemoteMachineRecord, ms: number): Promise<ContainerSweep | 'late'> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bound = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), ms) })
+  try {
+    return await Promise.race([sweepContainers(d, host), bound])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
 
 /**
  * The record a container tab's launch is first made from, before its container was read: its machine's, with the

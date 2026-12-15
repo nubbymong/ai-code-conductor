@@ -15,19 +15,21 @@
  *   name or folder the app does not accept, or a runtime of a kind it does
  *   not know, reads as `unread`.
  * - a 2.1.2 docker or podman exec line in the post-connect command, when the
- *   config has no runtime at all (a runtime saved as host beside such a line
- *   is the host's, and the line is run as the text it is, as it always was):
- *   read as an entry the same way, and consumed: it is the way in, not a
- *   post-connect command.
+ *   config's runtime is no container (none, or one saved as host: the update
+ *   writes an entry for a host runtime beside such a line too, and one rule
+ *   reads both, shared/upgrade/old-data.ts containerOf): read as an entry the
+ *   same way, and consumed: it is the way in, not a post-connect command.
  *
  * What the answer holds is the entry's CHECKED fields and the config's own
  * folder and post-connect command; never a secret (the saved sudo password
  * stays the config's, read at the launch) and never an id (ids are read fresh
  * at each start).
  */
-import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { composeRuntimeCommand } from '../../shared/container-command'
 import { CONTAINER_NAME_MAX, readContainerRef, type ContainerEntry } from '../../shared/container-entries'
 import type { SshRuntime } from '../../shared/types'
+import { entryOf } from '../../shared/upgrade/container-map'
+import { containerOf } from '../../shared/upgrade/old-data'
 import type { SSHOptions } from '../ssh-options'
 
 export type ContainerTarget =
@@ -55,11 +57,6 @@ export interface ContainerMachine {
   readonly containers?: readonly ContainerEntry[]
 }
 
-/** The entry a runtime makes, by the field map: engine docker unless podman, mode exec is join and start stays start, shell bash unless sh. Never saved. */
-function entryOfRuntime(rt: SshRuntime, name: string): ContainerEntry {
-  return { name, engine: rt.engine === 'podman' ? 'podman' : 'docker', sudo: rt.sudo === true, mode: rt.mode === 'start' ? 'start' : 'join', shell: rt.shell === 'sh' ? 'sh' : 'bash', addedAt: 0 }
-}
-
 /** Whether a runtime composes: the one check the way in has always made (a name or folder the app does not accept, an unknown kind, throw). */
 function composes(rt: SshRuntime): boolean {
   try { composeRuntimeCommand(rt); return true } catch { return false }
@@ -78,17 +75,18 @@ export function containerTargetOf(ssh: ContainerConfig, machine: ContainerMachin
     const postCommand = own(ssh.postCommand)
     return { kind: 'entry', entry, from: 'ref', ...(folder !== undefined ? { folder } : {}), ...(postCommand !== undefined ? { postCommand } : {}) }
   }
-  const line = ssh.runtime === undefined ? parseDockerPostCommand(ssh.postCommand ?? '') : null
-  const rt: SshRuntime | undefined = ssh.runtime ?? line ?? undefined
-  if (!rt) return { kind: 'none' }
   // A runtime of a kind the app does not know, or a container it cannot compose, is refused whole.
-  if (!composes(rt)) return { kind: 'unread' }
-  if (!isContainerRuntime(rt)) return { kind: 'none' }
-  const name = typeof rt.container === 'string' ? rt.container.trim() : ''
-  if (name === '' || name.length > CONTAINER_NAME_MAX) return { kind: 'unread' }
-  const entry = machine?.containers?.find((e) => e.name === name) ?? entryOfRuntime(rt, name)
-  const dir = typeof rt.containerDir === 'string' && rt.containerDir.trim() !== '' ? rt.containerDir.trim() : undefined
-  if (line) return { kind: 'entry', entry, from: 'line', ...(dir !== undefined ? { folder: dir } : {}) }
+  if (ssh.runtime !== undefined && !composes(ssh.runtime)) return { kind: 'unread' }
+  // One rule with the update (shared/upgrade/old-data.ts containerOf): the entry the route runs is the entry the update wrote.
+  const { container, unread } = containerOf(ssh.runtime ?? null, typeof ssh.postCommand === 'string' ? ssh.postCommand : null, null)
+  if (unread) return { kind: 'unread' }
+  if (!container) return { kind: 'none' }
+  if (container.name.length > CONTAINER_NAME_MAX) return { kind: 'unread' }
+  // The line is a way in the app composes again: its own folder must compose too.
+  if (container.from === 'line' && !composes({ type: 'container', engine: container.engine, container: container.name, mode: container.mode, sudo: container.sudo, shell: container.shell, ...(container.dir !== null ? { containerDir: container.dir } : {}) })) return { kind: 'unread' }
+  const entry = machine?.containers?.find((e) => e.name === container.name) ?? entryOf(container, 0)
+  const dir = container.dir !== null && container.dir.trim() !== '' ? container.dir.trim() : undefined
+  if (container.from === 'line') return { kind: 'entry', entry, from: 'line', ...(dir !== undefined ? { folder: dir } : {}) }
   const postCommand = own(ssh.postCommand)
   return { kind: 'entry', entry, from: 'runtime', ...(dir !== undefined ? { folder: dir } : {}), ...(postCommand !== undefined ? { postCommand } : {}) }
 }

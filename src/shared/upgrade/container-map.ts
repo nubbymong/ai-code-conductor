@@ -67,7 +67,7 @@ export interface ContainerMap {
 }
 
 /** The entry an old container makes, `at` ms since the epoch. */
-function entryOf(c: OldContainer, at: number): ContainerEntry {
+export function entryOf(c: OldContainer, at: number): ContainerEntry {
   return { name: c.name, engine: c.engine, sudo: c.sudo, mode: c.mode === 'start' ? 'start' : 'join', shell: c.shell, addedAt: at }
 }
 

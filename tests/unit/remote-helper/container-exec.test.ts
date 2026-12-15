@@ -177,8 +177,8 @@ describe('the machine-side `container` script', () => {
     expect(text).toContain('q start "$id"')
     expect(text).toContain('st=$(q inspect --type container --format "{{.State.Status}}" "$id"')
     expect(text).toContain('pl=$(q inspect --type container --format "{{.Platform}}" "$id"')
-    // The name is read in exactly three places: its own check, the `try` that finds the way, and the first inspect (name to id).
-    expect((text.match(/"\$C"/g) ?? []).length).toBe(3)
+    // The name is read in exactly four places: its own check, the two inspects of the `try` that finds the way (the password's way, and the others), and the first inspect (name to id).
+    expect((text.match(/"\$C"/g) ?? []).length).toBe(4)
   })
 })
 

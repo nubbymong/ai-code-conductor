@@ -124,9 +124,12 @@ describe('route: a 2.1.2 docker exec line in the post-connect command', () => {
     expect((r as { container: Record<string, unknown> }).container).not.toHaveProperty('postCommand')
   })
 
-  it('a runtime saved as host beside a docker line is the host\'s: the line is the text it always was', () => {
+  // The review's finding 12: the update's field map wrote an entry for a host runtime beside such a line, and the route ran the line
+  // as text on the machine. One rule now (shared/upgrade/old-data.ts containerOf): the line is the way in, read as an entry.
+  it('a runtime saved as host beside a docker line is read as the update reads it: an entry, and the line is the way in', () => {
     const r = tab({ ...PLAIN, runtime: { type: 'host' }, postCommand: LINE } as SSHOptions, true)
-    expect(r).not.toHaveProperty('container')
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'line', entry: { name: 'dev', engine: 'docker', sudo: true } } })
+    expect((r as { container: Record<string, unknown> }).container).not.toHaveProperty('postCommand')
   })
 })
 

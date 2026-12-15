@@ -893,13 +893,20 @@ const SPECS = {
   /**
    * 2.1.3-beta.39 (containers under machines): the machine-side facts of one container, read by its name from
    * the machine's own engine: its id (64 hex), its state, its platform, and how the machine ran the engine
-   * (`sudo` is plain, n or stdin, the first the policy allows that works: the user's own rights first, so a
-   * config that never used sudo is never refused for an entry that says sudo). `start` starts the container
-   * first, then reads the same facts. Runs on the MACHINE, never in a container, so it takes no home, device
-   * folder or install check; it writes nothing but the container's own state. With policy `stdin` the
-   * engine's password is the FIRST line of standard input, read once and handed to sudo only (`-S -k`); it
-   * is never an argument of any command and never printed. The name is checked here again, after the
-   * pattern the app checked, and is only ever an argument of the engine.
+   * (`sudo` is plain, n or stdin, the first the policy allows that FINDS THE CONTAINER: the user's own rights
+   * first, so a config that never used sudo is never refused for an entry that says sudo). A way is chosen by
+   * the container being there under it, never by the engine answering `ps` (podman keeps one store for the user
+   * and another for root: its `ps` answers for the user either way, and a container of root's is not in the
+   * user's), and with sudo on the entry podman's own-rights store is not tried at all. Only when no way finds
+   * it does `ps` say whether the engine or the container was not there. The id is read once, by the name; the
+   * state and the platform are read by that id (a container made again under the name between two reads never
+   * gives facts of two containers), and `start` starts it by that id. Runs on the MACHINE, never in a
+   * container, so it takes no home, device folder or install check; it writes nothing but the container's own
+   * state. With policy `stdin` the engine's password is the FIRST line of standard input, read once and handed
+   * to sudo only (`-S -k` for each call; `-S -v` once to find the way, checked by a `sudo -n` of the same
+   * shell, which is how the exec runs, host-scripts.ts SUDO_STDIN_HEAD); it is never an argument of any command
+   * and never printed. The name is checked here again, after the pattern the app checked, and is only ever an
+   * argument of the engine.
    */
   container: {
     values: [
@@ -912,19 +919,25 @@ const SPECS = {
       'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain',
       'r() { echo "AICC-RESULT $N $*"; }',
       'no() { r end refused "$1"; exit 0; }',
-      'q() { case "$M" in plain) "$E" "$@";; n) sudo -n "$E" "$@";; stdin) { printf "%s" "$pw"; echo; } | sudo -S -k -p "" "$E" "$@";; esac; }',
-      'try() { M=$1; q ps -q >/dev/null 2>&1; }',
+      'qn() { sudo -n "$E" "$@"; }',
+      'au() { { printf "%s" "$pw"; echo; } | sudo -S -v -p ""; }',
+      'q() { case "$M" in plain) "$E" "$@";; n) qn "$@";; stdin) { printf "%s" "$pw"; echo; } | sudo -S -k -p "" "$E" "$@";; esac; }',
+      'fits() { [ "$E" != podman ] || [ "$P" = plain ] || [ "$1" != plain ]; }',
+      'try() { M=$1; fits "$1" || return 1; if [ "$1" = stdin ]; then au >/dev/null 2>&1 && qn inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; else q inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; fi; }',
+      'alive() { M=$1; fits "$1" || return 1; q ps -q >/dev/null 2>&1; }',
+      'miss() { alive plain || { [ "$P" != plain ] && alive n; } || { [ "$P" = stdin ] && alive stdin; } || no no-engine; no no-container; }',
       `case "$C" in -*|.*|"") no bad-name;; *${NOT_NAME}*) no bad-name;; esac`,
       'case "$O" in inspect|start) ;; *) no bad-operation;; esac',
       'if [ "$P" = stdin ]; then read -r pw || pw=; fi',
-      'try plain || { [ "$P" != plain ] && try n; } || { [ "$P" = stdin ] && try stdin; } || no no-engine',
-      'if [ "$O" = start ]; then q start "$C" >/dev/null 2>&1 || no cannot-start; fi',
-      'f=$(q inspect --type container --format "{{.Id}} {{.State.Status}}" "$C" 2>/dev/null) || no no-container',
-      'set -- $f; id=$1; st=$2',
+      'try plain || { [ "$P" != plain ] && try n; } || { [ "$P" = stdin ] && try stdin; } || miss',
+      'f=$(q inspect --type container --format "{{.Id}}" "$C" 2>/dev/null) || no no-container',
+      'id=$f',
       `case "$id" in *${NOT_HEX}*|"") no no-container;; esac`,
       '[ ${#id} -eq 64 ] || no no-container',
+      'if [ "$O" = start ]; then q start "$id" >/dev/null 2>&1 || no cannot-start; fi',
+      'st=$(q inspect --type container --format "{{.State.Status}}" "$id" 2>/dev/null) || no no-container',
       `case "$st" in *${NOT_LOWER}*|"") st=unknown;; esac`,
-      'pl=$(q inspect --type container --format "{{.Platform}}" "$C" 2>/dev/null); case "$pl" in windows) pl=windows;; *) pl=linux;; esac',
+      'pl=$(q inspect --type container --format "{{.Platform}}" "$id" 2>/dev/null); case "$pl" in windows) pl=windows;; *) pl=linux;; esac',
       'r id "$id"',
       'r state "$st"',
       'r platform "$pl"',

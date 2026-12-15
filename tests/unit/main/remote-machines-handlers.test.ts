@@ -725,7 +725,7 @@ describe('a machine\'s containers at a Check and a Remove (2.1.3-beta.39)', () =
     vi.spyOn(RemoteMachines.prototype, 'check').mockResolvedValue({ ok: true, message: '' } as never)
     expect(await settled(call(IPC.MACHINES_REMOTE_CHECK, DID))).toBe('answered')
     // The sweep did start (it read the container on the machine), and its hang costs the Check nothing.
-    for (let i = 0; i < 100 && !ssh.scripts().includes('probe'); i++) await new Promise((r) => setTimeout(r, 10))
+    for (let i = 0; i < 100 && !ssh.scripts().includes('container'); i++) await new Promise((r) => setTimeout(r, 10))
     expect(ssh.scripts()).toContain('container')
   })
 
@@ -745,7 +745,9 @@ describe('a machine\'s containers at a Check and a Remove (2.1.3-beta.39)', () =
     expect((h.stored as { machines: unknown[] }).machines).toEqual([])
   })
 
-  it('the Remove door waits for its sweep as well as for its own work', () => {
-    expect(REMOTE_REMOVE_TIMEOUT_MS).toBeGreaterThan(CONTAINER_SWEEP_WAIT_MS + 60_000)
+  it('the Remove door waits for its sweep as well as for its own work', async () => {
+    const { EXEC_TIMEOUT_MS } = await import('../../../src/main/remote-helper/ssh-exec')
+    const { REMOVE_SIGN_OUT_EXEC_MS } = await import('../../../src/main/remote-helper/host-accounts')
+    expect(REMOTE_REMOVE_TIMEOUT_MS).toBe(EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000 + CONTAINER_SWEEP_WAIT_MS)
   })
 })

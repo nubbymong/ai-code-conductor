@@ -35,7 +35,7 @@ import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
-import { sweepContainers } from '../remote-helper/container'
+import { CONTAINER_SWEEP_WAIT_MS, sweepContainers, sweepContainersWithin } from '../remote-helper/container'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
@@ -106,26 +106,35 @@ const remoteSignals: RemoteSignalDeps = {
  *  runs five more execs; a Check may upload too. */
 export const REMOTE_STATE_TIMEOUT_MS = 10_000
 export const REMOTE_ACTION_TIMEOUT_MS = 300_000
-/** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, one
- *  sign-out exec (REMOVE_SIGN_OUT_EXEC_MS) and its removal. Since 2.1.3-beta.25
- *  (phase 4) its sign-outs are one such exec per provider (signOutForRemove),
- *  so a Remove that is slow at more than one provider's can outlive this wait:
- *  the answer says "no answer" while Remove still runs, and the machine list
- *  forgets the machine as that Remove ends (its `forgotten` hook, wired below,
- *  which takes what the app keeps of the machine with it; lane L12a). */
-/** 2.1.3-beta.39 (containers under machines): the leftover sweep of one machine's containers (container.ts sweepContainers); never throws, never fails the Check or the Remove it rides on. */
-async function sweepContainersOf(m: RemoteMachines, did: string): Promise<void> {
+/**
+ * 2.1.3-beta.39 (containers under machines): the leftover sweep of one machine's containers (container.ts
+ * sweepContainers); never throws, never fails the Check or the Remove it rides on. Each container is read through the
+ * machine's own engine, which can take minutes where an engine does not answer, so neither door waits for it inside its
+ * answer window: a Check does not wait at all (it answers, and the sweep goes on after it), and a Remove waits no
+ * longer than `within` (CONTAINER_SWEEP_WAIT_MS), after which the sweep is let go of (it keeps running and logs for itself).
+ */
+async function sweepContainersOf(m: RemoteMachines, did: string, within?: number): Promise<void> {
   const record = m.get(did)
   if (!record?.containers?.length) return
   try {
-    const s = await sweepContainers(m.containerDeps(), record)
+    const s = within === undefined ? await sweepContainers(m.containerDeps(), record) : await sweepContainersWithin(m.containerDeps(), record, within)
+    if (s === 'late') { logWarn(`[remote-helper] the containers of ${record.host} were still being read after ${within! / 1000} s; they are let go of, and swept at a later Check`); return }
     if (s.removed > 0 || s.unread > 0) logInfo(`[remote-helper] containers of ${record.host}: ${s.checked} read, ${s.removed} swept, ${s.kept} in use, ${s.unread} not read`)
   } catch (err) {
     logWarn(`[remote-helper] the containers of ${record.host} were not swept (${(err as Error).message})`)
   }
 }
 
-export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000
+/** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, one
+ *  sign-out exec (REMOVE_SIGN_OUT_EXEC_MS) and its removal. Since 2.1.3-beta.25
+ *  (phase 4) its sign-outs are one such exec per provider (signOutForRemove),
+ *  so a Remove that is slow at more than one provider's can outlive this wait:
+ *  the answer says "no answer" while Remove still runs, and the machine list
+ *  forgets the machine as that Remove ends (its `forgotten` hook, wired below,
+ *  which takes what the app keeps of the machine with it; lane L12a). Since
+ *  2.1.3-beta.39 it also waits for the sweep of the machine's containers, for
+ *  CONTAINER_SWEEP_WAIT_MS at most. */
+export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000 + CONTAINER_SWEEP_WAIT_MS
 /** A sign-out waits for its list of kept sessions, its read before, its one
  *  or two sign-outs (the machine's own sign-in and a folder left there) and
  *  its read after. */
@@ -478,8 +487,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
     return codedRemote(await answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
       const r = await m.check(did)
-      // 2.1.3-beta.39 (containers under machines): a Check that passed also sweeps what a session left in a running container of the machine's entries.
-      if (r.ok) await sweepContainersOf(m, did)
+      // 2.1.3-beta.39 (containers under machines): a Check that passed also sweeps what a session left in a running container of the machine's entries, after its answer (it logs for itself).
+      if (r.ok) void sweepContainersOf(m, did)
       // 2.1.3-beta.20 section 3.1.6: a Check that passed reads the machine's accounts (the push carries them).
       if (r.ok) void readRemoteAccounts([did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after a Check were not read (${err.message})`))
       return r
@@ -608,8 +617,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // here, where an answer past the wait says "no answer" while the Remove
     // still runs (2.1.3-beta.31, lane L12a).
     return codedRemote(await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, async () => {
-      // 2.1.3-beta.39: what a session left in a running container of the machine is removed before the machine goes.
-      await sweepContainersOf(m, did)
+      // 2.1.3-beta.39: what a session left in a running container of the machine is removed before the machine goes, for as long as the sweep takes up to its bound.
+      await sweepContainersOf(m, did, CONTAINER_SWEEP_WAIT_MS)
       return m.remove(did, forget ? { forget: true } : {})
     }, () => refuse(MACHINES_NO_ANSWER)))
   })
