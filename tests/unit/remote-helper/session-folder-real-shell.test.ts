@@ -46,7 +46,7 @@ import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
+import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_FILE, postConnectFileOf, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { remoteFolderProblem } from '../../../src/shared/remote-names'
 import { SETUP_SHELL_WORD_JS, getRemoteSetupCommand, posixStatusLineCommandJs } from '../../../src/main/providers/claude/ssh-shim'
@@ -168,6 +168,13 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
     return spawnSync(spec.argv[0], spec.argv.slice(1), options)
   }
   const shells: Array<['cmd' | 'powershell' | 'pwsh', boolean]> = [['cmd', true], ['powershell', true], ['pwsh', HAS_PWSH]]
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): a cmd.exe post-connect command is a file of the session's folder, which the launch names and the driver writes. */
+  const stepFolderOf = (outer: 'cmd' | 'powershell' | 'pwsh', command: string): string | undefined => {
+    if (outer !== 'cmd') return undefined
+    const dir = fs.mkdtempSync(path.join(base, 'step-'))
+    fs.writeFileSync(path.join(dir, POST_CONNECT_FILE), postConnectFileOf(windowsRecord('cmd'), command, 'cmd').content)
+    return dir
+  }
 
   for (const [outer, present] of shells) {
     for (const via of ['an .exe', 'a command file'] as const) {
@@ -180,9 +187,11 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
           const cli = via === 'an .exe' ? { program: process.execPath, args: [script], env: {} } : { program: shim, args: [], env: {} }
           const folder = path.join(base, name)
           // The config names it by its drive path with forward slashes, as a user may type it.
+          const command = outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1'
+          const stepFolder = stepFolderOf(outer, command)
           const spec = place === 'folder'
-            ? remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
-            : remoteLaunchSpec(windowsRecord(outer, folder), cli, {}, '~', 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+            ? remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, stepFolder, { command, name: 'Claude Code' })
+            : remoteLaunchSpec(windowsRecord(outer, folder), cli, {}, '~', 80, 24, stepFolder, { command, name: 'Claude Code' })
           if (outer === 'cmd') {
             expect(spec.env[CMD_FOLDER_ENV]).toBe(folder)
             expect(spec.line).not.toContain(name)
@@ -197,7 +206,7 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
 
   it('cmd.exe: a folder that is not there starts no CLI and says why', () => {
     // Lane L7 part 2g: a config's folder takes no `%`; the name keeps a space and a letter outside ASCII.
-    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there Zoë'), 80, 24, undefined, { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
+    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there Zoë'), 80, 24, stepFolderOf('cmd', 'set AICC_E2E_RAN=1'), { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
     const r = start(spec)
     expect(readOut()).toBe('(the CLI wrote nothing)')
     expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
@@ -232,7 +241,7 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
 
     for (const [outer, present] of shells) {
       it.skipIf(!present)(`${outer}: starts no CLI there, and says why`, () => {
-        const spec = remoteLaunchSpec(windowsRecord(outer), { program: process.execPath, args: [script], env: {} }, {}, shut.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+        const spec = remoteLaunchSpec(windowsRecord(outer), { program: process.execPath, args: [script], env: {} }, {}, shut.replace(/\\/g, '/'), 80, 24, stepFolderOf(outer, 'set AICC_E2E_RAN=1'), { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
         const r = start(spec)
         expect(readOut(), `${r.stdout}${r.stderr}`).toBe('(the CLI wrote nothing)')
         expect(r.stdout, r.stderr).toContain("[The session's folder could not be opened, so Claude Code was not started.")

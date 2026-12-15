@@ -6,6 +6,38 @@ sent a Windows tab with a post-connect command to the usual path:
 `windowsCmdLine`, `windowsCmdPercent`, `windowsGitBashCli` and
 `windowsPostCommandShell`. The other PRs of the lane (below) are later runs.
 
+### Status: STOPPED, the cmd.exe approach is red on the Windows leg
+
+CI run 49644973592 (tip `4a118de2d`, `windows_tests` and `remote_helper_e2e`) on both Windows
+legs, windows-x64 and windows-arm64:
+
+- Git Bash: green. Its E13 round (a post-connect command through Git Bash's bash, the
+  environment handed to the CLI through the cmd.exe outer line, `argv`, a failing
+  command, `exit 3`) and its E5 round passed. PowerShell and PowerShell 7: unchanged, green.
+- cmd.exe, E5 (a plain tab, Ctrl-C): the command ran, a variable it set reached the shell
+  (`from-command`), and the shell's own variables were cleared; then Ctrl-C left the tab at
+  its prompt, alive, but with `AICC_STEP_FOLDER` still set (the line that clears it is on
+  the line Ctrl-C aborts). The round expected it clear. The old one-line form cleared its
+  variable first, so it had no such leftover.
+- cmd.exe, E13 (a CLI tab with a six-line command that holds a lone `%`, `%%`, `rem`,
+  `if exist`, and a letter outside ASCII): the tab printed an environment dump and nothing
+  else, no banner, and the CLI never started. The dump holds none of the command's
+  variables and none of the step's own (`AICC_S`, `AICC_DONE`), so something ran a bare
+  `set` before the command's lines took effect. The one-line command of E5 (`set` plus
+  `echo`) went through the same mechanism and was handed over correctly, so the mechanism
+  holds for a simple command and breaks on something in this one. Not found: the file's text
+  was not recorded by the round. The suspects are the first line (`chcp 65001>nul`, written
+  because the command holds a non-ASCII letter), the `%COMPUTERNAME:~0,0%` substring and
+  the `if exist ... else` line.
+- This run also showed one defect of mine, fixed in the next commit: the real-shell test
+  `session-folder-real-shell.test.ts` (never run on the author's PC) calls
+  `remoteLaunchSpec` for cmd.exe with a command and no session folder, which the launch
+  now refuses; the test names a folder and writes the file now. Not re-run on CI.
+- macos-arm64's saved-password e2e failed (`127.0.0.1 could not be reached`), a leg that
+  this change does not touch.
+
+Per the brief, a red cmd.exe leg stops the PR: nothing past this commit was dispatched.
+
 ### What a user sees
 
 - A post-connect command on a Windows machine, in a Claude Code or Codex tab or in
@@ -102,7 +134,7 @@ After (5): `containerPostCommand`, `password`, `postCommandOpens`,
 
 ### Proof
 
-- Unit: exact line and file text for each shape (`windows-post-connect.test.ts`),
+- Unit (green on the author's PC; the cmd.exe leg's result above is the open part): exact line and file text for each shape (`windows-post-connect.test.ts`),
   the route rules (`windows-post-connect.test.ts`, `saved-shape-map.test.ts`,
   `config-types.test.ts`, `route-states.test.ts`), the forced shell read
   (`helper-update.test.ts`). Each new test run against the old sources fails: 46
@@ -114,7 +146,8 @@ After (5): `containerPostCommand`, `password`, `postCommandOpens`,
   rules (`call file` in place of the standard-input form, which loses a lone `%`):
   the cmd.exe exact-line tests.
 - Live (CI only, never run on the author's PC): `tests/live/remote-windows-host.live.ts`
-  E13, under cmd.exe and Git Bash, on the real Windows leg: the prompt rules
+  E13, under cmd.exe and Git Bash, written to prove on the real Windows leg (Git Bash
+  green, cmd.exe red: see Status above): the prompt rules
   (lone `%`, `%NAME%`, `rem`, `if`, a letter outside ASCII), the environment
   handed over, the step's variables gone, the command on no command line, the
   environment file emptied, a failing command, `exit 3`; plus the two mutants
