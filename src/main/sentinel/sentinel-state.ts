@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteFileSync } from '../atomic-write'
 import { analysisFindingKey } from './sentinel-quote'
+import { handledBy } from './sentinel-handled'
 import { compareVersions } from '../../shared/version-order'
 import { findingReachesUser } from '../../shared/sentinel-reachability'
 import type { SentinelFinding, SentinelStateSnapshot, FindingStatus, SentinelProvider, SentinelHarnessRecord } from '../../shared/sentinel-types'
@@ -90,6 +91,11 @@ export class SentinelState {
   /** 2.1.3-beta.34 (TK, B1): how many leftover findings this load closed
    *  (isUnlistedLeftover); 0 when there were none, as at every later load. */
   readonly closedAtLoad: number
+  /** 2.1.3-beta.39 (SENT39): how many open analysis findings of a change the app
+   *  is proven to handle (sentinel-handled.ts) this load closed, and the entry
+   *  each is of; 0 and none at every later load. */
+  readonly handledAtLoad: number
+  readonly handledIdsAtLoad: readonly string[]
 
   constructor(resourcesDir: string) {
     this.file = path.join(resourcesDir, 'sentinel', 'sentinel-state.json')
@@ -115,32 +121,46 @@ export class SentinelState {
         }
       }
     } catch { /* corrupt -> empty (fail-open) */ }
-    this.closedAtLoad = this.closeUnlistedLeftovers()
+    const repaired = this.repairAtLoad()
+    this.closedAtLoad = repaired.closed
+    this.handledAtLoad = repaired.handled.length
+    this.handledIdsAtLoad = repaired.handled
   }
 
-  /** 2.1.3-beta.34 (TK, B1): at load, the leftover findings the panel does
-   *  not list (isUnlistedLeftover) are dismissed, never dropped: a finding
-   *  kept stands for any later one with the same quote (analysisFindingKey),
-   *  so none comes back. One repair for a beta's file and a stable
-   *  upgrader's alike (the same file). Only their status changes (the file
-   *  is written as the load read it: what the load fills in for an older
-   *  file, such as the highest version checked, is written with it); written
-   *  only when one was closed, so a later load finds none and writes
-   *  nothing. */
-  private closeUnlistedLeftovers(): number {
+  /** At load, one pass over the stored findings, one write.
+   *  2.1.3-beta.34 (TK, B1): the leftover findings the panel does not list
+   *  (isUnlistedLeftover) are dismissed, never dropped: a finding kept stands
+   *  for any later one with the same quote (analysisFindingKey), so none
+   *  comes back. 2.1.3-beta.39 (SENT39): an OPEN analysis finding of a change
+   *  the app is proven to handle (handledBy) is dismissed the same way, with
+   *  the entry's id as closedBy; a muted one is the user's choice and stays.
+   *  One repair for a beta's file and a stable upgrader's alike (the same
+   *  file). Only their status (and closedBy) changes (the file is written as
+   *  the load read it: what the load fills in for an older file, such as the
+   *  highest version checked, is written with it); written only when
+   *  something changed, so a later load finds nothing and writes nothing. */
+  private repairAtLoad(): { closed: number; handled: string[] } {
     try {
       let closed = 0
+      const handled: string[] = []
       const findings = this.state.findings.map((f) => {
-        if (!isUnlistedLeftover(f)) return f
-        closed++
-        return { ...f, status: 'dismissed' as const }
+        if (isUnlistedLeftover(f)) {
+          closed++
+          return { ...f, status: 'dismissed' as const }
+        }
+        const entry = f && f.status === 'open' ? handledBy(f) : null
+        if (entry) {
+          handled.push(entry.id)
+          return { ...f, status: 'dismissed' as const, closedBy: entry.id }
+        }
+        return f
       })
-      if (closed === 0) return 0
+      if (closed === 0 && handled.length === 0) return { closed: 0, handled: [] }
       this.state = { ...this.state, findings }
       this.persist()
-      return closed
+      return { closed, handled }
     } catch {
-      return 0
+      return { closed: 0, handled: [] }
     }
   }
 

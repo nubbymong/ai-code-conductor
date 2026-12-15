@@ -63,7 +63,8 @@ export const HANDLED_UPSTREAM: readonly HandledUpstream[] = Object.freeze([
 
 /** The one log line for findings of a change the app handles: `not raised`
  *  (a reply's, sentinel-analysis.ts) or `closed` (a stored one's, at the
- *  start): how many, and the entries they are of. */
+ *  start). `ids` is the entry of each finding, so how many they are is its
+ *  length, and the entries are named once. */
 export function handledLogLine(did: 'not raised' | 'closed', ids: readonly string[]): string {
   const n = ids.length
   return `[sentinel] ${did}${did === 'closed' ? '' : ':'} ${n} finding${n === 1 ? '' : 's'} of a change the app handles (${[...new Set(ids)].join(', ')})`

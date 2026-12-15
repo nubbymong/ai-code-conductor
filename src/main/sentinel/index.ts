@@ -62,6 +62,8 @@ export function initSentinel(resourcesDir: string): SentinelState {
   state = new SentinelState(resourcesDir)
   // 2.1.3-beta.34 (TK, B1): the leftover findings this load closed, once.
   if (state.closedAtLoad > 0) logInfo(`[sentinel] closed ${state.closedAtLoad} old finding${state.closedAtLoad === 1 ? '' : 's'} the Sentinel panel does not list`)
+  // 2.1.3-beta.39 (SENT39): the findings of a change the app is proven to handle this load closed, once.
+  if (state.handledAtLoad > 0) logInfo(handledLogLine('closed', state.handledIdsAtLoad))
   // 2.1.3-beta.37 (SENTVER): a Codex newer than the newest tested raises
   // nothing now, as a newer Claude Code raises nothing; an open finding an
   // earlier version stored for one is closed here, at the start, whether or

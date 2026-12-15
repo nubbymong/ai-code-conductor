@@ -25,6 +25,10 @@ export interface SentinelFinding {
    *  on findings made before Codex had any (Claude Code's). */
   provider?: SentinelProvider
   status: FindingStatus
+  /** 2.1.3-beta.39 (SENT39): the id of the entry of the list of upstream changes the
+   *  app is proven to handle (main/sentinel/sentinel-handled.ts) that closed
+   *  this finding at load. Absent on every other finding. */
+  closedBy?: string
   createdAt: number
   ccVersionFrom?: string
   ccVersionTo?: string
