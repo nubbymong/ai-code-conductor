@@ -1041,6 +1041,9 @@ export interface ElectronAPI {
     accounts?: (opts?: { includeExcluded?: boolean }) => Promise<import('../../shared/types').TkAccountPresent[]>
     /** 2.1.3-beta.4: read every transcript again from its first byte. */
     rescan?: () => Promise<import('../../shared/types').TkRescanResult>
+    /** 2.1.3-beta.39: the page is on screen (true) or is not (false). The
+     *  usage worker watches only while it is, and sleeps after. */
+    setOnScreen?: (onScreen: boolean) => Promise<void>
     onIndexStatus: (cb: (s: import('../../shared/types').TkIndexStatus) => void) => () => void
     onIndexProgress: (cb: (p: import('../../shared/types').TkIndexProgress) => void) => () => void
     onIndexComplete: (cb: (c: import('../../shared/types').TkIndexCompleteEvent) => void) => () => void

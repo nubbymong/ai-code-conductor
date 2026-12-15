@@ -15,6 +15,12 @@
  * forward each event to the renderer's webContents so the tokenomics page can
  * live-update without polling.
  *
+ * Tokenomics sleeps while its page is closed (2.1.3-beta.39). Every read
+ * here goes through withTokenomics(): a sleeping service wakes for it (one
+ * worker, not watching), answers from the database, and lets go. The page
+ * says it is on screen with TOKENOMICS2_ON_SCREEN, which keeps the worker
+ * watching until it says it is not, or its renderer goes away.
+ *
  * Tokenomics is an optional service (2.1.3-beta.4). Switched off in Settings
  * there is no supervisor, and every handler here answers that plainly instead
  * of failing: no figures, an empty list, a status that says `off`. The pushes
@@ -28,9 +34,11 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
-import { getTokenomicsSupervisor, isTokenomicsOff, onTokenomicsStart, tokenomicsExcludedAccounts } from '../tokenomics/tokenomics-service'
+import { getTokenomicsSupervisor, holdTokenomics, isTokenomicsOff, onTokenomicsStart, tokenomicsExcludedAccounts, withTokenomics } from '../tokenomics/tokenomics-service'
 import { tkAccountKeyOk } from '../tokenomics/tk-types'
 import { providerIdSchema } from './provider-id-schema'
+import { appWindowSender } from './trusted-sender'
+import { onRendererLeave } from './renderer-leave'
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -62,6 +70,9 @@ const detailSchema = z.object({ sessionId: z.string().min(1).max(200) }).strict(
  *  have to be on it to be put back. */
 const accountsSchema = z.object({ includeExcluded: z.boolean().optional() }).strict()
 
+/** TK1: the page is on screen, or is not. One boolean, nothing else. */
+const onScreenSchema = z.object({ onScreen: z.boolean() }).strict()
+
 // ---------------------------------------------------------------------------
 // Fallback when supervisor is not yet running
 // ---------------------------------------------------------------------------
@@ -79,14 +90,13 @@ const DEFAULT_STATUS = {
 // Supervisor query helper
 // ---------------------------------------------------------------------------
 
-/** Route through the supervisor only. Rejects fast when it is absent so the
- *  renderer never hangs. The accounts Settings leaves out ride with the
- *  query (2.1.3-beta.4); `includeExcluded` asks for them too. */
+/** Route through the supervisor only, waking it for the read when it sleeps
+ *  (2.1.3-beta.39). Rejects fast when there is none to wake (Tokenomics not
+ *  started) so the renderer never hangs. The accounts Settings leaves out
+ *  ride with the query (2.1.3-beta.4); `includeExcluded` asks for them too. */
 async function q(kind: string, args: Record<string, unknown>, includeExcluded = false): Promise<unknown[]> {
-  const sup = getTokenomicsSupervisor()
-  if (!sup) throw new Error('tokenomics service not running')
   const excluded = includeExcluded ? [] : tokenomicsExcludedAccounts()
-  return sup.query(kind, excluded.length > 0 ? { ...args, excludeAccountKeys: excluded } : args)
+  return withTokenomics((sup) => sup.query(kind, excluded.length > 0 ? { ...args, excludeAccountKeys: excluded } : args))
 }
 
 // ---------------------------------------------------------------------------
@@ -133,20 +143,51 @@ export function registerTokenomics2Handlers(getWindow: () => BrowserWindow | nul
     return { ok: true }
   })
 
+  // The database's own status. Asleep, the service wakes for it and waits
+  // until the worker is ready, so the answer is what is stored, not a default
+  // and not "indexing" while a worker comes up.
   ipcMain.handle(IPC.TOKENOMICS2_INDEX_STATUS, async () => {
     if (isTokenomicsOff()) return { ...DEFAULT_STATUS, off: true }
-    const sup = getTokenomicsSupervisor()
-    if (!sup) return DEFAULT_STATUS
+    const woken: { sup: ReturnType<typeof getTokenomicsSupervisor> } = { sup: null }
     try {
-      const rows = await sup.query('index-status', {})
-      return rows[0] ?? { ...DEFAULT_STATUS, indexing: true }
+      return await withTokenomics(async (sup) => {
+        woken.sup = sup
+        const rows = await sup.query('index-status', {})
+        return rows[0] ?? { ...DEFAULT_STATUS, indexing: true }
+      })
     } catch {
-      // Worker query rejected. Prefer the supervisor's own status: it carries a
-      // fatal `error` (and indexing:false) when the worker hit an uncorrelated
+      // No service to wake: the plain default. Otherwise the worker query
+      // rejected. Prefer the supervisor's own status: it carries a fatal
+      // `error` (and indexing:false) when the worker hit an uncorrelated
       // fault like a failed DB open, so the page leaves its spinner. If there's
       // no fatal error, the worker is just not ready yet -> still indexing.
-      return sup.getIndexStatus()
+      return woken.sup ? woken.sup.getIndexStatus() : DEFAULT_STATUS
     }
+  })
+
+  // 2.1.3-beta.39: the page is on screen. True holds the service (the worker
+  // watches); false lets go. The hold is one per window: asked again it is
+  // the same hold, and the renderer leaving (closed, crashed, reloaded) lets
+  // go of it, so a page that cannot say it left never keeps the worker up.
+  // Only the app window's main frame is heard, and only a boolean.
+  const fromApp = appWindowSender(getWindow)
+  let release: (() => void) | null = null
+  let detachLeave: (() => void) | null = null
+  const letGo = (): void => {
+    const r = release
+    const d = detachLeave
+    release = null
+    detachLeave = null
+    d?.()
+    r?.()
+  }
+  ipcMain.handle(IPC.TOKENOMICS2_ON_SCREEN, async (e, a: unknown) => {
+    if (!fromApp(e)) throw new Error('tokenomics: not from the app window')
+    const { onScreen } = onScreenSchema.parse(a)
+    if (!onScreen) { letGo(); return }
+    if (release) return
+    release = holdTokenomics()
+    detachLeave = onRendererLeave(e.sender, letGo)
   })
 
   // PUSH: forward the supervisor's index progress/complete events to the renderer

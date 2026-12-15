@@ -101,7 +101,7 @@ describe('the Tokenomics page and reads reach the service (TK1)', () => {
   describe('TOKENOMICS2_ON_SCREEN', () => {
     it('takes { onScreen: boolean } and nothing else', async () => {
       for (const bad of [undefined, null, {}, { onScreen: 'true' }, { onScreen: 1 }, { onScreen: null }, { onScreen: true, extra: 1 }, { onscreen: true }, true, 'yes', [true]]) {
-        await expect(hold(bad as never), JSON.stringify(bad)).rejects.toBeTruthy()
+        await expect(call(IPC.TOKENOMICS2_ON_SCREEN, bad), JSON.stringify(bad)).rejects.toBeTruthy()
       }
       expect(forks).toHaveLength(0)
     })
