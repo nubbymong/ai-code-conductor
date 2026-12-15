@@ -1,13 +1,13 @@
 // The Claude CLI readiness check (isCliReady, setup-handlers.ts) that decides
-// whether a new version shows the Claude CLI Setup screen again
-// (aicc_planning#467). It looks in ~/.claude/projects for the folder Claude
+// whether a new version shows the Claude CLI Setup screen again.
+// It looks in ~/.claude/projects for the folder Claude
 // Code makes for the folder the setup terminal runs in: the install folder
 // when one is saved and is there, else the home folder (cliSetupFolder, the
 // same rule setup:spawnCliSetup starts the terminal by). Claude Code turns
 // every character that is not a letter or a digit into `-`, one each, so the
 // default Windows install folder, which has spaces, has a name with no spaces.
 // A setup with no message sent makes no such folder, so the check also reads
-// Claude Code's own ~/.claude.json (aicc_planning#471, at the end of this file).
+// Claude Code's own ~/.claude.json (at the end of this file).
 //
 // The Windows names are written out by hand, never worked out by the code
 // under test. That install folder is not on this computer, so it is handed to
@@ -132,7 +132,7 @@ describe('isCliReady looks where the setup terminal runs Claude Code', () => {
   })
 })
 
-// aicc_planning#471. Claude Code's own state file, ~/.claude.json, written here
+// Claude Code's own state file, ~/.claude.json, written here
 // as Claude Code wrote it on Linux (Claude Code 2.1.332, the #467 check): in the
 // home folder it trusts for one session only, so after Yes it records the home
 // folder with trust false and makes no project folder. Its keys are the folder

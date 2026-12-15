@@ -6,7 +6,7 @@
 // time in a folder, across every walk (windows-programs.ts folderFileTest).
 // The app's other walks did not: the GitHub CLI, npm and the Node.js tools
 // check each made file tests of their own, so one folder that is down held a
-// thread for each of them (planning #310, item 5).
+// thread for each of them.
 //
 // findOnWindowsPathAsync now makes its file tests through that same shared
 // test whenever the caller hands it none of its own. So every walk for a

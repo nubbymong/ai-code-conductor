@@ -336,7 +336,7 @@ const READY_FOOTER_ONE_COLUMN_IN: S.Row[] = (() => {
 })()
 
 describe('a Claude Code marker: one ended untyped is told to its canvas as not sent, one held past the bound is not', () => {
-  // 2.1.3-beta.31 (aicc_planning#536, plan D9): a marker held past the bound
+  // 2.1.3-beta.31 (plan D9): a marker held past the bound
   // is never dropped, and it is typed, once, when the prompt reads ready and
   // empty. 2.1.3-beta.37: it is not told as not sent either (the app's record
   // says it waits: the describe at the end of this file).

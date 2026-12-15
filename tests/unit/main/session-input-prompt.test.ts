@@ -34,7 +34,7 @@
 //    would reach the session as keys; red on 2da16e413, which typed it); a
 //    text over 8,000 code points never reaches it, nothing is typed, and it is
 //    answered not sent (refused-text). The count is code points, not units.
-//  - 2.1.3-beta.31 (aicc_planning#538 change 4): the door hands the
+//  - 2.1.3-beta.31: the door hands the
 //    primitive `paste`, so a two-line text (an Announce) reaches it and is
 //    answered as the primitive answers, sent; red on b522f332f, whose door
 //    handed no `paste`. A paste the primitive sent without the emoji its
@@ -98,7 +98,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 
 const input = await import('../../../src/main/session-input')
 const { runChunkedWrite, WRITE_CHUNK_SIZE } = await import('../../../src/main/pty-chunked-write')
-// aicc_planning #544 part 2 (L16.4): a Claude Code session's prompt button
+// L16.4: a Claude Code session's prompt button
 // types only while its prompt box is up, read on its terminal view through
 // the renderer (askClaudePrompt's 'read'). The renderer here answers at once:
 // up, unless a case says otherwise (tests/unit/main/claude-dev-channels-gate.test.ts
@@ -457,7 +457,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const run = startRun(id)
       codex.add(id)
       expect(input.PROMPT_CODEX_MAX_CODE_POINTS).toBe(8000)
-      // aicc_planning#538: the command bar's Announce holds no more than this,
+      // The command bar's Announce holds no more than this,
       // so no session refuses an announcement for its length.
       const { ANNOUNCE_MAX_CODE_POINTS } = await import('../../../src/renderer/lib/commandBroadcast')
       expect(ANNOUNCE_MAX_CODE_POINTS).toBe(input.PROMPT_CODEX_MAX_CODE_POINTS)

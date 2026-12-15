@@ -94,7 +94,7 @@ describe('accountWeb:webStatus', () => {
     expect(cliProbeCalls).toBe(0)
   })
 
-  // nubbymong/aicc_planning#499: the Accounts page names an account's saved
+  // The Accounts page names an account's saved
   // sign-in flow and SSO browser on its line from this reply, so the reply
   // carries both; they are reads of the same local JSON, never the CLI.
   it('carries the saved sign-in flow and SSO browser, still without the CLI probe', async () => {

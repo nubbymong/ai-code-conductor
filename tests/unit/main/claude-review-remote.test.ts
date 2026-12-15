@@ -1,5 +1,5 @@
 /**
- * nubbymong/aicc_planning#482 (2.1.3-beta.25 plan phase 4): a claude_review
+ * 2.1.3-beta.25 plan phase 4: a claude_review
  * from a Codex session through the session helper runs on that session's
  * machine, never on this computer: the mirror of codex-review-remote.test.ts.
  * Against fakes of the machine's record, the host read of the change and the

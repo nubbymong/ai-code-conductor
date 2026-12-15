@@ -1,6 +1,6 @@
 /**
  * A restored held terminal lines up with its console (2.1.3-beta.13, plan
- * section A4, aicc_planning#382), on recorded console streams
+ * section A4), on recorded console streams
  * (tests/fixtures/replay/) read by @xterm/headless, the tab's terminal.
  *
  * Part 1 pins the record. A Windows console (the one built into Windows) at

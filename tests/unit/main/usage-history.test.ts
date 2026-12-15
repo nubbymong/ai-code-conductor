@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1):
+// 2.1.3-beta.31, lane L1 (plan section 3.1):
 // each account's usage history, for the Accounts dashboard's spark (per day,
 // how far the weekly window rose; 14 days) and the bar's curve (the weekly
 // window's readings over 8 days, one per 15 minutes at most). A rise counts on

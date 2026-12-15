@@ -1,6 +1,6 @@
 /**
  * The Settings line's two calls in main (2.1.3-beta.32, plan D17, D18,
- * section 3.2 L2.4, L2.5; planning #554): pictures:summary and
+ * section 3.2 L2.4, L2.5): pictures:summary and
  * pictures:clear answer the app's own window only (its main frame), and the
  * renderer's start-up clean-up channel is gone, with no caller left: the
  * sweep runs in main.

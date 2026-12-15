@@ -1,4 +1,4 @@
-// planning #556 (beta.32 lane L3): a local Claude Code tab on Windows, through
+// beta.32 lane L3: a local Claude Code tab on Windows, through
 // the real spawnPty. A native claude.exe with the profile's reading in hand
 // starts directly: node-pty is handed claude.exe itself, one exact command
 // line that reads back to the app's own options (and the agent templates as

@@ -1,5 +1,5 @@
 /**
- * [host] From 2.1.3-beta.30 (plan step L10.6, choice C13, planning #530) one
+ * [host] From 2.1.3-beta.30 (plan step L10.6, choice C13) one
  * Windows installer carries the x64 app and the arm64 app, and installs the one
  * that matches the PC. The Windows update check in every shipped build takes
  * the FIRST file of a release whose name starts `ClaudeCommandCenter-` or

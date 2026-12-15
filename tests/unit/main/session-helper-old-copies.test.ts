@@ -1,6 +1,6 @@
 // HOST QUARANTINE: plants a junction in its own temp folder (case 10, a store that is a link). [CI] [VM] only -- never run on the owner's machine.
 //
-// 2.1.3-beta.15 (plan section B1, aicc_planning#397): a start with both helper
+// 2.1.3-beta.15 (plan section B1): a start with both helper
 // switches off, no running mark and no agent record makes no manager, so the
 // manager's own clean-up of old version folders never ran, and every update
 // left its helper copy behind. removeOldCopiesWithHelperOff (manager.ts) runs
@@ -25,7 +25,7 @@
 //     enough to start the clean-up, and it goes, then the helper folder,
 //     empty (2.1.3-beta.19).
 //
-// 2.1.3-beta.19 (plan section 6.5, aicc_planning#440): a run with a switch on
+// 2.1.3-beta.19 (plan section 6.5): a run with a switch on
 // leaves an empty kept folder and a store holding only its lock (beta.18's
 // post-publish check), and the clean-up removed version and staging folders
 // only. The cases:

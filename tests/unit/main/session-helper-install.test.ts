@@ -80,7 +80,7 @@ describe('helperRootDir', () => {
   })
 
   it('a data root that is not a full path is ignored: the folder used with no override, never one under the working folder', () => {
-    // Before aicc_planning#335 a relative root was joined as it was, so the helper went under
+    // Before, a relative root was joined as it was, so the helper went under
     // whatever folder the run started in (the config-dot-cwd failure class).
     const env = { LOCALAPPDATA: 'C:\\Users\\someone\\AppData\\Local' }
     const installed = 'C:\\Users\\someone\\AppData\\Local\\AI Code Conductor\\helper'

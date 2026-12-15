@@ -1,4 +1,4 @@
-// A sign-in tab on this computer starts Claude Code itself (nubbymong/aicc_planning#458).
+// A sign-in tab on this computer starts Claude Code itself.
 //
 // Adding a Claude account (or signing one in again) opens a shell-only tab
 // under that account. It used to open a bare shell and tell the user to "Run
@@ -297,7 +297,7 @@ describe('a sign-in tab with no account set up here starts nothing', () => {
   })
 })
 
-// nubbymong/aicc_planning#463: inactive means the account is not used. A
+// Inactive means the account is not used. A
 // sign-in tab starts Claude Code under its account, and after /login that is
 // a full Claude Code session on it, so a sign-in tab on an inactive account
 // starts nothing, as a Claude tab on it starts nothing. It says to make the

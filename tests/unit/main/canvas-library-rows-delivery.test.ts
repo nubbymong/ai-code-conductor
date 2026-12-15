@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, RC2; lane L7 fix round 1, review MINOR): the
+// 2.1.3-beta.31 (RC2; lane L7 fix round 1, review MINOR): the
 // Library's and the front page's owed words come from review state ("N notes
 // with the agent"), and a submitted round whose decision never reached the
 // agent is not with it. buildLibraryRows words such a round by delivery when

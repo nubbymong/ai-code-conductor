@@ -1,4 +1,4 @@
-// 2.1.3-beta.17, plan section B1 (S16 step 5, aicc_planning#412): a restored
+// 2.1.3-beta.17, plan section B1 (S16 step 5): a restored
 // Claude Code tab whose session an app update kept running takes it over in
 // place of its launch. pty-manager.ts asks the launch bindings once, before
 // the provider branches (takeOverKeptLaunch); when the session helper keeps a
@@ -70,7 +70,7 @@ const h = vi.hoisted(() => ({
   /** The beta.38 merge's follow-up: each info line logged (the take-over's own line among them). */
   infos: [] as string[],
   rewriteFails: false,
-  /** Planning #579 review round 4 (NIT 1): what the take-over did with the set of token files its start set aside, in order. */
+  /** What the take-over did with the set of token files its start set aside, in order. */
   tokenSet: [] as string[],
 }))
 
@@ -191,7 +191,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   return { ...real, logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')); real.logWarn(...a) }, logInfo: (...a: unknown[]) => { h.infos.push(a.map(String).join(' ')); real.logInfo(...a) } }
 })
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks') } }))
-// Planning #579 review round 4 (NIT 1): the set of token files a start set
+// The set of token files a start set
 // aside, recorded as the session's end, a failed launch and a take-over
 // reach it; the real functions still run (nothing is set aside here).
 vi.mock('../../../src/main/hooks/session-token-files', async (importOriginal) => {
@@ -369,7 +369,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.urlWrites).toEqual([])
   })
 
-  // Planning #579 review round 4 (NIT 1). A kept tab sets aside a whole
+  // A kept tab sets aside a whole
   // start's seven token files (its take-over can be refused), but a take-over
   // that succeeds writes one. The other six go back to the store as soon as
   // the take-over has written it, not at the blanks' ten minutes: a restore
@@ -669,7 +669,7 @@ describe('one provider, named three ways: the run\'s agent, the record\'s launch
 })
 
 /**
- * aicc_planning#423, B1d (review:B1c findings 1 and 2): while its restored
+ * B1d (review:B1c findings 1 and 2): while its restored
  * tab is not shown, the session kept for it is served its Conductor tool
  * calls (serveKeptLaunchUnseen): the tool host's record and the review and
  * canvas registrations, by its provider's lifecycle object, and a Codex
@@ -796,7 +796,7 @@ describe('B1d: a session kept for a restored tab not shown, served its Conductor
 })
 
 /**
- * aicc_planning#423, B1e (vm:B1d's notes 3 and 4). (1) A transcript named for
+ * B1e (vm:B1d's notes 3 and 4). (1) A transcript named for
  * a session the helper keeps for its tab, before its take-over (a hook event
  * its keeper took while the tab was not shown, or a status its status line
  * wrote to its status file, both through routeHookTranscriptPath), binds

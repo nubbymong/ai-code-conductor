@@ -117,7 +117,7 @@ describe('Codex in use, for the switch-off rule (P3.9)', () => {
     expect(await service().setProviderEnabled('claude', false)).toEqual({ ok: true })
   })
 
-  // aicc_planning#362: the read of the installed Codex's model list, for the
+  // The read of the installed Codex's model list, for the
   // Codex model picker, runs Codex too (installed-codex-models.ts).
   it("the Codex model picker's read of Codex's own list in flight: switching Codex off is refused, as in use; it does not hold Claude Code", async () => {
     n.codexModelList = 1

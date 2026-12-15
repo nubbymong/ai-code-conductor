@@ -16,7 +16,7 @@
 //    for a press and for Snap, and a helper tab of the second CLI (Q7: no
 //    stand-in, no key): "not available yet", nothing sent, nothing typed,
 //    never a path.
-//  - An app on macOS or Linux (2.1.3-beta.30, planning #491, plan step L2.3;
+//  - An app on macOS or Linux (2.1.3-beta.30, plan step L2.3;
 //    until then "not available yet" there, nothing sent): the route takes no
 //    system of the app's, so a press and Snap go to the machine as from the
 //    app on Windows, and a deps object that still names the app's system (as
@@ -241,7 +241,7 @@ describe('not available yet, never a path', () => {
     expect(puts).toEqual([])
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.3): until then a macOS or
+  // 2.1.3-beta.30 (plan step L2.3): until then a macOS or
   // Linux app's press with a picture, and its Snap, answered "not available
   // yet" and sent nothing. The IPC layer gave the route the app's system for
   // that rule; a deps object that still names one changes nothing now.

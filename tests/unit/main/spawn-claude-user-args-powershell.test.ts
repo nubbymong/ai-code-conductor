@@ -107,7 +107,7 @@ describe.runIf(onWindows)('Windows PowerShell 5.1 hands Claude Code the extra ar
     expect(mismatches).toEqual([])
   }, 600_000)
 
-  // aicc_planning #544: a channel option and its channels, as the rule takes
+  // A channel option and its channels, as the rule takes
   // them, and the attempts it refuses that its characters allow (a smuggled
   // option, an empty or malformed channel): each word reaches the program as
   // written, one argument, so the rule's own reading is the one Claude Code gets.
@@ -123,7 +123,7 @@ describe.runIf(onWindows)('Windows PowerShell 5.1 hands Claude Code the extra ar
     expect(runInPowerShell(values)).toEqual(values.map((v) => v.split(' ')))
   }, 120_000)
 
-  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+  // 2.1.3-beta.31, lane L16.2: each option the
   // table allows (src/shared/extra-args.ts), in the form a Windows machine
   // takes it (a drive path, with either slash): each reaches the program as
   // written, one argument.

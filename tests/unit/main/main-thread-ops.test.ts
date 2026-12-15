@@ -86,7 +86,7 @@ describe('the [jank] line names what was in flight', () => {
 })
 
 /**
- * aicc_planning#473: the owner's app logged nothing for seven minutes while
+ * The owner's app logged nothing for seven minutes while
  * its main process stalled, and nothing after it said why. A stall over 5 s
  * now names, in the same one line, the last IPC call the main process began,
  * by its channel's name only, and how long before it (2.1.3-beta.34: only a

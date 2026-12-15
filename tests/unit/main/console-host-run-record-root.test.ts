@@ -1,6 +1,6 @@
 /**
- * Where the app keeps the record of its run, app-run.json (aicc_planning#330
- * and aicc_planning#334). At start-up the app hands the session helper's
+ * Where the app keeps the record of its run, app-run.json.
+ * At start-up the app hands the session helper's
  * console-hosts mode the record of the run before, and the helper ends the
  * console hosts that run left. The record follows the rule vision-started.json
  * follows (#727): the user data folder for an installed app, and an E2E or dev

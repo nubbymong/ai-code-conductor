@@ -10,7 +10,7 @@
 // folders, the canvas skills, the backfill). A failing Claude picker deploy
 // never leaves the Codex scripts missing on a fresh folder, or stale after an
 // update. Later in the start, each registered provider that keeps resume-list
-// pick folders sweeps the ones a killed run left (aicc_planning#407), each
+// pick folders sweeps the ones a killed run left, each
 // sweep by itself.
 //
 // Both loops go over the registered providers (providerMembers), so neither

@@ -1,4 +1,4 @@
-// rc.14 review F13 (aicc_planning#57): credentials are routed by STAGE.
+// rc.14 review F13: credentials are routed by STAGE.
 //
 // Key authentication leaves `passwordSent` false, so a later sudo prompt shaped
 // as a bare `Password:` (the macOS shape) matched the SSH-password branch
@@ -93,7 +93,7 @@ describe('a bare Password: prompt after the post-command', () => {
     expect(writes()).toEqual([`${SUDO_SECRET}\r`])
   })
 
-  // planning #488's live check: sudo-rs (Ubuntu's sudo from 25.10) prompts
+  // sudo-rs (Ubuntu's sudo from 25.10) prompts
   // `[sudo: authenticate] Password: `, which the old `\[sudo\]` shape missed,
   // so the usual path never typed the saved sudo password on such a host.
   it('sudo-rs\'s [sudo: authenticate] Password: prompt gets the SUDO secret too', () => {

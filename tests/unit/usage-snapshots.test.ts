@@ -176,7 +176,7 @@ describe('load / save', () => {
   })
 })
 
-// nubbymong/aicc_planning#509: every reading the app sees is kept, so a
+// Every reading the app sees is kept, so a
 // snapshot may hold a window kept from an older reading (its own time,
 // `readingAt`) and credits read before the figure (`creditsFetchedAt`).
 describe('parseSnapshots -- the times a kept reading carries (#509)', () => {

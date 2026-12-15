@@ -1,5 +1,5 @@
-// The screen's title in a screen read (2.1.3-beta.14, plan section B1,
-// aicc_planning#384; docs/remote/helper-protocol.md section 15, "Screen
+// The screen's title in a screen read (2.1.3-beta.14, plan section B1;
+// docs/remote/helper-protocol.md section 15, "Screen
 // reads"). A holder offers `title` after `screen`; a connection acks it only
 // beside `screen`, only when it is asked for it and only when the holder
 // offers it, and its `screen.rows` then carry the window title the session's

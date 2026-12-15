@@ -99,7 +99,7 @@ describe('parseDockerPostCommand (one-click convert affordance)', () => {
   })
 })
 
-// rc.15 review R1 (aicc_planning#45): the ENTRY command the SSH flow types. A
+// rc.15 review R1: the ENTRY command the SSH flow types. A
 // process inside the named container prints `__CCC_<nonce>_IN__` before the
 // shell starts and `__CCC_<nonce>_OUT__` after it exits; the interactive shell
 // inherits CCC_ENTRY=<nonce> for the launch-time guard.

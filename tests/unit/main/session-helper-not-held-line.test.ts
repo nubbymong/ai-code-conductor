@@ -115,7 +115,7 @@ describe('a tab the session helper could not hold says so in one line', () => {
   it('the manager asks for it for a tab, a Claude Code or Codex tab and a plain terminal, and never for a run of the app\'s own', () => {
     const manager = readFileSync(join(__dirname, '../../../src/main/session-helper/manager.ts'), 'utf8')
     const agent = manager.slice(manager.indexOf('  spawnAgent(ctx'), manager.indexOf('  spawnAgent(ctx') + 6000)
-    // 2.1.3-beta.24 (aicc_planning#473): the same tabs, and no run, start
+    // 2.1.3-beta.24: the same tabs, and no run, start
     // again on their own when their holder is lost (restartsWhenLost).
     expect(agent).toContain("...(ctx.run === true ? {} : { notHeldNote: true as const, restartsWhenLost: true as const })")
     const plain = manager.slice(manager.indexOf('  spawn(ctx: PlainSpawnContext'), manager.indexOf('  spawnAgent(ctx'))

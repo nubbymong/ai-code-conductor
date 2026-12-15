@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#445 (review F1): the Account usage page draws every
+// Review F1: the Account usage page draws every
 // card at once "from the saved profile list and each account's last reading".
 // lastKnownUsage() is main's read-only answer: each active profile's newest
 // figure (the one its sessions last delivered, or the last one fetched, from
@@ -32,7 +32,7 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   isProfileInUseByLiveSession: () => false,
   sessionsOnProfile: () => [],
   getClaudeProfileId: () => undefined,
-  // nubbymong/aicc_planning#509: no session on another machine here.
+  // No session on another machine here.
   remoteSessionsOnProfile: () => [],
   noteRemoteSessionProfile: () => {},
 }))

@@ -1,6 +1,6 @@
 /**
  * The renderer's write door, `pty:write` (plan 2.1.3-beta.17, section A2,
- * plan-review finding 6; aicc_planning#411). From 2.1.3-beta.18 (plan section
+ * plan-review finding 6). From 2.1.3-beta.18 (plan section
  * 3.2) a tab through the session helper has the image fetch tool, so the
  * app's own image request is no longer held back there: every write, that
  * one included, reaches writePty whole and unchanged. The kill door (a close or a Restart)

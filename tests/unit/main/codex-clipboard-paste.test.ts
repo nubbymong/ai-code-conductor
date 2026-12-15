@@ -24,7 +24,7 @@
 //    placeholder, with a sentence or without: `prompt-on-screen`, the key
 //    only (the `no-placeholder` hint asks for Alt+V, and ESC v at an
 //    approval form can act on it). Red on 55b75e70 (`no-placeholder`).
-//  - 2.1.3-beta.23 (aicc_planning#462), a screen not recorded: once the
+//  - 2.1.3-beta.23, a screen not recorded: once the
 //    sentence draws, the picture is gone, the composer row shows the prompt
 //    glyph alone and the whole sentence sits on a row under it, above the
 //    footer. `sentence-not-sent`, no Enter, no turn. Red on beta 82c146fd

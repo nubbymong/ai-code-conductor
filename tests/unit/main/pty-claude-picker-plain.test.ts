@@ -267,7 +267,7 @@ describe('a fresh local Claude session that does not ask for the resume list', (
   })
 })
 
-// aicc_planning#513: a launch that asked for the resume list says, in the
+// A launch that asked for the resume list says, in the
 // one line every local Claude Code launch already writes, whether the list's
 // script was ready: a first tab started before the start's scripts folders'
 // check and deploys ended takes the direct line, and only this says why. A

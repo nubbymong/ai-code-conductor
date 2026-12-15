@@ -1,6 +1,6 @@
 // tests/unit/main/watchdog/watchdog-subflows.test.ts
 //
-// 2.1.3-beta.32 D52 (aicc_planning #562): the Watchdog's second flag beside
+// 2.1.3-beta.32 D52: the Watchdog's second flag beside
 // hasMonitors, `hasSubflows`, read from the background task rows under a Claude
 // Code session's prompt at every scan, silent or not. Driven through the
 // manager with a fake clock:

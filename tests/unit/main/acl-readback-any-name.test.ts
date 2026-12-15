@@ -1,4 +1,4 @@
-// aicc_planning#474: the Windows folder-rights step (hardenDirAclWindows, and
+// The Windows folder-rights step (hardenDirAclWindows, and
 // its off-thread twin hardenCredentialDirOffThread) read a folder's list from
 // what icacls printed, decoded as UTF-8. icacls prints in the console's OEM
 // code page. Measured on a Windows 11 VM (OEM code page 437), for a folder

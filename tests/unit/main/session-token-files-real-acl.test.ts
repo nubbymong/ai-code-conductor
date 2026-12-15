@@ -1,7 +1,7 @@
 // HOST QUARANTINE: changes ACLs on temp folders and files; starts real icacls and whoami processes. [CI] [VM] only -- never run on the owner's machine.
 //
-// A session's token file, as real icacls leaves it (2.1.3-beta.35, planning
-// #579 review). spawn-folders-off-main-thread.test.ts drives the same code
+// A session's token file, as real icacls leaves it (2.1.3-beta.35).
+// spawn-folders-off-main-thread.test.ts drives the same code
 // against a fake icacls; this file checks the fake's two claims against the
 // real one, on the Windows legs of CI:
 //

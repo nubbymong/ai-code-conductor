@@ -1,5 +1,5 @@
 // The app's data and resources folders take the dev or end-to-end root by the
-// one rule (src/main/dev-data-root.ts devDataRoot; aicc_planning#345), and the
+// one rule (src/main/dev-data-root.ts devDataRoot), and the
 // default data folder takes LOCALAPPDATA only when it is a full path.
 //
 // What changed, each case red before the change:

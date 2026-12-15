@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 /**
  * The previous Snap's package (electron-screenshots) is loaded by the first
  * press that uses it, never at main's start (ADR-030 S8 step 3; plan
- * 2.1.3-beta.16 A1, aicc_planning#401): on Windows, where the new Snap is the
+ * 2.1.3-beta.16 A1): on Windows, where the new Snap is the
  * default, only a press with Previous chosen or one the new Snap hands on; on
  * macOS and Linux, the first press. The package is made again at each press
- * (its page is closed once a press settles, aicc_planning#408); its files are
+ * (its page is closed once a press settles); its files are
  * loaded once. A package that fails to load fails that press only. Each
  * press the previous Snap takes writes one line to app.log:
  * that its package loaded and takes the press, or that it could not be loaded

@@ -1,4 +1,4 @@
-// aicc_planning#43 — the SSO "Sign-in browser" picker vanished on a managed
+// The SSO "Sign-in browser" picker vanished on a managed
 // machine that has BOTH browsers installed.
 //
 // Mechanism: Chrome was a per-user install (%LOCALAPPDATA%, the no-admin
@@ -76,7 +76,7 @@ describe('detectAuthBrowsers — a per-user Chrome beside a system Edge', () => 
     expect(resolveBrowserBinary('edge')).toEqual({ browser: 'edge', path: SYSTEM_EDGE })
   })
 
-  // aicc_planning#345: a LOCALAPPDATA that is not a full path gives no per-user
+  // A LOCALAPPDATA that is not a full path gives no per-user
   // candidate at all, never one under the folder the app started in.
   it('a LOCALAPPDATA that is not a full path lists no per-user Chrome or Edge', async () => {
     fakeEnv.LOCALAPPDATA = 'rel\\local'

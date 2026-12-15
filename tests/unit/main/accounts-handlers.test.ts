@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1;
+// 2.1.3-beta.31, lane L1 (plan section 3.1;
 // #320 A13): the Accounts dashboard's three channels answer the app's own
 // window only, take ids, a mark and a calendar day and nothing else, and
 // route a throwaway write to its account's store.

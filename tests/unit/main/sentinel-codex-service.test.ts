@@ -274,7 +274,7 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     // uses (or, when there is none, makes) the app's own look.
     expect(svc.discovers).toBe(0)
     expect(svc.catalogueReads).toBe(1)
-    // aicc_planning#362: the read is the Codex picker's list too. 0.155.1 no
+    // The read is the Codex picker's list too. 0.155.1 no
     // longer lists gpt-5.2, so the picker no longer offers it, and nothing is
     // said about it.
     const { getRegistry } = await import('../../../src/main/model-registry-service')
@@ -1723,7 +1723,7 @@ describe('stale Codex model findings close (O8)', () => {
     expect(openModelIds(s)).toEqual([])
   })
 
-  // aicc_planning#362: with the installed Codex's list read, the picker is
+  // With the installed Codex's list read, the picker is
   // that list, so the gpt-5.2 notice a 0.155.1 read raised before is closed;
   // offline the registry alone answers, against the shipped list, which keeps
   // gpt-5.2, so it is not raised again either.
@@ -1744,7 +1744,7 @@ describe('stale Codex model findings close (O8)', () => {
   // which Codex lists from 0.156.1. A supported Codex before that has not
   // listed them yet, so they are new there, not retired: no "possibly retired"
   // notice is raised for either, and one an earlier check raised closes at the
-  // next start. A Re-run on 0.156.1 lists both. Since aicc_planning#362 the
+  // next start. A Re-run on 0.156.1 lists both. The
   // picker offers each version's own list, so no live read raises such a
   // notice at all.
   it('on a supported Codex before 0.156.1, GPT-6-Sol and GPT-6-Luna are not called retired, and a notice that called them so closes', async () => {

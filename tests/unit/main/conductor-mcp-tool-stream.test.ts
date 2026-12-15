@@ -411,7 +411,7 @@ describe('a stream reads a message as the /mcp route reads a body', () => {
   })
 })
 
-// 2.1.3-beta.17, plan section B1 (S16 steps 5 and 6, aicc_planning#412): a
+// 2.1.3-beta.17, plan section B1 (S16 steps 5 and 6): a
 // restored tab that takes over a session an update kept running makes the
 // session's record with no credential (recordHeldToolSession), and a stream
 // its holder gives back is served with `toolsChanged`: the CLI is told its

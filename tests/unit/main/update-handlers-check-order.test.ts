@@ -1,5 +1,5 @@
 /**
- * aicc_planning#461: the release main keeps from the last update check.
+ * The release main keeps from the last update check.
  *
  * It used to be written only when a check found a release and never cleared, so
  * after a switch to the stable channel (where nothing is newer) it still held

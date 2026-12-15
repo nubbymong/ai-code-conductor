@@ -1,5 +1,5 @@
 // The Machines page's remote doors with two Linux helpers (2.1.3-beta.19,
-// section 1.3; aicc_planning#438): the routing's hash and the cards each read
+// section 1.3): the routing's hash and the cards each read
 // the manifest entry of the machine's own architecture, from the real files a
 // dev run reads (a temporary folder as the app's folder), with the writer's own
 // manifest. An aarch64 machine holding the arm64 entry's hash reads this
@@ -184,7 +184,7 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
     const [own] = machinesOf(sha(MAC))
     expect(route(own, bundledSha256)).toEqual({ via: 'helper', machine: own, kind: 'away' })
     const [linux] = machinesOf(sha(X64))
-    // 2.1.3-beta.32 (lane L15; planning #566): another helper there is updated by the tab's start, not the usual path.
+    // 2.1.3-beta.32 (lane L15): another helper there is updated by the tab's start, not the usual path.
     expect(route(linux, bundledSha256)).toEqual({ via: 'helper', machine: linux, kind: 'away', otherHelper: true })
   })
 

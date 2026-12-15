@@ -1,5 +1,5 @@
 // The read of a token file's access list that decides whether a blank may
-// carry a session's token (2.1.3-beta.35, planning #579 review): pure parsing,
+// carry a session's token (2.1.3-beta.35): pure parsing,
 // so it runs on every leg of the CI matrix and on any machine: it starts no
 // program and changes no access list. Reading real lists is
 // session-token-files-real-acl.test.ts (CI only).

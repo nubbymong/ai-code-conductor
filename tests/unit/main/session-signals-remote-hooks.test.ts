@@ -1,5 +1,5 @@
 // A hook event of a tab through the session helper on another machine (plan
-// 2.1.3-beta.18, section 3.2; aicc_planning#431): helperHookEvent with
+// 2.1.3-beta.18, section 3.2): helperHookEvent with
 // `remote`. Its transcript path is a path on that host: the consumers get it
 // as display text in the payload (the canvas marker queue and the
 // background-context rule compare it), and the transcript binder is never

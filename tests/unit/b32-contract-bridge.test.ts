@@ -77,7 +77,7 @@ describe('beta.32 contract preload bridge', () => {
   })
 
   it('Connect sends the machine itself and the Add panel\'s own fields only, each only as a string', async () => {
-    // 2.1.3-beta.32 step L5.5 (planning #551; plan A8, A9): the Add panel's
+    // 2.1.3-beta.32 step L5.5 (plan A8, A9): the Add panel's
     // key file path, the password typed there and the config it was filled
     // from cross, each only as a string; nothing else the caller adds does.
     const extra = { host: 'machine.example', user: 'someone', port: 2222, signIn: 'password', password: 'hunter2', passphrase: 'x', keyFile: 'C:/k', fromConfig: 'cfg-1', token: 't' }

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.18, plan section 5 (ADR-030 S12, aicc_planning#433): a held
+ * 2.1.3-beta.18, plan section 5 (ADR-030 S12): a held
  * Codex session's hook events go through its holder, so an app update loses
  * none.
  *

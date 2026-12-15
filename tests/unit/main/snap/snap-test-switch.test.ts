@@ -1,6 +1,6 @@
 /**
- * Snap's CI test switch (2.1.3-beta.32, plan v3.3 section 3.2 L2.6; planning
- * #554; src/main/screenshot-capture.ts). A Snap keeps its picture in memory
+ * Snap's CI test switch (2.1.3-beta.32, plan v3.3 section 3.2 L2.6;
+ * src/main/screenshot-capture.ts). A Snap keeps its picture in memory
  * and writes no file. For the Snap checks in CI only (tests/e2e/
  * snap-windows.spec.ts, which read the picture a press took from the
  * screenshots folder), a press also writes it there when the app runs

@@ -19,18 +19,18 @@ const h = vi.hoisted(() => ({
   times: [] as Array<{ id: string; ms: number; until: number }>,
   timesReadBack: [] as unknown[],
   uncertainReadBackThrows: false,
-  /** aicc_planning#104: the transcript binder, null when logging was off at start. */
+  /** The transcript binder, null when logging was off at start. */
   binder: null as null | {
     getExactResumeTarget: (id: string) => string | null
     getLatestTranscriptPath: (id: string) => string | null
     getLastExactResumeTarget: (id: string) => string | null
     retainLastExact: (open: ReadonlySet<string>) => void
   },
-  /** aicc_planning#466: the logging worker's supervisor, null when logging is off. */
+  /** The logging worker's supervisor, null when logging is off. */
   supervisor: null as null | { query: (kind: string, args: Record<string, unknown>) => Promise<unknown[]> },
-  /** aicc_planning#466: the transcripts whose head can be read, by path. */
+  /** The transcripts whose head can be read, by path. */
   heads: new Map<string, { uuid: string; cwd: string }>(),
-  /** aicc_planning#235: every line main's app log was given (logInfo). */
+  /** Every line main's app log was given (logInfo). */
   logs: [] as string[],
   /** 2.1.3-beta.25 phase 2: the conversation each tab on another machine is on (remote-helper). */
   remote: new Map<string, { uuid: string; cwd: string }>(),
@@ -82,7 +82,7 @@ beforeEach(() => {
 
 describe('the app\'s session durability core, as main composes it', () => {
   // The session:load IPC is this core's load step, so the read-back runs on
-  // it; aicc_planning#466: through loadNewest, which then takes each Claude
+  // it; through loadNewest, which then takes each Claude
   // tab's newer conversation record.
   it('index.ts: session:load returns sessionDurability.loadNewest()', () => {
     const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8')
@@ -91,7 +91,7 @@ describe('the app\'s session durability core, as main composes it', () => {
     expect(index).toMatch(/ipcMain\.handle\('session:load', async \(\) => \{\s*(?:await durableSavesSettled\(\d[\d_]*\)\s*)?return sessionDurability\.loadNewest\(\)\s*\}\)/)
   })
 
-  // aicc_planning#466: the binder's move of a tab to another conversation
+  // The binder's move of a tab to another conversation
   // reaches the core's save on a move.
   it('index.ts: initLogging hands the binder sessionDurability.persistOnMove', () => {
     const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8')
@@ -205,7 +205,7 @@ describe('the app\'s session durability core, as main composes it', () => {
   })
 })
 
-// aicc_planning#104: a session saved with no target after its spawn took the
+// A session saved with no target after its spawn took the
 // restored one carries the target it was last saved with only while a binder
 // runs (logging on at start), so that a move to another conversation would
 // reach main as a new bind. With none, it is saved with none, as before.
@@ -254,7 +254,7 @@ describe("the app core carries a session's conversation only while a binder runs
   })
 })
 
-// aicc_planning#235: a save keeps one conversation on one tab, and the tab
+// A save keeps one conversation on one tab, and the tab
 // that is saved with none is named in main's app log (the line the ticket's
 // "Done when" looks for). The rule itself is session-resume-enrich.test.ts's;
 // this pins that main's core hands that rule the app log.
@@ -281,7 +281,7 @@ describe('the app core keeps one conversation on one tab at a save, and says so 
   })
 })
 
-// aicc_planning#466: the session:load step reads each Claude tab's durable
+// The session:load step reads each Claude tab's durable
 // conversation record through the logging worker's `session-conversation`
 // query, and a record newer than the saved file wins. The rules themselves
 // are session-crash-resume-newest.test.ts's.

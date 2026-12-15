@@ -69,7 +69,7 @@
  * bytes one raw frame carries, so a replay can be cut anywhere, inside an
  * escape sequence too.
  *
- * A Windows named pipe (aicc_planning#423, B1f): `noHalfClose` makes a holder
+ * A Windows named pipe (B1f): `noHalfClose` makes a holder
  * take no notice of the app's `end()` (a pipe has no half-close, so the app's
  * handle stays open and the holder's writes still succeed); only the close of
  * the app's handle lets go of the connection (its destroy, or the app's exit:
@@ -77,7 +77,7 @@
  * attached connection only, nothing more is sent to it after `term.detached`
  * (a hook event waits for the next attach), and the connection is closed.
  *
- * Sudo asks (2.1.3-beta.26, planning #488; capability `sudo`, offered only
+ * Sudo asks (2.1.3-beta.26; capability `sudo`, offered only
  * when a test adds it to `caps`): `sudoAsk` stands in for the helper's asker
  * mode, sending `sudo.ask` to the attached connection when that one acked
  * `sudo` (else nothing, as a real holder answers the asker `not-connected`).
@@ -87,7 +87,7 @@
  * modelled: the asker's own connection, its retries and its 30 s wait
  * (helper/tests/sudo.rs owns those).
  *
- * Canvas decisions (2.1.3-beta.31, planning #536; capability `inbox`, offered
+ * Canvas decisions (2.1.3-beta.31; capability `inbox`, offered
  * only when a test adds it to `caps`): `inbox.put`, `inbox.list` and
  * `inbox.take` from a connection that acked `inbox` and is the one attached
  * to the terminal (any other is answered `not-connected`, as the helper's
@@ -286,7 +286,7 @@ export class FakeHolder {
   /** Answers term.attach; false leaves it unanswered. */
   answerAttach = true
   /** Its session is ending (its away clock ran out just as an attach came):
-   *  term.attach is answered `not-found` (aicc_planning#473). */
+   *  term.attach is answered `not-found`. */
   endingNow = false
   /** Set: the next attach's replay stops after `at` bytes and its connection
    *  is closed there (`busy`), as one that fell behind is; `then` runs after
@@ -302,11 +302,11 @@ export class FakeHolder {
   pongDelayMs = 0
   /** Runs when a launch arrives, before its answer. */
   onLaunch: (() => void) | null = null
-  /** 2.1.3-beta.26 (planning #485, review fix round): each launch is refused
+  /** 2.1.3-beta.26: each launch is refused
    *  with the next of these first, as a holder whose program could not start
    *  answers one (`io`, and a later launch may try again, section 15). */
   readonly launchRefusals: Array<{ code: string; text: string }> = []
-  /** 2.1.3-beta.26 (planning #485 recheck C1): the next launch's connection
+  /** 2.1.3-beta.26: the next launch's connection
    *  is closed as the launch arrives, with no answer, as a link that drops
    *  under it. Once. */
   dropOnLaunch = false
@@ -377,13 +377,13 @@ export class FakeHolder {
   storedRefusal: { code: string; text: string } | null = null
   /** The picture being sent now, and the connection sending it. */
   upload: { conn: FakeConn; id: unknown; name: string; size: number; sha256: string; chunks: Buffer[]; got: number } | null = null
-  /** 2.1.3-beta.26 (planning #488): the sudo asks passed on and not yet answered, by number. */
+  /** 2.1.3-beta.26: the sudo asks passed on and not yet answered, by number. */
   private readonly openSudo = new Set<number>()
   /** The last number a sudo ask took. */
   private lastSudo = 0
   /** Each answer the app gave an open sudo ask, in order (`secret` undefined: declined). */
   readonly sudoAnswers: Array<{ ask: number; secret: string | undefined }> = []
-  /** planning #488 review: the caps each connection's hello.ack named, in
+  /** The caps each connection's hello.ack named, in
    *  order, kept after it closes (an end's own link is gone once it ends). */
   readonly acks: string[][] = []
 
@@ -715,7 +715,7 @@ export class FakeHolder {
         this.upload = { conn, id: re, name: String(m.name), size: Number(m.size), sha256: String(m.sha256), chunks: [], got: 0 }
         return
       case 'sudo.answer': {
-        // 2.1.3-beta.26 (planning #488): the app's answer to an ask it was passed.
+        // 2.1.3-beta.26: the app's answer to an ask it was passed.
         if (!conn.ackedCaps.includes('sudo')) return err('unknown-type', 'sudo.answer')
         const ask = Number(m.ask)
         if (!this.openSudo.delete(ask)) return err('not-found', 'no such sudo ask')
@@ -725,7 +725,7 @@ export class FakeHolder {
       case 'inbox.put':
       case 'inbox.list':
       case 'inbox.take': {
-        // 2.1.3-beta.31 (planning #536): the session's canvas decisions.
+        // 2.1.3-beta.31: the session's canvas decisions.
         if (!conn.ackedCaps.includes('inbox')) return err('unknown-type', String(m.t))
         // Fix round 1 (review BLOCKER 1): from the attached connection alone.
         if (this.attached !== conn) return err('not-connected', 'only the connection attached to the terminal uses the inbox of the session')
@@ -767,7 +767,7 @@ export class FakeHolder {
     return e
   }
 
-  /** 2.1.3-beta.26 (planning #488): the helper's asker mode asks, carrying
+  /** 2.1.3-beta.26: the helper's asker mode asks, carrying
    *  `token`: passed on to the attached connection if that one acked `sudo`.
    *  The ask's number, or null (`not-connected`). */
   sudoAsk(token: string, prompt: string): number | null {
@@ -828,7 +828,7 @@ export class FakeHolder {
   }
 
   /** No frame came from the app on the attached connection in 60 s (its main
-   *  process stalled, aicc_planning#473): `timeout`, then a close, as the
+   *  process stalled): `timeout`, then a close, as the
    *  holder's IDLE_TIMEOUT does. The holder stays. */
   idleTimeout(): void {
     const c = this.attached

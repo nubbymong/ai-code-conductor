@@ -1,5 +1,5 @@
-// [host] An edited Claude account keeps its place in the saved list
-// (aicc_planning#383). Every edit of an account (made inactive or active,
+// [host] An edited Claude account keeps its place in the saved list.
+// Every edit of an account (made inactive or active,
 // renamed, a sign-in refreshed) used to take its record out of profiles.json
 // and put it on the end, so every list read in saved order (Settings, the
 // switch-account menu, Account usage, the launch chooser) reordered after an

@@ -1,4 +1,4 @@
-// 2.1.3-beta.17, plan section B1b (aicc_planning#419): a Codex session started
+// 2.1.3-beta.17, plan section B1b: a Codex session started
 // through the resume list keeps its pick folder through an app update that
 // keeps it running, and the next start's take-over reads it again.
 //

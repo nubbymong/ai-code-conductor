@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): the session helper says what came of each
  * restored tab's session through the app update the next start follows
  * (SessionHelperManager.handoverOutcomes, asked through app-wiring.ts

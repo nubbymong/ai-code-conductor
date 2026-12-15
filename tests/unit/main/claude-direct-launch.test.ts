@@ -1,4 +1,4 @@
-// planning #556 (beta.32 lane L3, D23 to D28): a direct start of Claude Code
+// beta.32 lane L3, D23 to D28: a direct start of Claude Code
 // on Windows. Which way a start goes (an npm install, the switch, no profile
 // reading, off Windows: through PowerShell, with the reason); the command
 // line, read back by the two rules a Windows program splits it by (the C

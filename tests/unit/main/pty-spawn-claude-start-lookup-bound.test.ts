@@ -246,7 +246,7 @@ describe('a local Claude Code launch held by the real start module, through the 
 })
 
 // The same handler, at any later time: a launch with no recent answer about
-// Claude Code to read (planning #309, item 7). The real launch-walk module
+// Claude Code to read. The real launch-walk module
 // (src/main/claude-launch-walk.ts), the real walk and the real look for
 // node.exe are behind it; only the file test under them is a stand-in.
 // Nothing is ever held for this off Windows (the last case, which runs on

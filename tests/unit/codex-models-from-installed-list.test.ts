@@ -1,4 +1,4 @@
-// aicc_planning#362: the Codex model picker and its effort list come from the
+// The Codex model picker and its effort list come from the
 // installed Codex's own list (`codex debug models --bundled`, read in main),
 // not from hand-kept registry rows. A registry row only adds a price or
 // corrects a label; the registry is used alone when there is no list. The

@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#446 (2.1.3-beta.21, plan block 6): the tool host
+// 2.1.3-beta.21, plan block 6: the tool host
 // offers codex_review to a Claude Code tab through the session helper whose
 // machine's record names Codex, and that tool runs the review on the tab's
 // machine, never on this computer. Over a tool stream, as the session helper's
@@ -214,7 +214,7 @@ describe('codex_review for a Claude Code tab through the session helper', () => 
   })
 })
 
-// 2.1.3-beta.25 plan phase 4 (nubbymong/aicc_planning#482): the other way
+// 2.1.3-beta.25 plan phase 4: the other way
 // round. A Codex session through the session helper whose machine's record
 // names Claude Code is offered claude_review, and it runs on that machine.
 describe('claude_review for a Codex session through the session helper', () => {

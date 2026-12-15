@@ -1,4 +1,4 @@
-// aicc_planning#93: a remote SSH session's attention events, end to end on
+// A remote SSH session's attention events, end to end on
 // THIS side: the real spawnPty SSH branch (node-pty and Electron faked) gets
 // the bytes a remote hook writes into the session's terminal, takes the
 // sentinel out of what the terminal shows (plain SSH: nothing else strips it,

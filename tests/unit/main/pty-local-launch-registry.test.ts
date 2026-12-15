@@ -315,7 +315,7 @@ describe('a declaration marked experimental starts sessions only once the owner 
 })
 
 describe('how an assistant is started: Claude Code by its own row, any other by its package\'s local launch group', () => {
-  // 2.1.3-beta.19 section 2 (aicc_planning#439): the rows hold Claude Code's
+  // 2.1.3-beta.19 section 2: the rows hold Claude Code's
   // shell launch alone; every other assistant has no row and is direct when
   // its registered package has a local launch group (the other assistant is
   // not registered here: tests/unit/main/local-launch-third-provider.test.ts).

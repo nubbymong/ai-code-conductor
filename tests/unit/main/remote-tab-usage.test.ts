@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509 (review MAJOR): what a tab through the session
+// Review MAJOR: what a tab through the session
 // helper shows of its account's usage, usage/remote-tab-usage.ts, pure:
 //
 // - the reading main holds of an idle account is marked stale, and a source

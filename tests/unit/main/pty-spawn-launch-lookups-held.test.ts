@@ -114,7 +114,7 @@ vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/providers/core')>()),
   tryGetProvider: (id: string) => (id === 'codex' ? { warmResumeListNode: () => { looks.nodeAsked++; return looks.nodeEnds } } : null),
 }))
-// 2.1.3-beta.9 (planning #310, item 5): the look for ssh.exe made off the
+// 2.1.3-beta.9: the look for ssh.exe made off the
 // event loop is started where the handlers are registered; a stand-in that
 // counts it (the look itself: ssh-program-lookup.test.ts).
 const sshLook = vi.hoisted(() => ({ starts: 0 }))

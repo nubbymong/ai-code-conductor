@@ -188,7 +188,7 @@ describe('cloud-agent-manager', () => {
     })
   })
 
-  // aicc_planning#452: first-run setup chooses the resources folder after start,
+  // first-run setup chooses the resources folder after start,
   // so the list read at start came from the default folder's CONFIG. A chosen
   // folder already in use (a new computer pointed at an existing Resources
   // folder) has its own agents, and the next save must not replace them with

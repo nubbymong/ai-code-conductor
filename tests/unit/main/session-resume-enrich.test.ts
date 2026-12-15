@@ -90,7 +90,7 @@ describe('enrichSessionStateWithResumeTargets', () => {
     expect(s.sessions[0]).toMatchObject({ resumeUuid: okTarget.uuid, resumeCwd: 'C:/old' })
   })
 
-  // aicc_planning#104: the file name still says which
+  // The file name still says which
   // conversation the session is on. A target for another one is older (the
   // session moved on with /clear or /resume), and reopening it would silently
   // resume the wrong conversation, so none is saved: the picker, as before.
@@ -122,7 +122,7 @@ describe('enrichSessionStateWithResumeTargets', () => {
   })
 })
 
-// aicc_planning#104: TerminalView takes a restored session's target off its
+// TerminalView takes a restored session's target off its
 // record at the first spawn, so the renderer's record carries none from then
 // on. One failed lookup at save time (a transcript head that cannot be read, a
 // binder that has not bound yet) used to save the session with no target, and
@@ -251,7 +251,7 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target', ()
   })
 })
 
-// aicc_planning#104: /clear or /resume moves the session to T2
+// /clear or /resume moves the session to T2
 // with no save, then its bind is dropped (the CLI exits or crashes with the tab
 // open, or a Restart's next run has not bound yet). With no live bind, the last
 // exact bind main saw (kept across the run's end) decides, read like a live
@@ -441,7 +441,7 @@ describe('enrichSessionStateWithResumeTargets saves the conversations\' running 
   })
 })
 
-// aicc_planning#235: each tab is stamped alone, so two Claude tabs could be
+// Each tab is stamped alone, so two Claude tabs could be
 // saved on one conversation, and both resumed it at the next start: two CLIs
 // writing one transcript. Way 2: a restored tab not started yet carries its
 // own target X, and another tab opens X with /resume. After stamping, one tab

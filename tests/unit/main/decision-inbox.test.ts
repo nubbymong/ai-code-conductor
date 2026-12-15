@@ -1,5 +1,5 @@
 // The app's record of each tab's canvas decisions and its one door
-// (src/main/canvas/decision-inbox.ts; 2.1.3-beta.31, planning #536, plan
+// (src/main/canvas/decision-inbox.ts; 2.1.3-beta.31, plan
 // section 3.4, D6 one owner per decision, D9 never dropped, D15 at least once).
 // Pure: the holder is a stand-in that keeps, prints and gives back items as
 // the helper's inbox does (helper/tests own the real one).
@@ -764,7 +764,7 @@ describe('the saved record read back (fix round 1, review MINOR and NIT)', () =>
     ])
   })
 
-  // Lane L19 recheck (planning #553, MAJOR 1): a restored tab's new run
+  // Lane L19 recheck: a restored tab's new run
   // starts with a kill (spawnPty's killPty, forgetCanvasMarkers), which ends
   // no session of this run. Mutant: sessionEnded makes every undelivered item
   // `session-gone`, and a live tab says "session ended".

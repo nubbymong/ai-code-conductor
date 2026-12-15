@@ -1,4 +1,4 @@
-// S16 step 3 (aicc_planning#375): a launch's bindings, called directly. Each
+// S16 step 3: a launch's bindings, called directly. Each
 // bind makes its calls once, in the order pty-manager.ts made them, with the
 // same log lines; each unbind drops what its bind made, once, in order. The
 // session's own end removes all three per-session files with the token.
@@ -41,7 +41,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionMcpConfig: (sid: string) => h.rec('removeLocalSessionMcpConfig')(sid),
   removeLocalSessionStatusUrl: (sid: string) => h.rec('removeLocalSessionStatusUrl')(sid),
 }))
-// The set of token files a start set aside (planning #579, review round 3):
+// The set of token files a start set aside:
 // given back at the session's own end and at a failed launch's unwinding, never
 // at the kept session's cleanup.
 vi.mock('../../../src/main/hooks/session-token-files', () => ({
@@ -447,7 +447,7 @@ describe('a session\'s end drops what its launch bound, once each, in order', ()
     expect(h.calls).toEqual([`dropGatewayToken ${SID}`, `forgetSessionTokenFiles ${SID}`, `removeLocalSessionSettings ${SID}`, `removeLocalSessionMcpConfig ${SID}`, `removeLocalSessionStatusUrl ${SID}`])
   })
 
-  // planning #579 review round 3 (MINOR 1). Mutations to prove these can fail:
+  // Mutations to prove these can fail:
   // no give-back at the exit or at the failed launch's unwinding; a give-back
   // in the kept session's cleanup (removeLocalSessionSettings handing the set
   // back, as it did, reached from there).

@@ -1,4 +1,4 @@
-// 2.1.3-beta.13 B2 (aicc_planning#370): main's Codex readers take the window
+// 2.1.3-beta.13 B2: main's Codex readers take the window
 // title with the screen. While a reply streams Codex draws no busy row, only a
 // braille spinner at the start of its title (probe P19's second run; the
 // corpus, tests/unit/shared/screen-corpus.test.ts case 5). Before B2 the

@@ -1,4 +1,4 @@
-// Plan 2.1.3-beta.32, lane L12 (planning #561), fact F13: an event from inside
+// Plan 2.1.3-beta.32, lane L12, fact F13: an event from inside
 // a sub-agent or a workflow agent carries `agent_id` beside the MAIN session's
 // id and transcript (tests/fixtures/b32-capture/linux-x64/f13-hooks.txt).
 // background-context.ts reads it first (signal 0). The rules it had before

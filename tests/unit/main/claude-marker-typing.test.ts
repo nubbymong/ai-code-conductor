@@ -106,7 +106,7 @@ describe('typeClaudeMarkerWhenReady', () => {
     return c
   }
 
-  // 2.1.3-beta.31 (aicc_planning#536, plan D9): the bound no longer drops a
+  // 2.1.3-beta.31 (plan D9): the bound no longer drops a
   // marker. It is told late once, and read every slow poll after it.
   it('a prompt that never reads ready and empty: still held past the bound, told late once, then read every slow poll, and no type is ever asked', async () => {
     const c = clock()
@@ -519,7 +519,7 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     return list
   }
 
-  // 2.1.3-beta.31 (aicc_planning#536, plan D9): never dropped for being held
+  // 2.1.3-beta.31 (plan D9): never dropped for being held
   // long. 2.1.3-beta.37: nor reported as not sent (the record says it waits,
   // and why: the test below); a "not sent" report told the canvas to have it
   // typed by hand, and it then reached the agent twice.
@@ -539,7 +539,7 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     expect(t).toEqual([])
   })
 
-  // 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): the canvas was
+  // 2.1.3-beta.31 fix round 1: the canvas was
   // told the marker is still held; its typing later is the record's change
   // (the tab's notice and the canvas read the record: lane L7). Mutant: the
   // door's typed not recording it, or its late reason kept after the typing.

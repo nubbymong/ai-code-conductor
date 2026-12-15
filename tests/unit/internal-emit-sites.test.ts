@@ -15,7 +15,7 @@ describe('channel-emitters', () => {
     expect(emitted[0].p).toEqual({ repo: 'a/b', number: 48, branch: 'main' })
   })
 
-  // nubbymong/aicc_planning#460: a finished Codex review's event fed only the
+  // A finished Codex review's event fed only the
   // built-in Codex Routing rule, which could never fire and was removed.
   // Only emitters whose name holds both Codex and a review are checked, so an
   // emitter added later for something else, a canvas or Claude review among

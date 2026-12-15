@@ -1,4 +1,4 @@
-// rc.14 review F3 (aicc_planning#47): the process-global ipcMain listeners must
+// rc.14 review F3: the process-global ipcMain listeners must
 // be registered once per process, never once per window.
 //
 // On macOS the app outlives its last window; the dock click calls

@@ -1,4 +1,4 @@
-// planning #556 (beta.32 lane L3, plan section 5, the held path): a direct
+// beta.32 lane L3, plan section 5, the held path: a direct
 // start held by the session helper. pty-manager hands spawnAgentPty the
 // program and node-pty's arguments (buildClaudeDirectLaunch ptyArgs); the
 // session helper's manager turns them into the launch frame (manager.ts

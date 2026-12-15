@@ -282,7 +282,7 @@ describe('today\'s registration order, as src/main/index.ts starts the consumers
     expect([...seq].sort((x, y) => x - y)).toEqual(seq)
   })
 
-  // aicc_planning#409: the boundary also gets the agent that fired the event
+  // The boundary also gets the agent that fired the event
   // and the tool it is about, so a background agent's tool calls after the
   // main agent's Stop do not hold a canvas decision.
   it('the canvas turn boundary registers inside the queue\'s start, from the hook stream, with the agent id and tool name', () => {

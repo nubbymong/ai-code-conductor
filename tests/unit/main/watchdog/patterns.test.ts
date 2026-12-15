@@ -950,7 +950,7 @@ describe('the send gate on a Windows local tab: the ASCII prompt in its box (PR 
   })
 })
 
-// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): a tab started with
+// 2.1.3-beta.31 lane L16g: a tab started with
 // --agent. Claude Code 2.1.332 then draws the agent's name at the right end of
 // its input box's TOP border ("──── aicc-e2e-agent ─"); the bottom border stays
 // plain. The rows are lane L16's fixtures, one source with the screen reading's

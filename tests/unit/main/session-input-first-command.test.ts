@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the session input module's
+// 2.1.3-beta.25 plan phase 3: the session input module's
 // door for a launch's command at its CLI's first ready prompt
 // (submitFirstCommand: a Codex Plan mode launch's /plan on another machine).
 // It types through the run screen of the provider that runs the session, by

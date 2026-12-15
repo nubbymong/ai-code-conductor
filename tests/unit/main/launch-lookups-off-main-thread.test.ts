@@ -1,4 +1,4 @@
-// 2.1.3-beta.5 (planning #310, item 5, the half outside the SSH branch): the
+// 2.1.3-beta.5 (the half outside the SSH branch): the
 // program lookups a launch made in place on the main process's own thread,
 // each with a slow fake folder (a PATH folder on a share that does not
 // answer, a login shell that is slow to start):

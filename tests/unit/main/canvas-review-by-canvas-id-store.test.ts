@@ -1,5 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-// 2.1.3-beta.31 (planning #536, RC3 and the fetching lead; lane L7): the
+// 2.1.3-beta.31 (RC3 and the fetching lead; lane L7): the
 // stores answer a review or a canvas by the id the marker line names, only
 // for the session that owns it. The 6 Dec sequence: the owner completed the
 // Machines canvas (its R1 a rejection with a note), then four seconds later

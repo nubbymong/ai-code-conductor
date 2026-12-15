@@ -1,5 +1,5 @@
 /**
- * aicc_planning#513: the holds pty:spawn puts on a local launch before its
+ * The holds pty:spawn puts on a local launch before its
  * spawn, on the clock.
  *
  * The Snap e2e's first Claude Code tab (runs 47213031983 and 47213083589)

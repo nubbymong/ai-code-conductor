@@ -1,4 +1,4 @@
-// 2.1.3-beta.14, plan section A1 (S16 step 4, aicc_planning#387 with #359): a
+// 2.1.3-beta.14, plan section A1 (S16 step 4): a
 // session an app update keeps running keeps what its launch put on disk
 // through its kill. unbindLaunchFiles leaves its three per-session files and
 // unbindLaunchTelemetry its hook folder, while what they drop from this run's

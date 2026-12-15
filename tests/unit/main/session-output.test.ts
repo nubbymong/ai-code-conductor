@@ -1,5 +1,5 @@
 /**
- * The one output pipeline (src/main/session-output.ts; planning #307 phase 3,
+ * The one output pipeline (src/main/session-output.ts;
  * beta.33 lane S1): each check, each feed, the run screen's feed, the
  * options kept for deliberate differences, and the replay fixtures sent
  * through it unchanged (the same bytes, in the same order, drawing the same

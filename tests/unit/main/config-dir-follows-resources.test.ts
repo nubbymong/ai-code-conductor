@@ -1,6 +1,6 @@
 // HOST QUARANTINE: plants junctions in a real temp folder. [CI] [VM] only -- never run on the owner's machine.
 /**
- * aicc_planning#452: the CONFIG folder follows a Resources folder chosen at
+ * The CONFIG folder follows a Resources folder chosen at
  * first-run setup, and a first session an earlier build left in the default
  * folder is recovered once.
  *

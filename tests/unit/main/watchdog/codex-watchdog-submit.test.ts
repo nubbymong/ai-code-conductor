@@ -1,5 +1,5 @@
 // A Codex session's Watchdog retry is typed by the Codex composer rule
-// (2.1.3-beta.10 section A2, aicc_planning #336): the one canvas notes and Ask
+// (2.1.3-beta.10 section A2): the one canvas notes and Ask
 // Conductor use (providers/codex/composer-submit.ts), through the session
 // input module's submitRetry, wired as main/index.ts wires it. The Watchdog
 // still decides when to retry and what; only how the retry is typed moved.

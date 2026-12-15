@@ -215,7 +215,7 @@ const CHANNELS = Object.keys(ROWS)
 
 const mainFrame = { name: 'main' }
 // An event emitter with an id, as a webContents is: a sign-in is tied to the
-// webContents that starts it (aicc_planning#504, github-oauth-flow-owner.test.ts).
+// webContents that starts it (github-oauth-flow-owner.test.ts).
 const webContents = Object.assign(new EventEmitter(), { id: 1, mainFrame, send: vi.fn(), isDestroyed: () => false })
 let destroyed = false
 const win = { isDestroyed: () => destroyed, webContents }

@@ -1972,7 +1972,7 @@ describe('agent sessions on the Machines page', () => {
     const s = await m.status()
     const byId = new Map(s.sessions.map((x) => [x.id, x]))
     expect(s.sessions).toHaveLength(2)
-    // Planning #518: each names the tab that shows it (its record's label).
+    // Each names the tab that shows it (its record's label).
     expect(byId.get(c)).toEqual({ id: c, kind: 'claude', label: 'Payments', startedAt: helper.holders.get(c)!.started, attached: true, tabOpen: true, tabId: 'abcdef0123456789abcdef80' })
     expect(byId.get(x)).toEqual({ id: x, kind: 'codex', label: 'Docs', startedAt: helper.holders.get(x)!.started, attached: true, tabOpen: true, tabId: 'abcdef0123456789abcdef81' })
     expect(m.serviceState().held).toBe(2)
@@ -1986,7 +1986,7 @@ describe('agent sessions on the Machines page', () => {
   })
 })
 
-// Planning #518 (section 10, items 1 and 4): main names, on each held
+// Section 10, items 1 and 4: main names, on each held
 // session, the tab that shows it (tabId, for the page's Go to tab) and, on an
 // agent session, the account its tab runs on (accountId, for the row). Both
 // are main's own: worked out from its holder records and the app's last save,
@@ -3012,7 +3012,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(targets.map(([who]) => who)).toEqual([id])
   })
 
-  /** A native claude.exe by its full path: a direct start (planning #556) launches it with no shell and no typed line. */
+  /** A native claude.exe by its full path: a direct start launches it with no shell and no typed line. */
   const CLAUDE_EXE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
 
   it('2.1.3-beta.34, a direct start (#556): the CLI the holder starts reads its settings file at once, before the holder answers, and finds the helper form; its first event is taken', async () => {
@@ -3281,7 +3281,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(helper.holders.get(sid)!.attached!.ackedCaps).toEqual(['core', 'local'])
   })
 
-  // 2.1.3-beta.31 (planning #536; plan section 3.4): each answer of the hooks
+  // 2.1.3-beta.31 (plan section 3.4): each answer of the hooks
   // switch puts a held tab on the right route for its canvas decisions.
   describe('its canvas decisions: the route each answer of the hooks switch gives', () => {
     type Answer = 'switched' | 'unsafe-path' | 'not-written' | 'no-gateway-hooks'
@@ -3404,7 +3404,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 })
 
-// 2.1.3-beta.31 (planning #536; plan section 3.4, fact F12): the hook feed's
+// 2.1.3-beta.31 (plan section 3.4, fact F12): the hook feed's
 // log. A gap in `seq` split into the app's own drops while the route was off,
 // the holder's `lost`, and the rest; the three numbers at most once a minute.
 describe('the hook feed log (HookFeedLog)', () => {
@@ -3714,7 +3714,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     expect(served).toEqual([id])
   })
 
-  /** A native claude.exe by its full path: a direct start (planning #556) launches it with no shell and no typed line. */
+  /** A native claude.exe by its full path: a direct start launches it with no shell and no typed line. */
   const CLAUDE_EXE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
 
   it('2.1.3-beta.34, a direct start (#556): the CLI the holder starts reads its MCP config at once, before the holder answers, and finds the relay; its stream is served', async () => {
@@ -4550,7 +4550,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
 })
 
 /**
- * aicc_planning#473 (the recheck): which terminals tell their tab when their
+ * The recheck: which terminals tell their tab when their
  * holder is gone by the time they attach again, so the tab starts again on
  * its own. Each path the manager builds a tab's terminal by turns this on
  * itself (restartsWhenLost): a new plain or partner terminal, one a restored

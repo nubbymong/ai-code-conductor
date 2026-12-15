@@ -1,4 +1,4 @@
-// S16 step 3 (aicc_planning#375): pty-manager.ts calls a launch's bindings
+// S16 step 3: pty-manager.ts calls a launch's bindings
 // (src/main/sessions/launch-bindings.ts) once per launch, each at its place, and
 // their unbinds once per end, in order. A Claude Code launch captures its
 // account only after its process has started (B3). A Codex launch mints its

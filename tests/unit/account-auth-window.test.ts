@@ -195,5 +195,5 @@ describe('authFailureStillApplies', () => {
   })
 })
 
-// The plan pill (nubbymong/aicc_planning#445) is the plan name the account
+// The plan pill is the plan name the account
 // itself reports since #511: tests/unit/shared/account-plan.test.ts.

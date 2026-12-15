@@ -1,4 +1,4 @@
-// planning #556 (beta.32 lane L3, D25 to D27): the PowerShell profile's
+// beta.32 lane L3, D25 to D27: the PowerShell profile's
 // difference. The command's output read back (markers, nonce, strict Base64,
 // a value with a newline), the difference against the environment PowerShell
 // started with, how a direct start applies it (the app's own names winning,

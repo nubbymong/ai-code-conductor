@@ -1,4 +1,4 @@
-// 2.1.3-beta.14 B2 (aicc_planning#388): bindCodexPane hands a held run's
+// 2.1.3-beta.14 B2: bindCodexPane hands a held run's
 // screen read to the Codex run screen, so a held Codex session's composer
 // rule reads its holder's screen and main opens no pane for it. The real
 // HelperPty and HolderConnection against the fake holder, the real run

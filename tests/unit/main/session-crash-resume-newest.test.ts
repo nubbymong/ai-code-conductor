@@ -1,4 +1,4 @@
-// aicc_planning#466: after a hard stop (an OS crash, a power loss, a killed
+// After a hard stop (an OS crash, a power loss, a killed
 // main process) a restored Claude Code tab resumes the conversation it was on,
 // not the one it was on at the last save of the tab list.
 //
@@ -12,7 +12,7 @@
 //      transcript is there (session-restore-newest.ts); anything else, and
 //      every file an older version saved with no newer record, restores
 //      exactly as before, apart from the one-tab rule pinned at the bottom
-//      of this file (aicc_planning#235).
+//      of this file.
 //   3. That runs before the first spawn, so the spawn's resume bind keeps
 //      the record on the newer conversation.
 //   4. A tab whose new transcript is not written yet (Claude Code writes it
@@ -749,7 +749,7 @@ describe('preferNewerConversationRecords: what the start resumes', () => {
     let t = 0
     const readRecord = vi.fn(async () => { throw new Error('logging worker not available (state=restarting)') })
     const log = vi.fn()
-    // Each tab on its own conversation (aicc_planning#235: two tabs saved on
+    // Each tab on its own conversation (two tabs saved on
     // one conversation never both keep it, which the describe below pins).
     const state = await preferNewerConversationRecords(file([onA('T1'), { id: 'T2', resumeUuid: B.uuid, resumeCwd: B.cwd }]), {
       recordsConversationsOf: binderRecords, readRecord, resolveResumeTargetFromTranscript: readable, log,
@@ -841,7 +841,7 @@ describe('whose tabs the start reads: the provider packages declare it', () => {
   })
 })
 
-// aicc_planning#235: the saved file itself could name one conversation on two
+// The saved file itself could name one conversation on two
 // tabs (an exited tab's conversation, or a restored tab's before it started,
 // opened with /resume in another tab; 2.1.3-beta.23 and earlier wrote it), and
 // the restore step only ever compared moves. Both tabs resumed it and wrote

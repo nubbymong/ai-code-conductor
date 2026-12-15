@@ -1,6 +1,6 @@
 /**
  * The old SSH path's paste file (2.1.3-beta.32, plan v3.3 D21, section 3.2
- * L2.2; planning #554; src/main/ipc/clipboard-handlers.ts saveClipboardImage).
+ * L2.2; src/main/ipc/clipboard-handlers.ts saveClipboardImage).
  * A paste to a tab on the usual SSH path still needs a file on the app's
  * computer, for the host fetch tool to read. It is written under this build's
  * mark, readable by this user only, put on main's fetch list, and goes 10

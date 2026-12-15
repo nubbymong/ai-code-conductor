@@ -7,7 +7,7 @@
 // /status ingest and the SSH sentinel take. The cases where a part throws
 // call deliverStatus itself: the watcher's entry catches any throw, so only a
 // direct call shows that the fan-out's own guards hold (the window send and
-// the provider's step joined the three sinks in 2.1.3-beta.9, planning #324,
+// the provider's step joined the three sinks in 2.1.3-beta.9,
 // and each one's first throw in a run is logged once). Only the colour
 // decorator, the subagent check, Sentinel, the provider registry and the
 // logger are stand-ins.
@@ -238,7 +238,7 @@ describe('the status line fan-out (characterisation, kept across the move into t
     expect(h.log).toEqual(['window', 'provider', 'transcript', 'usage', 'sentinel'])
   })
 
-  // planning #324: the window send and the provider's deliverStatusline are
+  // The window send and the provider's deliverStatusline are
   // guarded as the three sinks are, each on its own.
   it('a window whose send throws does not stop the provider, the transcript sink, the usage sink or Sentinel, in order', () => {
     sendThrows = true

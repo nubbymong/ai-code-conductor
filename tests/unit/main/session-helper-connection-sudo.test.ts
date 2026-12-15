@@ -1,5 +1,5 @@
-// The connection's side of the session's sudo asks (2.1.3-beta.26, planning
-// #488; ADR-030 parity row Containers and sudo; docs/remote/helper-protocol.md
+// The connection's side of the session's sudo asks (2.1.3-beta.26;
+// ADR-030 parity row Containers and sudo; docs/remote/helper-protocol.md
 // section 15, capability `sudo`), on an in-memory stream with a stand-in
 // holder, as session-helper-connection-paste.test.ts reads the pictures:
 //  - `sudo` is acked only when the connection asks for it AND the hello

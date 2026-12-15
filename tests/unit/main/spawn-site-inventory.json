@@ -28,12 +28,12 @@
   "src/main/account-profiles.ts :: execFile(ICACLS": {
    "count": 3,
    "how": "system-folder",
-   "reason": "icacls.exe by its full path under the Windows folder SystemRoot names (ICACLS), arguments as a list, no shell: the same reads and writes as the execFileSync(ICACLS sites, run off the main thread for a session start's folders (aicc_planning#451); the third reads back, in one run, the lists of a batch of the app's own empty files made for a session's token files, by a pattern in the app's staging folder (planning #579)."
+   "reason": "icacls.exe by its full path under the Windows folder SystemRoot names (ICACLS), arguments as a list, no shell: the same reads and writes as the execFileSync(ICACLS sites, run off the main thread for a session start's folders; the third reads back, in one run, the lists of a batch of the app's own empty files made for a session's token files, by a pattern in the app's staging folder."
   },
   "src/main/account-profiles.ts :: execFile(WHOAMI": {
    "count": 1,
    "how": "system-folder",
-   "reason": "whoami.exe by its full path under the Windows folder SystemRoot names (WHOAMI), fixed arguments (/user /fo csv /nh), no shell: the user's SID for the folder-rights read-back (aicc_planning#474), off the main thread as the execFile(ICACLS sites are."
+   "reason": "whoami.exe by its full path under the Windows folder SystemRoot names (WHOAMI), fixed arguments (/user /fo csv /nh), no shell: the user's SID for the folder-rights read-back, off the main thread as the execFile(ICACLS sites are."
   },
   "src/main/account-profiles.ts :: execFileSync(ICACLS": {
    "count": 2,
@@ -43,7 +43,7 @@
   "src/main/account-profiles.ts :: execFileSync(WHOAMI": {
    "count": 1,
    "how": "system-folder",
-   "reason": "whoami.exe by its full path under the Windows folder SystemRoot names (WHOAMI), fixed arguments (/user /fo csv /nh), no shell: the user's SID, which tells the user's own entries apart in the folder-rights read-back (aicc_planning#474); asked once per process."
+   "reason": "whoami.exe by its full path under the Windows folder SystemRoot names (WHOAMI), fixed arguments (/user /fo csv /nh), no shell: the user's SID, which tells the user's own entries apart in the folder-rights read-back; asked once per process."
   },
   "src/main/account-web/claude-cli-auth.ts :: execFile handed to promisify(": {
    "count": 1,
@@ -108,7 +108,7 @@
   "src/main/console-host-leftovers.ts :: execFile(helper": {
    "count": 1,
    "how": "app-path",
-   "reason": "Windows only: the session helper the installer put beside the app (resources/helper, bundledHelperPath), by its full path and only when that file exists, arguments as a list, no shell, a 10 s bound (runHelperFile). Once at start-up, its console-hosts mode, with a pid and a creation time of digits read strictly from the app's own record: it ends the console hosts the run before left (aicc_planning #330). Once a terminal's program has ended on the ConPTY built into Windows, and no sooner than 6 s after that terminal's start, its end-console-host mode (console-host-end.ts), with two times of digits the app took itself around that start, widened by 50 ms on each side: it ends each console host made then that is 6 s old and that no running process made no earlier than it still has as its console host (aicc_planning #363). The helper starts nothing and exits."
+   "reason": "Windows only: the session helper the installer put beside the app (resources/helper, bundledHelperPath), by its full path and only when that file exists, arguments as a list, no shell, a 10 s bound (runHelperFile). Once at start-up, its console-hosts mode, with a pid and a creation time of digits read strictly from the app's own record: it ends the console hosts the run before left. Once a terminal's program has ended on the ConPTY built into Windows, and no sooner than 6 s after that terminal's start, its end-console-host mode (console-host-end.ts), with two times of digits the app took itself around that start, widened by 50 ms on each side: it ends each console host made then that is 6 s old and that no running process made no earlier than it still has as its console host. The helper starts nothing and exits."
   },
   "src/main/first-start-worker.cjs :: spawn(req.file": {
    "count": 1,
@@ -171,12 +171,12 @@
   "src/main/ipc/remote-machines-handlers.ts :: execFile(file": {
    "count": 1,
    "how": "full-path",
-   "reason": "`ssh -G` for the askpass server (2.1.3-beta.26, planning #487; remote-helper/askpass.ts sshConfigReader): one cached `ssh -G` per target gives both its names (AskpassDeps.names) and whether its ssh configuration sets a jump host or a proxy command for it (AskpassDeps.jump). It runs when a lease could give an ssh an askpass (a saved password to give, or the user may be asked), not only when a password prompt arrives; a reading is kept for the run, and one that failed is not. The callback hands on the file sshConfigReader gives it, the runner's own program, sshProgram(), found as pty-manager's SSH sites find it: on Windows ssh.exe by the full path found in PATH's fully qualified folders; none found: sshProgram throws and nothing starts. Arguments as a list with no shell: -G, -p, -l, --, and the target's host, port and user, each checked by execArgv before signInFor in both runScript and openScriptStream; an allow-listed environment (sshEnv). It reads ssh's own configuration only; nothing is reached. When `ssh -G` does not answer (no ssh, an error, its time limit), that ssh gets no askpass and signs in by key as before (ASKPASS_TEXT.configUnread)."
+   "reason": "`ssh -G` for the askpass server (2.1.3-beta.26; remote-helper/askpass.ts sshConfigReader): one cached `ssh -G` per target gives both its names (AskpassDeps.names) and whether its ssh configuration sets a jump host or a proxy command for it (AskpassDeps.jump). It runs when a lease could give an ssh an askpass (a saved password to give, or the user may be asked), not only when a password prompt arrives; a reading is kept for the run, and one that failed is not. The callback hands on the file sshConfigReader gives it, the runner's own program, sshProgram(), found as pty-manager's SSH sites find it: on Windows ssh.exe by the full path found in PATH's fully qualified folders; none found: sshProgram throws and nothing starts. Arguments as a list with no shell: -G, -p, -l, --, and the target's host, port and user, each checked by execArgv before signInFor in both runScript and openScriptStream; an allow-listed environment (sshEnv). It reads ssh's own configuration only; nothing is reached. When `ssh -G` does not answer (no ssh, an error, its time limit), that ssh gets no askpass and signs in by key as before (ASKPASS_TEXT.configUnread)."
   },
   "src/main/ipc/remote-machines-handlers.ts :: execFile(shell": {
    "count": 1,
    "how": "system-folder",
-   "reason": "cmd.exe for the short (8.3) name of the app's own session helper program, only where its path has a letter outside ASCII (2.1.3-beta.26, planning #487, probe P2; remote-helper/askpass.ts windowsShortPath): cmd.exe by its full path under SystemRoot, only when SystemRoot is a full Windows path (else nothing starts and password sign-in stays off). Fixed arguments /d /v:off /s /c and one for-loop that echoes the path's short name; the path is the installed helper's, taken only as a full drive path holding none of the characters cmd.exe would read as its own (double quote, percent, ampersand, caret, pipe, angle brackets, exclamation mark, control characters), with windowsVerbatimArguments and a 5 second limit. Its answer is used only when it is one line of plain ASCII naming a file that is there."
+   "reason": "cmd.exe for the short (8.3) name of the app's own session helper program, only where its path has a letter outside ASCII (2.1.3-beta.26, probe P2; remote-helper/askpass.ts windowsShortPath): cmd.exe by its full path under SystemRoot, only when SystemRoot is a full Windows path (else nothing starts and password sign-in stays off). Fixed arguments /d /v:off /s /c and one for-loop that echoes the path's short name; the path is the installed helper's, taken only as a full drive path holding none of the characters cmd.exe would read as its own (double quote, percent, ampersand, caret, pipe, angle brackets, exclamation mark, control characters), with windowsVerbatimArguments and a 5 second limit. Its answer is used only when it is one line of plain ASCII naming a file that is there."
   },
   "src/main/ipc/setup-handlers.ts :: pty.spawn(cmd": {
    "count": 1,
@@ -226,12 +226,12 @@
   "src/main/login-env.ts :: execFile(taskkill": {
    "count": 1,
    "how": "system-folder",
-   "reason": "taskkill.exe by its full path in the system folder (systemTool), stopping the PowerShell profile reading (planning #556) that did not answer in 10 seconds, with what its profile started, while that PowerShell is still running; with no plain system folder to name it from, none is started."
+   "reason": "taskkill.exe by its full path in the system folder (systemTool), stopping the PowerShell profile reading that did not answer in 10 seconds, with what its profile started, while that PowerShell is still running; with no plain system folder to name it from, none is started."
   },
   "src/main/login-env.ts :: spawn(start.file": {
    "count": 1,
    "how": "system-folder",
-   "reason": "Windows PowerShell by its full path in the system folder (systemTool, through windowsStartCommand), run once with the user's profile to print the environment it ends with (planning #556, captureProfileEnvironment): a fixed command of .NET calls only, -NonInteractive, no shell, in the home folder, PATH kept to fully qualified folders with NoDefaultCurrentDirectoryInExePath set; never run when no profile file exists; with no plain system folder to name it from, none is started."
+   "reason": "Windows PowerShell by its full path in the system folder (systemTool, through windowsStartCommand), run once with the user's profile to print the environment it ends with (captureProfileEnvironment): a fixed command of .NET calls only, -NonInteractive, no shell, in the home folder, PATH kept to fully qualified folders with NoDefaultCurrentDirectoryInExePath set; never run when no profile file exists; with no plain system folder to name it from, none is started."
   },
   "src/main/login-shell.ts :: execFile(run.file": {
    "count": 1,

@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#509: only Claude Code writes a Claude Code
+// Only Claude Code writes a Claude Code
 // credentials file. The usage path (the Account usage page's main side, its
 // background check, the remote helper tab's reading, the status line fan-out
 // and the status line script) never posts to the OAuth token address and never

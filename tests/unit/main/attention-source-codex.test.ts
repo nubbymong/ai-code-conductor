@@ -99,7 +99,7 @@ describe('Codex attention (row 47)', () => {
     expect(h.pushed).toEqual([])
   })
 
-  // aicc_planning#423 (B1d): a Codex session kept for a restored tab that is
+  // B1d: a Codex session kept for a restored tab that is
   // not shown has its hook file written again with a new token, and no PTY
   // here until its take-over. The check src/main/index.ts hands the
   // attention source, cut from it and run with stand-ins for the two answers.

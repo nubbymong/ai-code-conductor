@@ -128,7 +128,7 @@ describe('Codex model catalogue from the registry (row 39)', () => {
     expect(rows.find((r) => r.value === 'gpt-6-luna')!.label).toBe('GPT-6-Luna')
   })
 
-  // aicc_planning#347 (2.1.3-beta.11): Codex 0.170.0 lists four models before
+  // 2.1.3-beta.11: Codex 0.170.0 lists four models before
   // the seven of 0.157.1, with the labels its catalogue gives (rust-v0.170.0;
   // the real CLI listed the same ids in this order on Windows, macOS and
   // Linux in CI run 44547276658). 0.171.0 lists the same eleven ids in the

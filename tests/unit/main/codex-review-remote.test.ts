@@ -1,5 +1,5 @@
 /**
- * nubbymong/aicc_planning#446 (2.1.3-beta.21, plan block 6): a codex_review
+ * 2.1.3-beta.21, plan block 6: a codex_review
  * from a Claude Code tab through the session helper runs on that tab's
  * machine, never on this computer. Against fakes of the machine's record, the
  * host read of the change and the run there (remote-helper/review.ts covers
@@ -45,7 +45,7 @@ const recordReview = vi.fn()
 vi.mock('../../../src/main/codex-review-usage', () => ({
   recordReview: (sessionId: string, payload: unknown) => recordReview(sessionId, payload),
 }))
-// nubbymong/aicc_planning#453: the rules engine and the built-in rules run for
+// The rules engine and the built-in rules run for
 // real here, so a rule that sent a review anywhere would show; only the bus
 // that would type into a session is stubbed, and no fire count is saved.
 const channelSends = vi.hoisted(() => [] as Array<{ targetSessionId: string; payload: { kind: string; text: string }; meta: { source: string } }>)
@@ -564,12 +564,12 @@ describe('the tool on a remote tab\'s connection', () => {
   })
 })
 
-// nubbymong/aicc_planning#453: a review on the machine used to paste a second
+// A review on the machine used to paste a second
 // copy of its findings into the asking tab's prompt, as "Codex review found 1
 // issues on #undefined", through the built-in Codex Routing channel rule (the
 // smoke of 2.1.3-beta.21 saw it on the Rocky host). That rule was for a review
 // of a pull request; a review asked from a tab is of none. The rule could
-// never fire and was removed (nubbymong/aicc_planning#460).
+// never fire and was removed.
 describe('a review on the machine pastes nothing into the tab that asked', () => {
   beforeEach(() => { channelSends.length = 0 })
 

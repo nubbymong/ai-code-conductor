@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1):
+// 2.1.3-beta.31, lane L1 (plan section 3.1):
 // the app's own record of the sessions it started (session-accounts.ts) is
 // fed from the app's own save of its tabs, at the call that feeds the session
 // helper's noteSavedTabs (session-helper/app-wiring.ts noteSessionHelperTabs,

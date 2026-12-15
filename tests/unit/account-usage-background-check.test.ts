@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: the background check main runs, end to end
+// The background check main runs, end to end
 // with a faked network, on fake timers. It is a usage read only, and:
 //  - only an idle account whose stored access token is still valid is
 //    queued (the expiry is read from its credentials file, read only); an

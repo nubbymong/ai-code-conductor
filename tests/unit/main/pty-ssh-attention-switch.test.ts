@@ -1,4 +1,4 @@
-// aicc_planning#93: an SSH session's setup asks for the remote attention hook
+// An SSH session's setup asks for the remote attention hook
 // under the same switch that gives a local session its hooks (Settings, Hooks:
 // HTTP Hooks Gateway, `hooksEnabled`, on unless turned off), for the host setup and the container
 // setup alike. The real spawnPty SSH branch; node-pty, Electron and the

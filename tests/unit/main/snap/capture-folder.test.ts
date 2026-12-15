@@ -7,7 +7,7 @@ import { snapHelperPath, SNAP_TEST_HELPER_ENV } from '../../../../src/main/snap/
 
 /**
  * Where a Snap press's pictures go, and which helper it runs (plan
- * 2.1.3-beta.16 A1, aicc_planning#401). The folder tests use the real file
+ * 2.1.3-beta.16 A1). The folder tests use the real file
  * system inside a folder of the test's own, removed after each test.
  * Not checked here: the user data folder Electron names (snap-e2e reads it).
  */

@@ -1,5 +1,5 @@
-// The connection's side of the session's canvas decisions (2.1.3-beta.31,
-// planning #536; plan section 3.4, capability `inbox`), on an in-memory
+// The connection's side of the session's canvas decisions (2.1.3-beta.31;
+// plan section 3.4, capability `inbox`), on an in-memory
 // stream with a stand-in holder, as session-helper-connection-sudo.test.ts
 // reads the sudo asks:
 //  - `inbox` is acked only when the connection asks for it AND the hello

@@ -1,6 +1,6 @@
 // Alt+V in a Claude Code tab on an app-managed account reads that account's
-// keybindings from the folder Claude Code itself reads (aicc_planning#465,
-// probe PK1 of ADR-032 on the 2.1.3-beta.22 VM smoke): a managed launch
+// keybindings from the folder Claude Code itself reads
+// (probe PK1 of ADR-032 on the 2.1.3-beta.22 VM smoke): a managed launch
 // removes CLAUDE_CONFIG_DIR and makes the profile Claude Code's home
 // (USERPROFILE on Windows, HOME on Linux), so Claude Code reads
 // `<profile home>/.claude/keybindings.json`; on macOS HOME is not redirected,
@@ -64,7 +64,7 @@ const { IPC } = await import('../../../src/shared/ipc-channels')
 const PROFILE = 'profile-test0001-abc123'
 const ESC_V = '\u001bv'
 const ESC_Q = '\u001bq'
-/** The file written on the VM for PK1 (aicc_planning#465, step 1). */
+/** The file written on the VM for PK1. */
 const VM_FILE = JSON.stringify({ bindings: [{ context: 'Chat', bindings: { 'alt+v': null, 'alt+q': 'chat:imagePaste' } }] })
 
 let sandbox = ''

@@ -1,5 +1,5 @@
 // The connection's side of the holder's report (2.1.3-beta.32, plan v3.3 lane
-// L17 step L17.2, planning #552; docs/remote/helper-protocol.md section 15,
+// L17 step L17.2; docs/remote/helper-protocol.md section 15,
 // "The holder's report"), on an in-memory stream with a stand-in holder, as
 // session-helper-connection-sudo.test.ts reads the sudo asks:
 //  - `health` is acked when the holder offers it (helper 0.3.0), last, on

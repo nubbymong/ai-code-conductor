@@ -1,5 +1,5 @@
 /**
- * aicc_planning#513, step 1: the Snap e2e keeps main's lines about the first
+ * The Snap e2e keeps main's lines about the first
  * Claude Code tab's start (tests/e2e/snap-windows.spec.ts, part one's
  * afterAll) in the job's artifact, which anyone can download from this public
  * repo. The e2e harness cannot run here, so this pins the filter and the
@@ -110,7 +110,7 @@ describe('which of main\'s lines are kept: the launch path only', () => {
   })
 })
 
-// aicc_planning#513, step 2 review: D1 keeps when the tab's own Windows
+// D1 keeps when the tab's own Windows
 // PowerShell first showed its prompt (readings.promptSeenAt), so a red D1
 // splits between main's part and the shell's start. The texts are the tab's
 // rows as terminalText reads them, shaped as the forced red's

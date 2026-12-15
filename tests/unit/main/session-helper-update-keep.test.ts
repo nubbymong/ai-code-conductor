@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.14, plan section A1 (S16 step 4, aicc_planning#387 with #359):
+ * 2.1.3-beta.14, plan section A1 (S16 step 4):
  * an app update on Windows, with the agent sessions' setting on, lets go of a
  * held agent session of a saved tab with its CLI running, when its tool calls
  * (and a Claude Code session's hook events) go through its holder, and

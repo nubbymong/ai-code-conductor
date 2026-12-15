@@ -73,7 +73,7 @@ describe('readProfileAuthInfo', () => {
     expect(info.oauthEmail).toBe('a@example.com')
   })
 
-  // nubbymong/aicc_planning#445 (review F5): the usage tier beside the plan, a
+  // Review F5: the usage tier beside the plan, a
   // raw code (no longer the plan pill since #511); a value that is not a string is none.
   it('reads the usage tier beside the plan, and only a string', () => {
     seed('p1', { rateLimitTier: 'default_claude_max_20x' })
@@ -84,7 +84,7 @@ describe('readProfileAuthInfo', () => {
     expect(readProfileAuthInfo('p3').rateLimitTier).toBeUndefined()
   })
 
-  // nubbymong/aicc_planning#511: the plan name the account itself reports, as
+  // The plan name the account itself reports, as
   // Claude Code records it beside the email; any name the data carries, read
   // at run time, and nothing that is not a short string.
   it('reads the plan name the account reports, whatever it is, and only a short string', () => {
@@ -98,7 +98,7 @@ describe('readProfileAuthInfo', () => {
     expect(readProfileAuthInfo('p4').planDisplayName).toBeUndefined() // a tier code is not a plan name
   })
 
-  // nubbymong/aicc_planning#499 (F5, F15): the organisation Claude Code
+  // The organisation Claude Code
   // records beside the email, for the account's open line; display text under
   // the plan name's shape rule: a string, trimmed, at most 120 characters.
   it('reads the organisation the account belongs to, and only a string of at most 120 characters', () => {
@@ -234,7 +234,7 @@ describe('readAllProfileAuthInfo identity cross-check', () => {
   })
 })
 
-// nubbymong/aicc_planning#444: the Account usage page asks for a sign-in again
+// The Account usage page asks for a sign-in again
 // for a duplicate or wrong-account profile. That stops the account's usage
 // read, so a duplicate counts only a twin that can actually spend this
 // profile's sign-in: one that is active, holds a sign-in (a refresh token) and
@@ -334,7 +334,7 @@ describe('signInProblemOf / readClaudeSignInProblem', () => {
     expect(h.warned).toHaveLength(1)
   })
 
-  // nubbymong/aicc_planning#509 (review MINOR): the page's pass over every
+  // Review MINOR: the page's pass over every
   // account read the profile list and every profile's sign-in files again for
   // each account. One read now serves the whole pass.
   it('#509: the check for a whole pass reads the profile list and every sign-in once, answers each profile as the one-profile check does, and logs nothing', () => {

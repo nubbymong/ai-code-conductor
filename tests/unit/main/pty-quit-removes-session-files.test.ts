@@ -1,5 +1,4 @@
-// Quitting the app with Close sessions leaves no per-session file
-// (aicc_planning#385).
+// Quitting the app with Close sessions leaves no per-session file.
 //
 // A local Claude Code session's ~/.claude/settings-<sid>.json, mcp-<sid>.json
 // and ccc-status-<sid>.url were removed only by the session's exit handler.

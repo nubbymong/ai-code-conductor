@@ -1,4 +1,4 @@
-// aicc_planning#471: the Claude CLI readiness check (isCliReady,
+// The Claude CLI readiness check (isCliReady,
 // setup-handlers.ts) also matches the setup terminal's folder by its real
 // path, since Claude Code keys the real path of the folder it starts in. Here
 // the saved install folder is reached through a directory link, and Claude

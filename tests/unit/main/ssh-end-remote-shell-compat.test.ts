@@ -116,7 +116,7 @@ const BIN_REFUSES = POSIX ? fakeBin('bin-refuses', 'refuses-n') : ''
 const BIN_RUNS = POSIX ? fakeBin('bin-runs', 'runs') : ''
 
 /** A scratch HOME holding this session's host sidecars, the attention hook's
- *  key and marker (aicc_planning#93) included. */
+ *  key and marker included. */
 function freshHome(name: string): string {
   const home = path.join(tmp, name)
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })

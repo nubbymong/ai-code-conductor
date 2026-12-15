@@ -124,7 +124,7 @@ describe('a good model file', () => {
   })
 })
 
-// aicc_planning#452: a Resources folder chosen at first-run setup moves CONFIG
+// A Resources folder chosen at first-run setup moves CONFIG
 // while the app runs. The read is in the background, so on a slow or offline
 // network it can end after the choice, and after the settings were carried
 // over: its copy must go to the chosen folder's CONFIG, the one the next

@@ -1,4 +1,4 @@
-// 2.1.3-beta.18 section 4 (aicc_planning#432; ADR-030 component rows 3 and
+// 2.1.3-beta.18 section 4 (ADR-030 component rows 3 and
 // 14): one input seam. Each door of the session input module types a session
 // through the run screen of the provider that runs it, and a provider with
 // no rule for a door gets nothing typed there: never another provider's
@@ -8,7 +8,7 @@
 //  - No rule: at the doors that fell through to Claude Code's typing on the
 //    base (the Watchdog's retry, a prompt button in both modes, a canvas
 //    marker; the image door was one too, until it went with the path route
-//    in 2.1.3-beta.22, aicc_planning#459) nothing is written and nothing is
+//    in 2.1.3-beta.22) nothing is written and nothing is
 //    held, each answer says so, and one log line names the door. The Ask door
 //    types nothing either (on the base it typed nothing for a session that
 //    was not Codex).

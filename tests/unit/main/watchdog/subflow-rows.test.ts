@@ -1,6 +1,6 @@
 // tests/unit/main/watchdog/subflow-rows.test.ts
 //
-// 2.1.3-beta.32 D52 (aicc_planning #562), the pure half: which rows of a
+// 2.1.3-beta.32 D52, the pure half: which rows of a
 // Claude Code pane are background task rows, what is kept of them, and the
 // flag's step from one Watchdog scan to the next. The screens are the beta.32
 // capture run's own (fact F14, tests/fixtures/b32-capture/linux-x64/

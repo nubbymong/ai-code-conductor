@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#509 (scope after the usage-method research): the app
+// Scope after the usage-method research: the app
 // never renews a Claude Code sign-in. Only Claude Code writes the credentials
 // file, under its own lock, when a session opens on the account. The
 // background check is a usage read only, with the access token the file holds,

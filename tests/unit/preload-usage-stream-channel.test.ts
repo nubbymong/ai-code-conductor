@@ -181,7 +181,7 @@ describe('a stream is over only when its end marker arrives (MP8 round 2)', () =
   })
 })
 
-// nubbymong/aicc_planning#445 (review F1): the page's last readings at its
+// Review F1: the page's last readings at its
 // first opening, on a channel of their own, asking nothing of main.
 describe('preload accountUsage.lastKnown', () => {
   it('invokes the last-known channel with no argument and hands back what main answered', async () => {

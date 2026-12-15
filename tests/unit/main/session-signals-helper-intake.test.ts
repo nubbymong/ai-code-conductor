@@ -188,7 +188,7 @@ describe('a helper event gets what the gateway gives its own', () => {
     expect(emit.mock.calls.filter((c) => c[0] === IPC.HOOKS_DROPPED)).toEqual([[IPC.HOOKS_DROPPED, { sessionId: SID }]])
   })
 
-  // aicc_planning#409: the canvas marker queue tells the main agent's turn
+  // The canvas marker queue tells the main agent's turn
   // from its agents' tool calls by the agent id feedEntryOf lifts, so a held
   // session's events must carry the same one as the gateway's. Payloads as
   // C1's hold 1 read them on Claude Code 2.1.330: a Workflow agent's

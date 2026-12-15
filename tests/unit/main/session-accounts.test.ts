@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1 and
+// 2.1.3-beta.31, lane L1 (plan section 3.1 and
 // D3): the app's own record of the sessions it started and the account each
 // runs on (session-accounts.ts), kept after a tab closes, and the merged
 // count the Accounts page reads (shared/account-views.ts accountsInUse).

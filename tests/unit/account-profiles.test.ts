@@ -122,7 +122,7 @@ describe('createProfile', () => {
     expect(sharedAfter).toEqual(sharedBefore)
   })
 
-  // 2.1.3-beta.31 (nubbymong/aicc_planning#534, the owner's note of 6 Dec
+  // 2.1.3-beta.31 (the owner's note of 6 Dec
   // 2026): an account ADDED with no name takes the default one, the provider's
   // name and the next number, marked as the default. That replaces the
   // 2026-07-03 rule (the name left blank until a name is set); an account

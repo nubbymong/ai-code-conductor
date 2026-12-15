@@ -1,5 +1,5 @@
 /**
- * rc.14 review F11 (aicc_planning#55): the liveness probe must look for tmux
+ * rc.14 review F11: the liveness probe must look for tmux
  * everywhere the End command does.
  *
  * Both run over a NON-LOGIN ssh exec with a minimal PATH. A Homebrew tmux on

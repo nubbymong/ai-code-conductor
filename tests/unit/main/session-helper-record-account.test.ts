@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1):
+// 2.1.3-beta.31, lane L1 (plan section 3.1):
 // This computer's held agent session names its account from the app's own
 // record of the sessions it started (session-accounts.ts) when the saved
 // tabs do not name one (manager.ts toHeld), so a held session whose tab

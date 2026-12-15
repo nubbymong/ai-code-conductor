@@ -79,11 +79,11 @@ describe('Machines preload bridge', () => {
     // 2.1.3-beta.19 section 1.2: the kept sessions (asked, never pushed), End of one, End of a tab's own.
     // 2.1.3-beta.20 section 3: the machines' accounts (asked), a sign-out, and two pushes: a machine's
     // accounts after each read, and a helper tab's account notice.
-    // 2.1.3-beta.26 (planning #487): the sign-in dialog's question (a push) and its answer.
-    // planning #498: a restart of a tab's CLI on its machine (asked).
+    // 2.1.3-beta.26: the sign-in dialog's question (a push) and its answer.
+    // A restart of a tab's CLI on its machine (asked).
     // 2.1.3-beta.32 (plan D38, D39, lane L0): Connect and rename (asked).
-    // 2.1.3-beta.32 (lane L15; planning #566): a tab's helper update (a push).
-    // step L5.5 (planning #551): Browse for a key file (asked).
+    // 2.1.3-beta.32 (lane L15): a tab's helper update (a push).
+    // step L5.5: Browse for a key file (asked).
     // 2.1.3-beta.34 (lane MB): the Memory page's reading of a machine (asked).
     expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'memory', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
   })

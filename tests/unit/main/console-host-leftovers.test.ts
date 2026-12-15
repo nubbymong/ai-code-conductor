@@ -12,7 +12,7 @@ import {
 } from '../../../src/main/console-host-leftovers'
 
 /**
- * aicc_planning #330: at start-up the app runs the session helper's
+ * At start-up the app runs the session helper's
  * console-hosts mode with the record of the run before, and records this run
  * from the helper's answer. The helper's own rules (which hosts it ends) are
  * tested in helper/tests/console_hosts.rs and helper/src/consoles.rs; this is

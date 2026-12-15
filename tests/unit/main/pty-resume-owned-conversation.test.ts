@@ -1,4 +1,4 @@
-// aicc_planning#235, way 2: start the app with two restored tabs in one
+// Way 2: start the app with two restored tabs in one
 // folder. Tab A (saved on conversation X) is not the tab shown, so it has not
 // started yet and its target is still on the renderer's record. In tab B,
 // /resume X. Click tab A: its launch ran `--resume X` while tab B was live on

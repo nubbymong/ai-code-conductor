@@ -1,7 +1,7 @@
 /**
  * A tab through the session helper on another machine: its account label,
  * and its per-model weekly bars and extra usage (plan 2.1.3-beta.19, section
- * 3; aicc_planning#434), statusline-watcher.ts setHelperAccount and
+ * 3), statusline-watcher.ts setHelperAccount and
  * dispatchHelperStatus:
  *
  * - the label is the account its start read on the host, through the one
@@ -56,7 +56,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 // Claude Code's own account list and usage read on this computer: what its package's usage source asks (providers/claude/remote-launch.ts CLAUDE_ACCOUNT_USAGE), and what core asked for every helper tab before the source was the package's. It holds me@example.com too, so a look-up for a tab handed no source would show its bars.
 const core = vi.hoisted(() => ({ profiles: 0, usage: [] as unknown[][] }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => { core.profiles++; return [{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }] } }))
-// nubbymong/aicc_planning#509: a helper tab reads what main holds (accountUsageNow), never the background check. What it returns for an idle account is its last reading, marked stale; the tab's session hooks are kept to be checked.
+// A helper tab reads what main holds (accountUsageNow), never the background check. What it returns for an idle account is its last reading, marked stale; the tab's session hooks are kept to be checked.
 const tabHooks = vi.hoisted(() => ({ calls: [] as unknown[][] }))
 vi.mock('../../../src/main/usage/account-usage', () => ({
   fetchAccountUsage: () => { throw new Error('a helper tab never starts a usage check') },
@@ -166,7 +166,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
     expect(reads).toEqual(['profile-work'])
     expect(last()).toMatchObject({ sessionId: 'tab-remote', accountEmail: 'me@example.com', usageBuckets: BUCKETS, rateLimitExtra: { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 } })
     expect(last().remoteUsageNotShown).toBeUndefined()
-    // nubbymong/aicc_planning#516: the bars joined to the tab are this
+    // The bars joined to the tab are this
     // computer's own reading, so they never reach the usage sink, which would
     // file them back as the tab's live reading; the tab's own windows reach
     // its account by recordHelperTabUsage. The sink no longer tells a helper
@@ -197,7 +197,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
     }
   })
 
-  // nubbymong/aicc_planning#509 (review MAJOR): the reading main holds of an
+  // Review MAJOR: the reading main holds of an
   // idle account is always stale, so a strip that dropped every stale reading
   // never showed one. A source whose stale reading is the account's own
   // (Claude Code's) has it shown as the page shows it.
@@ -351,7 +351,7 @@ describe('the bars\' source is the provider package\'s', () => {
   })
 })
 
-// nubbymong/aicc_planning#509 (review MAJOR): a helper tab on an account this
+// Review MAJOR: a helper tab on an account this
 // computer holds is a session open on that account. Claude Code's source tells
 // the Account usage page so (In use there, never in the background check's
 // queue), files the 5-hour and weekly windows the tab's frames report as that

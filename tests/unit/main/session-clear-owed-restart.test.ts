@@ -49,7 +49,7 @@ vi.mock('fs', async (orig) => {
     if (fault.mainWrite && /session-state\.json\.[0-9a-f-]{36}\.tmp$/.test(String(p))) throw busy()
     return real.writeFileSync(p, d, o)
   }) as typeof real.writeFileSync
-  // aicc_planning#466: the session file's staging file is opened first, then
+  // The session file's staging file is opened first, then
   // written and flushed to the disk through that handle, so a held file
   // fails at the open.
   const openSync = ((p: Parameters<typeof real.openSync>[0], flags?: Parameters<typeof real.openSync>[1], mode?: Parameters<typeof real.openSync>[2]) => {

@@ -8,7 +8,7 @@
  * whole, and the left-out part's alternate screen and input modes are carried
  * across the cut.
  *
- * 2.1.3-beta.13, plan section A2 (aicc_planning#374): given the tab's rows,
+ * 2.1.3-beta.13, plan section A2: given the tab's rows,
  * the cursor's row is followed too, so a Windows console's wrapped line (the
  * recorded one in tests/fixtures/replay/) counts the rows the tab gives it,
  * a cut lands at the start of a console's line, not on its second or third
@@ -16,7 +16,7 @@
  * regions and origin mode (fixed seeds) never count fewer rows than the tab
  * adds, the whole stream and what follows a cut alike.
  *
- * 2.1.3-beta.13, plan section A4 (aicc_planning#382): given a gap too, the
+ * 2.1.3-beta.13, plan section A4: given a gap too, the
  * answer says where the tab's scrollback may be cleared (the start of the
  * newest row a line feed added at most the gap after the cut); written as
  * helper-pty.ts writes it (the notice on the row above the last), the notice
@@ -662,7 +662,7 @@ describe("the cursor's row followed, with the tab's rows given (2.1.3-beta.13, p
   }
 
   /*
-   * 2.1.3-beta.13, plan section A4 (aicc_planning#382): helper-pty.ts writes
+   * 2.1.3-beta.13, plan section A4: helper-pty.ts writes
    * the notice on the row above the tab's last row, so `gap` empty rows lie
    * above it; given that gap, the answer says where the tab's scrollback may
    * be cleared: the start of the newest row a line feed added at most `gap`

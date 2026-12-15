@@ -1,6 +1,6 @@
 /**
- * This computer's system, for its card on the Machines page (2.1.3-beta.23,
- * aicc_planning#464): Windows 11 or 10 by its build, macOS by its version,
+ * This computer's system, for its card on the Machines page (2.1.3-beta.23):
+ * Windows 11 or 10 by its build, macOS by its version,
  * Linux by its os-release (and a Raspberry Pi by its board), and the
  * architecture by the app's names. Nothing here reads this computer: each
  * case hands in the facts.

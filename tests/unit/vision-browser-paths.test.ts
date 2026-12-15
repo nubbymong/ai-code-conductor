@@ -54,7 +54,7 @@ describe('vision getBrowserPaths', () => {
     ])
   })
 
-  // aicc_planning#43 -- a managed machine's no-admin Chrome lives under
+  // A managed machine's no-admin Chrome lives under
   // %LOCALAPPDATA%, not Program Files. The list must include it, AFTER the
   // system-wide candidates so an existing system install keeps winning.
   describe('windows per-user installs (%LOCALAPPDATA%)', () => {

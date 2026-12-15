@@ -4,7 +4,7 @@
 // picture's path; the renderer hands it back on the paste channel. The token
 // is random and names no path; it names its picture once; an unknown or used
 // token, or one past its time, names nothing; the picture is the bitmap the
-// capture kept in memory (since 2.1.3-beta.32, planning #554, there is no
+// capture kept in memory (since 2.1.3-beta.32, there is no
 // file to read it back from: a picture no longer kept names nothing). The
 // token is bound to the session its capture named (review round 1, R1-2):
 // taken for another session it names nothing, and it is used up.

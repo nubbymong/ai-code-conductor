@@ -1,6 +1,6 @@
 // The folder Claude Code reads its own files from in a session on an
 // app-managed account (src/main/account-profiles.ts, claudeConfigDirOfLaunch
-// and profileClaudeConfigDir; aicc_planning#465). Claude Code finds it as
+// and profileClaudeConfigDir). Claude Code finds it as
 // CLAUDE_CONFIG_DIR when its launch sets one, else `.claude` in its home
 // (USERPROFILE on Windows, HOME elsewhere). A managed launch removes the
 // CLAUDE_CONFIG_DIR it inherits and makes the profile its home on Windows and

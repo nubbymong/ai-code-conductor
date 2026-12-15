@@ -212,7 +212,6 @@ describe('a turn that never ends', () => {
 })
 
 // -- The fallback measures hook SILENCE, not the marker's age ---------------
-// (aicc_planning#81)
 //
 // The live failure: a verdict filed early in a long turn was typed into the
 // session 120 s later while the agent was still working, its tool hooks still
@@ -469,7 +468,7 @@ describe('the cap', () => {
     expect(written[written.length - 1].line).toBe(`m${MARKER_QUEUE_MAX + 2}`)
   })
 
-  // 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): a dropped marker
+  // 2.1.3-beta.31 fix round 1: a dropped marker
   // is told, oldest first, with its canvas, so its decision is kept with a
   // reason and handed on again (canvas-marker-delivery.ts). Mutant: drop it
   // silently (no overflowed call).
@@ -633,7 +632,7 @@ describe('holdAgain: a marker handed on comes back while a turn reads open', () 
   })
 })
 
-// ── An agent's tool calls after the main agent's Stop (aicc_planning#409) ───
+// ── An agent's tool calls after the main agent's Stop ───
 //
 // The live failure (owner's app.log, beta.11, Claude Code 2.1.329): the main
 // agent stopped at 02:55:12, its Workflow agents kept calling tools on the
@@ -878,7 +877,7 @@ describe('an agent\'s tool calls do not hold a decision after the main agent\'s 
     expect(reopened()).toHaveLength(1)
   })
 
-  // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4, RC5): a lost
+  // 2.1.3-beta.31 (plan section 3.4, RC5): a lost
   // PostToolUse of the main agent's Agent call and a lost Stop left the
   // open-call count up with no end, so a background agent's tool calls held
   // a decision for good. The fallback bound now resets it (red before: the

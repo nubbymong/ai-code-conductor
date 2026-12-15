@@ -1,5 +1,5 @@
 /**
- * aicc_planning#451: a local Claude Code session start whose spawn would make
+ * A local Claude Code session start whose spawn would make
  * a folder owner-only on the main thread (~/.claude, where it writes its
  * token files, and the canvas plugin's tree) is held by pty:spawn as a
  * prepared spawn while that is done off the main thread
@@ -64,7 +64,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 }))
 // The work ahead of the spawn: wanted while `want`, done when the test opens the gate.
 const ahead = vi.hoisted(() => ({ want: false, done: Promise.resolve() as Promise<void>, open: () => {}, runs: 0, spawnedBeforeDone: false }))
-// Review round 2 (planning #579): the start's token files, set aside now while
+// Review round 2: the start's token files, set aside now while
 // `reserved` (every ask recorded), and whether its batch failed (`without`).
 const tokens = vi.hoisted(() => ({ reserved: true, without: false, asked: [] as Array<{ sessionId: string; tokenFiles: number }>, given: [] as unknown[], gaveBack: [] as string[] }))
 // A session an update kept for a tab: its start takes it over.

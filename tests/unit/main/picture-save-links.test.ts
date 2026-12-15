@@ -1,5 +1,5 @@
 // [CI, VM] vision_screenshot's saveTo against REAL links (2.1.3-beta.32, plan
-// v3.3 D20, section 3.2 L2.3; planning #554; src/main/picture-save.ts):
+// v3.3 D20, section 3.2 L2.3; src/main/picture-save.ts):
 // junctions on Windows, symbolic links elsewhere, planted in a temp folder of
 // this file's own. A path written inside the session's own folders whose real
 // path leaves them is refused as a link: a link on the way, a link at the last

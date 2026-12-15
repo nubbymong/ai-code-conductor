@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): every Conductor tool over
+// 2.1.3-beta.25 plan phase 3: every Conductor tool over
 // the relay for a Codex session on another machine, served as the tab's own
 // session. The tab's connection carries the relay's tool streams
 // (src/main/session-helper/tool-links.ts, through remote-helper/signals.ts),

@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { decodeBmp32, pixelRectFor, cropPicture, PictureError, BMP_HEADER_BYTES } from '../../../../src/main/snap/bmp'
 
 /**
- * The new Snap reads the helper's pictures in memory (plan 2.1.3-beta.16 A1,
- * aicc_planning#401): a 32-bit BMP, rows from the bottom (capture.rs), turned
+ * The new Snap reads the helper's pictures in memory (plan 2.1.3-beta.16 A1):
+ * a 32-bit BMP, rows from the bottom (capture.rs), turned
  * into rows from the top in the byte order nativeImage.createFromBitmap takes,
  * and the overlay's DIP rectangle cut from it at the display's physical pixels.
  * Not checked here: Electron's image from those bytes (snap-e2e reads it).

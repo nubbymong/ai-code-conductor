@@ -14,7 +14,7 @@
 // caller's readyBy and stillWanted stopping a submission before it types.
 // Each case of the last two blocks was seen red on 8bbd33ad, but the two
 // marked "green on 8bbd33ad too"; 8bbd33ad has no codexComposerDraft.
-// 2.1.3-beta.31 (aicc_planning#538 change 4), the last block: the `paste`
+// 2.1.3-beta.31, the last block: the `paste`
 // option, a text with line breaks, a tab or an emoji written as ONE
 // bracketed paste and confirmed on the composer's rows (the simulated
 // composer draws each line on a row of its own, as Codex does) or by its

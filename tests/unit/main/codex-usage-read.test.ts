@@ -104,7 +104,7 @@ describe('the usage port\'s fresh read (MP8)', () => {
     expect(settled).toBe(true)
   })
 
-  // aicc_planning#436 (2.1.3-beta.19; 0.171.0 from 2.1.3-beta.11, #185, #347):
+  // 2.1.3-beta.19 (0.171.0 from 2.1.3-beta.11, #185, #347):
   // 0.172.0 was the newest tested Codex; 0.177.1 is from 2.1.3-beta.37, so a
   // closed account's usage is read on it; the next patch above is too-new.
   it('a CLI on 0.177.1, the newest tested version, is asked', async () => {
@@ -890,7 +890,7 @@ describe('MP8 round 2: only the page\'s own asks read; what a stopped read leave
     const got: ProviderAccountUsageView[] = []
     await t.h.service.streamAccountUsage({ providerId: 'codex' }, (v) => got.push(v), { read: false })
     expect(got.map((v) => v.source)).toEqual(['read'])
-    // nubbymong/aicc_planning#509: past the minute, and hours on, the kept
+    // Past the minute, and hours on, the kept
     // reading is still shown (the background check keeps one hours apart)
     // while no newer session reading exists; still no read.
     now += 60_001
@@ -1190,7 +1190,7 @@ describe('the plan a reading names', () => {
   })
 })
 
-// nubbymong/aicc_planning#509: the page never starts a Codex read; the
+// The page never starts a Codex read; the
 // background check in main (account-usage.ts) reads idle accounts through
 // backgroundUsageCandidates / backgroundUsageRead, the MP8 read unchanged:
 // a usage read only, under the account's own lease, its helper's end waited

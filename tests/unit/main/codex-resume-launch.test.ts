@@ -318,7 +318,7 @@ describe("the test's own log folder", () => {
   })
 })
 
-// 2.1.3-beta.31, planning #533 (plan D32): the spawn option
+// 2.1.3-beta.31 (plan D32): the spawn option
 // `freshConversation` (the main side of PR #651) at this CLI's local pick:
 // it resumes none, neither the kept conversation nor a persisted one, and
 // only `true` does that.

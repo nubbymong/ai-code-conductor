@@ -25,7 +25,7 @@ import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 const accepts = (v: string, ssh?: object): boolean =>
   spawnOptionsSchema.safeParse(ssh ? { extraArgs: v, ssh } : { extraArgs: v }).success
 
-// aicc_planning #544 part 2, review fix round (MINOR): a path value is read on
+// Review fix round (MINOR): a path value is read on
 // the machine the launch runs on, and the schema knows which (the request's
 // remote OS, resolved by the spawn handler before the parse, or this
 // computer's own). A value with a drive path is therefore asked for a Windows
@@ -112,7 +112,7 @@ describe('extraArgs still accepts what it is for', () => {
   const ok = [
     '--verbose',
     '--debug --verbose',
-    // 2.1.3-beta.31 (aicc_planning #544 part 2): a bare first word is
+    // 2.1.3-beta.31: a bare first word is
     // refused (below); a Windows path is taken as an option's value.
     '--mcp-config=C:\\Users\\me\\thing.json',
     '--add-dir C:\\Users\\me\\project',
@@ -149,7 +149,7 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
   }
 })
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): the table's allowed
+// 2.1.3-beta.31, lane L16.2: the table's allowed
 // options pass the spawn schema and a restore, spelled exactly and with a
 // value their check takes; spelled otherwise, or with a value the check
 // refuses, they do not. --setting-sources and --restricted are refused
@@ -210,7 +210,7 @@ describe('the allowed options at the IPC seam and on a restore', () => {
 })
 
 describe('the spawn schema answers a refused value with what the rule refuses', () => {
-  // aicc_planning #544 part 1: a channel option with no channel, a channel in
+  // A channel option with no channel, a channel in
   // the wrong place or a misspelled channel option is refused, saying where a
   // channel is taken.
   const channelAttempts = ['--channels', '--channels foo', '--chan server:a', 'server:a', '--dangerously-load-development-channels server:a --resume x']
@@ -221,7 +221,7 @@ describe('the spawn schema answers a refused value with what the rule refuses', 
     it(`the message for ${JSON.stringify(v)} is its own reason, once`, () => {
       const r = spawnOptionsSchema.safeParse({ extraArgs: v })
       expect(r.success).toBe(false)
-      // aicc_planning #544 part 2 (item 3 of the scope comment): its own real
+      // Item 3 of the scope comment: its own real
       // reason, never the catch-all; and (review fix round, NIT) one issue,
       // not the same refusal twice.
       expect(r.success ? [] : r.error.issues.map((i) => i.message)).toEqual([`extraArgs are refused: ${claudeExtraArgsProblem(v)}`])
@@ -268,7 +268,7 @@ describe('a drive path is held to the machine the launch runs on (review fix rou
   })
 })
 
-// aicc_planning #544: the pty:spawn schema and the restore sanitizer read the
+// The pty:spawn schema and the restore sanitizer read the
 // same rule as the dialog, so a channel option with its channels reaches the
 // launch, and every attempt the rule refuses is stopped at the IPC seam and
 // dropped from a saved session before any launch path sees it.

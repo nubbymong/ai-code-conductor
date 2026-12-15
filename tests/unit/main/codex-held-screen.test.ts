@@ -1,4 +1,4 @@
-// 2.1.3-beta.14 B2 (aicc_planning#388): a held Codex session's composer rule
+// 2.1.3-beta.14 B2: a held Codex session's composer rule
 // reads the holder's screen (src/main/providers/codex/session-screen.ts).
 // A run opened with `held` is decided at its first byte: a read of the
 // holder's screen and no pane, or (no read: the terminal started the usual

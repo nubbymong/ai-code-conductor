@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): a third provider starts as
+// 2.1.3-beta.19 section 2: a third provider starts as
 // itself, never as Codex. At cc36c7f3 the PTY manager's direct branch was any
 // provider's in name and Codex's in body (it asked for a Codex account,
 // stamped the session Codex's and bound it as Codex's), and a provider was

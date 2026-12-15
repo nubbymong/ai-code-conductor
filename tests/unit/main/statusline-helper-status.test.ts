@@ -1,6 +1,6 @@
 /**
  * The status line of a tab through the session helper on another machine
- * (plan 2.1.3-beta.18, section 3.2; aicc_planning#431),
+ * (plan 2.1.3-beta.18, section 3.2),
  * statusline-watcher.ts dispatchHelperStatus: it is the tab's own (the
  * session id is set from the tab, never taken from the host), a path on that
  * host never reaches the transcript binder and no usage buckets reach the

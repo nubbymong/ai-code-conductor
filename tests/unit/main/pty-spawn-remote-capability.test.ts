@@ -175,7 +175,7 @@ describe('with no accounts service to ask, the registry\'s own declaration answe
   })
 })
 
-// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex session on another
+// 2.1.3-beta.25 plan phase 2: a Codex session on another
 // machine runs through the session helper there, on that machine's own
 // Codex sign-in. Nothing of this computer's Codex is prepared for it: no
 // account lease, realm or executable here (Codex accounts on a machine are

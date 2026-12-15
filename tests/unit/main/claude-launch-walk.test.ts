@@ -2,7 +2,7 @@
 // the full path found in a folder PATH names, or starts nothing, and it
 // cannot wait. With no recent answer to read it walked PATH itself, in place,
 // on the main process's own thread, where a folder on a share that does not
-// answer holds everything for tens of seconds (planning #309, item 7; the
+// answer holds everything for tens of seconds (the
 // start's own walk was moved off that thread before).
 //
 // Now a launch with no answer to read waits (pty:spawn holds it as a prepared

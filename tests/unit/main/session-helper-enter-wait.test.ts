@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.19 section 6.2 (aicc_planning#440): a held terminal waits before
+ * 2.1.3-beta.19 section 6.2: a held terminal waits before
  * a queued lone Enter only when its provider declares that wait. Since
  * beta.18's fix round a lone Enter ('\r', or the tmux leave key then '\r')
  * typed while a held terminal was detached goes PROMPT_ENTER_DELAY_MS after

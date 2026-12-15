@@ -1,5 +1,5 @@
 // HOST QUARANTINE: starts real Windows PowerShell 5.1 (with this machine's own profile, and with a test script dot-sourced). [CI] only -- never run on the owner's machine.
-// planning #556 (beta.32 lane L3, F8): the profile capture's command, run by
+// beta.32 lane L3, F8: the profile capture's command, run by
 // the real Windows PowerShell 5.1, read back by the app's own reader. A script
 // standing in for a profile prints before the block and after it, sets a
 // value with a newline, an accent, an apostrophe, brackets and `$`, puts a

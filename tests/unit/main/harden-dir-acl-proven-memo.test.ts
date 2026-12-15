@@ -26,7 +26,7 @@
 //
 // Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
 // mocked, and every other program start throws). A read is `icacls <folder>
-// /save <file> /Q` (aicc_planning#474): the fake writes the folder's list to
+// /save <file> /Q`: the fake writes the folder's list to
 // that file as SDDL, as icacls does; whoami answers with the user's SID and
 // is not counted as an icacls run. The folders are plain temp folders of
 // the test's own, made so the step can read their file identity; no access

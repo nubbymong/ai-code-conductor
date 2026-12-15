@@ -218,7 +218,7 @@ describe('pty:spawn refuses a launch of a provider that is off', () => {
     expect(spawnPty).toHaveBeenCalledTimes(1)
   })
 
-  // aicc_planning#458: a sign-in tab on this computer is shell-only, but the
+  // A sign-in tab on this computer is shell-only, but the
   // app starts Claude Code in it, so it is a Claude launch for the rule.
   // Whose tab it can be is the provider registry's answer
   // (SessionProvider.localSignInTab, local-sign-in-tab.ts), so the Claude
@@ -462,7 +462,7 @@ describe('pty:kill says whether it is a Restart\'s kill (P3.16a round 2, Q5)', (
   })
 })
 
-// planning #533 (L5.2; plan D32; the review's open point 3): a start that asks
+// L5.2; plan D32; the review's open point 3: a start that asks
 // for a new conversation (the spawn option `freshConversation: true`, from a
 // Switch Account's "Start a new conversation") makes the door tell every place
 // that keeps a conversation for the tab to let go of it, FIRST, before the

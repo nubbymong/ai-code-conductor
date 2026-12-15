@@ -1,9 +1,9 @@
 /**
- * aicc_planning#423 (beta.17 B1c): what the renderer says of its restored tabs
+ * beta.17 B1c: what the renderer says of its restored tabs
  * reaches the session helper through the REAL pty handlers: the tabs Resume
  * restored (pty:tabsRestored; B1d, each with a local agent tab's folder, a
  * bounded string), a tab shown and starting now (pty:tabShown),
- * and a tab closed (pty:kill with no reason). aicc_planning#515: the ids of
+ * and a tab closed (pty:kill with no reason). The ids of
  * the tabs an after-update restore brings back, named at the startup load
  * (pty:tabsComingBack), which only takes a kept session's time limit off. A session an update kept for a
  * restored tab not on screen waits for that tab with no time limit until it

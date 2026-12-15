@@ -1,4 +1,4 @@
-// Adversarial pass on #598 (SSO browser picker, aicc_planning#43): the browser
+// Adversarial pass on #598 (SSO browser picker): the browser
 // binary is handed to spawn() as argv[0] with NO shell, at both launch sites, so
 // a path with spaces or metacharacters -- a per-user %LOCALAPPDATA% install --
 // is never re-parsed by cmd.exe. Neither site can be executed under vitest

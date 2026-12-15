@@ -1,4 +1,4 @@
-// [host] 2.1.3-beta.25 plan phase 3 (aicc_planning#481), the IPC side of
+// [host] 2.1.3-beta.25 plan phase 3, the IPC side of
 // Compact (the status strip) and the model pill (the command bar) on a Codex
 // session on another machine through the session helper
 // (src/main/ipc/pty-handlers.ts, `pty:submitCommand`):
