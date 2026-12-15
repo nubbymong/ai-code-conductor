@@ -1,0 +1,266 @@
+// @vitest-environment jsdom
+//
+// What ends a user's operation happens when a page REALLY closes, not when it
+// is hidden (2.1.3-beta.39, One page tab, PR 1). A hidden page's effects are
+// all cleaned up (components/PageHost.tsx); two cleanups under the pages end
+// something the user started, and a plain cleanup would end it a tick after the
+// user switched to a session tab:
+//   - the GitHub device sign-in's cancel (OAuthDeviceFlow), and
+//   - the account sign-in's undo (useSignInRun, in AddProviderAccountDialog).
+// And two refs a cleanup cleared, and nothing set again, would drop every
+// answer a page read after a hide and a show:
+//   - useAccountSessions' alive, and
+//   - AddMachinePanel's mounted.
+import React, { type ReactElement } from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import type { AccountsSnapshot, ProviderInstallationView } from '../../../src/shared/providers'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+// ---------------------------------------------------------------- the bridge
+const oauthCancel = vi.fn(async (_flowId: string) => ({ ok: true }))
+let answerPoll: (r: unknown) => void = () => {}
+const oauthPoll = vi.fn(() => new Promise((resolve) => { answerPoll = resolve }))
+
+const ok = () => Promise.resolve({ ok: true })
+let finishSignIn: (r: unknown) => void = () => {}
+const pa = {
+  snapshot: vi.fn(),
+  onChanged: vi.fn(() => () => {}),
+  setEnabled: vi.fn(ok),
+  beginSetup: vi.fn(),
+  issueSecretHandle: vi.fn(),
+  sendSecret: vi.fn(),
+  signIn: vi.fn(),
+  onSignInOutput: vi.fn(() => () => {}),
+  cancelSignIn: vi.fn(ok),
+  completeSetup: vi.fn(),
+  abandonSetup: vi.fn(ok),
+}
+let machinesState: unknown = { machines: [] }
+const bridge = () => ({
+  github: { oauthPoll, oauthCancel },
+  providerAccounts: pa,
+  machines: {
+    status: vi.fn(async () => ({ sessions: [] })),
+    remote: { sessions: vi.fn(async () => ({ machines: [] })), state: vi.fn(async () => machinesState) },
+  },
+  accounts: { sessions: vi.fn(async () => []) },
+  config: { save: vi.fn().mockResolvedValue(undefined) },
+})
+
+const { PageHost } = await import('../../../src/renderer/components/PageHost')
+const { default: OAuthDeviceFlow } = await import('../../../src/renderer/components/github/config/OAuthDeviceFlow')
+const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
+const { useAccountSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
+const { AddMachinePanel } = await import('../../../src/renderer/components/machines/AddMachinePanel')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  ;(window as any).electronPlatform = 'win32'
+  ;(window as any).electronAPI = bridge()
+  oauthCancel.mockClear()
+  oauthPoll.mockClear()
+  for (const fn of Object.values(pa)) fn.mockReset()
+  pa.onChanged.mockImplementation(() => () => {})
+  pa.onSignInOutput.mockImplementation(() => () => {})
+  pa.cancelSignIn.mockImplementation(ok)
+  pa.abandonSetup.mockImplementation(ok)
+  pa.setEnabled.mockImplementation(ok)
+  machinesState = { machines: [] }
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  document.body.innerHTML = ''
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const settle = async (ms = 0) => {
+  for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
+}
+const show = (el: ReactElement | null, shown: boolean) => act(async () => { root.render(el ? <PageHost shown={shown}>{el}</PageHost> : null) })
+const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+
+// ----------------------------------------------- the GitHub device sign-in
+describe('the GitHub device sign-in (OAuthDeviceFlow) in a page', () => {
+  const flow = { flowId: 'flow-1', userCode: 'ABCD-1234', verificationUri: 'https://example.invalid/device', interval: 5, expiresIn: 900 }
+  const card = (onDone = vi.fn()) => <OAuthDeviceFlow flow={flow} onDone={onDone} onCancel={() => {}} />
+
+  it('hidden for 10 s: no cancel is sent, and the one poll is kept', async () => {
+    await show(card(), true)
+    await settle()
+    expect(oauthPoll).toHaveBeenCalledTimes(1)
+    await show(card(), false)
+    await settle(10_000)
+    expect(oauthCancel).not.toHaveBeenCalled()
+    await show(card(), true)
+    await settle(10_000)
+    expect(oauthCancel).not.toHaveBeenCalled()
+    expect(oauthPoll, 'the same poll, not a second one').toHaveBeenCalledTimes(1)
+  })
+
+  it('closed while shown: the cancel is sent, once', async () => {
+    await show(card(), true)
+    await settle()
+    await show(null, true)
+    await settle(10)
+    expect(oauthCancel).toHaveBeenCalledTimes(1)
+    expect(oauthCancel).toHaveBeenCalledWith('flow-1')
+  })
+
+  it('closed while hidden: the cancel is sent, once', async () => {
+    await show(card(), true)
+    await settle()
+    await show(card(), false)
+    await settle(10_000)
+    expect(oauthCancel).not.toHaveBeenCalled()
+    await show(null, false)
+    await settle(10)
+    expect(oauthCancel).toHaveBeenCalledTimes(1)
+    expect(oauthCancel).toHaveBeenCalledWith('flow-1')
+  })
+
+  it('a sign-in that finishes while the page is hidden is taken when it is shown again', async () => {
+    const onDone = vi.fn()
+    await show(card(onDone), true)
+    await settle()
+    await show(card(onDone), false)
+    await settle(1000)
+    await act(async () => { answerPoll({ ok: true, profileId: 'profile-1' }) })
+    await settle()
+    expect(onDone, 'nothing happens on a page nobody sees').not.toHaveBeenCalled()
+    await show(card(onDone), true)
+    await settle()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(oauthCancel, 'a finished sign-in is never cancelled').not.toHaveBeenCalled()
+  })
+})
+
+// ------------------------------------------------ the account sign-in (Add account)
+describe('the account sign-in (useSignInRun, Add account) in a page', () => {
+  const cap = { enabled: true, labelExperimental: false }
+  const codex: ProviderInstallationView = {
+    providerId: 'codex', displayName: 'Codex', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
+    signInMethods: { browser: cap, device: cap, apiKey: cap }, status: cap, logout: cap, inUse: 0,
+  }
+  const snapshot: AccountsSnapshot = {
+    revision: 1, registry: { mode: 'ready' }, providers: [codex], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
+  }
+  const dialog = (
+    <AccountsDialogs dialog={{ kind: 'add', providerId: 'codex' }} closeDialog={() => {}} openDialog={() => {}} />
+  )
+  const startDeviceSignIn = async () => {
+    useProviderAccountsStore.setState({ snapshot, loaded: true })
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
+    pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+    pa.signIn.mockImplementation(() => new Promise((r) => { finishSignIn = r }))
+    await show(dialog, true)
+    await settle()
+    await act(async () => { q('add-account-method-device')!.click() })
+    await settle()
+    expect(pa.signIn).toHaveBeenCalledWith({ accountId: 'acc-new', method: 'device' })
+  }
+
+  it('hidden for 10 s: the sign-in is not cancelled and the setup is not abandoned', async () => {
+    await startDeviceSignIn()
+    await show(dialog, false)
+    await settle(10_000)
+    expect(pa.cancelSignIn).not.toHaveBeenCalled()
+    expect(pa.abandonSetup).not.toHaveBeenCalled()
+    await show(dialog, true)
+    await settle(10_000)
+    expect(pa.cancelSignIn).not.toHaveBeenCalled()
+    expect(pa.abandonSetup).not.toHaveBeenCalled()
+  })
+
+  it('closed while shown: the sign-in is cancelled and the setup abandoned', async () => {
+    pa.cancelSignIn.mockImplementation(async () => { finishSignIn({ ok: false, code: 'cancelled', message: 'Cancelled.' }); return { ok: true } })
+    await startDeviceSignIn()
+    await show(null, true)
+    await settle(10)
+    expect(pa.cancelSignIn).toHaveBeenCalledWith('acc-new')
+    expect(pa.abandonSetup).toHaveBeenCalledWith('acc-new')
+  })
+
+  it('closed while hidden: the sign-in is cancelled and the setup abandoned', async () => {
+    pa.cancelSignIn.mockImplementation(async () => { finishSignIn({ ok: false, code: 'cancelled', message: 'Cancelled.' }); return { ok: true } })
+    await startDeviceSignIn()
+    await show(dialog, false)
+    await settle(10_000)
+    expect(pa.cancelSignIn).not.toHaveBeenCalled()
+    await show(null, false)
+    await settle(10)
+    expect(pa.cancelSignIn).toHaveBeenCalledWith('acc-new')
+    expect(pa.abandonSetup).toHaveBeenCalledWith('acc-new')
+  })
+
+  it('a sign-in that finishes while the page is hidden is not dropped: the dialog goes on when it is shown', async () => {
+    await startDeviceSignIn()
+    await show(dialog, false)
+    await settle(1000)
+    pa.completeSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+    await act(async () => { finishSignIn({ ok: true, state: 'signed-in' }) })
+    await settle()
+    await show(dialog, true)
+    await settle()
+    expect(q('add-account-name'), 'the naming step').toBeTruthy()
+  })
+})
+
+// ------------------------------------------- the two refs a cleanup cleared
+describe('what a page reads after a hide and a show lands on the page', () => {
+  function Sessions() {
+    const d = useAccountSessions([])
+    return <div data-testid="machine-names">{JSON.stringify(d.machineNames)}</div>
+  }
+
+  it('Accounts: the sessions hook (alive) takes the answers of its next reads', async () => {
+    machinesState = { machines: [{ did: 'd1', label: 'build-box', target: 'dev@build-box.example:22' }] }
+    await show(<Sessions />, true)
+    await settle()
+    expect(q('machine-names')!.textContent).toContain('build-box')
+
+    await show(<Sessions />, false)
+    await settle(1000)
+    machinesState = { machines: [{ did: 'd2', label: 'lab-box', target: 'ops@lab-box.example:22' }] }
+    await show(<Sessions />, true)
+    await settle()
+    expect(q('machine-names')!.textContent).toContain('lab-box')
+  })
+
+  it('the Add machine panel (mounted) takes the answer of its key file picker', async () => {
+    const pick = vi.fn(async () => '/keys/id_ed25519')
+    const Panel = () => (
+      <AddMachinePanel
+        fill={[]} passwordConfigs={new Set()} addedAt={() => undefined} nameOf={() => undefined}
+        onConnect={async () => null} onInstall={async () => ({ ok: true, message: '' })} onRename={async () => ({ ok: true, message: '' })}
+        onOpen={() => {}} onAdded={() => {}} onCancel={() => {}} onPickKeyFile={pick}
+      />
+    )
+    await show(<Panel />, true)
+    await settle()
+    await show(<Panel />, false)
+    await settle(1000)
+    await show(<Panel />, true)
+    await settle()
+    await act(async () => { q('machines-add-key-browse')!.click() })
+    await settle()
+    expect(pick).toHaveBeenCalledTimes(1)
+    expect((q('machines-add-key-file') as HTMLInputElement).value).toBe('/keys/id_ed25519')
+  })
+})
