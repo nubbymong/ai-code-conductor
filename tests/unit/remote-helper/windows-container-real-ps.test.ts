@@ -86,7 +86,11 @@ describe.skipIf(!WIN)('a container on a Windows machine, in the real powershell.
   function ps(command: string, stdin: Buffer | string = '', env: Record<string, string> = {}): Promise<Ran> {
     const args = command.slice('powershell.exe '.length).split(' ')
     return new Promise((resolve, reject) => {
-      const child = spawn(POWERSHELL, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, Path: `${dir};${process.env.Path ?? process.env.PATH ?? ''}`, ...env } })
+      // The stand-in's folder first on the Path, under whatever case this machine spells the variable in (one key only).
+      const base: Record<string, string | undefined> = { ...process.env }
+      const pathKey = Object.keys(base).find((k) => k.toLowerCase() === 'path') ?? 'Path'
+      base[pathKey] = `${dir};${base[pathKey] ?? ''}`
+      const child = spawn(POWERSHELL, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...base, ...env } })
       const out: Buffer[] = []
       const err: Buffer[] = []
       child.stdout.on('data', (b: Buffer) => out.push(b))
