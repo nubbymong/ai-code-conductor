@@ -1,0 +1,116 @@
+/**
+ * The config editor's test mount (2.1.3-beta.39): renders the editor on the
+ * real stores with the bridge stubbed, and hands back the DOM, the callbacks
+ * and small drivers (a typed value, a pressed control, a menu item picked).
+ * Every config-editor-*.test.tsx reads the editor through it, so none of them
+ * names a harness: a harness is a tab, reached by the order of the tabs.
+ *
+ * Machines are made up ("Build box" at builder@build-box); nothing here names
+ * a real host, account or folder.
+ */
+import React, { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { vi } from 'vitest'
+import type { TerminalConfig } from '../../src/renderer/stores/configStore'
+import type { RemoteMachineView } from '../../src/shared/remote-machines'
+import { useHostAccountsStore } from '../../src/renderer/stores/hostAccountsStore'
+import { useConfigStore } from '../../src/renderer/stores/configStore'
+import { useSettingsStore } from '../../src/renderer/stores/settingsStore'
+import { composeRendererProviders } from '../../src/renderer/providers'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+export const BUILD_BOX = { did: 'dev-build', host: 'build-box', user: 'builder', port: 22, name: 'Build box' } as const
+
+export function makeMachine(over: Partial<RemoteMachineView> & { did: string; target: string }): RemoteMachineView {
+  return {
+    kind: 'ubuntu', os: 'Ubuntu 24.04', arch: 'x86-64', reachable: true, label: over.target, name: over.target,
+    checked: true, lastCheck: { at: 0, ok: true }, ...over,
+  } as RemoteMachineView
+}
+
+export const buildBox = (over: Partial<RemoteMachineView> = {}): RemoteMachineView =>
+  makeMachine({ did: BUILD_BOX.did, target: `${BUILD_BOX.user}@${BUILD_BOX.host}:${BUILD_BOX.port}`, label: BUILD_BOX.name, name: BUILD_BOX.name, ...over })
+
+export interface Bridge {
+  openFolder: ReturnType<typeof vi.fn>
+  credentialsSave: ReturnType<typeof vi.fn>
+  credentialsDelete: ReturnType<typeof vi.fn>
+  saveContainer: ReturnType<typeof vi.fn>
+}
+
+/** The bridge the editor reads, as spies. */
+export function stubBridge(over: { picked?: string | null } = {}): Bridge {
+  const b: Bridge = {
+    openFolder: vi.fn().mockResolvedValue(over.picked ?? null),
+    credentialsSave: vi.fn().mockResolvedValue(true),
+    credentialsDelete: vi.fn().mockResolvedValue(true),
+    saveContainer: vi.fn().mockResolvedValue({ ok: true }),
+  }
+  ;(window as unknown as Record<string, unknown>).electronAPI = {
+    debug: { isEnabled: vi.fn().mockResolvedValue(false) },
+    dialog: { openFolder: b.openFolder },
+    credentials: { save: b.credentialsSave, delete: b.credentialsDelete },
+    machines: { remote: { saveContainer: b.saveContainer } },
+  }
+  ;(window as unknown as Record<string, unknown>).electronPlatform = 'win32'
+  return b
+}
+
+export interface Mounted {
+  el: HTMLElement
+  onConfirm: ReturnType<typeof vi.fn>
+  onCancel: ReturnType<typeof vi.fn>
+  onDuplicate: ReturnType<typeof vi.fn>
+  onDelete: ReturnType<typeof vi.fn>
+  /** The control with this ux id, or null. */
+  ux: (id: string) => HTMLElement | null
+  /** Every ux id on the editor, in order. */
+  uxIds: () => string[]
+  press: (id: string) => void
+  type: (id: string, value: string) => void
+  unmount: () => void
+}
+
+export async function mountEditor(props: { initial?: Partial<TerminalConfig>; liveSessionCount?: number; initialProvider?: string; machines?: RemoteMachineView[] } = {}): Promise<Mounted> {
+  composeRendererProviders()
+  const { default: ConfigEditor } = await import('../../src/renderer/components/ConfigEditor')
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root: Root = createRoot(el)
+  useHostAccountsStore.setState({ machines: props.machines ?? [], loaded: true })
+  const onConfirm = vi.fn(), onCancel = vi.fn(), onDuplicate = vi.fn(), onDelete = vi.fn()
+  await act(async () => {
+    root.render(React.createElement(ConfigEditor as React.ComponentType<Record<string, unknown>>, {
+      initial: props.initial, liveSessionCount: props.liveSessionCount, initialProvider: props.initialProvider, onConfirm, onCancel, onDuplicate, onDelete,
+    }))
+  })
+  const ux = (id: string) => el.querySelector<HTMLElement>(`[data-ux-id="${id}"]`)
+  return {
+    el, onConfirm, onCancel, onDuplicate, onDelete, ux,
+    uxIds: () => [...el.querySelectorAll('[data-ux-id]')].map((n) => n.getAttribute('data-ux-id') ?? ''),
+    press: (id) => { const n = ux(id); if (!n) throw new Error(`no ${id}`); act(() => { n.click() }) },
+    type: (id, value) => {
+      const n = ux(id)
+      const input = (n?.matches('input,textarea,select') ? n : n?.querySelector('input,textarea,select')) as HTMLInputElement | null
+      if (!input) throw new Error(`no input in ${id}`)
+      const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : input instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+      act(() => {
+        Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
+        input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+      })
+    },
+    unmount: () => { act(() => { root.unmount() }); el.remove() },
+  }
+}
+
+/** A saved config: a saved Claude Code-less shape the tests extend. */
+export function savedConfig(over: Partial<TerminalConfig> = {}): Partial<TerminalConfig> {
+  return { id: 'cfg-1', provider: 'claude', label: 'Maps', workingDirectory: 'C:\\work\\maps', sessionType: 'local', identityColorKey: 'slate-blue' as never, ...over }
+}
+
+export function resetStores(): void {
+  useConfigStore.setState({ groups: [], sections: [] } as never)
+  useHostAccountsStore.setState({ machines: [], loaded: false })
+  useSettingsStore.setState((s) => ({ settings: { ...s.settings, claudeEnabled: true, codexEnabled: true } }))
+}
