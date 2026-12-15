@@ -103,10 +103,26 @@ anyway: a Codex newer than tested raises nothing; this finding is the analysis's
 
 ### CI
 
-See the lane's report for the dispatch (`ci.yml` with `windows_tests`,
-`snap_e2e` and `codex_rc_version=0.177.4`): the rc leg re-proves, at this tip,
-the `-c` fact the handled entry rests on. The entry keeps citing run
-49240226541.
+Two dispatches of `ci.yml` on the lane branch, neither re-run.
+
+- Run 49499071199 at `bdee2506c` (`windows_tests`, `snap_e2e`,
+  `codex_rc_version=0.177.4`): the Codex CLI rc legs green on Windows, macOS and
+  Linux (each: `-c entries of ...: exit 0; nothing on stderr` for the three
+  launch sets, and the control `-c ccc_not_a_legacy_field=1 (on no legacy list):
+  exit 1` with Codex's "unknown configuration field" words), so the `-c` fact the
+  entry rests on holds at this tip as well as at 49240226541, which the entry
+  keeps citing. Snap e2e green: the Sentinel spec read, before it took over,
+  `handled-at-start [{"id":"codex-update:0.177.4:e2e0handled1","status":"dismissed",
+  "severity":"high","closedBy":"config-overrides-legacy-keys"}]` (the seeded
+  beta-stored finding, closed by the app's own start). Red: Test part 1 of 4 (the
+  new guard suite imported child_process, which the host-quarantine header guard
+  reads as a suite that starts processes) and Test part 4 of 4 (the legacy ledger
+  gate, below).
+- Run 49502405746 at `79b7e7252` (`windows_tests`): the guard suite starts no
+  process now, so part 1 is green on both Windows runners; parts 2 and 3 green;
+  part 4 is red on the legacy ledger gate alone (577 of 584 files passed, the two
+  failed tests being the gate's), as it is on every lane that adds a file naming
+  the second assistant until the orchestrator's rows land.
 
 ### ADR-009 note (for the one pre-stable round)
 
