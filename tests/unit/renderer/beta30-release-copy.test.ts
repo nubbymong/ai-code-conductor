@@ -494,7 +494,8 @@ describe('README: a Windows machine, the preview on every system, and one Window
 
   it('adds a Windows machine in the preview that runs in the app on every system', () => {
     const r = readme()
-    expect(r).toContain('A third preview, in the app on Windows, macOS and Linux alike: the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
+    // 2.1.3-beta.38: agent sessions through the session helper are on by default, so this is not a third preview.
+    expect(r).toContain('A preview, in the app on Windows, macOS and Linux alike: the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
     expect(r).toContain('or for a Windows machine the helper and its two console files put in your local application data there by PowerShell commands, each checked by its SHA-256')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark) and names the system and its version, and its bar says when the machine was last seen or that it is not reachable (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')

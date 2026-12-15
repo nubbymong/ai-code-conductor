@@ -56,7 +56,7 @@ describe('the one menu, as the surfaces say it (2.1.3-beta.38, the command bar a
     expect(guide).toContain('Every right-click and **...** menu is one menu, always inside the window:')
     expect(guide).toContain('the command bar\'s (a button\'s, a tool\'s, **Partner**\'s, a section\'s, a band\'s, the bar\'s own and **Add**\'s) and **Snap**\'s')
     const readme = source('README.md')
-    expect(readme).toContain('a button\'s right-click menu says which it is: All configs or This config only.')
+    expect(readme).toContain('a button\'s right-click menu says which it is: All configs, This config only or Selected configs.')
     expect(readme).toContain('with **Switch account**, keeping its conversation')
   })
 })
