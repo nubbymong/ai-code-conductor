@@ -2,10 +2,13 @@
 //
 // A page that is not on screen does NO work (2.1.3-beta.39, One page tab, PR 1).
 //
-// Every page in PAGE_TAB_META (a closed list: a view other than sessions with
-// no case here fails the first test) is mounted in the page host, shown,
-// settled, then hidden. From then on, over 15 minutes of fake time, with every
-// store the pages read changed and every push listener the app holds fired:
+// Every page (a list closed against ViewType, and so against PAGE_TAB_META: a
+// view other than sessions with no case here, or no tab meta, fails the first
+// test; PageBody's switch is exhaustive, so a view with no page fails the
+// typecheck) is mounted in the page host, shown, settled, then hidden. From
+// then on, over 15 minutes of fake time, with every store in
+// src/renderer/stores changed (references made again, flags and counts and
+// words flipped) and every push listener the app holds fired:
 //   - zero timers set, zero timers pending (so none fires),
 //   - zero animation frames requested,
 //   - zero ResizeObserver observe calls,
@@ -79,11 +82,14 @@ class FakeResizeObserver {
 // Every store the pages read (the union), reached through the modules the
 // pages import. "Changed" is a new reference on every array, map, set and
 // object field, so a selector returning one repaints if it is still subscribed.
-type AnyStore = { getState: () => any; setState: (s: any) => void }
+type AnyStore = { getState: () => any; setState: (s: any, replace?: boolean) => void; subscribe: unknown }
 const stores: AnyStore[] = []
+/** What each store held before the first change of a test, put back after it. */
+const held = new Map<AnyStore, unknown>()
 function touchAllStores() {
   for (const store of stores) {
     const s = store.getState()
+    if (!held.has(store)) held.set(store, s)
     const next: Record<string, unknown> = {}
     for (const k of Object.keys(s)) {
       const v = s[k]
@@ -92,12 +98,24 @@ function touchAllStores() {
       else if (v instanceof Map) next[k] = new Map(v)
       else if (v instanceof Set) next[k] = new Set(v)
       else if (v && typeof v === 'object') next[k] = { ...v }
+      // A selector that returns a primitive repaints on a new primitive: flipped (a change twice over is the old value).
+      else if (typeof v === 'boolean') next[k] = !v
+      else if (typeof v === 'number') next[k] = v + 1
+      else if (typeof v === 'string') next[k] = v.endsWith('\u200b') ? v.slice(0, -1) : v + '\u200b'
     }
     store.setState(next)
   }
 }
+function restoreStores() {
+  for (const [store, state] of held) store.setState(state, true)
+  held.clear()
+}
 
 // ----------------------------------------------------------------- the pages
+// The views the app has: parsed from the type, so a view added there with no
+// page in the host, no case here and no tab meta fails below.
+const VIEWS = [...readFileSync(resolve(__dirname, '../../../src/renderer/types/views.ts'), 'utf8').matchAll(/'([a-z-]+)'/g)].map((m) => m[1])
+const PAGE_VIEWS = VIEWS.filter((v) => v !== 'sessions')
 const noop = () => {}
 // What App hands every page body: made once, as App makes it.
 const ACTIONS: PageActions = {
@@ -153,8 +171,18 @@ async function buildCases(): Promise<PageCase[]> {
   const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
   const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
   const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+  // Every store the app has (src/renderer/stores), not the ones the pages are known to read today: a page that starts reading another is covered with no list to keep.
   stores.length = 0
-  stores.push(useSettingsStore, useSessionStore, useAppMetaStore, useAccountProfilesStore, useProviderAccountsStore, useSentinelStore, useConfigStore, useInsightsStore, useTokenomicsStore, useGitHubStore, useDetachedRemotesStore, useHostAccountsStore)
+  const seen = new Set<unknown>()
+  for (const load of Object.values(import.meta.glob('../../../src/renderer/stores/*.ts'))) {
+    let mod: Record<string, unknown>
+    try { mod = (await load()) as Record<string, unknown> } catch { continue }
+    for (const v of Object.values(mod)) {
+      const s = v as Partial<AnyStore> | null
+      if (typeof v === 'function' && s && typeof s.getState === 'function' && typeof s.setState === 'function' && typeof s.subscribe === 'function' && !seen.has(v)) { seen.add(v); stores.push(s as AnyStore) }
+    }
+  }
+  expect(stores.length, 'the stores were found').toBeGreaterThan(30)
 
   const seedCommon = () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, loggingEnabled: true } as never })
@@ -240,6 +268,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => root.unmount())
+  restoreStores()
   container.remove()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -268,9 +297,11 @@ async function mountShown(c: PageCase) {
   await settle()
 }
 
-describe('every page in PAGE_TAB_META has a case here', () => {
-  it('the closed list', () => {
-    expect([...new Set(CASES.map((c) => c.page))].sort()).toEqual(Object.keys(PAGE_TAB_META).sort())
+describe('every page has a case here: the list is closed against ViewType', () => {
+  it('ViewType, PAGE_TAB_META and the cases name the same pages', () => {
+    expect(PAGE_VIEWS.length, 'the view names were read from the type').toBeGreaterThanOrEqual(10)
+    expect(Object.keys(PAGE_TAB_META).sort(), 'a view other than sessions with no tab meta').toEqual([...PAGE_VIEWS].sort())
+    expect([...new Set(CASES.map((c) => c.page))].sort(), 'a view with no case').toEqual([...PAGE_VIEWS].sort())
   })
 })
 
