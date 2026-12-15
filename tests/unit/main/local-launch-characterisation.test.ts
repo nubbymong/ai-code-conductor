@@ -26,6 +26,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 type Rec = Record<string, unknown>
 const h = vi.hoisted(() => ({
@@ -229,7 +230,8 @@ function register(): void {
     has: () => false,
   })
   const codexSession = standIn(codex.session, {
-    buildSpawnCommand: (opts: Rec) => {
+    // The builder is handed the folded launch; the record is of the flat fields it was folded from, as it was recorded.
+    buildSpawnCommand: standInBuilder((opts) => {
       rec('build', askDocSized(opts))
       const launch = opts.realmLaunch as { executable: string; env: Record<string, string>; sessionsDir: string }
       const env: Record<string, string> = { ...launch.env, CLAUDE_MULTI_SESSION_ID: String(opts.sessionId) }
@@ -244,7 +246,7 @@ function register(): void {
       return h.cmdRoute
         ? { cmd: 'C:/Windows/System32/cmd.exe', args: [], env, commandLine: `/d /s /c ""${launch.executable}" ${args.join(' ')}"`, logLine: 'via cmd.exe', ...found, ...hooks, ...ask }
         : { cmd: launch.executable, args, env, logLine: args.join(' '), ...found, ...hooks, ...ask }
-    },
+    }),
     prepareSessionHooks: (sid: string, port: number) => {
       rec('prepareSessionHooks', { sid, port })
       return h.hookFileOk ? { hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose: () => { rec('hook file dispose', sid) } } : null

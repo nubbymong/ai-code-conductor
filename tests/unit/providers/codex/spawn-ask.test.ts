@@ -21,6 +21,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createRequire } from 'module'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 // The resources folder: none, except where a case stages the picker script.
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => (globalThis as any).__askResDir ?? '', getDataDirectory: () => '' }))
@@ -50,7 +51,8 @@ vi.mock('../../../../src/main/conductor-mcp-server', () => ({
 vi.mock('../../../../src/main/config-manager', () => ({ readConfig: () => ({}), readConfigChecked: () => ({ outcome: 'absent', value: null }), getConfigDir: () => '/cfg' }))
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { buildCodexSpawn, ASK_PROJECT_DOC_MAX_BYTES_CEILING, nodePtyWindowsCommandLine, splitWindowsCommandLine, warmNodeExeOnPosix } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, ASK_PROJECT_DOC_MAX_BYTES_CEILING, nodePtyWindowsCommandLine, splitWindowsCommandLine, warmNodeExeOnPosix } = await import('../../../../src/main/providers/codex/spawn')
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 // macOS and Linux (2.1.3-beta.5): the picker's node comes from the answer kept by
 // the one login-shell question asked off the main thread; the fake answers it.
 await warmNodeExeOnPosix({ platform: 'linux' })

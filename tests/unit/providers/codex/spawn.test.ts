@@ -94,6 +94,7 @@ import { CodexProvider, createCodexLiveUsage } from '../../../../src/main/provid
 import { resolveCodexBinary, resolveCodexBinaryAsync, resolveNodeExe, warmNodeExeOnPosix, __resetNodeExeCache, codexCmdExeTarget, getCodexResumePickerPath } from '../../../../src/main/providers/codex/spawn'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests, secureScriptFolders, scriptFoldersDeployed } from '../../../../src/main/script-folders'
 import { deployScriptFile, _resetScriptDeployWarningForTest } from '../../../../src/main/script-deploy'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 // WP2 (plan A10): a Codex spawn runs only from its prepared realm launch -- the
 // executable setup proved and the realm's environment. Main builds it; these
@@ -256,7 +257,7 @@ describe('CodexProvider', () => {
   })
 
   it('buildSpawnCommand refuses a spawn with no prepared realm launch (WP2): no second resolution, no ambient home', () => {
-    expect(() => new CodexProvider().buildSpawnCommand({
+    expect(() => flatBuild(new CodexProvider(), {
       sessionId: 'sid',
       codexOptions: { model: 'gpt-5.5', reasoningEffort: 'medium', permissionsPreset: 'standard' },
     })).toThrow(/needs its account/)
@@ -265,7 +266,7 @@ describe('CodexProvider', () => {
 
   it('buildSpawnCommand runs the executable the launch names, never re-resolving it', () => {
     vi.mocked(execSync).mockImplementation(() => { throw new Error('must not be consulted') })
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
     })
@@ -273,7 +274,7 @@ describe('CodexProvider', () => {
   })
 
   it('buildSpawnCommand maps standard preset to workspace-write + on-request', () => {
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', reasoningEffort: 'medium', permissionsPreset: 'standard' },
     })
@@ -286,7 +287,7 @@ describe('CodexProvider', () => {
   })
 
   it('reasoningEffort=none suppresses the -c flag', () => {
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', reasoningEffort: 'none', permissionsPreset: 'standard' },
     })
@@ -298,11 +299,11 @@ describe('CodexProvider', () => {
   // sandbox option), so no turn can write before Codex's Plan mode is on;
   // leaving read-only later is Codex's own /permissions.
   it('the plan preset launches read-only, as the read-only preset does, with no flag of its own', () => {
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' },
     })
-    const readOnly = new CodexProvider().buildSpawnCommand({
+    const readOnly = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', permissionsPreset: 'read-only' },
     })
@@ -316,7 +317,7 @@ describe('CodexProvider', () => {
   // model, no effort) adds neither flag, so Codex chooses.
   it('max and ultra reach the launch as model_reasoning_effort; Default adds no -m and no effort', () => {
     for (const e of ['max', 'ultra'] as const) {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: launch,
         codexOptions: { model: 'gpt-6-astra', reasoningEffort: e, permissionsPreset: 'standard' },
       })
@@ -325,7 +326,7 @@ describe('CodexProvider', () => {
       expect(out.args[i - 1]).toBe('-c')
       expect(out.args.slice(0, 2)).toEqual(['-m', 'gpt-6-astra'])
     }
-    const bare = new CodexProvider().buildSpawnCommand({
+    const bare = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch, codexOptions: { permissionsPreset: 'standard' },
     })
     expect(bare.args).not.toContain('-m')
@@ -334,7 +335,7 @@ describe('CodexProvider', () => {
 
   it('CODEX_HOME is the realm\'s, whatever the parent process carries (WP1.38)', () => {
     process.env.CODEX_HOME = '/tmp/codex-test'
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
     })
@@ -342,7 +343,7 @@ describe('CodexProvider', () => {
   })
 
   it('CLAUDE_MULTI_SESSION_ID is set in env for telemetry hooks', () => {
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'session-xyz', realmLaunch: launch,
       codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
     })
@@ -356,25 +357,25 @@ describe('CodexProvider', () => {
     beforeEach(() => { delete process.env.COLORFGBG })
     afterEach(() => { delete process.env.COLORFGBG })
     it('stamps the light value when the host is light', () => {
-      expect(new CodexProvider().buildSpawnCommand({ ...base, hostColorScheme: 'light' }).env.COLORFGBG).toBe('0;15')
+      expect(flatBuild(new CodexProvider(), { ...base, hostColorScheme: 'light' }).env.COLORFGBG).toBe('0;15')
     })
     it('stamps the dark value when the host is dark', () => {
-      expect(new CodexProvider().buildSpawnCommand({ ...base, hostColorScheme: 'dark' }).env.COLORFGBG).toBe('15;0')
+      expect(flatBuild(new CodexProvider(), { ...base, hostColorScheme: 'dark' }).env.COLORFGBG).toBe('15;0')
     })
     it('leaves it alone when the host scheme is unspecified', () => {
-      expect(new CodexProvider().buildSpawnCommand(base).env.COLORFGBG).toBeUndefined()
+      expect(flatBuild(new CodexProvider(), base).env.COLORFGBG).toBeUndefined()
     })
     it('is the SAME encoding the Claude spawn uses (one definition)', async () => {
       const { buildClaudeLocalSpawn } = await import('../../../../src/main/providers/claude/spawn')
       const claude = buildClaudeLocalSpawn({ sessionId: 'sid', cwd: '/w', cols: 80, rows: 24, hostColorScheme: 'light' }).env.COLORFGBG
-      expect(new CodexProvider().buildSpawnCommand({ ...base, hostColorScheme: 'light' }).env.COLORFGBG).toBe(claude)
+      expect(flatBuild(new CodexProvider(), { ...base, hostColorScheme: 'light' }).env.COLORFGBG).toBe(claude)
     })
   })
 
   it('injects per-spawn conductor MCP -c flags + bearer-token env when the MCP port is live (U6)', () => {
     ;(globalThis as any).__mockMcpPort = 19333
     try {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: launch,
         codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
       })
@@ -402,7 +403,7 @@ describe('CodexProvider', () => {
   it('omits the conductor MCP flags + token env when the MCP port is 0 (server not bound) (U6)', () => {
     ;(globalThis as any).__mockMcpPort = 0
     try {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: launch,
         codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
       })
@@ -415,7 +416,7 @@ describe('CodexProvider', () => {
 
   it('wraps a .cmd shim in cmd.exe named by absolute path -- AutoRun and delayed expansion off, the /s form, one verbatim line -- and stops cmd.exe searching the project folder', () => {
     withWin32(() => {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd', env: winEnv },
         codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
       })
@@ -428,7 +429,7 @@ describe('CodexProvider', () => {
 
   it('does not wrap an .exe in cmd.exe on win32', () => {
     withWin32(() => {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: { ...launch, executable: 'C:\\path\\codex.exe', env: winEnv },
         codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
       })
@@ -443,7 +444,7 @@ describe('CodexProvider', () => {
     try {
       withWin32(() => {
         const env = { ...winEnv, conductor_mcp_token: 'ambient', claude_multi_session_id: 'other', ccc_codex_executable: 'C:\\evil\\codex.exe', nodefaultcurrentdirectoryinexepath: '0' }
-        const out = new CodexProvider().buildSpawnCommand({
+        const out = flatBuild(new CodexProvider(), {
           sessionId: 'sid', realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd', env },
           codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
         })
@@ -474,7 +475,7 @@ describe('CodexProvider', () => {
     try {
       withWin32(() => {
         const env = { ...winEnv, Path: 'C:\\ccc-test-only\\nodejs', ccc_codex_executable: 'C:\\evil\\codex.exe', colorfgbg: '15;0' }
-        const out = new CodexProvider().buildSpawnCommand({
+        const out = flatBuild(new CodexProvider(), {
           sessionId: 'sid', useResumePicker: true, hostColorScheme: 'light',
           realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd', env },
           codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
@@ -581,7 +582,7 @@ describe('CodexProvider', () => {
       // The launch is built for Linux (process.platform, which decides both
       // its route and its picker's node lookup), so the full path comes from
       // the login-shell `which node` probe (see resolveNodeExe).
-      const out = withPlatform('linux', () => new CodexProvider().buildSpawnCommand({
+      const out = withPlatform('linux', () => flatBuild(new CodexProvider(), {
         sessionId: 'sid-resume', realmLaunch: launch,
         useResumePicker: true,
         codexOptions: { model: 'gpt-5.5', reasoningEffort: 'xhigh', permissionsPreset: 'standard' },
@@ -608,7 +609,7 @@ describe('CodexProvider', () => {
       // Intentionally do NOT create scripts/codex-resume-picker.js in `dir`
       setMockResourcesDir(dir)
 
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid-fallback', realmLaunch: launch,
         useResumePicker: true,
         codexOptions: { model: 'gpt-5.5', reasoningEffort: 'xhigh', permissionsPreset: 'standard' },
@@ -625,7 +626,7 @@ describe('CodexProvider', () => {
 
     it('useResumePicker=false leaves cmd as direct codex spawn', () => {
       setMockResourcesDir('')
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid-no-picker', realmLaunch: launch,
         useResumePicker: false,
         codexOptions: { model: 'gpt-5.5', reasoningEffort: 'medium', permissionsPreset: 'standard' },
@@ -655,7 +656,7 @@ describe('CodexProvider', () => {
       vi.mocked(execSync).mockImplementation((cmd: any) => { throw new Error(`unexpected: ${String(cmd)}`) })
       ;(globalThis as any).__mockNodeExe = 'C:\\ccc-test-only\\nodejs\\node.exe'
 
-      const out = withWin32(() => new CodexProvider().buildSpawnCommand({
+      const out = withWin32(() => flatBuild(new CodexProvider(), {
         sessionId: 'sid-win32-picker', realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd', env: { ...winEnv, Path: 'tools;C:\\ccc-test-only\\nodejs' } },
         useResumePicker: true,
         codexOptions: { model: 'gpt-5.5', reasoningEffort: 'medium', permissionsPreset: 'standard' },
@@ -676,7 +677,7 @@ describe('CodexProvider', () => {
       mkdirSync(join(dir, 'scripts'), { recursive: true, mode: 0o700 })
       writeFileSync(join(dir, 'scripts', 'codex-resume-picker.js'), '// noop', { mode: 0o600 })
       setMockResourcesDir(dir)
-      expect(() => withWin32(() => new CodexProvider().buildSpawnCommand({
+      expect(() => withWin32(() => flatBuild(new CodexProvider(), {
         sessionId: 'sid-bad', realmLaunch: { ...launch, executable: 'C:\\a%b\\codex.cmd', env: winEnv },
         useResumePicker: true,
         codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },
@@ -755,7 +756,7 @@ describe('CodexProvider', () => {
       const libDir = (): string => join(dir, 'scripts', 'lib')
       /** How a stand-in reads, without following a link. */
       const standIn = (isFile: boolean, nlink: number) => ({ isFile: () => isFile, isSymbolicLink: () => !isFile, isDirectory: () => false, nlink, mode: isFile ? 0o100600 : 0o120777 })
-      const spawnWithPicker = () => new CodexProvider().buildSpawnCommand({
+      const spawnWithPicker = () => flatBuild(new CodexProvider(), {
         sessionId: 'sid-plain-picker', realmLaunch: launch,
         useResumePicker: true,
         codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' },

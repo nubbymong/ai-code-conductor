@@ -10,6 +10,7 @@
 // Synthetic environments; nothing is started.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as path from 'path'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
@@ -45,7 +46,8 @@ vi.mock('../../../../src/main/providers/codex/rollout-lookup', async (importOrig
   return { ...actual, resolveCodexResume: () => (globalThis as any).__uncResume ?? null }
 })
 
-const { buildCodexSpawn } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART } = await import('../../../../src/main/providers/codex/spawn')
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 const { __markScriptFoldersCheckedForTests } = await import('../../../../src/main/script-folders')
 
 const ID = '019dd000-0001-7000-8000-0000000000c1'

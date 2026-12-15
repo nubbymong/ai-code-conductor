@@ -25,6 +25,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { CodexOptions } from '../../../../src/shared/types'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => (globalThis as { __dasResDir?: string }).__dasResDir ?? '',
@@ -56,7 +57,8 @@ vi.mock('../../../../src/main/conductor-tools-switch', () => ({
 vi.mock('../../../../src/main/config-manager', () => ({ readConfig: () => ({}), readConfigChecked: () => ({ outcome: 'absent', value: null }), getConfigDir: () => '/cfg' }))
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { buildCodexSpawn, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF, warmNodeExeOnPosix } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF, warmNodeExeOnPosix } = await import('../../../../src/main/providers/codex/spawn')
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 const { codexHeldToolLaunch } = await import('../../../../src/main/providers/codex/held-tool-launch')
 const { __markScriptFoldersCheckedForTests } = await import('../../../../src/main/script-folders')
 await warmNodeExeOnPosix({ platform: 'linux' })

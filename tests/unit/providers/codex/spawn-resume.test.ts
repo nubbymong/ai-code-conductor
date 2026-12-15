@@ -67,6 +67,7 @@ import { __resetNodeExeCache, warmNodeExeOnPosix } from '../../../../src/main/pr
 import { __markScriptFoldersCheckedForTests } from '../../../../src/main/script-folders'
 import { watchAndClaimRollout } from '../../../../src/main/providers/codex/telemetry'
 import { codexFolderIdentity } from '../../../../src/main/providers/codex/rollout-lookup'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 const ID = '019dd000-0001-7000-8000-0000000000c1'
 const codexOptions = { model: 'gpt-5.5', permissionsPreset: 'standard' as const }
@@ -122,7 +123,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     deployPicker()
     const project = temp('project')
     const { sessionsDir, file } = realmWith(ID, project)
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), useResumePicker: true,
       resume: { uuid: ID, cwd: project }, codexOptions,
     })
@@ -138,7 +139,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     realmWith(ID, project)
     const other = realmWith('019dd000-0001-7000-8000-0000000000ff', project)
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(other.sessionsDir), cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(out.args).toEqual(FLAGS)
@@ -155,7 +156,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     mkdirSync(dirname(join(fresh, 'sessions', rel)), { recursive: true })
     linkSync(old.file, join(fresh, 'sessions', rel))
     removeOwn(dirname(old.sessionsDir))
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(join(fresh, 'sessions')), cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(out.args.slice(0, 2)).toEqual(['resume', ID])
@@ -165,13 +166,13 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     const configured = temp('configured')
     const { sessionsDir } = realmWith(ID, project)
-    const elsewhere = new CodexProvider().buildSpawnCommand({
+    const elsewhere = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: configured, resume: { uuid: ID, cwd: temp('other') }, codexOptions,
     })
     expect(elsewhere.args.slice(0, 2)).toEqual(['resume', ID])
     expect(elsewhere.cwd).toBe(configured)
     removeOwn(project)
-    const gone = new CodexProvider().buildSpawnCommand({
+    const gone = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: configured, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(gone.args.slice(0, 2)).toEqual(['resume', ID])
@@ -181,11 +182,11 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
   it('says when no rollout of the conversation records the directory the session kept (thesis 6)', () => {
     const project = temp('project')
     const { sessionsDir } = realmWith(ID, project)
-    const kept = new CodexProvider().buildSpawnCommand({
+    const kept = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(kept.resumeCwdMismatch).toBe(false)
-    const other = new CodexProvider().buildSpawnCommand({
+    const other = flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), resume: { uuid: ID, cwd: temp('elsewhere') }, codexOptions,
     })
     expect(other.resumeCwdMismatch).toBe(true)
@@ -195,7 +196,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     const { sessionsDir } = realmWith(ID, project)
     for (const uuid of ['-c=model_provider=x', `${ID} --dangerously-bypass-approvals-and-sandbox`, `${ID}\n`, '']) {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: project, resume: { uuid, cwd: project }, codexOptions,
       })
       expect(out.args).toEqual(FLAGS)
@@ -206,7 +207,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const project = temp('project')
     const { sessionsDir } = realmWith(ID, project)
     ;(globalThis as any).__p35ForcedResume = { resumeId: '--dangerously-bypass-approvals-and-sandbox', cwd: project }
-    expect(() => new CodexProvider().buildSpawnCommand({
+    expect(() => flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
     })).toThrow(/conversation id/)
   })
@@ -217,7 +218,7 @@ describe('an exact resume on relaunch or Restart (rows 34, 35)', () => {
     const orig = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
     try {
-      const out = new CodexProvider().buildSpawnCommand({
+      const out = flatBuild(new CodexProvider(), {
         sessionId: 'sid', realmLaunch: { executable: 'C:\\npm\\codex.cmd', env: { SystemRoot: 'C:\\Windows' }, sessionsDir },
         cwd: project, resume: { uuid: ID, cwd: project }, codexOptions,
       })
@@ -233,7 +234,7 @@ describe('the resume picker\'s launch (rows 32, 38)', () => {
     deployPicker()
     ;(globalThis as any).__p35ConfigDir = join(tmpdir(), 'ccc-p35-config')
     const { sessionsDir } = realmWith(ID, temp('project'))
-    const build = () => new CodexProvider().buildSpawnCommand({
+    const build = () => flatBuild(new CodexProvider(), {
       sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('configured'), useResumePicker: true, codexOptions,
     })
     const a = build()
@@ -263,7 +264,7 @@ describe('the resume picker\'s launch (rows 32, 38)', () => {
 
   it('a direct launch gets neither', () => {
     const { sessionsDir } = realmWith(ID, temp('project'))
-    const out = new CodexProvider().buildSpawnCommand({ sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('c'), codexOptions })
+    const out = flatBuild(new CodexProvider(), { sessionId: 'sid', realmLaunch: launchIn(sessionsDir), cwd: temp('c'), codexOptions })
     expect(out.pickFile).toBeUndefined()
     expect(out.env.CCC_CODEX_PICK_FILE).toBeUndefined()
     expect(out.pickFolder).toBeUndefined()

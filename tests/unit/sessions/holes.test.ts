@@ -31,6 +31,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 interface StandIn {
   exit(code?: number): void; feed(d: string): void; handle: Record<string, unknown>
@@ -277,9 +278,9 @@ beforeAll(() => {
       : {
         resolveBinary: () => ({ cmd: 'stand-in-agent', args: [] }),
         prepareSessionHooks: (sessionId: string) => ({ hookFile: path.join(h.root, 'hooks', sessionId, 'hook.json'), dispose() {} }),
-        buildSpawnCommand: (o: Record<string, unknown>) => ({
+        buildSpawnCommand: standInBuilder((o) => ({
           cmd: 'stand-in-agent', args: [], env: { ...((o.realmLaunch as { env?: Record<string, string> } | undefined)?.env ?? {}) }, hooksInstalled: !!o[`${SECOND}Hooks`],
-        }),
+        })),
         ingestSessionTelemetry: () => ({ stop() {} }),
       }
     const session = Object.assign(Object.create(Object.getPrototypeOf(pkg.session) as object), pkg.session, own)

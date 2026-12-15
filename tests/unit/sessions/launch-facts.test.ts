@@ -24,6 +24,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -249,10 +250,10 @@ function registerProviders(): void {
   }) })
   const screen = second.session.runScreen
   registerProviderPackage({ ...second, session: standIn(second.session, {
-    buildSpawnCommand: (opts: Record<string, unknown>) => {
+    buildSpawnCommand: standInBuilder((opts) => {
       const launch = opts.realmLaunch as { executable: string; env: Record<string, string> }
       return { cmd: launch.executable, args: ['--stand-in'], env: { ...launch.env }, logLine: 'stand-in' }
-    },
+    }),
     prepareSessionHooks: () => null,
     ingestSessionTelemetry: () => ({ stop: () => {}, pick: () => null, recheckShared: () => false }),
     ...(screen ? { runScreen: standIn(screen, { open: () => {}, feed: () => {}, resize: () => {}, close: () => {}, has: () => false }) } : {}),

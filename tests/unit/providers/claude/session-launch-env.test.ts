@@ -13,6 +13,7 @@
 // passes a synthetic one and sets a different value on this process, and
 // every case but the Ask/picker one compares the whole result.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const host = vi.hoisted(() => ({ platform: 'win32' as NodeJS.Platform }))
 vi.mock('os', async (importOriginal) => {
@@ -30,7 +31,8 @@ vi.mock('../../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 
-const { buildClaudeLocalSpawn } = await import('../../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 
 const BASE_OPTS = { sessionId: 'ses-1', cwd: 'C:\\work\\project', cols: 80, rows: 24 }
 

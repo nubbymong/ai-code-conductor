@@ -73,6 +73,7 @@ import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, __setCodex
 import { codexCmdExeTarget, CODEX_OPEN_ELSEWHERE_ENV, warmNodeExeOnPosix } from '../../../../src/main/providers/codex/spawn'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests, secureScriptFolders, scriptFoldersDeployed } from '../../../../src/main/script-folders'
 import { deployScriptFile } from '../../../../src/main/script-deploy'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 // macOS and Linux (2.1.3-beta.5): the picker's node comes from the answer kept by
 // the one login-shell question asked off the main thread; the fake answers it.
@@ -151,7 +152,7 @@ function realmWith(res: string, id: string, cwd: string): string {
 describe('buildCodexSpawn: the app\'s hooks', () => {
   it('with a hook file: the six hooks, the hook file named in the environment, and hooksInstalled', () => {
     const res = resources()
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     const command = codexHookCommand(join(res, 'scripts'), process.platform, false)!
     expect(command).not.toBeNull()
     expect(hookArgs(out.args)).toEqual(hookArgs(codexHookConfigArgs(command)))
@@ -174,7 +175,7 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
     expect(codexHookConfigArgs('C:\\res\\scripts\\ccc-codex-hook.cmd').slice(0, 2)).toEqual(['-c', "hooks.SessionStart=[{hooks=[{type='command',command='C:\\res\\scripts\\ccc-codex-hook.cmd',timeout=10,async=true}]}]"])
     resources()
     const inherited = { AICC_HELPER_PATH: 'C:\\other\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', AICC_HELPER_STORE: 'C:\\other\\helper\\store', aicc_helper_session: 'ag0123456789abcdef0123456789abcd' }
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, realmLaunch: { ...launch, env: { ...launch.env, ...inherited } }, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, env: { ...launch.env, ...inherited } }, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(true)
     expect(Object.keys(out.env).filter((k) => k.toUpperCase().startsWith('AICC_HELPER_'))).toEqual(process.platform === 'win32' ? [] : ['aicc_helper_session'])
     expect(out.env.CLAUDE_MULTI_SESSION_ID).toBe('sess-1')
@@ -183,7 +184,7 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
 
   it('without a hook file (the Hooks gateway off or not listening): no hooks, nothing named', () => {
     resources()
-    const out = new CodexProvider().buildSpawnCommand(opts)
+    const out = flatBuild(new CodexProvider(), opts)
     expect(hookArgs(out.args)).toEqual([])
     expect(out.env[CODEX_HOOK_FILE_ENV]).toBeUndefined()
     expect(out.hooksInstalled).toBe(false)
@@ -191,7 +192,7 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
 
   it('before the forwarder is deployed: no hooks (Codex would run a missing command)', () => {
     resources(false)
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(hookArgs(out.args)).toEqual([])
     expect(out.env[CODEX_HOOK_FILE_ENV]).toBeUndefined()
     expect(out.hooksInstalled).toBe(false)
@@ -200,7 +201,7 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
   it('a hook file path that is not absolute, or holds a control character, is not handed on', () => {
     resources()
     for (const bad of ['hook.json', `${hookFile}\n`]) {
-      const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile: bad } })
+      const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile: bad } })
       expect(out.hooksInstalled, JSON.stringify(bad)).toBe(false)
       expect(out.env[CODEX_HOOK_FILE_ENV]).toBeUndefined()
     }
@@ -209,13 +210,13 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
   it('the resume picker and an exact resume forward the same hooks as a direct launch (round 1, N1: each built as named)', () => {
     const res = resources()
     deployPicker(res)
-    const direct = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
-    const picker = new CodexProvider().buildSpawnCommand({ ...opts, useResumePicker: true, codexHooks: { hookFile } })
+    const direct = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
+    const picker = flatBuild(new CodexProvider(), { ...opts, useResumePicker: true, codexHooks: { hookFile } })
     expect(basename(picker.args[0])).toBe('codex-resume-picker.js')
     expect(hookArgs(picker.args)).toEqual(hookArgs(direct.args))
     expect(picker.hooksInstalled).toBe(true)
     const sessionsDir = realmWith(res, ID, res)
-    const exact = new CodexProvider().buildSpawnCommand({ ...opts, realmLaunch: { ...launch, sessionsDir }, resume: { uuid: ID, cwd: res }, codexHooks: { hookFile } })
+    const exact = flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, sessionsDir }, resume: { uuid: ID, cwd: res }, codexHooks: { hookFile } })
     expect(exact.resumeId).toBe(ID)
     expect(exact.args.slice(0, 2)).toEqual(['resume', ID])
     expect(hookArgs(exact.args)).toEqual(hookArgs(direct.args))
@@ -225,11 +226,11 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
   it('round 1 (V2): the picker is told which conversations other tabs are on (ids only, bounded); Codex itself is not', () => {
     const res = resources()
     deployPicker(res)
-    const picker = new CodexProvider().buildSpawnCommand({ ...opts, useResumePicker: true, codexOpenElsewhere: [ID, 'not-an-id', ID_B] })
+    const picker = flatBuild(new CodexProvider(), { ...opts, useResumePicker: true, codexOpenElsewhere: [ID, 'not-an-id', ID_B] })
     expect(picker.env[CODEX_OPEN_ELSEWHERE_ENV]).toBe(`${ID},${ID_B}`)
-    const none = new CodexProvider().buildSpawnCommand({ ...opts, useResumePicker: true, codexOpenElsewhere: [] })
+    const none = flatBuild(new CodexProvider(), { ...opts, useResumePicker: true, codexOpenElsewhere: [] })
     expect(none.env[CODEX_OPEN_ELSEWHERE_ENV]).toBeUndefined()
-    const direct = new CodexProvider().buildSpawnCommand({ ...opts, codexOpenElsewhere: [ID] })
+    const direct = flatBuild(new CodexProvider(), { ...opts, codexOpenElsewhere: [ID] })
     expect(direct.env[CODEX_OPEN_ELSEWHERE_ENV]).toBeUndefined()
   })
 
@@ -237,7 +238,7 @@ describe('buildCodexSpawn: the app\'s hooks', () => {
     const res = resources()
     const shim = 'C:\\npm\\codex.cmd'
     const plain = codexHookCommand(join(res, 'scripts'), 'win32', true)
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, realmLaunch: { ...launch, executable: shim }, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, executable: shim }, codexHooks: { hookFile } })
     if (plain) {
       expect(out.hooksInstalled).toBe(true)
       expect(() => codexCmdExeTarget(shim, hookArgs(codexHookConfigArgs(plain)).flatMap((a) => ['-c', a]), launch.env)).not.toThrow()
@@ -268,7 +269,7 @@ describe('the hook command runs only plain files with one name', () => {
     writeFileSync(join(res, 'scripts', 'ccc-codex-hook.cmd'), 'rem test copy', { mode: 0o600 })
     mkdirSync(join(res, 'scripts', 'ccc-codex-hook.js'))
     writeFileSync(join(res, 'scripts', 'ccc-codex-hook.js', 'index.js'), '// not the app\'s')
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(hookArgs(out.args)).toEqual([])
     expect(out.env[CODEX_HOOK_FILE_ENV]).toBeUndefined()
@@ -286,7 +287,7 @@ describe('the hook command runs only plain files with one name', () => {
     for (const p of runs(res)) {
       warns.length = 0
       ;(globalThis as any).__mockLstat = (q: unknown) => (q === p ? standIn(true, 2) : null)
-      const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+      const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
       expect(out.hooksInstalled, basename(p)).toBe(false)
       expect(hookArgs(out.args)).toEqual([])
       expect(warns.filter((w) => HOOK_REFUSED.test(w) && w.includes(basename(p)))).toHaveLength(1)
@@ -298,7 +299,7 @@ describe('the hook command runs only plain files with one name', () => {
     for (const p of runs(res)) {
       warns.length = 0
       ;(globalThis as any).__mockLstat = (q: unknown) => (q === p ? standIn(false, 1) : null)
-      const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+      const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
       expect(out.hooksInstalled, basename(p)).toBe(false)
       expect(warns.filter((w) => HOOK_REFUSED.test(w) && w.includes(basename(p)))).toHaveLength(1)
     }
@@ -306,16 +307,16 @@ describe('the hook command runs only plain files with one name', () => {
 
   it('plain files with one name: hooks, and nothing said; nothing deployed: no hooks, and nothing said either', () => {
     resources(true)
-    expect(new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } }).hooksInstalled).toBe(true)
+    expect(flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } }).hooksInstalled).toBe(true)
     resources(false)
-    expect(new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } }).hooksInstalled).toBe(false)
+    expect(flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } }).hooksInstalled).toBe(false)
     expect(warns.filter((w) => HOOK_REFUSED.test(w))).toEqual([])
   })
 
   it.runIf(process.platform === 'win32')('Windows: a plain wrapper with no forwarder beside it gives no hooks (the wrapper would start nothing of the app\'s)', () => {
     const res = resources(false)
     writeFileSync(join(res, 'scripts', 'ccc-codex-hook.cmd'), 'rem test copy', { mode: 0o600 })
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(warns.filter((w) => HOOK_REFUSED.test(w))).toEqual([])
   })
@@ -332,7 +333,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
   it('the start never checked it: no hooks, nothing named, and one warning naming the folder, never its path', () => {
     const res = resources(true)
     __resetScriptFoldersForTests()
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(hookArgs(out.args)).toEqual([])
     expect(out.env[CODEX_HOOK_FILE_ENV]).toBeUndefined()
@@ -346,7 +347,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
     await secureScriptFolders(res, async (dirs) => dirs.map((dir) => ({ dir, ok: false, detail: 'not owner-only' })))
     scriptFoldersDeployed()
     warns.length = 0
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(warns.filter((w) => FOLDER_REFUSED.test(w))).toHaveLength(1)
   })
@@ -356,7 +357,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
     await secureScriptFolders(res, async (dirs) => dirs.map((dir) => ({ dir, ok: true })))
     scriptFoldersDeployed()
     warns.length = 0
-    expect(new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } }).hooksInstalled).toBe(true)
+    expect(flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } }).hooksInstalled).toBe(true)
     expect(warns.filter((w) => FOLDER_REFUSED.test(w))).toEqual([])
   })
 
@@ -371,7 +372,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
     mkdirSync(join(res, 'a-folder.js'))
     expect(() => deployScriptFile(join(res, 'a-folder.js'), join(res, 'scripts', 'ccc-codex-hook.js'))).toThrow()
     warns.length = 0
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(hookArgs(out.args)).toEqual([])
     const said = warns.filter((w) => w.includes(HOOK_STALE('ccc-codex-hook.js')))
@@ -384,7 +385,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
     mkdirSync(join(res, 'a-folder.cmd'))
     expect(() => deployScriptFile(join(res, 'a-folder.cmd'), join(res, 'scripts', 'ccc-codex-hook.cmd'))).toThrow()
     warns.length = 0
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(warns.filter((w) => w.includes(HOOK_STALE('ccc-codex-hook.cmd')))).toHaveLength(1)
   })
@@ -395,7 +396,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
     mkdirSync(join(res, 'scripts'), { mode: 0o700 })
     writeFileSync(join(res, 'scripts', 'ccc-codex-hook.js'), '// test copy', { mode: 0o600 })
     writeFileSync(join(res, 'scripts', 'ccc-codex-hook.cmd'), 'rem test copy', { mode: 0o600 })
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     expect(warns.filter((w) => FOLDER_REFUSED.test(w))).toHaveLength(1)
   })
@@ -405,7 +406,7 @@ describe('the hook command runs only from the scripts folder made the user\'s al
     const lad = tempDir()
     __setCodexLocalAppDataForTests(lad)
     if (!codexPlainWrapperDir(lad, res)) { ctx.skip(); return }
-    const viaShim = () => new CodexProvider().buildSpawnCommand({ ...opts, realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd' }, codexHooks: { hookFile } })
+    const viaShim = () => flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd' }, codexHooks: { hookFile } })
     expect(await new CodexProvider().prepareHookFolders(res, secureWith(true))).toBe(true)
     expect(viaShim().hooksInstalled).toBe(true)
     __resetScriptFoldersForTests()
@@ -424,7 +425,7 @@ describe('round 1 (V3): the npm shim route from a resources folder with a space'
     // Where this host's test folders have no plain-word path there is nothing to show.
     if (!plainDir) { ctx.skip(); return }
     const shim = 'C:\\npm\\codex.cmd'
-    const viaShim = () => new CodexProvider().buildSpawnCommand({ ...opts, realmLaunch: { ...launch, executable: shim }, codexHooks: { hookFile } })
+    const viaShim = () => flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, executable: shim }, codexHooks: { hookFile } })
     // Not staged yet: no hooks, and the launch still starts.
     const before = viaShim()
     expect(before.hooksInstalled).toBe(false)
@@ -443,7 +444,7 @@ describe('round 1 (V3): the npm shim route from a resources folder with a space'
     __setCodexLocalAppDataForTests(join(lad, 'Riley Smith'))
     expect(viaShim().hooksInstalled).toBe(false)
     // A direct launch from the spaced resources folder is PowerShell's call of its own path, as before.
-    const direct = new CodexProvider().buildSpawnCommand({ ...opts, codexHooks: { hookFile } })
+    const direct = flatBuild(new CodexProvider(), { ...opts, codexHooks: { hookFile } })
     expect(direct.hooksInstalled).toBe(true)
     expect(hookArgs(direct.args)).toEqual(hookArgs(codexHookConfigArgs(`& '${join(res, 'scripts', 'ccc-codex-hook.cmd')}'`)))
   })
@@ -458,7 +459,7 @@ describe('round 2 (R7): a plain-path copy that could not be made is said', () =>
     // The owner-only rule does not take: nothing staged, and it says so.
     await new CodexProvider().prepareHookFolders(res, secureWith(false))
     expect(warns.some((w) => /plain-path copy of the hook wrapper could not be made/.test(w))).toBe(true)
-    const out = new CodexProvider().buildSpawnCommand({ ...opts, realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd' }, codexHooks: { hookFile } })
+    const out = flatBuild(new CodexProvider(), { ...opts, realmLaunch: { ...launch, executable: 'C:\\npm\\codex.cmd' }, codexHooks: { hookFile } })
     expect(out.hooksInstalled).toBe(false)
     // A local app data folder whose path is not a plain word: said too.
     warns.length = 0

@@ -256,9 +256,15 @@ describe('the variables a terminal tab carries', () => {
     const carried = { A_TAB_VARIABLE: 'yes' }
     const tab = claude.buildSpawnCommand({ sessionId: 'tab-1', shellOnly: true }, carried)
     expect(tab.env.A_TAB_VARIABLE).toBe('yes')
-    // Nothing of the harness's own is stamped on a shell by its builder: the tab carries what it was handed.
-    const bare = claude.buildSpawnCommand({ sessionId: 'tab-2', shellOnly: true })
-    for (const v of FIRST_VARS) expect(bare.env[v], v).toBeUndefined()
+    // Nothing of the harness's own is stamped on a shell by its builder: the tab carries what it was handed
+    // (the app's own environment, which a session may already hold these in, is cleared for the look).
+    for (const v of FIRST_VARS) vi.stubEnv(v, undefined as unknown as string)
+    try {
+      const bare = claude.buildSpawnCommand({ sessionId: 'tab-2', shellOnly: true })
+      for (const v of FIRST_VARS) expect(bare.env[v], v).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
     const same = claude.buildSpawnCommand({ sessionId: 'tab-3', shellOnly: true }, terminalTabEnvOf(null))
     for (const v of FIRST_VARS) expect(same.env[v], v).toBe('1')
     expect(Object.keys(foldFlatSpawn(contractOf(FIRST), { sessionId: 'tab-4', shellOnly: true }))).not.toContain(FIRST_APP[0])
