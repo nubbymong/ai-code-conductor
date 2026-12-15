@@ -47,7 +47,7 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-15',
     highlights: 'A tab whose session an older version left running under tmux now goes through the session helper too: it attaches to that session and says Under tmux, with End.',
     warnings: [
-      'A tab attached to its session under tmux has no status line and is not kept by the session helper: the assistant keeps running under tmux until you press End, and the next start of the tab is a new session of the session helper\'s. A Restart of such a tab ends the tmux session first and starts new.',
+      'A tab attached to its session under tmux has no status line and is not kept by the session helper: the assistant keeps running under tmux until you press End, and the next start of the tab is a new session of the session helper\'s. A Restart of such a tab ends the tmux session first and starts new. A restored tab with no tmux session left to attach to starts new through the session helper and is not kept until its Restart.',
     ],
     changes: [
       { type: 'improvement', description: 'A tab restored with no mark of the session helper, a session you Re-attach to, or a session an older version left running under tmux is attached to by the session helper, and its tab says Under tmux, with End. Where no such session runs, the tab starts new through the helper. End ends the tmux session on its machine, and a Restart of the tab ends it and starts a new session of the helper\'s, which never attaches. These tabs no longer take the usual SSH path.' },

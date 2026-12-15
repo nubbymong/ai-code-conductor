@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.3-beta.39] - 2026-12-15
 
 ### Warnings
-- A tab attached to its session under tmux has no status line and is not kept by the session helper: the assistant keeps running under tmux until you press End, and the next start of the tab is a new session of the session helper's. A Restart of such a tab ends the tmux session first and starts new.
+- A tab attached to its session under tmux has no status line and is not kept by the session helper: the assistant keeps running under tmux until you press End, and the next start of the tab is a new session of the session helper's. A Restart of such a tab ends the tmux session first and starts new. A restored tab with no tmux session left to attach to starts new through the session helper and is not kept until its Restart.
 
 > A tab whose session an older version left running under tmux now goes through the session helper too: it attaches to that session and says Under tmux, with End.
 

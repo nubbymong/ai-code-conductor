@@ -104,6 +104,12 @@ button is the worse default, and the change to the other reading is one rule in
    tab's object (memoised while in flight, reset on failure, the standing
    cleared on completion) and reads an attached tab's own entry as a session
    left under tmux.
+7. The real-shell proof of the step, `tmux-reattach-sh.test.ts` (host
+   quarantined: it runs sh, bash, dash and zsh where present against a
+   stand-in tmux, so it runs in CI only; it is skipped on Windows). The same
+   launch text was run by hand under bash with a stand-in tmux before the
+   push: attached (mark, then attach, nothing else), no session (no mark, the
+   CLI with its arguments whole) and a failed attach (the mark, then the CLI).
 
 ### Mutants (each turns a named test red)
 
@@ -154,6 +160,16 @@ named by the tab's own id), and the End and Restart race.
 - An unconditional `{tmuxPersistent:false}` push per start: only a tmux-route
   start and a Restart's `left()` send it.
 
+### The surface sweep
+
+- Done: the Feature Guide (the tmux sentence in the remote section, the known
+  issue, with its workaround), the route points of How remote tabs work
+  (`REMOTE_ROUTE_POINTS`), the user guide, the changelog and CHANGELOG.md.
+- Needed nothing: the tips library, the tour and the Feature Guide cards (none
+  names a lifted shape; the tip and card for the Machines page say the usual
+  path in general for the shapes not lifted yet) and the README (its mention of
+  the usual path is general and still true for the nine shapes left).
+
 ### Open points
 
 - A tab that started new through the helper because no tmux session ran is not
@@ -166,6 +182,19 @@ named by the tab's own id), and the End and Restart race.
   session). A rare race; a second mark after the loop would clear it.
 - The re-attach re-applies the old session options and wheel bindings, as the
   old attach line did.
+- A Restart whose End fails (the machine did not answer) still starts the new
+  session: the failure is logged and the tmux session stays on its machine with
+  nothing in the app that lists it. Starting nothing would need the start to
+  read the End's outcome before its route is chosen. The retry covers a
+  second End or Restart; a machine that cannot be reached cannot start the new
+  session either.
+- `endTmuxSession` reports ended when the exec exits 0, and the migration's
+  kill command ends in `true`, so a tmux in a place the five locations do not
+  cover, or a session that is not there, reads as ended. That is the
+  migration's ender as it was (frozen, with a parity test against the old
+  shim); a sentinel in it is a change of the ender, for a PR of its own.
+- The name gate allows 128 characters, the migration's own bound for a session
+  id (`SESSION_ID_RE`); a longer id attaches to nothing and starts new.
 - Files outside the brief's list, with the reason: `ipc/pty-handlers.ts` (the
   End hook), `upgrade/end-left-tmux.ts` (the ender's small refactor for End),
   `remote-helper/tmux-reattach.ts` (the frozen step), `renderer/lib/routeStateToast.ts`
