@@ -437,10 +437,10 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   container user's own (0700, files 0600) under a device id derived for the
   container; the saved sudo password reaches only the machine's sudo, as the
   first line of an exec's input that the machine's own shell reads before
-  anything runs (host-scripts.ts SUDO_STDIN_HEAD: `read`, then an auth-only
-  `sudo -S -v`, then the exec under `sudo -n`, so a sudo that asks nothing
-  cannot leave the line for the container to read), and never the container, a
-  launch, a log or a saved record (for the tab's life the app holds it in
+  anything runs (host-scripts.ts SUDO_STDIN_HEAD: `IFS= read -r`, then an
+  auth-only `sudo -S -v`, then the exec under `sudo -n` of the same shell, the
+  container reading only the stream after that line), and appears in no
+  launch, log or saved record (for the tab's life the app holds it in
   memory on that tab's derived record, never saved, serialised or sent over
   IPC); the engine's way in is chosen by the container being found under it
   (a podman store of the user's is never read for an entry that says sudo);

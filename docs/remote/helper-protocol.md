@@ -1129,12 +1129,15 @@ only, never in a launch, an argument or a variable.
 
 A tab whose config runs in a container is not entered by a command any more
 (2.1.3-beta.39): the app places a helper in the container (section 14), so the
-tab's shell is the container's own, and the config's own post-connect command,
-if any, runs in that shell before its program (the other reading of the brief's
-fourth question; the reading that ran it on the machine first was not built, as
-it would run config text on the machine outside the fixed scripts). A legacy
-docker or podman exec line in the command is the way in and is not run. A
-partner terminal never enters one. A Runtime the app does not compose (a
+tab's shell is the container's own. A config that reads its container from its
+Runtime and has a post-connect command of its own keeps the usual SSH path
+(`containerPostCommand`, a NOT-YET reason): 2.1.2 ran that command on the
+machine and then the container step, which a helper placed in a container
+cannot do (it has no machine session of its own, and running config text on
+the machine is outside the fixed scripts). A container named by a
+`containerRef` runs its command in the container's login shell, before the
+program. A legacy docker or podman exec line in the command is the way in and
+is not run. A partner terminal never enters one. A Runtime the app does not compose (a
 container name or folder it refuses, a Runtime of a kind it does not know) is
 refused with its state, and a container on a Windows machine keeps the usual
 path (a later pull request's).
@@ -1436,14 +1439,20 @@ Tested under dash, bash, busybox sh and macOS sh (fixtures: ADR step R2).
   name pattern before ssh starts. It tries each way the policy allows ON THIS
   CONTAINER, never by whether the engine answers: as its user, then with
   `sudo -n`, then (only for `stdin`, the saved sudo password the first line of
-  its input) an auth-only `sudo -S -v` followed by `sudo -n`, and the way that
+  its input, read with `IFS= read -r` and given to sudo once) an auth-only
+  `sudo -S -v` followed by `sudo -n` of the same shell, and the way that
   finds the container by its name is the way (podman keeps one store for the
   user and another for root, so an entry that says sudo never reads the user's
   own). It then reads the id once, by the name, and the state and platform, and
   starts a stopped container, all by that id. It prints the container's id (64
   hex), state, system and how it ran the engine, or one refusal word:
-  `no-engine` (no way ran the engine at all), `no-container`, `cannot-start`,
-  `bad-name` or `bad-operation`.
+  `no-engine` (the engine, or sudo for an entry that says sudo, is not
+  installed; an entry with no sudo whose user cannot run the engine; the daemon
+  is down), `no-container` (a way that works does not hold it), `no-sudo` (the
+  entry says sudo and the machine's sudo took no password: none saved, or the
+  one saved refused), `no-ticket` (sudo took the saved password and the next
+  `sudo -n` of the same shell found no ticket), `cannot-start`, `bad-name` or
+  `bad-operation`.
 
 ## 14 Containers (R11)
 
@@ -1465,7 +1474,8 @@ Desktop) is a later pull request's.
   the user's own store). A stopped container is started only when its entry says it
   starts one; the name goes no further. A container that is not a Linux one,
   has no `/bin/sh`, or cannot be read starts nothing and says which: Stopped,
-  Not found, Not supported or No engine.
+  Not found, Not supported, No engine, or (sudo took no password) Needs sudo
+  password, with Edit config.
 - **The exec.** Every later exec is `[sudo -n ]<engine> exec -i <id> /bin/sh -c
   '<fixed script>' aicc <values>`: the same fixed scripts, unchanged, with the
   id (64 lower-case hex) the machine gave at that start, never a name, an
@@ -1473,11 +1483,13 @@ Desktop) is a later pull request's.
   through that exec too. Where the machine's sudo needs the saved password, the
   exec is wrapped by one fixed head (`SUDO_STDIN_HEAD`, `host-scripts.ts`): a
   `/bin/sh -c` on the machine that reads the first line of its input itself
-  (`read`), gives it to `sudo -S -v` (an authentication that starts no
+  (`IFS= read -r`), gives it to `sudo -S -v` (an authentication that starts no
   engine), unsets it, and runs the engine under `sudo -n`, which never reads
-  standard input for a password. A sudo that asks nothing (a rule that needs
-  no password, a valid ticket) therefore cannot leave the line in the stream
-  for the container to read: the shell took it either way.
+  standard input for a password; the container reads only the stream after that
+  line. The script ends `; exit $?`, which keeps the shell as the parent of
+  both sudo calls (a ticket made with no terminal is keyed on the process that
+  asked, and dash and bash 5.1 and later run a last command in place of the
+  shell, under another parent) and carries the engine's own exit status.
 - **Placing.** The probe, the upload (the binary on standard input), its hash
   and the self-test run in the container as they do on a machine, into
   `~/.aicc/<did>/` of the container's user (folders 0700, files 0600). The
@@ -1501,10 +1513,15 @@ Desktop) is a later pull request's.
   While a tab runs, the app holds it in memory for that tab only (the derived
   record's `container.sudoLine`, never saved or sent over IPC), as every exec
   of the tab writes it again. The sudo ticket the auth-only step makes is the
-  one `sudo -n` of the same shell finds; a machine whose sudo keeps no ticket
-  (`timestamp_timeout=0`) refuses the second step and the tab says No engine. A
-  container tab gets no sudo answer of its own (no askpass wrapper, no
-  token): a sudo inside the container asks in the terminal.
+  one `sudo -n` of the same shell finds (run on each real shell and on a real
+  sudo by the e2e job); a machine whose sudo keeps no ticket
+  (`timestamp_timeout=0`) says No engine, in words that name it. The saved
+  password the machine's sudo does not take, or none saved, says Needs sudo
+  password, with Edit config; no dialog asks for it yet (PR 3). A container tab
+  gets no sudo answer of its own (no askpass wrapper, no token): a sudo inside
+  the container asks in the terminal. A podman entry is keyed by its name alone,
+  so two configs that name one container in the user's store and in root's
+  share one entry.
 - **Not built.** The shared-mount inspection (the mount list of the entry's
   container, and threat model 3.4's shared list applied to it), the
   container's own consent, and probe P5 (the removal run in every configured

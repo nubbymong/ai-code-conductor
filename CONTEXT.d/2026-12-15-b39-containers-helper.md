@@ -95,17 +95,32 @@ again under the name between two reads never gives facts of two), and a
 
 The password goes as the FIRST line of the exec's input. The exec is wrapped by
 one fixed head (`SUDO_STDIN_HEAD`, `host-scripts.ts`): a `/bin/sh -c` on the
-machine that reads that line itself, gives it to `sudo -S -v` (authentication
-only, no engine), unsets it, and runs the engine under `sudo -n`, so a sudo that
-asks nothing (a rule that needs no password, a valid ticket) cannot leave the
-line in the stream for the container to read; the first pass assumed sudo
-always read the first line (the review's finding, fixed). The `-v` and the
-`-n` are direct children of the same shell, which is what the sudo ticket of a
-process with no terminal is keyed on. A machine whose sudo keeps no ticket
-(`timestamp_timeout=0`) refuses the second step and the tab says No engine.
+machine that reads that line itself (`IFS= read -r`: blanks at either end are
+the password's), gives it to `sudo -S -v` (authentication only, no engine),
+unsets it, and runs the engine under `sudo -n`; the container reads only the
+stream after that line. The `-v` and the `-n` are children of the same shell,
+which is what the sudo ticket of a process with no terminal is keyed on (ssh
+runs `-T`: the ticket is keyed on the parent). The head's script therefore ends
+`; exit $?`: dash and bash 5.1 and later run the last command of a `-c` string
+in place of the shell, which would put the `sudo -n` under another parent, where
+the ticket is not. The head is run on this system's real sh, dash and bash by
+`container-exec-head-sh.test.ts` (a stand-in sudo whose ticket is keyed on its
+parent), and on a real sudo by the live sudo row below. A machine whose sudo
+keeps no ticket (`timestamp_timeout=0`) is told apart by the machine-side
+script (`no-ticket`) and the tab says No engine, in words that name it.
 
-The password is never copied onto a saved record, in a command line, a log, a
-variable, or into the container; for the tab's life it is held in memory by one
+The machine-side `container` script (`scripts.ts`) says why no way found the
+container, in one word: `no-engine` (the engine, or sudo for an entry that says
+sudo, is not installed; an entry that says no sudo and its user cannot run the
+engine; the daemon is down), `no-container` (a way that works does not hold
+it), `no-sudo` (the entry says sudo and the machine's sudo took no password:
+none saved, or the saved one refused: the tab says Needs sudo password, with
+Edit config), `no-ticket` (sudo took the saved password and the next `sudo -n`
+of the same shell finds none). Sudo is given the saved password once, never
+twice, and a saved password with blanks at either end reaches it whole.
+
+The password is never copied onto a saved record, in a command line, a log or a
+variable; for the tab's life it is held in memory by one
 closure on the tab's derived record (`container.sudoLine`: never saved,
 serialised or sent over IPC), because every exec of the tab writes it again. A
 container tab has no sudo answer of its own (no token, no askpass), and a sudo
@@ -132,32 +147,45 @@ route tests is now a command that opens a shell (`su -`).
 - Q2 (engine sudo): no new stored secret. Try the user's rights, `sudo -n`,
   then the config's saved sudo password read through. **The last step of the
   default, "else the sign-in dialog asks, with Keep for this run", is NOT
-  built** (the first pass said it was): the dialog answers an ssh prompt only,
-  and a sudo prompt would need a channel and a screen of its own, which belong
-  with the Add container page (PR 3). A container whose engine needs sudo, with
-  no password saved for the config, says "No engine" and says that no sudo
-  password is saved. For the owner: build the dialog step in PR 3, or accept
-  that the password is saved in the config.
+  built**: the dialog answers an ssh prompt only, and a sudo prompt would need
+  a channel and a screen of its own, which belong with the Add container page
+  (PR 3). A container whose engine needs sudo, with no password saved for the
+  config (or one the machine's sudo refuses), says "Needs sudo password", and
+  its action is Edit config (the escalated review's ruling: the config is what
+  mends it, not Check). For the owner, before stable: build the dialog step in
+  PR 3, or accept that the password is saved in the config.
 - Q3: nothing stays in a container between sessions. Placed at the first
   tab, removed with the last, placed again at the next start.
 - Q4: the default reads "a container config's own post-connect command runs
-  on the machine before the container step". **That is NOT built; the other
-  reading the brief allowed is** (the first pass called it the default, which
-  it is not): the command runs INSIDE the container's login shell through the
-  existing wrapper, before the program, with no sudo answer. Reason: running
-  it on the machine first would run config text on the machine outside the
-  closed list of fixed scripts, a new shape of command construction, and the
-  helper in the container has no machine to run it on. The consequence is
-  said in What's New (a command that only works on the machine will not find
-  what it needs in the container). For the owner: keep this reading, or have
-  PR 3 build the machine-first one with its own review.
+  on the machine before the container step". **That is NOT built in this PR,
+  and the config is HELD instead** (the escalated review's ruling): a config
+  that reads its container from its Runtime and has a command of its own keeps
+  the usual SSH path, where 2.1.2 ran the command on the machine and then the
+  container step, so no saved config changes what it does. The new reason is
+  `containerPostCommand` (a NOT-YET reason: its state is Usual SSH path, a
+  second-assistant tab starts nothing and says the step that mends it). Why the
+  machine-first default cannot be built here: (1) the command is the config's
+  own text, and running it on the machine would put config text on the machine
+  outside the closed list of fixed scripts, a new shape of command
+  construction that needs its own adversarial review; (2) a container tab's
+  helper runs in the container with no machine session of its own, so the
+  tab has to be two-phase (a short machine session for the command, then the
+  container's), which is a change to the tab's start and its end; both belong in
+  a later PR with that review. The NOT-YET pin rises from 11 to 12 as a
+  consequence (`container` left the list and `containerPostCommand` entered
+  it); the lift line names the later step. A container named by `containerRef`
+  (nothing writes one yet; PR 3 does) has no usual-path reading, so its command
+  runs in the container's login shell, before the program, with no sudo answer:
+  named here for the config editor's lane and for the owner. For the owner:
+  keep the hold, or have a later PR build the machine-first one with its own
+  review.
 
 ### Deviations and gaps (named, none hidden)
 
-- The config's own post-connect command (beyond a pure docker line, which is
-  the way in) runs in the container's login shell, not the machine's, with no
-  sudo token (the saved password is never passed into the container). This is
-  Q4's other reading (above), not the default.
+- A container config's own post-connect command (beyond a pure docker line,
+  which is the way in) keeps the usual SSH path when the container is read
+  from its Runtime (Q4, above); a pure docker line is the way in and is never
+  run.
 - `Start stopped` now means: start the container if it is stopped, then open
   a shell in it. It no longer attaches to the container's own main process
   (`<engine> start -ai`); What's New says so (a warning).
@@ -217,9 +245,10 @@ route tests is now a command that opens a shell (`su -`).
   given to a container tab (pty-manager-route, CLI and Terminal-only);
   a Windows machine's container routed to the helper (route-container-ref,
   saved-shape-map).
-- Flips by hand: `config-types.test.ts` rows, `saved-shape-map.test.ts` (the
-  NOT-YET pin lowers by one, `container` leaves `NOT_YET_BY_HAND` and
-  `REMOTE_NOT_YET`), the upgrade spec's BOXED config starts through the helper in
+- Flips by hand: `config-types.test.ts` rows, `saved-shape-map.test.ts`
+  (`container` leaves `NOT_YET_BY_HAND` and `REMOTE_NOT_YET`; the second round
+  adds `containerPostCommand`, so the pin stays at 12, not lower), the upgrade
+  spec's BOXED config starts through the helper in
   the leg's own container (linux-x64: `REMOTE_UPGRADE_CONTAINER`; the Mac entry
   says its engine is not there; the Windows entry stays on the usual path), and
   the live sudo check opens the container as a tab does.
@@ -237,16 +266,16 @@ For the review round, what the code does (no pass was run, as for every beta):
   closed list or a name pattern before ssh starts.
 - Credential read-through: the saved sudo password is read from the config's
   store only for an entry that says sudo, and written as the first line of an
-  exec's input; the machine's own shell reads it (`read`) and hands it to
-  `sudo -S -v`, the exec then runs under `sudo -n`; not in a command line, a
-  log line, a variable of the machine, a launch, or the container. The first
-  pass said it was held "only in a closure of the exec call": it is held in a
-  closure (`container.sudoLine`) on the tab's derived in-memory record for the
-  tab's life, because every exec of the tab writes it again; that record is
-  never saved, serialised or sent over IPC.
+  exec's input; the machine's own shell reads it (`IFS= read -r`) and hands it
+  to `sudo -S -v`, the exec then runs under `sudo -n`; not in a command line, a
+  log line, a variable of the machine or a launch. It is held in a closure
+  (`container.sudoLine`) on the tab's derived in-memory record for the tab's
+  life, because every exec of the tab writes it again; that record is never
+  saved, serialised or sent over IPC.
 - The machine-side `container` script gains `sudo -S -v -p ""` (authentication
-  only) beside `sudo -n` and `sudo -S -k`; the sudo sweep test's allow-list names
-  each. No new IPC channel; the Check door no longer waits for its sweep and
+  only) beside `sudo -n` and `sudo -S -k`, a check that sudo is installed
+  (`command -v sudo`) and the word `no-sudo`; the sudo sweep test's allow-list
+  (`pi-host-notes.test.ts`) names each. No new IPC channel; the Check door no longer waits for its sweep and
   the Remove door waits for it at most 90 s (CONTAINER_SWEEP_WAIT_MS).
 - The old End-remote exec (the config's runtime and saved sudo password, by
   container name, outside the helper) is not run for a tab the helper runs
@@ -260,17 +289,30 @@ For the review round, what the code does (no pass was run, as for every beta):
 - SHOWN by the app's own tests, in real containers: a Linux machine with
   Docker, x64 and arm64 (the remote helper e2e job's two Linux legs: a running
   and a stopped alpine container; placing, the exec both ways, the holder's
-  survival, removal; the sudo path through a real sudo rule).
+  survival, removal; the engine run by the account itself, the runner being in
+  the docker group; and, from the second round, the engine run under sudo with
+  the saved sudo password read through, the account kept from the engine by
+  taking its reach to the socket away for the one row: runs listed under the
+  second round's proof below, on the runner's sudo, or sudo-rs, as each leg has
+  it).
 - NOT SHOWN: a Mac with Docker Desktop (the Mac leg has no container: it shows
   the refusal in its own words only), podman (rootless or rootful; the script
   and the route are written for it and unit-tested with stand-ins, never run
   against a real podman), and a Windows machine (not built: its container keeps
   the usual path, PR 4). What's New and the Feature Guide's known issues say so.
 - The machine-side `container` script's own run on a real `sh` with stand-in
-  engines is `tests/unit/remote-helper/container-script-sh.test.ts`, a
-  host-quarantined file (real processes): it is CI-only and was not run on the
-  PC that wrote it, and it is skipped on the Windows leg. The text pins in
-  `container-exec.test.ts` run everywhere.
+  engines is `tests/unit/remote-helper/container-script-sh.test.ts`, and the
+  head's on each shell a system has is `container-exec-head-sh.test.ts`:
+  host-quarantined files (real processes), not run on the PC that writes them.
+  They run in CI on the Linux legs of the remote helper e2e job (a step of its
+  own with a verdict and a summary row) and, being ordinary unit tests, in the
+  pull request's ubuntu and macOS unit jobs; both are skipped on the Windows
+  leg. The text pins in `container-exec.test.ts` run everywhere.
+- Known limit, podman: a container's entry is keyed by its name alone, so two
+  configs that name the same container, one in the user's podman store and one
+  in root's (podman keeps one store for each), share one entry with sudo on
+  and are run as root's. Which store a config means is not part of the entry
+  (PR 3's picker can say).
 
 ### Files outside the lane's list, and why
 
@@ -293,7 +335,11 @@ For the review round, what the code does (no pass was run, as for every beta):
   counts 5 configs, not 4): in the leg's alpine container the helper is placed
   and the tab says its container has no Claude Code (Not supported); on a leg
   with no container it refuses in the engine's own words; a Windows machine's
-  keeps the usual path.
+  keeps the usual path. A third config, with a command of its own beside the
+  container (the 2.1.2 shape of question 4), is seeded too (the page counts 6):
+  it keeps the usual path on every entry, and its route line says why. The
+  shared upgrade fixtures (`tests/fixtures/upgrade/shapes.ts` and both seed
+  folders) gain the same shape (`runtimeCmd`) for the unit tables.
 
 ### The independent review's round (CON39 PR 2)
 
@@ -302,8 +348,8 @@ Findings fixed in new commits on top (red tests first, at `18cb12058`):
 - Engine policy by the container being found, not `ps`; facts by id; podman
   with sudo never reads the user's store (container script, text pins, and the
   quarantined real-sh test).
-- The saved sudo password cannot leak into the container's stdin when sudo asks
-  nothing (`SUDO_STDIN_HEAD`).
+- The saved sudo password's line is read by the machine's own shell before
+  sudo runs (`SUDO_STDIN_HEAD`).
 - No Engine's words name sudo and the missing saved password.
 - Check no longer waits for its sweep; Remove waits at most 90 s; an unreadable
   `list` with the helper there removes nothing.
@@ -317,16 +363,59 @@ Findings fixed in new commits on top (red tests first, at `18cb12058`):
 - ADR-054 amended; this fragment corrected (Q2, Q4, ADR-009, scope).
 - Not changed, with the reason: the `bash` shell choice (deviation above).
 
+### The second round (CON39 PR 2, the recheck and the escalated review)
+
+Fixed in new commits on top, red tests first (`72778ff27`, a test-only commit
+that the remote helper e2e job ran on the Linux legs before any fix: the head's
+rows under bash failed with "a password is required" and the container script's
+sudo rows failed on their words; both Linux legs red on those two files):
+
+- The sudo head (`SUDO_STDIN_HEAD`) ends `; exit $?`, so its `sudo -n` is a
+  child of the shell that made the ticket (see "sudo", above). Proof: the head
+  on each real shell against a sudo stand-in that keys its ticket on the parent
+  (`container-exec-head-sh.test.ts`, red on bash before the fix, in the Linux
+  legs of the e2e job); a live row that takes the account's reach to the
+  engine's socket away and runs the engine under sudo with the saved password
+  (`remote-sudo.live.ts`, restored in a finally), which passed on the real sudo
+  of both Linux legs with the old head too (its shell there did not take the
+  ticket away from its sudo): that row shows the saved-password way works end
+  to end on a real sudo and does not, alone, show the ticket matter; and a head
+  row (also in `remote-sudo.live.ts`) that runs the head as sent under `/bin/sh`
+  and under bash on the real sudo, asserted, and the same script with its
+  `sudo -n` last under both, read into `sudo-readings.json` and not asserted.
+- Q4 held: a config with its own command beside a Runtime container keeps the
+  usual path (`containerPostCommand`); What's New's warning, the Runtime tip,
+  the Feature Guide and the User Guide no longer say the command runs in the
+  container.
+- Q2: a sudo the config saves no password for, or whose saved password the
+  machine's sudo refuses, is Needs sudo password with Edit config
+  (`containerSudo`); the sign-in dialog step stays unbuilt (above).
+- The container script: no ticket (`no-ticket`) and no sudo (`no-sudo`) are
+  told apart from no container and no engine; the saved password is given to
+  sudo once; blanks at either end are kept (`IFS= read -r`).
+- The two real-shell files now run in CI (above). The missing-program sentence a
+  container tab reads (`CLI_NOT_FOUND_RE`, exported from `index.ts`) has a
+  tripwire that calls each provider's real launch and asserts the match.
+- Text: this fragment, ADR-054's amendment, protocol section 14, the threat
+  model's 3.4, code comments and test titles say only how the password is read
+  through now.
+
 ### Open points
 
 - Both reviews (spec compliance, code quality) are owed to separate reviewers,
   after this round.
 - Q1 to Q4 are defaults taken, not answers, and two were not built as stated:
-  Q2's sign-in dialog step, and Q4's machine-first post-connect command (the
-  other reading was taken). Both are for the owner.
-- The sudo ticket the auth-only step makes is assumed to be the one `sudo -n`
-  of the same shell finds (a process with no terminal keys it on its parent);
-  the Linux legs' real sudo rule is the proof for that sudo only. A sudo with
-  no ticket (`timestamp_timeout=0`) says No engine.
-- The quarantined real-sh test of the container script was not run on the PC
-  that wrote it (CI only, and not on the Windows leg).
+  Q2's sign-in dialog step (PR 3 builds the dialog, or the owner accepts the
+  saved password), and Q4's machine-first post-connect command (held on the
+  usual path instead, above). Both are for the owner; Q2's before stable.
+- The sudo ticket the auth-only step makes is the one `sudo -n` of the same
+  shell finds: shown on stand-ins keyed on the parent process under each real
+  shell, and by the head row on the Linux legs' real sudo (sudo and sudo-rs,
+  one each leg) under `/bin/sh` and bash. A Mac's sudo, and a sudo
+  with another `timestamp_type`, are not shown. A sudo with no ticket
+  (`timestamp_timeout=0`) says No engine, with its own words.
+- The quarantined real-sh files (the container script's and the head's) were
+  not run on the PC that wrote them: they run on the Linux legs of the e2e
+  job, and in the pull request's ubuntu and macOS unit jobs.
+- Not built, by decision: the entry's shell `bash` honoured as bash (PR 3's
+  detection); mirror removal waits for PR 4.

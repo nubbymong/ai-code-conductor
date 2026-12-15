@@ -101,8 +101,8 @@ with Docker Desktop) all need the machine to say which containers it has.
   two steps; the sign-in dialog step is not built, see the amendment.)
 - Nothing stays in a container between sessions.
 - A container config's own post-connect command runs on the machine before
-  the container step. (PR 2 did not build this reading; the command runs in
-  the container's login shell instead, see the amendment.)
+  the container step. (PR 2 did not build this reading; a config with such a
+  command keeps the usual path, see the amendment.)
 
 ## Designs dropped
 
@@ -151,23 +151,38 @@ machine or a Mac, in a Linux container. Decisions:
    the container being found under it (never by the engine answering: podman
    keeps one store for the user and another for root, so an entry that says
    sudo never reads the user's own). The password is read by the machine's
-   shell from the exec's first input line, handed to an auth-only
-   `sudo -S -v`, and the exec runs under `sudo -n` (host-scripts.ts
-   SUDO_STDIN_HEAD), so a sudo that asks nothing cannot leave the line in the
-   stream for the container to read. **Not built: the sign-in dialog step.**
-   That dialog answers an ssh prompt only; a sudo prompt would need a channel
-   and a screen of its own, which belong with the Add container page (PR 3).
-   A container whose engine needs sudo, with no saved password, says
-   "No engine" and names that no sudo password is saved. Owner decision owed.
+   shell from the exec's first input line (`IFS= read -r`), handed to an
+   auth-only `sudo -S -v`, and the exec runs under `sudo -n` of the same
+   shell (host-scripts.ts SUDO_STDIN_HEAD); the container reads only the
+   stream after that line. The ticket a sudo with no terminal makes is keyed
+   on the process that asked, so the head's script ends `; exit $?`: a last
+   command is run in place of the shell by dash and by bash 5.1 and later,
+   which would put the `sudo -n` under another parent. The head is run on
+   each real shell by `container-exec-head-sh.test.ts` and on a real sudo by
+   the live sudo row of the e2e job (the account kept from the engine, the
+   engine run under the saved password). **Not built: the sign-in dialog
+   step.** That dialog answers an ssh prompt only; a sudo prompt would need a
+   channel and a screen of its own, which belong with the Add container page
+   (PR 3). A container whose engine needs sudo, with no saved password or one
+   the machine's sudo refuses, says "Needs sudo password" with Edit config
+   (the config is what mends it), and a sudo that keeps no ticket between two
+   commands says "No engine" in words that name it. Owner decision owed:
+   build the dialog step in PR 3, or accept the saved password.
 3. **The post-connect command (question 4).** Not built as the default
-   states. The reading taken is the other one the brief allowed: the config's
-   own command runs in the container's login shell, before the program, with
-   no sudo answer. Running it on the machine first would run config text on
-   the machine outside the closed list of fixed scripts, a new shape of
-   command construction; it is put to the owner, with the consequence named
-   in What's New (a command that only works on the machine will not find what
-   it needs in the container). A docker or podman exec line in the command is
-   the way in and is not run.
+   states, and the config is held instead: a config that reads its container
+   from its Runtime and has a command of its own keeps the usual path
+   (`containerPostCommand`, a NOT-YET reason), where 2.1.2 ran the command on
+   the machine and then the container step, so no saved config changes what it
+   does. Running it on the machine first needs config text run on the machine
+   outside the closed list of fixed scripts (a new shape of command
+   construction, with its own review) and a tab with two phases, a short
+   machine session and then the container's, because the helper in a
+   container has no machine session of its own; both belong in a later PR. A
+   config that names its container by `containerRef` (nothing writes one yet)
+   runs its command in the container's login shell, before the program. A
+   docker or podman exec line in the command is the way in and is not run.
+   Owner decision owed: keep the hold, or have a later PR build the
+   machine-first reading.
 4. **The route reads the entry the update wrote.** `containerTargetOf` and the
    update's field map (`containerMap`) read a config through one rule
    (`containerOf`, `entryOf`), including a docker line beside a Runtime saved
@@ -188,7 +203,9 @@ machine or a Mac, in a Linux container. Decisions:
    as sh or the container user's login shell only: a container's probe reads
    the login shell and nothing else, and a lookup of bash would change the
    shared probe script; saving the shell a start found on the entry is
-   PR 3's detection. A program update is refused for a tab in a container (the
+   PR 3's detection. An entry is keyed by its name alone, so two configs
+   naming one podman container, one in the user's store and one in root's,
+   share one entry with sudo on. A program update is refused for a tab in a container (the
    program is the container's to install). Scope as shown: the app's own tests
    run a Linux machine with Docker (x64 and arm64); a Mac with Docker Desktop,
    podman, and a Windows machine are built the same way or not built, and are
