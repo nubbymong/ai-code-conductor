@@ -29,8 +29,16 @@
  *
  * Each run has only HOME, PATH and the stand-in's two answers (nothing of this
  * process's own environment; the real-tmux rows add the PATH, a private
- * TMUX_TMPDIR and TERM). All of it is skipped where there is no /bin/sh
- * (Windows), and the real-tmux rows where there is no tmux.
+ * TMUX_TMPDIR and TERM).
+ *
+ * Run in CI: by the Linux and macOS entries of the remote-helper-e2e job (its
+ * own step, report and verdict beside the journals script's: the `test` job,
+ * which runs every file on a push, does not start on a dispatch). A file the
+ * verdict (scripts/ci/vitest-ran.mjs) reads fails on a skipped row, so each
+ * system registers the rows it runs and no more: the shell rows where there is
+ * a /bin/sh, the real-tmux rows where there is a tmux (and on the
+ * remote-helper-e2e legs, which name their report folder, a runner with none
+ * fails its own row), and a system with no /bin/sh one row that says so.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -45,6 +53,8 @@ const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
 const SHELLS = POSIX ? ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/bin/zsh'].filter((s) => fs.existsSync(s)) : []
 /** A real tmux on this runner's PATH (the remote-helper-e2e legs install one). */
 const REAL_TMUX = POSIX && spawnSync('tmux', ['-V'], { encoding: 'utf8' }).status === 0
+/** The remote-helper-e2e legs (which name their report folder): there a runner with no tmux is an error, never a skip. */
+const E2E_LEG = POSIX && !!process.env.REMOTE_HELPER_OUT
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -91,7 +101,7 @@ function run(sh: string, id: string, answers: { has: number; attach: number }): 
   return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '', calls: fs.readFileSync(log, 'utf8').split('\n').filter((l) => l !== '') }
 }
 
-describe.skipIf(!POSIX)('the tmux re-attach step on real shells (2.1.3-beta.39)', () => {
+if (POSIX) describe('the tmux re-attach step on real shells (2.1.3-beta.39)', () => {
   it('has a shell to run it in', () => {
     expect(SHELLS).toContain('/bin/sh')
   })
@@ -165,7 +175,11 @@ function tmuxOf(tmpdir: string, ...args: string[]): string | null {
   return r.status === 0 ? (r.stdout ?? '') : null
 }
 
-describe.skipIf(!POSIX || !REAL_TMUX)('the tmux re-attach step against a real tmux (2.1.3-beta.39)', () => {
+if (REAL_TMUX || E2E_LEG) describe('the tmux re-attach step against a real tmux (2.1.3-beta.39)', () => {
+  it('has a real tmux on the runner (the remote-helper-e2e legs install one)', () => {
+    expect(REAL_TMUX).toBe(true)
+  })
+
   for (const sh of SHELLS) {
     describe(sh, () => {
       let tmpdir = ''
@@ -209,4 +223,11 @@ describe.skipIf(!POSIX || !REAL_TMUX)('the tmux re-attach step against a real tm
       })
     })
   }
+})
+
+// A system with no /bin/sh (Windows) runs none of the above: one row says so, so the file is never empty there (vitest fails a file with no suite).
+if (!POSIX) describe('the tmux re-attach step on a system with no /bin/sh (2.1.3-beta.39)', () => {
+  it('is run on the Linux and macOS runners only: no shell row is registered here', () => {
+    expect(SHELLS).toEqual([])
+  })
 })
