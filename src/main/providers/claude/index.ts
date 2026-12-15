@@ -6,6 +6,7 @@ import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
+import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { resolveClaudeBinary, buildClaudeLocalSpawn } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
@@ -326,11 +327,15 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
 ]
 
 /** S2.7.3, the harness contract: what Claude Code owes the app, against the one
- *  checklist (src/shared/providers/harness.ts), item by item at each place: this
- *  package's own members, or a built-in row where the app's own code still does
- *  it for Claude Code (its local launch, hooks, account folders, weekly usage,
- *  journal carry, status and Sentinel check, until the launch move brings
- *  them here; S2.10 moved none), or a known gap by name. Held to it by
+ *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  place: this package's own members (and its window's, `descriptor.<path>`), or
+ *  a built-in row where the app's own code still does it for Claude Code (its
+ *  local launch, hooks, account folders, weekly usage, journal carry, status and
+ *  Sentinel check, until the launch move brings them here; S2.10 moved none), or
+ *  a known gap by name. An item added to the checklist after those rows were
+ *  written carries no built-in row: where the app's own code does it and this
+ *  package has no member yet, its cell is the one seam gap, `doneInAppCode`
+ *  (the conformance test pins the list, and it only shrinks). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
 /** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
@@ -348,6 +353,26 @@ const CLAUDE_SENTINEL = claudeBuiltIn('src/main/sentinel/sentinel-version.ts', '
 const CLAUDE_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
 const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline', 'session.statuslineSetting', 'session.statusPostUrl'] }
 const CLAUDE_RESUME: HarnessCell = { members: ['session.lifecycle.keepResumeTarget', 'session.lifecycle.resumeTarget', 'session.resumeCommand', 'session.listHistorySessions'] }
+/** The seam gap: the app's own code does it, and this package has no member that does. Options: the config
+ *  editor's rows and the launch's fields are the app's. Tokenomics: the price table is the app's (its token counts
+ *  are read by the app's one reader). The tool config of a local tab and of a held one: written by the app's own
+ *  PTY manager (hooks/per-session-settings.ts writeLocalSessionMcpConfig) and the session helper's wiring
+ *  (session-helper/app-wiring.ts useRelayConfig); this package's configureMcpServer is a documented no-op, so it is
+ *  not named as the member that does it. */
+const CLAUDE_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
+/** The models and effort levels, and how a pick applies: the window part's model control, the same at every place
+ *  (a run on another machine answers the harness's own picker). */
+const CLAUDE_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
+ *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
+ *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and stand-in come
+ *  from the remote launch. The route serves a Linux host and a Windows host and no other, so on a macOS machine
+ *  there is no way to paste a picture: the cell at helperThere is that gap, pinned in the conformance test. */
+const CLAUDE_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
+const CLAUDE_IMAGE_PASTE_ON_MACHINE: HarnessCell = { gap: 'pictureOnMacMachine' }
+/** Sign in: the account's sign-in status and sign-out in its own profile home, the window's methods, and the tab
+ *  Claude Code is started in so the user only signs in. */
+const CLAUDE_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods', 'session.localSignInTab'] }
 export const CLAUDE_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
@@ -355,13 +380,19 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     name: { members: ['displayName', 'session.displayName'] },
     icon: claudeBuiltIn('src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'),
     launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
+    options: CLAUDE_IN_APP_CODE,
     tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
     restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
     status: { local: CLAUDE_ATTENTION, helperHere: CLAUDE_ATTENTION, helperThere: CLAUDE_ATTENTION },
     events: { local: CLAUDE_HOOKS, helperHere: CLAUDE_HOOKS, helperThere: { members: ['session.remoteLaunch.launch'] } },
     statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
+    modelEffort: { local: CLAUDE_MODEL_EFFORT, helperHere: CLAUDE_MODEL_EFFORT, helperThere: CLAUDE_MODEL_EFFORT },
+    imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE_ON_MACHINE },
+    agentTools: { local: CLAUDE_IN_APP_CODE, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
+    tokenomics: CLAUDE_IN_APP_CODE,
     switchCarry: { local: CLAUDE_JOURNAL_CARRY, helperHere: CLAUDE_JOURNAL_CARRY, helperThere: { members: ['session.remoteLaunch.companionHome'] } },
     resume: { local: CLAUDE_RESUME, helperHere: CLAUDE_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumesInItsFolder'] } },
     sentinel: { local: CLAUDE_SENTINEL, helperHere: CLAUDE_SENTINEL, helperThere: { gap: 'versionOnMachine' } },

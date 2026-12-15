@@ -3,6 +3,7 @@ import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
+import type { HarnessStatus } from '../../shared/providers/harness'
 import type { AccountLease } from './core'
 
 /** The model names a run's footer may carry, as the screen readers take
@@ -774,12 +775,32 @@ export interface LocalLaunchCore extends LifecycleCore {
   watchBundledConptyEarlyExit(sessionId: string, proc: IPty): void
 }
 
+/** One side process a launch owns beside the tab's terminal (a private server
+ *  the program is a client of, not the shared one a user may run): started with
+ *  the tab's run and ended with it, by the tab's restart, its close and its
+ *  end. The tab's checklist items (tab, restartClose) are the harness's to do
+ *  with it; the app only ends what the launch started. A harness whose program
+ *  needs none has none.
+ *
+ *  NOT WIRED YET. This is the definition: the app's release table has no row
+ *  that calls `stop`, and only a local launch can declare one (a held launch
+ *  and a machine's launch have no member for it). A harness that sets it today
+ *  would leak what it started. Both come with the first harness that owns a
+ *  side process. */
+export interface LaunchSideProcess {
+  /** Ends the process and what it holds (its credential, its port). Idempotent
+   *  and never throws; ends only what this launch started. */
+  stop(): void
+}
+
 /** What a local launch started: the session's terminal, and when (taken
  *  right before the spawn: the moment the session became not indexed, when
- *  it launched so). */
+ *  it launched so). `sideProcess`: the one side process the launch owns, if
+ *  any (LaunchSideProcess; not wired yet: nothing stops it). */
 export interface LocalLaunchStarted {
   readonly ptyProcess: IPty
   readonly launchedAt: number
+  readonly sideProcess?: LaunchSideProcess
 }
 
 /** 2.1.3-beta.19 section 2: how a provider whose CLI is
@@ -1026,6 +1047,39 @@ export interface HistorySession {
   lastModified: number
 }
 
+/** Where a harness's own event stream sends what it reports for one session
+ *  (ProviderStatusStream). */
+export interface StatusStreamSink {
+  /** One status the stream reported, as it happened. */
+  status(status: HarnessStatus): void
+  /** The stream is connected, the first time and after every reconnect: the
+   *  status as it stands now, read again, or null when the program says none.
+   *  A stream may drop what it misses while it is down, so no status a gap
+   *  hid is ever assumed: this is how the app learns it. Called before any
+   *  later `status` of that connection. */
+  connected(current: HarnessStatus | null): void
+}
+
+/** A program's own event stream as the source of a session's status and events
+ *  (the status and events items of the harness checklist), for a program that
+ *  reports them itself instead of through hooks (a client of a server that
+ *  streams its sessions' events). The package subscribes per session and says
+ *  what it reads in the three states the app shows; a harness with hooks, or
+ *  none, has no stream, and the screen stays the fallback of the status item.
+ *  Never a way to read the program's content: states only.
+ *
+ *  NOT WIRED YET. This is the definition: nothing in the app subscribes to a
+ *  stream or turns what it reports into a session's attention, so a harness
+ *  that sets one today is read by nobody. Hooks and the screen are the only
+ *  sources the app reads. The subscription, and its read again at every
+ *  reconnect, come with the first harness that has a stream. */
+export interface ProviderStatusStream {
+  /** Subscribe to the program's event stream for `sessionId`. Returns the way to
+   *  stop: after `stop`, the sink is called no more. Never throws; a stream that
+   *  cannot be opened says nothing (the screen's status stands). */
+  subscribe(sessionId: string, sink: StatusStreamSink): { stop(): void }
+}
+
 export interface SessionProvider {
   readonly id: ProviderId
   readonly displayName: string
@@ -1042,6 +1096,12 @@ export interface SessionProvider {
    *  the quit's start. Only the session input module types them
    *  (sendExitKeys, for the PTY manager's gracefulExitPty). */
   readonly exitKeys: readonly ExitKey[]
+
+  /** Optional: the program's own event stream as the source of a session's
+   *  status and events, for a harness that reports them itself and not through
+   *  hooks (ProviderStatusStream; not wired yet: nothing subscribes). Neither
+   *  shipped harness has one: their hooks do. */
+  readonly statusStream?: ProviderStatusStream
 
   /** Optional -- Claude only; Codex has no statusline shim. */
   deployStatuslineScript?(resourcesDir: string): Promise<void>

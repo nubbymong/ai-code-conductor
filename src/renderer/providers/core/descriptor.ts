@@ -9,6 +9,7 @@ import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
+import type { HarnessIcon } from '../../../shared/providers/harness'
 
 /** A harness's model and effort control as the core holds it
  *  (shared/providers/model-control.ts): read from the registry main hands
@@ -93,6 +94,13 @@ export interface RendererProviderDescriptor {
   readonly maturity: 'stable' | 'beta'
   /** CSS custom property that carries the provider's accent colour. */
   readonly accentToken: string
+  /** The harness's mark as data: a viewBox and a list of SVG paths
+   *  (HarnessIcon). Every mark the window draws for the harness (the pill, the
+   *  account's mark, the glyph beside a name) is drawn from it, and a harness
+   *  with none draws the neutral mark. Absent today: the two shipped harnesses'
+   *  marks are still the sidebar's own glyphs (a built-in row of the harness
+   *  checklist, until they move here). */
+  readonly icon?: HarnessIcon
   readonly copy: ProviderCopy
   readonly setupSteps: readonly SetupStepDescriptor[]
   readonly authMethods: readonly AuthMethodDescriptor[]

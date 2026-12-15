@@ -47,6 +47,16 @@
 //      committed orphan ratchet; no production alias/paths config exists
 //      that would let a specifier escape the graph; every file parses
 //      cleanly (a recovered parse error is a failure, not a silent hole).
+//   R8 harness code outside its package is a ratchet (the harness
+//      definition: a harness reaches the app only through its package). A
+//      file outside every package directory whose NAME holds a harness id,
+//      and a file outside every package directory that imports one, each
+//      fail unless listed in tests/wp1/harness-outside-packages.json (two
+//      lists, `files` and `importers`). Each list only shrinks: a new entry
+//      fails, and so does an entry that no longer holds (as R2 and R4 do). The
+//      lists were seeded with the count on the base of the lane that opened
+//      them; the lane that moves the last of the code into its package
+//      empties them.
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -394,6 +404,28 @@ export function ruleParseErrors(files: FileFacts[]): string[] {
   return files.flatMap((f) => f.parseErrors).map((e) => `R7 parse error (a file that does not parse is invisible to every rule): ${e}`)
 }
 
+export interface HarnessOutsideLists { files: string[]; importers: string[] }
+const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+/** A file outside every package directory whose name holds a harness id. */
+const isHarnessNamedOutside = (p: string) => !packageOf(p) && NAME_IN_REGEX.test(baseName(p))
+
+/** R8: harness code outside its package, and the files outside every package that import it. */
+export function ruleHarnessOutside(files: FileFacts[], allow: HarnessOutsideLists): string[] {
+  const out: string[] = []
+  const named = new Set(files.map((f) => f.path).filter(isHarnessNamedOutside))
+  const importers = new Set(files.filter((f) => !packageOf(f.path) && f.imports.some((t) => named.has(t))).map((f) => f.path))
+  const lists: Array<[keyof HarnessOutsideLists, Set<string>, string]> = [
+    ['files', named, 'harness-named file outside a package (put it in its package and give its importers a member of the package)'],
+    ['importers', importers, 'file importing harness code outside a package (reach it through the session\'s package)'],
+  ]
+  for (const [key, found, what] of lists) {
+    const allowed = new Set(allow[key])
+    for (const x of [...found].sort()) if (!allowed.has(x)) out.push(`R8 new ${what}: ${x}`)
+    for (const x of [...allowed].sort()) if (!found.has(x)) out.push(`R8 stale ${key} entry (remove it; the list only shrinks): ${x}`)
+  }
+  return out
+}
+
 // ---------------------------------------------------------------------------
 // Live run.
 // ---------------------------------------------------------------------------
@@ -404,6 +436,7 @@ const conditionalAllowlist = JSON.parse(readFileSync(resolve(__dirname, 'provide
 const crossReachAllowlist = JSON.parse(readFileSync(resolve(__dirname, 'cross-package-reach-allowlist.json'), 'utf8')) as { entries: Allowlists['crossPackageReach'] }
 const orphanAllowlist = JSON.parse(readFileSync(resolve(__dirname, 'package-orphans-allowlist.json'), 'utf8')) as { entries: string[] }
 const ledger = JSON.parse(readFileSync(resolve(__dirname, 'legacy-codex-ledger.json'), 'utf8')) as { entries: Array<{ path: string; disposition: string }> }
+const harnessOutsideAllowlist = JSON.parse(readFileSync(resolve(__dirname, 'harness-outside-packages.json'), 'utf8')) as HarnessOutsideLists
 const allow: Allowlists = {
   deepImports: deepImportAllowlist.entries,
   conditionals: conditionalAllowlist.entries,
@@ -431,6 +464,8 @@ describe('WP1.55 dependency boundaries (AST)', () => {
   it('R5: no provider-name conditionals in core or the roots beyond the enumerated allowlist', () => { const p = ruleConditionals(files, allow.conditionals); expect(p, p.join('\n')).toEqual([]) })
   it('R6: renderer core touches no provider-specific IPC or preload surface', () => { const p = ruleProviderIpc(files); expect(p, p.join('\n')).toEqual([]) })
   it('R7: every package has its entry point and every file in it is reachable from that entry point (orphans only as recorded)', () => { const p = rulePackageMembership(files, allow.packageOrphans); expect(p, p.join('\n')).toEqual([]) })
+
+  it('R8: harness code outside its package, and the files that import it, are two lists that only shrink', () => { const p = ruleHarnessOutside(files, harnessOutsideAllowlist); expect(p, p.join('\n')).toEqual([]) })
 
   it('R3 boot wiring: main boots through the main root before its first use of the registry; the renderer imports its root above App', () => {
     const main = readFileSync(resolve(ROOT, 'src/main/index.ts'), 'utf8')
@@ -557,5 +592,23 @@ describe('WP1.55 dependency boundaries (AST)', () => {
     expect(rulePackageMembership(base, ['src/main/providers/codex/gone.ts'])[0]).toMatch(/^R7 stale orphan/)
     expect(rulePackageMembership(base.filter((f) => f.path !== 'src/main/providers/codex/index.ts'), [])[0]).toMatch(/^R7 package src\/main\/providers\/codex\/ has no index\.ts/)
     expect(ruleParseErrors([F('src/main/b.ts', [], { parseErrors: ['src/main/b.ts: Unexpected token'] })])[0]).toMatch(/^R7 parse error/)
+    // R8 a new harness-named file outside a package (any directory, any case), one inside a package (fine), a new importer
+    // of one, a listed file and importer (fine), and a stale entry in each list.
+    const [firstId, secondId] = PROVIDER_IDS
+    const none: HarnessOutsideLists = { files: [], importers: [] }
+    const named = `src/main/${secondId}-thing.ts`
+    expect(ruleHarnessOutside([...base, F(named)], none)[0]).toBe(`R8 new harness-named file outside a package (put it in its package and give its importers a member of the package): ${named}`)
+    expect(ruleHarnessOutside([...base, F(`src/renderer/components/${firstId[0].toUpperCase()}${firstId.slice(1)}Page.tsx`)], none)[0]).toMatch(/^R8 new harness-named file/)
+    expect(ruleHarnessOutside([...base, F(`src/shared/${firstId}-screen.ts`)], none)[0]).toMatch(/^R8 new harness-named file/)
+    expect(ruleHarnessOutside([...base, F(`src/main/providers/${firstId}/${firstId}-thing.ts`)], none), 'inside its package').toEqual([])
+    expect(ruleHarnessOutside([...base, F(`src/renderer/providers/${secondId}/${secondId}-thing.tsx`)], none), 'inside its window package').toEqual([])
+    expect(ruleHarnessOutside([...base, F('src/main/neutral-thing.ts')], none), 'a name that holds no harness id').toEqual([])
+    const withImporter = [...base, F(named), F('src/main/user.ts', [named])]
+    expect(ruleHarnessOutside(withImporter, { files: [named], importers: [] })).toEqual([`R8 new file importing harness code outside a package (reach it through the session's package): src/main/user.ts`])
+    expect(ruleHarnessOutside(withImporter, { files: [named], importers: ['src/main/user.ts'] })).toEqual([])
+    expect(ruleHarnessOutside([...base, F(named), F(`src/main/providers/${secondId}/uses.ts`, [named])], { files: [named], importers: [] }), 'a package file importing it is not an importer').toEqual([])
+    expect(ruleHarnessOutside([...base, F(named), F('src/main/neutral.ts', ['src/main/providers/claude/index.ts'])], { files: [named], importers: [] }), 'importing a package is not importing harness code outside one').toEqual([])
+    expect(ruleHarnessOutside(base, { files: [named], importers: [] })[0]).toMatch(/^R8 stale files entry/)
+    expect(ruleHarnessOutside([...base, F(named)], { files: [named], importers: ['src/main/gone.ts'] })[0]).toMatch(/^R8 stale importers entry/)
   })
 })
