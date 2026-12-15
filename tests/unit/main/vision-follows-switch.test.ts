@@ -1,0 +1,282 @@
+/**
+ * 2.1.3-beta.39 (Agent tools, PR 1): the Vision switch governs Vision's
+ * browser. Before, the browser started at every launch whatever the switch
+ * said, and the switch only hid the 18 tools. Now:
+ *
+ *  - one pure rule, visionBrowserWanted: the master on and Vision not saved
+ *    off, read through the checked read of the saved settings (a file that
+ *    cannot be read leaves the master off: not wanted);
+ *  - at boot the browser is started only when wanted (startVisionAtBoot);
+ *  - a settings save compares wanted with what the app last acted on
+ *    (applyVisionSwitch): wanted turned false stops the browser, turned true
+ *    starts it, and a save that does not change it does nothing, so a Stop
+ *    browser pressed in Services is not undone by an unrelated save;
+ *  - vision:launch (the Services menu's Start browser) is refused, with its
+ *    reason, while Vision is off.
+ *
+ * The browser itself is mocked: this pins what main is asked to start and stop.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const h = vi.hoisted(() => ({
+  read: { outcome: 'absent', value: null } as { outcome: string; value: unknown },
+  handlers: new Map<string, (...a: any[]) => any>(),
+}))
+
+vi.mock('electron', () => ({
+  ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => { h.handlers.set(ch, fn) } },
+  BrowserWindow: class {},
+}))
+
+vi.mock('../../../src/main/config-manager', () => ({
+  readConfig: vi.fn(() => null),
+  readConfigChecked: vi.fn((name: string) => (name === 'settings' ? h.read : { value: null, outcome: 'absent' })),
+  writeConfig: vi.fn(() => true),
+  saveConfig: vi.fn(),
+}))
+
+vi.mock('../../../src/main/vision-manager', () => ({
+  startGlobalVision: vi.fn(async () => {}),
+  stopGlobalVision: vi.fn(async () => {}),
+  isGlobalVisionRunning: vi.fn(() => false),
+  getGlobalVisionStatus: vi.fn(() => ({ running: false })),
+  getGlobalVisionConfig: vi.fn(),
+  cleanupLegacyVisionMarkers: vi.fn(),
+  getGlobalManager: vi.fn(() => null),
+  launchBrowser: vi.fn(async () => ({ pid: 1234, command: 'chrome --headless=new' })),
+  tryReconnectGlobalVision: vi.fn(),
+  resetVisionRelaunchBreaker: vi.fn(),
+}))
+
+vi.mock('../../../src/main/update-watcher', () => ({
+  isPackagedApp: () => false,
+  getProjectRootPath: vi.fn(() => ''),
+  hasSourcePath: vi.fn(() => false),
+}))
+
+vi.mock('../../../src/main/debug-logger', () => ({
+  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn(), logTrace: vi.fn(),
+}))
+
+const vm = await import('../../../src/main/vision-manager')
+const { visionBrowserWanted, VISION_OFF_REASON } = await import('../../../src/main/conductor-tools-switch')
+const { registerVisionHandlers, _resetVisionLatchForTest } = await import('../../../src/main/ipc/vision-handlers')
+/** The acting half, loaded where a test needs it. */
+const acting = () => import('../../../src/main/vision-switch')
+
+const saved = (settings: Record<string, unknown> | null, outcome = 'ok') => { h.read = { outcome, value: settings } }
+const launches = () => vi.mocked(vm.launchBrowser).mock.calls.length
+const starts = () => vi.mocked(vm.startGlobalVision).mock.calls.length
+const stops = () => vi.mocked(vm.stopGlobalVision).mock.calls.length
+const win = () => null
+
+beforeEach(async () => {
+  vi.mocked(vm.launchBrowser).mockClear()
+  vi.mocked(vm.startGlobalVision).mockClear()
+  vi.mocked(vm.stopGlobalVision).mockClear()
+  h.read = { outcome: 'absent', value: null }
+  h.handlers.clear()
+  _resetVisionLatchForTest()
+  registerVisionHandlers(win)
+  try { (await acting())._resetVisionSwitchForTest() } catch { /* the acting half is not there yet */ }
+})
+
+describe('the rule: the master on and Vision not saved off', () => {
+  it.each([
+    ['a fresh install (no file)', { master: true, switches: {} }, true],
+    ['the master on, Vision saved on', { master: true, switches: { vision: true } }, true],
+    ['Vision not saved at all, others off', { master: true, switches: { codexReview: false, hostTransfer: false } }, true],
+    ['Vision saved off', { master: true, switches: { vision: false } }, false],
+    ['the master off', { master: false, switches: { vision: true } }, false],
+    ['the master off and Vision off', { master: false, switches: { vision: false } }, false],
+    ['settings that cannot be read (the master off, no switches)', { master: false, switches: null }, false],
+  ])('%s', (_name, state, wanted) => {
+    expect(visionBrowserWanted(state as never)).toBe(wanted)
+  })
+
+  it('the reason is Vision is off', () => {
+    expect(VISION_OFF_REASON).toBe('Vision is off')
+  })
+})
+
+describe('at boot', () => {
+  it('the master on, Vision on: one launch, then Vision started, on the resolved port', async () => {
+    saved({})
+    await (await acting()).startVisionAtBoot(win)
+    expect(launches()).toBe(1)
+    expect(starts()).toBe(1)
+    expect(vi.mocked(vm.launchBrowser).mock.calls[0][1]).toBe(9322)
+    expect(vi.mocked(vm.startGlobalVision).mock.calls[0][0]).toMatchObject({ debugPort: 9322 })
+  })
+
+  it('a fresh install (no settings file): one launch', async () => {
+    h.read = { outcome: 'absent', value: null }
+    await (await acting()).startVisionAtBoot(win)
+    expect(launches()).toBe(1)
+  })
+
+  it('Vision saved off: no launch, nothing started', async () => {
+    saved({ conductorTools: { vision: false } })
+    await (await acting()).startVisionAtBoot(win)
+    expect(launches()).toBe(0)
+    expect(starts()).toBe(0)
+  })
+
+  it('the master off: no launch', async () => {
+    saved({ conductorToolsEnabled: false })
+    await (await acting()).startVisionAtBoot(win)
+    expect(launches()).toBe(0)
+    expect(starts()).toBe(0)
+  })
+
+  it.each(['failed', 'unparseable'])('settings that cannot be read (%s): no launch', async (outcome) => {
+    saved(null, outcome)
+    await (await acting()).startVisionAtBoot(win)
+    expect(launches()).toBe(0)
+    expect(starts()).toBe(0)
+  })
+})
+
+describe('on a settings save', () => {
+  it('Vision turned off after a boot that started it: one stop, and no launch', async () => {
+    const sw = await acting()
+    saved({})
+    await sw.startVisionAtBoot(win)
+    vi.mocked(vm.launchBrowser).mockClear()
+    saved({ conductorTools: { vision: false } })
+    await sw.applyVisionSwitch(win)
+    expect(stops()).toBe(1)
+    expect(launches()).toBe(0)
+  })
+
+  it('Vision turned on again: one launch, and Vision started on the resolved port', async () => {
+    const sw = await acting()
+    saved({ conductorTools: { vision: false } })
+    await sw.startVisionAtBoot(win)
+    expect(launches()).toBe(0)
+    saved({ conductorTools: { vision: true } })
+    await sw.applyVisionSwitch(win)
+    expect(launches()).toBe(1)
+    expect(starts()).toBe(1)
+    expect(vi.mocked(vm.launchBrowser).mock.calls[0][1]).toBe(9322)
+    expect(stops()).toBe(0)
+  })
+
+  it('off, then on, then off: a stop, a launch, a stop', async () => {
+    const sw = await acting()
+    saved({})
+    await sw.startVisionAtBoot(win)
+    vi.mocked(vm.launchBrowser).mockClear()
+    saved({ conductorTools: { vision: false } })
+    await sw.applyVisionSwitch(win)
+    saved({})
+    await sw.applyVisionSwitch(win)
+    saved({ conductorTools: { vision: false } })
+    await sw.applyVisionSwitch(win)
+    expect([stops(), launches()]).toEqual([2, 1])
+  })
+
+  it('the master turned off stops it, turned on starts it', async () => {
+    const sw = await acting()
+    saved({})
+    await sw.startVisionAtBoot(win)
+    vi.mocked(vm.launchBrowser).mockClear()
+    saved({ conductorToolsEnabled: false })
+    await sw.applyVisionSwitch(win)
+    expect(stops()).toBe(1)
+    saved({ conductorToolsEnabled: true })
+    await sw.applyVisionSwitch(win)
+    expect(launches()).toBe(1)
+  })
+
+  it('an unrelated save changes nothing: a Stop browser pressed in Services is not undone', async () => {
+    const sw = await acting()
+    saved({})
+    await sw.startVisionAtBoot(win)
+    // The user presses Stop browser in Services: main's own stop, not the switch's.
+    await vm.stopGlobalVision()
+    vi.mocked(vm.launchBrowser).mockClear()
+    vi.mocked(vm.startGlobalVision).mockClear()
+    vi.mocked(vm.stopGlobalVision).mockClear()
+    saved({ theme: 'light', conductorTools: { hostTransfer: false } })
+    await sw.applyVisionSwitch(win)
+    await sw.applyVisionSwitch(win)
+    expect([launches(), starts(), stops()]).toEqual([0, 0, 0])
+  })
+
+  it('a save with Vision off that stays off stops nothing more', async () => {
+    const sw = await acting()
+    saved({ conductorTools: { vision: false } })
+    await sw.startVisionAtBoot(win)
+    saved({ conductorTools: { vision: false }, theme: 'light' })
+    await sw.applyVisionSwitch(win)
+    expect([launches(), starts(), stops()]).toEqual([0, 0, 0])
+  })
+
+  it('a save before the boot read does nothing: the boot reads the saved switch itself', async () => {
+    const sw = await acting()
+    saved({ conductorTools: { vision: false } })
+    await sw.applyVisionSwitch(win)
+    expect([launches(), starts(), stops()]).toEqual([0, 0, 0])
+    await sw.startVisionAtBoot(win)
+    expect(launches()).toBe(0)
+  })
+
+  it('settings that cannot be read at a save read as the master off: the browser is stopped, and comes back on a later good read', async () => {
+    const sw = await acting()
+    saved({})
+    await sw.startVisionAtBoot(win)
+    vi.mocked(vm.launchBrowser).mockClear()
+    saved(null, 'failed')
+    await sw.applyVisionSwitch(win)
+    expect(stops()).toBe(1)
+    saved({})
+    await sw.applyVisionSwitch(win)
+    expect(launches()).toBe(1)
+  })
+
+  it('a stop that throws is logged and the next save still acts', async () => {
+    const sw = await acting()
+    saved({})
+    await sw.startVisionAtBoot(win)
+    vi.mocked(vm.launchBrowser).mockClear()
+    vi.mocked(vm.stopGlobalVision).mockRejectedValueOnce(new Error('already gone'))
+    saved({ conductorTools: { vision: false } })
+    await expect(sw.applyVisionSwitch(win)).resolves.toBeUndefined()
+    saved({})
+    await sw.applyVisionSwitch(win)
+    expect(launches()).toBe(1)
+  })
+})
+
+describe('vision:launch (the Services menu\'s Start browser)', () => {
+  const launch = () => h.handlers.get('vision:launch')!({}, 'chrome', 9222, undefined, true)
+
+  it('while Vision is off it is refused with its reason, and launches nothing', async () => {
+    saved({ conductorTools: { vision: false } })
+    expect(await launch()).toEqual({ ok: false, error: 'Vision is off' })
+    expect(launches()).toBe(0)
+    expect(starts()).toBe(0)
+  })
+
+  it('while the master is off the same', async () => {
+    saved({ conductorToolsEnabled: false })
+    expect(await launch()).toEqual({ ok: false, error: 'Vision is off' })
+    expect(launches()).toBe(0)
+  })
+
+  it('settings that cannot be read: refused too', async () => {
+    saved(null, 'failed')
+    expect(await launch()).toEqual({ ok: false, error: 'Vision is off' })
+    expect(launches()).toBe(0)
+  })
+
+  it('while Vision is on, and on a fresh install, it launches', async () => {
+    saved({ conductorTools: { vision: true } })
+    expect((await launch()).ok).toBe(true)
+    expect(launches()).toBe(1)
+    h.read = { outcome: 'absent', value: null }
+    expect((await launch()).ok).toBe(true)
+    expect(launches()).toBe(2)
+  })
+})

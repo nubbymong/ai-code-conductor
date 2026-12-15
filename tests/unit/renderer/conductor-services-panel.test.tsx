@@ -535,6 +535,41 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
     expect(hooks.map((b) => b.textContent)).toEqual(['Restart', 'Show log', 'Copy report'])
   })
 
+  // 2.1.3-beta.39: Vision's browser follows the Vision switch, so while it is
+  // off Start browser is refused with its reason, in Restart's own shape (the
+  // item, and the reason under it, read by its description); Stop browser is
+  // not (it ends nothing wrong).
+  it('while Vision is off, Start browser is refused with Vision is off and runs nothing; Stop browser still runs', async () => {
+    const { useSettingsStore, DEFAULT_SETTINGS, DEFAULT_CONDUCTOR_TOOLS } = await import('../../../src/renderer/stores/settingsStore')
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } } })
+    mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+    const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
+    const stop = vi.fn().mockResolvedValue({ ok: true })
+    withVision(launch, stop)
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = () => { r.unmount(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) }
+    const items = await menuOf(r.container, row(r.container, 'mcp'))
+    expect(items.map((b) => b.textContent)).toEqual(['Restart', 'Start browser', 'Stop browser', 'Show log', 'Copy report'])
+    const start = named(items, 'Start browser')
+    expect(start.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)!.textContent).toBe('Vision is off')
+    await click(start)
+    expect(launch).not.toHaveBeenCalled()
+    expect(named(items, 'Stop browser').getAttribute('aria-disabled')).not.toBe('true')
+  })
+
+  it('with the master off, Start browser is refused the same way', async () => {
+    const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, conductorToolsEnabled: false } })
+    mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+    withVision(vi.fn(), vi.fn())
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = () => { r.unmount(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) }
+    const start = named(await menuOf(r.container, row(r.container, 'mcp')), 'Start browser')
+    expect(start.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)!.textContent).toBe('Vision is off')
+  })
+
   it('Start browser runs the store\'s launch once and says Started; one that did not start says Not started', async () => {
     mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
     const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
