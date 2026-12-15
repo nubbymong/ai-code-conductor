@@ -7,9 +7,11 @@
 // is unchanged. They name no provider: the caller hands over the provider's own
 // contract, builder or instance.
 import { foldFlatSpawn } from '../../src/main/providers/spawn-part'
-import type { SessionProvider, SpawnOptions, SpawnPartContract } from '../../src/main/providers/types'
+import type { SessionProvider, SpawnOptions, SpawnPartContract, SpawnShared } from '../../src/main/providers/types'
 
 type Env = Readonly<Record<string, string>>
+/** A test's flat fields, as the one adapter takes them (a test names what it needs; the adapter's typing is the app's). */
+type Flat = SpawnShared & Readonly<Record<string, unknown>>
 
 /** A builder of the launch line that takes the flat fields: the part's keys
  *  are folded into `harnessPart` first. `terminalEnvOf`, when given, is what the
@@ -21,7 +23,7 @@ export function flatLaunch<R>(
   terminalEnvOf?: (flat: Record<string, unknown>) => Record<string, string>,
 ): (flat: object, source?: NodeJS.ProcessEnv, terminalEnv?: Env) => R {
   return (flat, source, terminalEnv) => build(
-    foldFlatSpawn(contract, flat),
+    foldFlatSpawn(contract, flat as Flat),
     source,
     terminalEnv ?? (terminalEnvOf && (flat as { shellOnly?: boolean }).shellOnly === true ? terminalEnvOf(flat as Record<string, unknown>) : undefined),
   )
@@ -33,7 +35,7 @@ export function flatLaunch<R>(
 export function flatBuild(provider: SessionProvider, flat: object, terminalEnv?: Env) {
   const shell = (flat as { shellOnly?: boolean }).shellOnly === true
   return provider.buildSpawnCommand(
-    foldFlatSpawn(provider.spawnPart, flat),
+    foldFlatSpawn(provider.spawnPart, flat as Flat),
     terminalEnv ?? (shell ? provider.terminalTabEnv?.(flat as Record<string, unknown>) : undefined),
   )
 }

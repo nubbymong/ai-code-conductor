@@ -7,9 +7,15 @@
 // below) and the one field the harness's own part rides in (SpawnOptions.
 // harnessPart). The core reads the first and never the second: the session's
 // own package parses its part (SessionProvider.spawnPart), refuses a field that
-// is not its own by name, and refuses a field the app builds itself when the
-// window sent it. Nothing here names a harness; a harness gives its schema and
-// its keys through defineSpawnPart.
+// is not its own by name, and, for a part that is not the app's own, refuses a
+// field the app builds itself by name. (The door never hands it such a field:
+// it picks only the keys the window may send, so a request's app-only key is
+// left out, never refused. What keeps the window from setting one is that main
+// builds the part from its own values; a key the request shares by name, as a
+// restored tab's resume target does, is held by the shared schema and worked
+// out again by main.)
+// Nothing here names a harness; a harness gives its schema and its keys through
+// defineSpawnPart.
 //
 // The window still sends today's flat request (PR 3 changes neither the window
 // nor the saved data). foldFlatSpawn is the one adapter that turns flat fields
@@ -51,8 +57,11 @@ const quoted = (names: readonly string[]): string => names.map((n) => `"${n}"`).
 /** A harness's part contract. The parse:
  *  - nothing given is an empty part;
  *  - a field that is not one of the harness's own is refused, by name;
- *  - from the window, a field the app builds itself is refused, by name, and
- *    each value that is kept is held to the harness's schema;
+ *  - unless the caller says the part is the app's own ('main'), a field the app
+ *    builds itself is refused, by name, and each value that is kept is held to
+ *    the harness's schema. The origin is required, and anything but 'main' is
+ *    held to the strict check, so a caller that leaves it out is never given
+ *    the unchecked one;
  *  - from main, the fields are the app's own and are taken as they are. */
 export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): SpawnPartContract<P> {
   const windowKeys = Object.keys(def.window.shape)
@@ -63,13 +72,13 @@ export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): Spa
     keys,
     windowKeys,
     requires: def.requires ?? [],
-    parse(raw: unknown, origin: SpawnPartOrigin = 'main'): SpawnPartParsed<P> {
+    parse(raw: unknown, origin: SpawnPartOrigin): SpawnPartParsed<P> {
       if (raw === undefined || raw === null) return { ok: true, part: {} as P }
       if (typeof raw !== 'object' || Array.isArray(raw)) return refuse([], `the ${def.owner} launch part must be an object`)
       const given = Object.entries(raw as Record<string, unknown>).filter(([, v]) => v !== undefined)
       const foreign = given.map(([k]) => k).filter((k) => !keys.includes(k))
       if (foreign.length) return refuse(foreign, `${quoted(foreign)} ${foreign.length === 1 ? 'is' : 'are'} not ${def.owner} launch ${foreign.length === 1 ? 'field' : 'fields'}`)
-      if (origin === 'window') {
+      if (origin !== 'main') {
         const appOwn = given.map(([k]) => k).filter((k) => !windowKeys.includes(k))
         if (appOwn.length) return refuse(appOwn, `${quoted(appOwn)} ${appOwn.length === 1 ? 'is' : 'are'} set by the app, never by the window`)
         const checked = def.window.safeParse(Object.fromEntries(given))
@@ -87,8 +96,11 @@ export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): Spa
 /** The one adapter for today's flat fields: the shared keys of `flat` stay where
  *  they are, the keys of `contract` become the launch's part, and a key that is
  *  neither is dropped. The part is not checked here (the door checked the
- *  window's, and main builds the rest). */
-export function foldFlatSpawn(contract: SpawnPartContract, flat: object): SpawnOptions {
+ *  window's, and main builds the rest). The shared keys are typed (SpawnShared),
+ *  so a wrong type or a missing session id fails the compile as it did when the
+ *  caller built a SpawnOptions itself; the harness's keys ride beside them
+ *  untyped, because each harness names its own. */
+export function foldFlatSpawn(contract: SpawnPartContract, flat: SpawnShared & Readonly<Record<string, unknown>>): SpawnOptions {
   const shared: Record<string, unknown> = {}
   const part: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(flat)) {

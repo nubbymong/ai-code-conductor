@@ -16,7 +16,7 @@ export interface RunFooterModels {
 }
 
 /** What a launch carries whatever the program (the part every harness shares).
- *  Exactly these keys (SPAWN_SHARED_KEYS, src/main/providers/core/spawn-part.ts,
+ *  Exactly these keys (SPAWN_SHARED_KEYS, src/main/providers/spawn-part.ts,
  *  held by tests/unit/main/spawn-parts.test.ts): a field only one program reads
  *  is that harness's part (SpawnOptions.harnessPart), never one of these. */
 export interface SpawnShared {
@@ -78,9 +78,10 @@ export interface SpawnOptions extends SpawnShared {
   readonly harnessPart?: unknown
 }
 
-/** Who a part is parsed for: `window` is what the renderer's request may carry
- *  (only the part's window keys), `main` is what the app's own launch code builds
- *  (every key of the part). */
+/** Who a part is parsed for: `main` is what the app's own launch code builds
+ *  (every key of the part); anything else is the window's, what the renderer's
+ *  request may carry (only the part's window keys). The strict check is the
+ *  default of a wrong or missing word: only the word `main` is taken as the app's. */
 export type SpawnPartOrigin = 'window' | 'main'
 
 /** A part, parsed: the part as the package takes it, or the fields it refused. */
@@ -92,14 +93,17 @@ export type SpawnPartParsed<P> =
  *  ones the window may send (`windowKeys`; the others are the app's own, built by
  *  main), the ones a launch of this harness cannot start without (`requires`,
  *  asked of the window's request only), and the check. The part's parse refuses a
- *  field that is not the harness's own, and a main-only field from the window, by
- *  name; it checks each value it keeps with the harness's own schema. */
+ *  field that is not the harness's own, and, for a part that is not the app's own,
+ *  a main-only field, by name; it checks each value it keeps with the harness's
+ *  own schema. The origin is required. A main-only key may share its name with a
+ *  field of the window's request (a restored tab's `resume`): the request's value
+ *  is held by the shared schema, and main works the part's value out again. */
 export interface SpawnPartContract<P extends object = object> {
   readonly owner: string
   readonly keys: readonly string[]
   readonly windowKeys: readonly string[]
   readonly requires: readonly string[]
-  parse(raw: unknown, origin?: SpawnPartOrigin): SpawnPartParsed<P>
+  parse(raw: unknown, origin: SpawnPartOrigin): SpawnPartParsed<P>
 }
 
 /** What a provider's builder hands the PTY. `commandLine` (Windows only): the
