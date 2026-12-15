@@ -485,6 +485,20 @@ describe('a page shown again keeps what the user had open', () => {
     expect(container.textContent).toContain('Weekly report')
   })
 
+  // ---- Machines
+  it('Machines: a name half written keeps its caret: the show does not select it for the next key to replace', async () => {
+    const c = CASES.find((x) => x.page === 'machines')!
+    await mountShown(c)
+    await click(container.querySelector('[data-testid="remote-machine-rename"]') ?? undefined)
+    const field = () => container.querySelector('input[maxlength]') as HTMLInputElement
+    await type(field(), 'build-b')
+    field().setSelectionRange(7, 7)
+    await hide(c)
+    await showAgain(c)
+    expect(field().value).toBe('build-b')
+    expect([field().selectionStart, field().selectionEnd]).toEqual([7, 7])
+  })
+
   // ---- Feature Guide
   it('Feature Guide: the card it was asked for is scrolled to once, not again at each show', async () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
