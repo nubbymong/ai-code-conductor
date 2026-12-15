@@ -576,9 +576,11 @@ describe('SentinelState: findings of a change the app handles are closed at load
     expect(s.handledIdsAtLoad).toEqual([ENTRY])
     expect(s.closedAtLoad).toBe(0)
     expect(byId(s).get(codexOpen.id)).toMatchObject({ status: 'dismissed', closedBy: ENTRY })
-    // Dismissed, never dropped: only its status and closedBy changed.
-    expect(byId(s).get(codexOpen.id)).toEqual({ ...codexOpen, status: 'dismissed', closedBy: ENTRY })
-    expect(JSON.parse(fs.readFileSync(stateFile(), 'utf-8')).findings[0]).toMatchObject({ status: 'dismissed', closedBy: ENTRY })
+    // Dismissed, never dropped: only its status, closedBy and severity changed. A closed analysis finding
+    // is a warning like every other analysis finding in the file (it was stored breaking), so no analysis
+    // finding is left in the file as breaking.
+    expect(byId(s).get(codexOpen.id)).toEqual({ ...codexOpen, status: 'dismissed', closedBy: ENTRY, severity: 'warn' })
+    expect(JSON.parse(fs.readFileSync(stateFile(), 'utf-8')).findings[0]).toMatchObject({ status: 'dismissed', closedBy: ENTRY, severity: 'warn' })
   })
 
   it('the file is written once, by the same means as the leftovers; a second load closes nothing, writes nothing and counts 0', () => {
