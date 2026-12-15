@@ -65,6 +65,16 @@ describe('the Agent Canvas has no switch: what every surface says', () => {
     expect(step.withoutClaude!.summary).toContain(`its switch (${NONE})`)
   })
 
+  // What's New is read by someone coming from an older build, so a line about
+  // the tools they were given must still be true today.
+  it('What\'s New names no switch for the Agent Canvas, in the 2.0.0 line or the beta.38 one', () => {
+    const src = read('src/renderer/onboarding/WhatsNewV2Step.tsx')
+    expect(src).toContain("Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.")
+    expect(src).toContain('with a switch for each tool but the Agent Canvas, which is always on.')
+    expect(src).not.toContain('host screenshots and the Agent Canvas each get a real switch')
+    expect(src).not.toContain('with one switch for each tool')
+  })
+
   it('the training step\'s bullets and highlights give the canvas no switch of its own', () => {
     const step = trainingSteps.find((s) => s.id === 'vision')!
     const lines = [...step.highlights, ...(step.bullets ?? []), ...(step.withoutClaude?.highlights ?? []), ...(step.withoutClaude?.bullets ?? [])]
