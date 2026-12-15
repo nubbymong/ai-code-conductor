@@ -135,7 +135,8 @@ export class SentinelState {
    *  the app is proven to handle (handledBy) is dismissed the same way, with
    *  the entry's id as closedBy; a muted one is the user's choice and stays.
    *  One repair for a beta's file and a stable upgrader's alike (the same
-   *  file). Only their status (and closedBy) changes (the file is written as
+   *  file). Only their status (and closedBy and, a closed analysis finding
+   *  being a warning, its severity) changes (the file is written as
    *  the load read it: what the load fills in for an older file, such as the
    *  highest version checked, is written with it); written only when
    *  something changed, so a later load finds nothing and writes nothing. */
@@ -152,7 +153,8 @@ export class SentinelState {
         const entry = f && f.status === 'open' ? handledBy(f) : null
         if (entry) {
           handled.push(entry.id)
-          return { ...f, status: 'dismissed' as const, closedBy: entry.id }
+          // A closed analysis finding is a warning too (a beta stored it as breaking): none is left in the file as breaking.
+          return { ...f, status: 'dismissed' as const, closedBy: entry.id, severity: f.severity === 'high' ? ('warn' as const) : f.severity }
         }
         // An analysis finding a beta stored as breaking (severity high) is a
         // warning: the analysis reads the notes alone. Open and muted ones only,
