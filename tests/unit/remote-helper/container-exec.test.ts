@@ -122,6 +122,19 @@ describe('the engine\'s password line', () => {
     await opened.catch(() => undefined)
     expect(Buffer.concat(written).toString()).toBe(`${SECRET}\n`)
   })
+
+  // 2.1.3-beta.39 (CON39 PR 4): from a Windows machine the first line is the fixed script's text (the container's shell reads and runs it),
+  // on the long exec as on the short one; the bridge's own frames follow it.
+  it('a long exec (the bridge) from a Windows machine is given the fixed script\'s text as its first line, with no sudo line', async () => {
+    const child = new FakeChild(1)
+    const written: Buffer[] = []
+    child.stdin.on('data', (b: Buffer) => written.push(b))
+    const runner = { sshPath: () => 'ssh', version: async () => [9, 5] as [number, number], env: () => ({}), spawn: () => child } as unknown as SshRunner
+    const values = [NONCE, DID, INSTALL, `0.1.0-${'a'.repeat(12)}`, 'a'.repeat(64), 'f'.repeat(32)]
+    const opened = openScriptStream(runner, TARGET, 'bridge', values, NONCE, 50, { flavour: 'posix', container: { engine: 'docker', id: ID, sudo: 'plain', via: { outerShell: 'cmd' } } })
+    await opened.catch(() => undefined)
+    expect(Buffer.concat(written).toString()).toBe(`${scriptText('bridge')}\n`)
+  })
 })
 
 describe('the machine-side `container` script', () => {
