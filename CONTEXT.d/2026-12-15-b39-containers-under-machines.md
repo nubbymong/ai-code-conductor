@@ -1,0 +1,184 @@
+## 2026-12-15 -- CON39 PR 1: a container is an entry under its machine (beta.39)
+
+Lane CON39, PR 1 of 4. A container stops being a set of fields on each
+saved SSH config: the machine's record keeps one entry for each container
+the user runs sessions in, and a config names "machine > container". PR 1
+builds the entry, its strict reader, the field map the update uses, the one
+save door, the picker's rows, and the update page's container lines, and
+reads the new `sshConfig.containerRef` everywhere a saved SSH block is read.
+It starts nothing differently: every container tab still starts on the usual
+SSH path from the config's own runtime. Branch
+`feat/b39-containers-under-machines`, base `e1d6ef5e0`. The decision is
+ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
+
+### The entry and its field map, as built
+
+- The entry, its type and strict reader: `src/shared/container-entries.ts`
+  (`ContainerEntry` :26, `readContainerEntry` :55, `readContainerEntries`
+  :79). Fields: name, engine (docker or podman), sudo, mode (join or
+  start), shell (bash or sh), image (shown only), addedAt. No id, folder or
+  secret; an entry with any other field is dropped whole and logged by its
+  position (never by name). 100 entries a machine at most.
+- On the machine's record: `RemoteMachineRecord.containers`
+  (`src/main/remote-helper/machines.ts` :254), read by `readRecord` :615 and
+  `readContainersField` :682, kept through a Check by `withContainersOf`
+  :1504 (a Check builds the record afresh from its probe).
+- The field map: `containerMap`
+  (`src/shared/upgrade/container-map.ts` :71, `entryOf` :64), over the
+  old-data reader's output, never a second reader. Where each saved field
+  goes:
+  - runtime.type container becomes the entry; runtime.container is its name
+    (a name the rule refuses keeps its reason `containerUnread`, no entry);
+    runtime.engine its engine (absent reads docker); runtime.mode exec
+    becomes join, start stays start; runtime.sudo its sudo; runtime.shell
+    its shell (bash when absent).
+  - runtime.containerDir stays the config's own: the entry holds no folder.
+  - A 2.1.2 docker or podman exec post-command (read by
+    `parseDockerPostCommand`) is read as an entry the same way; any other
+    post-connect command stays a post-connect command, run on the machine
+    before the container step (the default taken for question 4).
+  - `dockerContainer` is the sidebar's badge only: never an entry on its
+    own.
+  - `hasSudoPassword` and the saved sudo password stay the config's:
+    read through, never copied to a machine record.
+  - `sshConfig.containerRef` is new: the container's name under the
+    machine the config's address names. Written by no config in this PR.
+  Two configs naming one container with other settings give one entry, from
+  the first by config id; the others read through it, one log line each, no
+  name or id in it.
+- The answer: `RemoteMachineView.containers`
+  (`src/shared/remote-machines.ts`), set in `views()`
+  (`machines.ts` :1708): name, engine, sudo, mode, shell, image; never the
+  time, an id or a secret. Sudo is in it (the brief's list left it out)
+  because today's editor shows it.
+- Picker rows: `pickerRows` (`src/shared/container-rows.ts` :45), with
+  `machineShownName` :22 (the services panel's name rule, now one shared
+  function that panel delegates to) and `CONTAINER_SEPARATOR` :16. Each
+  machine, then its entries as "machine name > container name" (the glyph
+  is U+203A, written as its code), a state only where the caller already
+  knows it; nothing polls. No screen draws it yet (PR 2 and PR 3 do).
+- The new channel `machines:remote:saveContainer`
+  (`src/shared/ipc-channels.ts` :339; handler
+  `src/main/ipc/remote-machines-handlers.ts` :491; preload
+  `src/preload/index.ts` :1777; the request reader
+  `src/shared/container-save.ts` :28; `RemoteMachines.saveContainer`
+  `machines.ts` :2122). The request is exactly did, name, engine, mode, sudo
+  and shell; the app window only; anything else is refused whole before the
+  list is asked.
+- The update: `RemoteMachines.containersFor` (`machines.ts` :1644) holds the
+  entries for a machine being added (the page's Install, a tab's Install,
+  Connect) and writes them in the same step as the record;
+  `addContainers` :1667 adds those a record lacks and never writes one over;
+  the silent pass is `containersPass` in `src/main/upgrade/move-engine.ts`
+  :90, run at a start with no mark and once at a start whose mark has no
+  `containers` flag (`move-record.ts` :45, `moveRecordRead` :49). It writes
+  records only.
+- The page: each row lists its containers, one line under the configs line
+  (`machines-move.ts` `containerLines` :83; `MachinesMoveStep.tsx` :150), as
+  the row's name and the container's. No new control, no sentence. The row's
+  `containers` come from the plan (`move-plan.ts` :139).
+- Today's editor: the Runtime section of the session dialog
+  (`SessionDialog.tsx` :485 on, helper `SessionDialog/container-entry.ts`)
+  shows the entry's engine, mode, sudo and shell where the config's machine
+  keeps one for the container named, and saves what changed to the entry
+  before the config. The config's runtime stays as it was, and its saved
+  sudo password is kept whatever the entry says. A door refusal stops the
+  save and is said in the dialog's validation line.
+- `containerRef` is read by: the type (`src/shared/types.ts` :86, and
+  `ssh-options.ts`), the launch binding (taken from the SAVED config, never
+  the request, and not by the partner's plain shell,
+  `spawn-credential-binding.ts` :128), the update handover
+  (`update-handover.ts` :233), the route (`route.ts` :568: a name that reads
+  is `container` on the usual path, one that does not is `containerUnread`),
+  the guard that starts nothing on the usual path for it (`index.ts` :1092,
+  `CONTAINER_REF_WHY` `route.ts` :707), the badge (`transportBadge.ts`
+  :50), the sign-in config pick (`hostAccounts.ts` :225), the partner block
+  (`multi-spawn-rule.ts`) and the renderer's carriers (`useLaunchConfig.ts`,
+  `session-persistence.ts`, the two stores' types, `electron.d.ts`).
+
+No reason key is new; no script is new; no file in the SSH statusline's
+blast radius is touched.
+
+### Defaults taken for the four open questions
+
+1. Add container is built from the approved parts, with a canvas mockup of
+   its own in PR 3.
+2. The engine's sudo stores no new secret: `sudo -n`, else the config's saved
+   sudo password read through, else the sign-in dialog.
+3. Nothing stays in a container between sessions.
+4. A container config's own post-connect command runs on the machine before
+   the container step.
+
+### Designs dropped (fewer parts)
+
+An entry per config; an entry carrying an id, a folder or a secret; adding
+entries from what an engine lists; giving a machine only the entries of the
+config being added (every saved config that reaches the machine contributes,
+by the one rule); mirroring the entry back into each config's own runtime.
+
+### A fix on the way
+
+The mark a start with nothing to ask writes silently recorded every machine
+already added as skipped; it now says added, as the page's own mark does
+(`move-engine.ts` :86, own commit with a red test). Nothing reads the answers
+back.
+
+### ADR-009 note
+
+Betas skip the adversarial pass; this lists, for the one at stable, each
+security-sensitive path PR 1 touches, as what the code does:
+
+- IPC and preload: one new invoke channel, `machines:remote:saveContainer`.
+  It is registered with the other `machines:remote:*` doors, answers the app
+  window's main frame only (`trusted(event)`, as Rename), takes one object of
+  exactly six fields read by one reader before anything else, and writes the
+  machine's record. The preload sends only those six fields, whatever the
+  caller adds. A stranger's call starts no ssh and writes nothing (held by
+  tests, red under a mutant that drops the check).
+- Credentials: the sudo password is never copied to a machine record. An
+  entry holds the yes or no of "the engine needs sudo"; the saved sudo
+  password stays the config's, kept under its own key, and the editor keeps
+  it whatever the entry says. The update's pass reads no secret. A test reads
+  the stored records raw for any secret, id or folder.
+- Launch: the saved block a launch is bound to (`spawn-credential-binding`)
+  now carries `containerRef` from the SAVED config only, never from the
+  request, and not into the partner's plain shell. A config that names a
+  container under its machine starts nothing on the usual SSH path (which
+  would run it on the machine itself). Nothing in the remote launch is
+  constructed from an entry yet: that is PR 2's.
+- The update runs nothing on a machine or in a container.
+
+### What PR 1 leaves for the next PRs
+
+- PR 2: the container tab through the session helper, probes first: the
+  launch reading the entry (until then a setting changed in the editor
+  reaches the entry and not the launch), the config naming "machine >
+  container" (writing `containerRef`), the readers PR 1 did not need: the
+  detached destination identity, the End-remote exec target
+  (`pty-handlers.ts` :889), the SSH flow overlay's persistence gate, and the
+  Feature Guide's Runtime paragraph (`app-knowledge.ts`), which needs
+  nothing while the launch is unchanged.
+- PR 3: Add container on the Machines page (its canvas mockup first), the
+  picker's screen (`pickerRows` has none yet), the image field on the save
+  door.
+- PR 4: Windows with Docker Desktop.
+
+### Surfaces (the user-facing sweep)
+
+- What's New: a 2.1.3-beta.39 entry (`src/renderer/changelog.ts`,
+  `CHANGELOG.md` regenerated, in sync). The first lane to merge adds the
+  entry; the others add their lines to it.
+- `app-knowledge.ts`, `tips-library.ts`, the guided tour and Feature Guide
+  cards, `README.md`, `docs/USER_GUIDE.md`: need nothing in PR 1. Nothing a
+  user does changes what a launch does, and no screen is new; PR 2 and PR 3
+  own the Runtime paragraph, a tip and a card.
+
+### Scope
+
+The proof is for: the 2.1.2 stable seed and the beta.38 seed's SSH configs
+(every container config of both mapped or refused by name), the Linux and Mac
+fake machines of the upgrade harness, and the engine over a memory store. Not
+proved here: a live machine (no live SSH matrix was run; none of the
+SSH statusline blast radius is touched), a Windows machine, a real engine,
+the packaged app. A separate reviewer's two passes (spec compliance, then
+code quality) are owed: this PR was built by one agent and has had neither.
