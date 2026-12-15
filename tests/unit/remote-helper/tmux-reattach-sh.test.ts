@@ -152,9 +152,11 @@ if (POSIX) describe('the tmux re-attach step on real shells (2.1.3-beta.39)', ()
   }
 })
 
-/** A short private folder for a real tmux's socket (a path under 100 characters, even on macOS). */
+/** A short private folder for a real tmux's socket: the socket is <folder>/tmux-<uid>/default, and a unix socket path is limited (104 characters on macOS, where the real temp folder is about 60 of them), so the folder keeps a short prefix and its length is checked. */
 function tmuxHome(): string {
-  return fs.mkdtempSync('/tmp/aicc-tmx-')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tx-')))
+  if (dir.length > 80) throw new Error(`the temp folder's path is too long for a tmux socket: ${dir}`)
+  return dir
 }
 
 /** The step's launch for tab id `id` run under `sh` against the REAL tmux of `tmpdir`'s own server. */
