@@ -7,17 +7,20 @@
  * postConnectShell, the opens-a-shell rule, `windowsSudo`). The sh
  * wrappers and their rules read as before.
  *
- * 2.1.3-beta.39 (lane LEG39, PR 3): for cmd.exe and Git Bash the command is a
- * FILE in the session's own folder, run as a step of its own by that shell, and
- * the CLI starts after it with the environment it left (session.ts
- * postConnectFileOf, windowsCmdCliLine); no shape of command keeps the usual
- * path for it, and a record that names no ssh shell is read first (`readShell`).
+ * 2.1.3-beta.39 (lane LEG39, PR 3): a Git Bash CLI tab's command, and a cmd.exe
+ * command the one-line form cannot carry (one that holds `%`; in a CLI tab, one
+ * that takes the rest of the line), is a FILE in the session's own folder, run
+ * as a step of its own by that shell, and the CLI starts after it with the
+ * environment it left (session.ts postConnectFileOf, windowsCmdCliLine); every
+ * other cmd.exe command keeps the one-line form of beta.30. No shape of command
+ * keeps the usual path for it, and a record that names no ssh shell is read
+ * first (`readShell`).
  *
  * PURE: launch specs and routes, no machine. The wrappers were run on a
  * Windows PC's own cmd.exe and Windows PowerShell for the lane's fragment.
  */
 import { describe, it, expect } from 'vitest'
-import { CMD_FOLDER_ENV, GIT_BASH_PLAIN_WRAPPER, GIT_BASH_TAKE_WRAPPER, GIT_BASH_WRAPPER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, STEP_FOLDER_ENV, SUDO_ENV, postConnectFileOf, postConnectFilesOf, powershellLiteral, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
+import { CMD_FOLDER_ENV, GIT_BASH_PLAIN_WRAPPER, GIT_BASH_TAKE_WRAPPER, GIT_BASH_WRAPPER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, STEP_FOLDER_ENV, SUDO_ENV, cmdCommandNeedsFile, postConnectFileOf, postConnectFilesOf, postConnectIsWide, powershellLiteral, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import { HELPER_ONLY_STEP, ROUTE_WHY, postConnectShell, routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -53,8 +56,18 @@ const decode = (b64: string): string => Buffer.from(b64, 'base64').toString('utf
 const FOLDER = `C:\\Users\\ops\\AppData\\Local\\aicc\\${POSIX.did}\\sessions\\sid`
 /** The pieces of the line of cmd.exe that runs a command from its file (session.ts stepLine), as the launch makes them. */
 const ENV_FILE = '"%AICC_STEP_FOLDER%\\post-env.txt"'
-const STEP = `set "AICC_DONE=" & (call ) & @echo.> ${ENV_FILE} & "${CMD}" /d /q /k "@echo off" < "%AICC_STEP_FOLDER%\\post-connect.txt" & (for /f "usebackq eol== delims=" %a in (${ENV_FILE}) do @set "%a") & if not defined AICC_DONE (exit) else (@echo.> ${ENV_FILE} & set "AICC_STEP_FOLDER=" & set "AICC_DONE=" & set "AICC_S=" & `
-const GIT_BASH_STEP = STEP.replace(`"${CMD}" /d /q /k "@echo off" <`, '"C:\\Program Files\\Git\\bin\\bash.exe" -i')
+const CMD_FILE = '"%AICC_STEP_FOLDER%\\post-connect.txt"'
+/** The step around `run`: the files emptied (`(break) >`: no bytes, the status kept), the environment taken back, the files emptied again, the end if the last lines were not reached. */
+const stepAround = (run: string): string => `set "AICC_DONE=" & (call ) & (break) > ${ENV_FILE} & ${run} & (for /f "usebackq eol== delims=" %a in (${ENV_FILE}) do @set "%a") & (break) > ${ENV_FILE} & (break) > ${CMD_FILE} & if not defined AICC_DONE (exit) else (set "AICC_STEP_FOLDER=" & set "AICC_DONE=" & set "AICC_S=" & `
+/** cmd.exe reads the file through a pipe (ASCII only), or as its input under code page 65001 (a letter outside ASCII). */
+const STEP = stepAround(`type ${CMD_FILE} | "${CMD}" /d /q /k "@echo off"`)
+const STEP_WIDE = stepAround(`chcp 65001>nul & "${CMD}" /d /q /k "@echo off" < ${CMD_FILE}`)
+const GIT_BASH_STEP = stepAround(`"C:\\Program Files\\Git\\bin\\bash.exe" -i ${CMD_FILE}`)
+/** A command the one-line form carries (no `%`), and one it cannot (a `%`: the file's step). */
+const ONE_LINE = SPECIALS.filter((c) => !c.includes('%'))
+const FILE_STEP = ['set X=50%', 'set PATH=%PATH%;C:\\tools', 'cd %USERPROFILE%\\src', 'echo 100%', 'echo a^b & echo 50%']
+/** The one-line text of a Terminal only tab and of a CLI tab, as beta.30 built them. */
+const ONE_LINE_PLAIN = `"${CMD}" /s /k "set "AICC_POST_CONNECT=" & %AICC_POST_CONNECT%"`
 
 describe('route.ts postConnectShell: the shell that runs a post-connect command', () => {
   it('the sh family\'s login shell; a Windows machine\'s ssh shell when it is cmd.exe or Windows PowerShell; none otherwise', () => {
@@ -69,8 +82,28 @@ describe('route.ts postConnectShell: the shell that runs a post-connect command'
 })
 
 describe('a Terminal only tab\'s post-connect command on a Windows machine', () => {
-  it('cmd.exe: its exact line, the same for every command; the command in a file of the session\'s folder, never in a variable or on the line', () => {
-    for (const postCommand of SPECIALS) {
+  it('cmd.exe: its exact line, the same for every command with no %; the command in the variable only', () => {
+    for (const postCommand of ONE_LINE) {
+      const spec = remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand }, TERMINAL, undefined, 80, 24, SUDO)
+      expect(spec.argv).toEqual([CMD])
+      expect(spec.line).toBe(ONE_LINE_PLAIN)
+      expect(spec.env[POST_CONNECT_ENV]).toBe(postCommand)
+      expect(spec.env).not.toHaveProperty(STEP_FOLDER_ENV)
+      expect(spec.line).not.toContain(postCommand)
+      expect(spec.cwd).toBe('C:\\Users\\ops')
+      expect(spec.envBase).toBe('own')
+      expect(spec.conpty).toBe('bundled')
+      // No sudo answer on Windows: none of its variables is sent.
+      for (const k of Object.values(SUDO_ENV)) expect(spec.env, k).not.toHaveProperty(k)
+      expect(checkLaunch(spec, 'windows')).toBeNull()
+    }
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the shapes the one-line form could not run (a command that holds %, which the usual path's
+  // typed line expands as cmd.exe does) are a file the step runs; the one-line form of every other command is kept (the review's
+  // finding: the step in a child cmd.exe lost a plain tab's variables and folder on Ctrl-C, and a command's keyboard reads).
+  it('cmd.exe: a command that holds % is a file the step runs (an ASCII one through a pipe, one with a letter outside ASCII from the file under 65001); the line has no command', () => {
+    for (const postCommand of FILE_STEP) {
       const spec = remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand }, TERMINAL, undefined, 80, 24, SUDO, FOLDER)
       expect(spec.argv).toEqual([CMD])
       // The step, then the folder it left (cmd.exe's `cd`); /k keeps cmd.exe after it as the tab's shell.
@@ -85,6 +118,12 @@ describe('a Terminal only tab\'s post-connect command on a Windows machine', () 
       for (const k of Object.values(SUDO_ENV)) expect(spec.env, k).not.toHaveProperty(k)
       expect(checkLaunch(spec, 'windows')).toBeNull()
     }
+    // A command with a letter outside ASCII is read from the file under code page 65001, which the line sets before the step (never in the file).
+    const wide = remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand: 'set AICC_U=Zo\u00eb%AICC_V%' }, TERMINAL, undefined, 80, 24, SUDO, FOLDER)
+    expect(wide.line).toBe(`"${CMD}" /s /k "${STEP_WIDE}(for /f "usebackq delims=" %c in ("%AICC_STEP_FOLDER%\\post-cd.txt") do @cd /d "%c"))"`)
+    expect(postConnectIsWide('set AICC_U=Zo\u00eb')).toBe(true)
+    expect(postConnectIsWide('set AICC_U=Zoe')).toBe(false)
+    expect(postConnectIsWide(undefined)).toBe(false)
   })
 
   it('Windows PowerShell: -NoExit with its fixed script, the same for every command; the command in the variable only', () => {
@@ -101,7 +140,7 @@ describe('a Terminal only tab\'s post-connect command on a Windows machine', () 
     expect(POWERSHELL_PLAIN_SCRIPT).toBe('$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }')
   })
 
-  it('PowerShell 7 or Git Bash as the ssh shell, its program not kept, runs none: a sentence that says to press Check (the route keeps such a tab on the usual path)', () => {
+  it('PowerShell 7 or Git Bash as the ssh shell, its program not kept, runs none: a sentence that says to press Check (the route reads the shell first, readShell)', () => {
     for (const outerShell of ['pwsh', 'git-bash'] as const) {
       expect(() => remotePlainLaunchSpec({ ...WINDOWS, outerShell }, { partner: false, postCommand: 'cd C:\\work' }, TERMINAL, undefined, 80, 24)).toThrow('its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card')
     }
@@ -118,7 +157,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
   const pre = { command: 'conda activate dev', name: 'Claude Code' }
 
   it('its exact line: the command, then on success the session\'s folder and the CLI, exit after it; a line and a plain shell otherwise', () => {
-    const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, "~/my work O'Brien b\u00e9b\u00e9", 100, 30, FOLDER, pre, SUDO)
+    const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, "~/my work O'Brien b\u00e9b\u00e9", 100, 30, undefined, pre, SUDO)
     const folder = "C:\\Users\\ops\\my work O'Brien b\u00e9b\u00e9"
     const plain = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
     const failed = `echo.& echo [The post-connect command failed, so Claude Code was not started. ${plain} If the command can fail for a harmless reason, end it with ^& ^(call ^) in the config's After connecting, run, and Claude Code starts anyway.]`
@@ -128,28 +167,61 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
     // Its fix round (the independent review): the CLI starts only when `cd /d` went there (`&&`); a
     // folder that is there but cannot be entered (no right to it, a network path cmd.exe will not make
     // current) says why instead (`||`), where before the CLI started in the home folder.
-    // 2.1.3-beta.39 (lane LEG39, PR 3): the command is a file of the session's folder, run as a step of its own (STEP); the
-    // line holds no command and no variable that carries one.
-    expect(spec.line).toBe(`"${CMD}" /v:off /s /k "set "AICC_SESSION_FOLDER=" & ${STEP}if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" && ("${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) || (${noFolder})) else (${noFolder}))"`)
+    expect(spec.line).toBe(`"${CMD}" /v:off /s /k "set "AICC_POST_CONNECT=" & set "AICC_SESSION_FOLDER=" & (call ) & %AICC_POST_CONNECT% & if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" && ("${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) || (${noFolder})) else (${noFolder})"`)
     expect(CMD_FOLDER_ENV).toBe('AICC_SESSION_FOLDER')
     expect(spec.env[CMD_FOLDER_ENV]).toBe(folder)
-    expect(spec.env[STEP_FOLDER_ENV]).toBe(FOLDER)
+    expect(spec.env).not.toHaveProperty(STEP_FOLDER_ENV)
     expect(spec.line).not.toContain('my work')
-    expect(spec.line).not.toContain(pre.command)
-    expect(spec.env).not.toHaveProperty(POST_CONNECT_ENV)
+    expect(spec.env[POST_CONNECT_ENV]).toBe(pre.command)
     expect(spec.cwd).toBe('C:\\Users\\ops')
     for (const k of Object.values(SUDO_ENV)) expect(spec.env, k).not.toHaveProperty(k)
     expect(checkLaunch(spec, 'windows')).toBeNull()
   })
 
-  it('every command, with each of % ^ & ! " ( ), rem, if and a label, gives the same line; the command is in the file only, as typed', () => {
-    const line = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, pre).line
-    for (const command of [...SPECIALS, 'rem x', 'if exist venv call venv\\Scripts\\activate.bat', ':label', 'echo 100%', 'set PATH=%PATH%;C:\\tools', 'echo "open']) {
-      const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, { ...pre, command })
+  it('every command with no %, with each of ^ & ! " ( ), gives the same line; only the variable holds it', () => {
+    const line = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, undefined, pre).line
+    for (const command of ONE_LINE) {
+      const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, undefined, { ...pre, command })
       expect(spec.line, command).toBe(line)
+      expect(spec.env[POST_CONNECT_ENV]).toBe(command)
+      expect(spec.env, command).not.toHaveProperty(STEP_FOLDER_ENV)
+    }
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the shapes the one-line form could not carry (route.ts used to refuse each: a command with %, a
+  // CLI tab's rem, if, for, a label, a line end, an open quote or bracket) are a file the step runs, the same line for each of them.
+  it('a command that holds %, or takes the rest of the line, is a file the step runs: the same line for each; the file is the command as typed, then the step\'s own lines', () => {
+    const spec0 = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, pre)
+    expect(spec0.line).toContain('/v:off /s /k "set "AICC_POST_CONNECT=" &')
+    const plain = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
+    const failed = `echo.& echo [The post-connect command failed, so Claude Code was not started. ${plain} If the command can fail for a harmless reason, end it with ^& ^(call ^) in the config's After connecting, run, and Claude Code starts anyway.]`
+    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain}]`
+    const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" && ("${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) || (${noFolder})) else (${noFolder}))`
+    const exact = `"${CMD}" /v:off /s /k "set "AICC_SESSION_FOLDER=" & ${STEP}${tail}"`
+    for (const command of [...FILE_STEP, 'rem x', 'if exist venv call venv\\Scripts\\activate.bat', ':label', 'echo "open', 'echo hi >', 'cd x &']) {
+      const spec = remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, { ...pre, command })
+      expect(spec.line, command).toBe(exact)
       expect(spec.env, command).not.toHaveProperty(POST_CONNECT_ENV)
-      // The file is the command as typed, then the step's own lines (cmd.exe's prompt rules read it, never a batch file's).
+      expect(spec.env[STEP_FOLDER_ENV], command).toBe(FOLDER)
+      expect(spec.line, command).not.toContain(command)
+      // The file is the command as typed, then the step's own lines (cmd.exe's prompt rules read it, never a batch file's); no `chcp` line of the app's.
       expect(postConnectFileOf(WINDOWS, command, 'cmd').content, command).toBe(`${command}\r\nset "AICC_S=%errorlevel%"\r\nset "AICC_DONE=1"\r\n(set) > "%AICC_STEP_FOLDER%\\post-env.txt"\r\ncd > "%AICC_STEP_FOLDER%\\post-cd.txt"\r\nexit %AICC_S%\r\n`)
+    }
+    expect(checkLaunch(remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, { ...pre, command: 'set X=50%' }), 'windows')).toBeNull()
+    // A letter outside ASCII: the file is read as cmd.exe's input under 65001, which the line sets before the step.
+    expect(remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, { ...pre, command: 'set U=Zo\u00eb%V%' }).line).toBe(`"${CMD}" /v:off /s /k "set "AICC_SESSION_FOLDER=" & ${STEP_WIDE}${tail}"`)
+  })
+
+  it('cmdCommandNeedsFile: a % in any tab; in a CLI tab only, what takes the rest of the line (rem, if, for, a label, an open quote or bracket); a plain command in neither', () => {
+    for (const plain of [false, true]) {
+      expect(cmdCommandNeedsFile('set X=50%', plain), String(plain)).toBe(true)
+      expect(cmdCommandNeedsFile('cd /d C:\\work', plain), String(plain)).toBe(false)
+      expect(cmdCommandNeedsFile('conda activate dev', plain), String(plain)).toBe(false)
+      expect(cmdCommandNeedsFile('chcp 65001', plain), String(plain)).toBe(false)
+    }
+    for (const c of ['rem x', 'if exist a call b', ':label', 'echo "open', 'echo hi >']) {
+      expect(cmdCommandNeedsFile(c, false), c).toBe(true)
+      expect(cmdCommandNeedsFile(c, true), c).toBe(false)
     }
   })
 
@@ -323,19 +395,34 @@ describe('the post-connect file: what is written, for which tab, and what the st
   const PW: RemoteMachineRecord = { ...WINDOWS, outerShell: 'pwsh', outerShellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' }
   const only = (m: RemoteMachineRecord, command: string | undefined, plain: boolean) => postConnectFilesOf(m, command, plain).map((f) => f.name)
 
-  it('one file, named post-connect.txt, for a cmd.exe tab of either kind and a Git Bash CLI tab; none for any other tab or shell', () => {
-    for (const plain of [false, true]) expect(only(WINDOWS, 'cd /d C:\\work', plain), String(plain)).toEqual(['post-connect.txt'])
+  it('one file, named post-connect.txt, for a cmd.exe tab whose command the one-line form cannot carry and a Git Bash CLI tab; none for any other tab or shell', () => {
+    for (const plain of [false, true]) expect(only(WINDOWS, 'set X=50%', plain), String(plain)).toEqual(['post-connect.txt'])
+    // A command the one-line form carries is no file; one that takes the rest of a CLI tab's line is a file there only.
+    for (const plain of [false, true]) expect(only(WINDOWS, 'cd /d C:\\work', plain), String(plain)).toEqual([])
+    expect(only(WINDOWS, 'rem x', false)).toEqual(['post-connect.txt'])
+    expect(only(WINDOWS, 'rem x', true)).toEqual([])
     expect(only(GB, 'cd /c/work', false)).toEqual(['post-connect.txt'])
     // A Terminal only tab in Git Bash keeps its own wrapper (the shell after the command is the very bash that ran it); PowerShell runs its script in process.
     expect(only(GB, 'cd /c/work', true)).toEqual([])
     for (const m of [WINDOWS_PS, PW, POSIX]) for (const plain of [false, true]) expect(only(m, 'cd x', plain), `${m.outerShell} ${plain}`).toEqual([])
     for (const c of [undefined, '', '  \n ']) expect(only(WINDOWS, c, false), JSON.stringify(c)).toEqual([])
-    expect(postConnectFilesOf(WINDOWS, 'cd /d C:\\work', false)).toEqual([postConnectFileOf(WINDOWS, 'cd /d C:\\work', 'cmd')])
+    expect(postConnectFilesOf(WINDOWS, 'cd /d C:\\work %X%', false)).toEqual([postConnectFileOf(WINDOWS, 'cd /d C:\\work %X%', 'cmd')])
   })
 
-  it('the file is UTF-8 text a name the files exec takes, and a command with a letter outside ASCII is read under code page 65001', () => {
-    expect(postConnectFileOf(WINDOWS, 'cd /d C:\\work', 'cmd').content.split('\r\n')[0]).toBe('cd /d C:\\work')
-    expect(postConnectFileOf(WINDOWS, 'cd /d C:\\Zo\u00eb', 'cmd').content.split('\r\n').slice(0, 2)).toEqual(['chcp 65001>nul', 'cd /d C:\\Zo\u00eb'])
+  // The review's BLOCKER (15 Dec 2026, run 49644973592): a `chcp` as the file's first line made cmd.exe, reading the file as its
+  // input (`< FILE`), drop every later line, so the step never wrote its environment and the tab ended with the CLI never started.
+  // No line the app writes into the file runs chcp now; the code page is set on the outer line, before the step.
+  it('the file is UTF-8 text a name the files exec takes; no line the app writes into it runs chcp, whatever the command holds', () => {
+    expect(postConnectFileOf(WINDOWS, 'cd /d C:\\work %X%', 'cmd').content.split('\r\n')[0]).toBe('cd /d C:\\work %X%')
+    for (const command of ['cd /d C:\\Zo\u00eb %X%', 'cd /d C:\\work %X%']) {
+      const lines = postConnectFileOf(WINDOWS, command, 'cmd').content.split('\r\n')
+      expect(lines[0], command).toBe(command)
+      // The command's own lines, then the six lines of the step (the last of them empty, the file's end).
+      expect(lines.slice(1).join('\n'), command).not.toMatch(/chcp/i)
+      expect(lines).toHaveLength(7)
+    }
+    // A `chcp` the command itself holds is the command's, run as typed.
+    expect(postConnectFileOf(WINDOWS, 'chcp 65001', 'cmd').content.split('\r\n').slice(0, 2)).toEqual(['chcp 65001', 'set "AICC_S=%errorlevel%"'])
     // Lines of the command, whatever its line ends, one per line of the file.
     expect(postConnectFileOf(WINDOWS, 'a\nb\r\nc', 'cmd').content.split('\r\n').slice(0, 3)).toEqual(['a', 'b', 'c'])
     expect(postConnectFileOf(GB, 'a\r\nb', 'git-bash').content.split('\n').slice(0, 2)).toEqual(['a', 'b'])
@@ -348,9 +435,11 @@ describe('the post-connect file: what is written, for which tab, and what the st
   })
 
   it('a launch that runs a command from a file names the session\'s folder, or is refused with a sentence', () => {
-    const pre = { command: 'cd /d C:\\work', name: 'Claude Code' }
+    const pre = { command: 'cd /d C:\\work %X%', name: 'Claude Code' }
     expect(() => remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, undefined, pre)).toThrow(/runs from a file in the session's own folder there, which this launch does not name/)
-    expect(() => remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand: 'cd /d C:\\work' }, TERMINAL, undefined, 80, 24)).toThrow(/runs from a file in the session's own folder there, which this launch does not name/)
+    expect(() => remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand: 'cd /d C:\\work %X%' }, TERMINAL, undefined, 80, 24)).toThrow(/runs from a file in the session's own folder there, which this launch does not name/)
+    // A command the one-line form carries names no folder and needs none.
+    expect(remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, undefined, { ...pre, command: 'cd /d C:\\work' }).env).not.toHaveProperty(STEP_FOLDER_ENV)
     // The folder is the session's own, as the helper's commands name it.
     expect(remoteHelperCommands(WINDOWS, 'sid').folder).toBe(FOLDER)
     // The variable is the launch's own: a provider that sets it is refused (taken names), as AICC_SESSION_FOLDER is.
@@ -436,8 +525,9 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'C:\\Windows\\System32\\bash.exe' } })).toEqual(helper(POSIX))
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 3): the command is a file run as a step of its own, so what cmd.exe would let take the rest of
-  // a one-line form (rem, if, a label, an open quote) takes nothing: every tab goes through the helper, as typed.
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the command of such a shape is a file run as a step of its own (session.ts
+  // cmdCommandNeedsFile), so what cmd.exe would let take the rest of a one-line form (rem, if, a label, an open quote) takes
+  // nothing: every tab goes through the helper, as typed.
   it('cmd.exe: a command that takes the rest of a line (rem, if, a label, an open quote or bracket) goes through the helper for every tab', () => {
     for (const postCommand of ['rem x', 'if exist venv call venv\\Scripts\\activate.bat', 'echo "open', ':label', 'echo a)', 'cd x &', 'echo hi >', 'cd x & & echo b']) {
       expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS))
@@ -468,7 +558,7 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   })
 
   // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe reads the file as a typed line does (its prompt rules), so a %NAME% in it is expanded
-  // as the usual path's typed line expands it, and a lone % stays; no command that holds % keeps the usual path.
+  // as the usual path's typed line expands it, and a lone % stays; no command that holds % keeps the usual path (its file is the step).
   it('cmd.exe: a command that holds % goes through the helper for every tab; the four lifted reasons are gone', () => {
     for (const postCommand of ['set PATH=%PATH%;C:\\tools', 'cd %USERPROFILE%\\src', 'echo 100%']) {
       for (const o of [{}, { shellOnly: true }, { shellOnly: true, partner: true }, { helperOnly: true }]) expect(route({ ...o, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS))

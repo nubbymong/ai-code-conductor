@@ -212,6 +212,57 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
     expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
   }, 120_000)
 
+  // 2.1.3-beta.39 (lane LEG39, PR 3; its fix round, the independent review of 15 Dec 2026): a cmd.exe post-connect command that
+  // the one-line form cannot carry (a `%`) is a file the step runs, here by the real cmd.exe, as the holder starts the launch's
+  // line. A first line of `chcp` in the file once made cmd.exe drop every later line when it read the file as its input, so the
+  // step never wrote its environment and the CLI never started (the live round's E13); a `chcp` the command itself holds must not.
+  describe('a cmd.exe post-connect command that holds % runs from its file (the step)', () => {
+    let report = ''
+    const envScript = (): string => {
+      const file = path.join(base, 'print-env.js')
+      report = path.join(base, 'env.json')
+      fs.writeFileSync(file, "const e = process.env; require('fs').writeFileSync(e.AICC_E2E_REPORT, JSON.stringify({ cwd: process.cwd(), pct: e.AICC_E2E_PCT, after: e.AICC_E2E_AFTER, left: e.AICC_STEP_FOLDER ?? null, done: e.AICC_DONE ?? null }), 'utf8')\n")
+      return file
+    }
+    const run = (command: string, folder = path.join(base, WINDOWS_NAMES[0])) => {
+      const cli = { program: process.execPath, args: [envScript()], env: {} }
+      const dir = stepFolderOf('cmd', command)!
+      const spec = remoteLaunchSpec(windowsRecord('cmd', folder), cli, {}, '~', 80, 24, dir, { command, name: 'Claude Code' })
+      const r = start({ ...spec, env: { ...spec.env, AICC_E2E_REPORT: report } })
+      return { spec, dir, r, said: (): Record<string, unknown> | undefined => { try { return JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown> } catch { return undefined } } }
+    }
+
+    it('a lone % stays, a %NAME% expands once, and the lines after a chcp of the command\'s own run; the CLI starts in the folder with what it set; the files are emptied', () => {
+      const { dir, r, said } = run('set AICC_E2E_PCT=100%\r\nchcp 437>nul\r\nset "AICC_E2E_AFTER=ran-after-chcp"')
+      const got = said()
+      expect(got, `${r.stdout}${r.stderr}`).toEqual({ cwd: path.join(base, WINDOWS_NAMES[0]), pct: '100%', after: 'ran-after-chcp', left: null, done: null })
+      expect(r.status).toBe(0)
+      // The command and the environment it left do not stay on the disk (they may hold secrets).
+      expect(fs.statSync(path.join(dir, POST_CONNECT_FILE)).size).toBe(0)
+      expect(fs.statSync(path.join(dir, 'post-env.txt')).size).toBe(0)
+    }, 120_000)
+
+    it('a command that ends the tab (exit 3) starts no CLI and ends with its status; its files are emptied', () => {
+      const { dir, r, said } = run('set AICC_E2E_PCT=50%\r\nexit 3')
+      expect(said()).toBeUndefined()
+      expect(r.status).toBe(3)
+      expect(fs.statSync(path.join(dir, POST_CONNECT_FILE)).size).toBe(0)
+      expect(fs.statSync(path.join(dir, 'post-env.txt')).size).toBe(0)
+    }, 120_000)
+
+    it('a command that fails starts no CLI and says why', () => {
+      const { r, said } = run('echo 50%\r\ncmd /c exit 7')
+      expect(said()).toBeUndefined()
+      expect(r.stdout).toContain('[The post-connect command failed, so Claude Code was not started.')
+    }, 120_000)
+
+    it('a command with a letter outside ASCII runs its lines and starts the CLI (read under code page 65001)', () => {
+      const { r, said } = run('set AICC_E2E_PCT=Zoë%\r\nset "AICC_E2E_AFTER=ran-after-wide"')
+      const got = said()
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ cwd: path.join(base, WINDOWS_NAMES[0]), after: 'ran-after-wide', left: null }))
+    }, 120_000)
+  })
+
   // Lane L7 part 2f's fix round (the independent review): a folder that is there but cannot be
   // entered. Its access list denies everyone the right to go in (traverse, icacls `X`), so
   // `if exist` and Test-Path see it and `cd /d` fails. Before the fix, cmd.exe's line went on

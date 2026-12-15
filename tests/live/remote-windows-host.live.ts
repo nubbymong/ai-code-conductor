@@ -783,11 +783,11 @@ interface ShellTexts {
 const SHELL_TEXTS: Readonly<Record<ShellId, ShellTexts>> = {
   cmd: {
     sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,
-    readsBack: 'if defined AICC_STEP_FOLDER (echo T8:%AICC_E2E_MARK%:SET:%CD%) else (echo T8:%AICC_E2E_MARK%:CLEAR:%CD%)',
+    readsBack: 'if defined AICC_POST_CONNECT (echo T8:%AICC_E2E_MARK%:SET:%CD%) else (echo T8:%AICC_E2E_MARK%:CLEAR:%CD%)',
     readBack: (home) => `T8:from-command:CLEAR:${home}`,
     waits: (t) => `echo T5:${t} & ping -n 120 127.0.0.1 > nul`,
     program: 'PING',
-    afterStop: 'if defined AICC_STEP_FOLDER (echo T6:SET:%CD%) else (echo T6:CLEAR:%CD%)',
+    afterStop: 'if defined AICC_POST_CONNECT (echo T6:SET:%CD%) else (echo T6:CLEAR:%CD%)',
     stopped: (home) => `T6:CLEAR:${home}`,
     exits: (t) => `echo T7:${t} & exit 3`,
   },
@@ -833,7 +833,7 @@ function keepsItsVariable(spec: LaunchSpec): LaunchSpec {
     if (!text.includes(part)) throw new Error(`the wrapper fault finds no ${JSON.stringify(part)}`)
     return text.replace(part, '')
   }
-  if (spec.line) return { ...spec, line: cut(spec.line, 'set "AICC_STEP_FOLDER=" & ') }
+  if (spec.line) return { ...spec, line: cut(spec.line, 'set "AICC_POST_CONNECT=" & ') }
   const at = spec.argv.indexOf('-EncodedCommand')
   if (at >= 0) {
     const text = cut(Buffer.from(spec.argv[at + 1], 'base64').toString('utf16le'), '; Remove-Item -LiteralPath Env:AICC_POST_CONNECT')
@@ -979,9 +979,12 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
  * E13 (2.1.3-beta.39, lane LEG39 PR 3): a CLI tab's post-connect command on a cmd.exe or Git Bash machine, run from a FILE of the
  * session's folder as that shell runs a typed line, and the CLI started after it with the environment it left. The fake CLI reads its
  * own environment (`env NAME`) and its own arguments (`argv`). cmd.exe: the prompt's rules, not a batch file's (a lone % stays,
- * %NAME% expands once, `rem` takes its own line, `if` and a letter outside ASCII work). Git Bash: its bash's own rules, and the
- * CLI's arguments reach it as the launch gave them (nothing went through bash). The command is on no process's command line; the
- * file is there while the CLI runs and the environment file is emptied. A command that fails starts no CLI and says so; one that
+ * %NAME% expands once, `rem` takes its own line, `if` works, and a `chcp` of the command's own does not end the step). A cmd.exe
+ * command with none of that (no %) keeps the one-line form of E5, and a Terminal only tab's is E13's fourth round. A letter outside
+ * ASCII is read under UTF-8 (printed back by the command; the variables it sets come back through the machine's code page, which E13
+ * does not pin). Git Bash: its bash's own rules, and the
+ * CLI's arguments reach it as the launch gave them (nothing went through bash). The command is on no process's command line; both
+ * files are emptied once the step ran (they may hold secrets). A command that fails starts no CLI and says so; one that
  * runs `exit` ends the tab with its status.
  */
 async function postFileOn(r: Round, shell: ShellId): Promise<void> {
@@ -993,11 +996,13 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
     'set AICC_E2E_NAME=%COMPUTERNAME:~0,0%x%%',
     'rem set AICC_E2E_REM=1 & echo SHOULD-NOT-RUN',
     'if exist "%SystemRoot%" (set AICC_E2E_IF=yes) else (set AICC_E2E_IF=no)',
-    'set "AICC_E2E_U=Zo\u00eb"',
+    // The review's BLOCKER (run 49644973592): a chcp, the file's first line or the command's own, ended the step early.
+    'chcp 437>nul',
+    'set "AICC_E2E_AFTER=ran-after-chcp"',
   ].join('\n')
   const bashText = ['export AICC_E2E_MARK=from-command', 'export AICC_E2E_PCT=100%', "export AICC_E2E_Q='a b'", 'export PATH="$PATH:/usr/local/aicc-e2e"', 'cd /c/Windows'].join('\n')
   const wants: Array<[string, string]> = shell === 'cmd'
-    ? [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_NAME', 'x%%'], ['AICC_E2E_IF', 'yes'], ['AICC_E2E_U', 'Zo\u00eb']]
+    ? [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_NAME', 'x%%'], ['AICC_E2E_IF', 'yes'], ['AICC_E2E_AFTER', 'ran-after-chcp']]
     : [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_Q', 'a b']]
   const unsets = shell === 'cmd'
     ? ['AICC_E2E_REM', 'AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
@@ -1007,7 +1012,7 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
     const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { ...ssh, postCommand } }, null, () => true, remoteSessionId(id), 200, 30, true)
     let spec = plan.spec
     // The mutation run's faults: the step read as a batch file would be (a lone % lost), and the environment it left not taken back.
-    if (mutant('batch-rules', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/"[^"]*cmd\.exe" \/d \/q \/k "@echo off" < ("%AICC_STEP_FOLDER%\\post-connect\.txt")/, 'call $1') }
+    if (mutant('batch-rules', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/type ("%AICC_STEP_FOLDER%\\post-connect\.txt") \| "[^"]*cmd\.exe" \/d \/q \/k "@echo off"/, 'call $1') }
     if (mutant('drop-env', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/\(for \/f [^&]*?\) & /, '') }
     note(`${id}-line`, { argv: spec.argv, line: spec.line ?? null, ownFiles: (plan.ownFiles ?? []).map((f) => f.name) })
     inUse = 1
@@ -1041,14 +1046,14 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
       expect(argvLine.split(',').slice(1), t.text()).toEqual(gave)
       t.pty.write('pwd\r')
       await until('its folder', () => t.text().includes(`cwd: ${m.home}`))
-      // The command's file is there while the CLI runs, the environment file is emptied, and no process holds the command.
+      // Both files are emptied while the CLI runs (the step's files may hold secrets), and no process holds the command.
       const files = onHost(r.a, TOOLS.text([`${plan.helper.folder}\\post-connect.txt`, `${plan.helper.folder}\\post-env.txt`]))
       expect(files.status, files.err).toBe(0)
       const texts = TOOLS.readText(files.out)
       const fileText = texts.get(`${plan.helper.folder}\\post-connect.txt`) ?? ''
       const envText = texts.get(`${plan.helper.folder}\\post-env.txt`) ?? ''
       readingsOf.files = { file: fileText.split(/\r?\n/).slice(0, 3), envBytes: envText.length }
-      expect(fileText).toContain('AICC_E2E_PCT=100%')
+      expect(fileText.trim(), 'the command file is emptied once the step ran').toBe('')
       expect(envText.trim(), 'the environment file is emptied once taken').toBe('')
       expect(processesWith('AICC_E2E_PCT'), 'the command is on no process command line').toEqual([])
     } finally {
@@ -1060,7 +1065,7 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   // 2. A command that fails starts no CLI and says so; the tab is a plain shell that ends at exit.
   {
     const id = `e2e-${r.name}-pcfile-fail`
-    const { plan, t } = tabOf(id, shell === 'cmd' ? 'cmd /c exit 7' : 'false')
+    const { plan, t } = tabOf(id, shell === 'cmd' ? 'echo 100%\ncmd /c exit 7' : 'false')
     try {
       await until('the failed command\'s line', () => t.text().includes('The post-connect command failed, so'), 90_000)
       expect(t.text()).not.toContain('FAKE-CLI READY')
@@ -1079,7 +1084,7 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   // 3. `exit 3` in the command ends the tab with 3 and starts no CLI.
   {
     const id = `e2e-${r.name}-pcfile-exit`
-    const { plan, t } = tabOf(id, mutant('exit-4', r.name) ? 'exit 4' : 'exit 3')
+    const { plan, t } = tabOf(id, mutant('exit-4', r.name) ? (shell === 'cmd' ? 'echo 100%\nexit 4' : 'exit 4') : (shell === 'cmd' ? 'echo 100%\nexit 3' : 'exit 3'))
     try {
       await until('the tab to end', () => t.exit() !== undefined, 90_000)
       readingsOf.exit = { exit: t.exit() }
@@ -1089,6 +1094,35 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
       await closeTab(t, id)
     }
     await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  // 4. A letter outside ASCII, cmd.exe: the file is read under code page 65001 (set on the line before the step), so the command's own
+  //    `echo` prints it back right and its lines after it run; the CLI starts.
+  if (shell === 'cmd') {
+    const id = `e2e-${r.name}-pcfile-wide`
+    const { plan, t } = tabOf(id, 'set AICC_E2E_PCT=100%\necho W:Zo\u00eb\nset "AICC_E2E_AFTER=ran-after-wide"')
+    try {
+      await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'), 90_000)
+      expect(t.text(), 'the letter outside ASCII, read from the file').toContain('W:Zo\u00eb')
+      t.pty.write('env AICC_E2E_AFTER\r')
+      await until('env AICC_E2E_AFTER', () => t.text().includes('env AICC_E2E_AFTER=ran-after-wide'))
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  // 5. A Terminal only tab's command that holds %, cmd.exe: the step runs, the shell after it has what the command set and the folder it
+  //    left, and the step's own variable is gone (what the review found lost by a child cmd.exe: the one-line form is kept for the rest).
+  if (shell === 'cmd') {
+    const id = `e2e-${r.name}-pcfile-plain`
+    const { t, sid } = plainTab(r, id, 'set AICC_E2E_PCT=100%\nset "AICC_E2E_AFTER=ran-in-plain"')
+    try {
+      await askUntil(t, 'if defined AICC_STEP_FOLDER (echo T9:SET:%AICC_E2E_PCT%:%AICC_E2E_AFTER%) else (echo T9:CLEAR:%AICC_E2E_PCT%:%AICC_E2E_AFTER%)', 'T9:CLEAR:100%:ran-in-plain', 'the shell after the step')
+      t.pty.write('exit\r')
+      await until('the tab to end at exit', () => t.exit() !== undefined)
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
   }
   note(`${r.name}-postfile`, readingsOf)
   ran('E13', r.name)
