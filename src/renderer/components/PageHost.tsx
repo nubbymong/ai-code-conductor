@@ -114,6 +114,8 @@ export const PageBody = memo(function PageBody({ page, shown, actions, logsSessi
     case 'memory': return <MemoryPage onClose={actions.onNavigateToSessions} onJumpToSession={actions.onJumpToSession} />
     case 'accounts': return <AccountsRoute onClose={actions.onNavigateToSessions} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} onOpenMachine={actions.onOpenMachine} />
     case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onNavigateToSessions={actions.onNavigateToSessions} onStartTour={actions.onStartTour} />
-    default: return null
+    case 'sessions': return null
+    // A view added to ViewType with no page here fails the typecheck.
+    default: { const unreachable: never = page; return unreachable }
   }
 })
