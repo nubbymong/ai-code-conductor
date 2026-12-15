@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1): the
+// 2.1.3-beta.31, lane L1 (plan section 3.1): the
 // pure parts of the Accounts dashboard's data. The one view matcher, each rule
 // kind; the readers of the two settings keys; the default name; the calendar
 // days a throwaway's day is counted in; and the one count of the sessions

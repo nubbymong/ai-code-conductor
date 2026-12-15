@@ -2,7 +2,7 @@
 // seven states has its word and its one action in each of the three places,
 // pinned here against D54's table as the plan writes it, so a dropped word or
 // action is red. Every word and line obeys the owner's UI text rule (8 Dec
-// 2026, planning #565): at most 60 characters, no full stop at its end, and
+// 2026): at most 60 characters, no full stop at its end, and
 // each action one to three words.
 import { describe, it, expect } from 'vitest'
 import {

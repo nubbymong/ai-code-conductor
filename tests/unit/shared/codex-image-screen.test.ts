@@ -1,4 +1,4 @@
-// 2.1.3-beta.17 C6 (aicc_planning#415): Codex's image placeholder read from
+// 2.1.3-beta.17 C6: Codex's image placeholder read from
 // its screen (src/shared/codex-image-screen.ts), on screens recorded from
 // Codex 0.157.1: P19's Windows ready screen and macOS warning-count screen, and C7's Windows warning-draft screen
 // (helper/fixtures/screens, read only), with the composer row as probe P11
@@ -15,7 +15,7 @@
 //    whole text; no reading while the placeholder is gone, the composer
 //    emptied included (the clipboard rule takes nothing back, so there is no
 //    clear to read); a prompt reads as it is.
-//  - 2.1.3-beta.17 C9 (aicc_planning#420): with Codex's warning count showing
+//  - 2.1.3-beta.17 C9: with Codex's warning count showing
 //    (C7's recorded rows: alone under the footer once the composer holds
 //    something, at the right of the hint row at rest), the placeholder reads
 //    as without it, and past it the count alone is left out, as C7's readers
@@ -23,11 +23,11 @@
 //    Codex's count is not, and the count alone under an empty composer (not
 //    recorded) still reads as no ready screen.
 //
-// 2.1.3-beta.22 (ADR-032, aicc_planning#459): codexDraftIsImagePlaceholder,
+// 2.1.3-beta.22 (ADR-032): codexDraftIsImagePlaceholder,
 // read only by the C6 path rule that was deleted with the path route, went
 // with it, and so did its cases.
 //
-// 2.1.3-beta.23 (aicc_planning#462): codexScreenPastPlaceholder's `typed`
+// 2.1.3-beta.23: codexScreenPastPlaceholder's `typed`
 // flag and its one case (an empty composer read as it is once the sentence
 // was written), which served only that rule's take-back, went too, and so did
 // their cases. Its third argument is the session's models, as the caller
@@ -154,7 +154,7 @@ describe('codexScreenPastPlaceholder', () => {
   })
 })
 
-// C9 (aicc_planning#420): C7's recorded rows with Codex's warning count.
+// C9: C7's recorded rows with Codex's warning count.
 // DRAFT_COUNT: C7's hold, Codex 0.157.1 on the Windows test machine, bundled
 // ConPTY: a draft over the count alone under the footer, one cell from the
 // right edge; its composer row replaced here by the placeholder rows C6's

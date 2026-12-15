@@ -530,7 +530,7 @@ export const SCROLLED_BACK_UNDER_STATUS_BAR: Row[] = [
   ...HISTORY,
 ]
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): the warning Claude
+// 2.1.3-beta.31, lane L16.4: the warning Claude
 // Code 2.1.332 shows before a session that loads
 // --dangerously-load-development-channels (its DevChannelsDialog: a dialog
 // titled in the error colour, two lines of text, the channels dim, and a
@@ -579,7 +579,7 @@ export const DEV_CHANNELS_WARNING_SCREEN_READER_UNDER_OLD_PROMPT: Row[] = [
   plain('Enter y/n: '),
 ]
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, review recheck): a
+// 2.1.3-beta.31, lane L16, review recheck: a
 // session started with --agent, as Claude Code 2.1.332 drew its first screen
 // on the remote helper e2e job's linux-x64 leg (run 47954513018, the extra
 // arguments check's agent-first-screen reading, 120 columns by 40 rows),
@@ -627,7 +627,7 @@ export const TITLED_RULE_ABOVE_PICKER: Row[] = [
   ...blank(6),
 ]
 
-// planning #568 (2.1.3-beta.32, lane L18): Claude Code draws the session's own
+// 2.1.3-beta.32, lane L18: Claude Code draws the session's own
 // name at the right end of the prompt box's top border, in the place and the
 // shape of the agent's name above. The owner's tab (beta.31, 2026-12-08) was
 // named past 80 characters, the most the reading took then, so its screen
@@ -679,7 +679,7 @@ export const namedBorderScreen = (name: string, width: number, top = namedTopBor
   ...AGENT_WELCOME, plain(top), plain(POINTER), rule(width), AUTO_MODE_ROW, ...blank(6),
 ]
 
-// planning #568, 2.1.3-beta.32 lane L18b: a session name LONGER than the row,
+// 2.1.3-beta.32 lane L18b: a session name LONGER than the row,
 // as Claude Code 2.1.332 drew it on the remote helper e2e job's linux-x64 leg
 // (capture run 48125486280: a name of 200 characters set with --name and with
 // /rename, at 80 and 120 columns; the recordings are in
@@ -701,8 +701,8 @@ export const cutTopBorder = (name: string, width: number): string => ` ${name.sl
  *  `width - 11`: namedTopBorder while the name fits, cutTopBorder after. */
 export const drawnTopBorder = (name: string, width: number): string => (name.length <= width - 3 ? namedTopBorder(name, width) : cutTopBorder(name, width))
 
-// The owner's footer, as the owner's beta.31 screenshot shows it (planning
-// #568, 2026-12-08 about 16:55): the auto mode row with seven background tasks,
+// The owner's footer, as the owner's beta.31 screenshot shows it
+// (2026-12-08 about 16:55): the auto mode row with seven background tasks,
 // a blank row, three background agents' rows. Each drawn two columns in, and
 // an agent's progress bar as 20 cells of U+25B1 with two spaces round it, as
 // 2.1.332 drew a workflow agent's row at 0/1 (capture run 48072645785, the F13

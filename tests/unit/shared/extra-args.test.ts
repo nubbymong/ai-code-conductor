@@ -1,6 +1,6 @@
 // A Claude Code session's extra CLI arguments: the rule the session dialog,
 // the pty:spawn schema and the restore sanitizer share (src/shared/extra-args.ts).
-// aicc_planning #544 part 2 (lane L16): one row per option of Claude Code's,
+// Lane L16: one row per option of Claude Code's,
 // each with its own decision and reason (CLAUDE_ARG_TABLE); six of the plan's
 // eight options (and --plugin-dir-no-mcp, the census's) are taken with their
 // values checked, and --setting-sources and --restricted are refused again
@@ -556,7 +556,7 @@ describe('the character guard comes first', () => {
   })
 })
 
-// aicc_planning #544: a Claude Code channel (an MCP server that pushes
+// A Claude Code channel (an MCP server that pushes
 // messages into the session) is taken in the value place of --channels or
 // --dangerously-load-development-channels, in Claude Code's own syntax: each
 // entry server:<name> or plugin:<name>@<marketplace>, several space-separated,

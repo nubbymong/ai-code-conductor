@@ -18,7 +18,7 @@ import {
 } from '../../../src/shared/helper-status'
 
 /**
- * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.1, planning #552): the holder's
+ * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.1): the holder's
  * report (helper/src/health.rs, capability `health`) and the app's contract
  * (src/shared/helper-status.ts), which step L17.2 reads by. The Rust side is
  * read here as text, so a field, a name or a bound changed on one side only

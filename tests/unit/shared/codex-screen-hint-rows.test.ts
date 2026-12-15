@@ -1,7 +1,7 @@
-// 2.1.3-beta.12 section C3 (aicc_planning #357): the rows Codex draws under
+// 2.1.3-beta.12 section C3: the rows Codex draws under
 // its footer, as probe P19's second run recorded them (Codex 0.157.1 and
 // 0.170.0; helper/fixtures/screens/, ADR-030 "P19, second run"). #740
-// (aicc_planning #349) taught the reader one such row, "? for shortcuts".
+// taught the reader one such row, "? for shortcuts".
 // Every other row P19 recorded there read unrecognised, so the app typed
 // nothing into a Codex tab while one showed. The reader now takes each of
 // these rows as recorded, as the one row under the footer, at the footer
@@ -18,8 +18,8 @@
 // A warning count at the right of the row, "<warning sign> 1 warning . f2 to
 // view" (both versions; P19 drew it with a config whose MCP server program
 // does not exist, and with the stand-in model both versions drew it from the
-// first prompt on), was refused here until 2.1.3-beta.17 C7 (aicc_planning
-// #371): once a text is typed at an idle composer, Codex keeps the count alone
+// first prompt on), was refused here until 2.1.3-beta.17 C7:
+// once a text is typed at an idle composer, Codex keeps the count alone
 // under the footer, a row no reader that confirms a typed text took, so with
 // the count accepted the app would have typed and never pressed Enter. C7's
 // recording hold recorded that screen and the readers now take it; the
@@ -32,7 +32,7 @@
 // rebound hints ("f6 for shortcuts", both forms) and a count above 2. Codex
 // 0.170.0 adds the thread's title to its footer once a prompt is sent, and the
 // footer wraps when the folder and the title do not fit: those recordings read
-// unrecognised until 2.1.3-beta.19 section 4 (aicc_planning#436) taught the
+// unrecognised until 2.1.3-beta.19 section 4 taught the
 // reader the wrapped footer in its recorded shape, with these rows under it
 // (tests/unit/shared/codex-screen-wrapped-footer.test.ts holds the rest).
 //

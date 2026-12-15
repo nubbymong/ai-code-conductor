@@ -1,4 +1,4 @@
-// aicc_planning#302: a transcript the watcher reports is read on its own; the
+// A transcript the watcher reports is read on its own; the
 // whole ~/.claude/projects tree is walked only when a full sweep is due. The
 // worker runs with a real in-memory database and the real file system, wrapped
 // so the test can count directory listings and fire watcher events by hand.

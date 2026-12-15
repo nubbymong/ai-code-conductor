@@ -15,7 +15,7 @@ describe('magicButtonStore', () => {
 
   describe('MAGIC_BUTTON_DEFAULTS', () => {
     // 2.1.3-beta.22: the Snap button's colour (screenshotColor) went, since
-    // nothing drew the button in it. 2.1.3-beta.32 (planning #554, plan D17):
+    // nothing drew the button in it. 2.1.3-beta.32 (plan D17):
     // auto-delete (autoDeleteDays) went, since the app keeps no picture.
     // Mutation to prove this can fail: put either back in the defaults.
     it('has no default left: no button colour and no auto-delete', () => {
@@ -40,7 +40,7 @@ describe('magicButtonStore', () => {
       expect(saved.calls).toEqual([])
     })
 
-    // 2.1.3-beta.32 (planning #554, plan D17, L2.5): the one-time migration.
+    // 2.1.3-beta.32 (plan D17, L2.5): the one-time migration.
     // A saved autoDeleteDays (a number, or null for off) leaves the store and
     // the saved file, the first time it is read; the rest stays as it was.
     // Mutants this must catch: the key kept in the store; the cleaned file

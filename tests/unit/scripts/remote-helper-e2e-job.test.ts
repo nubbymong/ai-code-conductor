@@ -20,7 +20,7 @@ import { createHomeChecker } from '../../helpers/home-guard-core.mjs'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
- * 35; aicc_planning#411). It drives the app's remote-helper code against a
+ * 35). It drives the app's remote-helper code against a
  * localhost sshd on the Linux runner, so it must start ONLY on a dispatch
  * that names it, never on a pull request or a push, and must not be one of
  * the checks a PR or the release gate waits for: it is section evidence, like
@@ -105,7 +105,7 @@ const BIN = 'helper/target/${{ matrix.helper_dir }}/aicc-helper'
 const forLeg = (run: string, e: Entry) => run.replace(/"/g, '').replace(/\$TARGET\b/g, e.target).replace(/\$HELPER_DIR\b/g, e.helper_dir)
 
 describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names it', () => {
-  // 2.1.3-beta.29 (plan section 5.7, aicc_planning#519): one leg per Linux host system, side by side.
+  // 2.1.3-beta.29 (plan section 5.7): one leg per Linux host system, side by side.
   it('exists once, as a matrix of Linux legs that run side by side, each named by its leg and on its own runner', () => {
     expect(job).toBeDefined()
     expect(String(job.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
@@ -493,7 +493,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).not.toMatch(/codex/i)
   })
 
-  // 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and a
+  // 2.1.3-beta.21 (plan phase 6): probes PV1 and PV2 and a
   // review on the machine, after the device check, never beside it. Its
   // caller is real Claude Code 2.1.332 (plan 6.3's CI line), the one install
   // the paste check runs, made before the machine is added and Checked.
@@ -667,7 +667,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASTE_CLAUDE', 'REMOTE_PASTE_CODEX']) expect(read('tests/live/remote-paste.live.ts')).toContain(v)
   })
 
-  // 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): the paste
+  // 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the paste
   // check's Codex case runs a real Codex 0.157.1, installed into a prefix of
   // its own with scripts off and named by path, never on the login PATH
   // except between the swap and restore steps on a `real-ci` entry (the
@@ -688,7 +688,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain("codex = need('REMOTE_PASTE_CODEX')")
   })
 
-  // planning #498: Restart Claude Code on its machine, keeping the
+  // Restart Claude Code on its machine, keeping the
   // conversation, with the real Claude Code the job installed, after the
   // paste check and its verdict, before the logind check changes logind.
   it('then runs the restart check: the real Claude Code the job installed, its own live file, retries off, its own report that must show a pass, before the logind check', () => {
@@ -728,7 +728,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain('checkTarget(target.host, ')
   })
 
-  // planning #544 part 2 (2.1.3-beta.31, lane L16.6, review recheck): the
+  // 2.1.3-beta.31, lane L16.6, review recheck: the
   // extra arguments check, by its own file, on the Linux legs after the
   // restart check and its verdict, with its own verdict. The sweeps below (a
   // verdict after every vitest step, a summary row per report) do not see
@@ -756,7 +756,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_EXTRA_ARGS_CLAUDE']) expect(live).toContain(v)
   })
 
-  // 2.1.3-beta.26 (planning #487): password sign-in through the session
+  // 2.1.3-beta.26: password sign-in through the session
   // helper, against a second sshd that takes a password and no key, after
   // the paste check and its verdict, before the upload.
   it('then runs the password sign-in check: a second sshd with password sign-in on and key sign-in off, a random password of the run given by a file\'s path only, its own live file, retries off, its own report that must show a pass', () => {
@@ -786,7 +786,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_PASSWORD_PORT).toBe('2223')
     expect(run.env?.REMOTE_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
-    // Review of planning #487: a key with a passphrase, its passphrase random, masked, in a 0600 file,
+    // A key with a passphrase, its passphrase random, masked, in a 0600 file,
     // given to ssh-keygen by an askpass that reads that file, never in an argument or a variable.
     expect(run.env?.REMOTE_PASSPHRASE_HOST).toBe('aicc-passphrase')
     expect(run.env?.REMOTE_PASSPHRASE_FILE).toBe('${{ runner.temp }}/sshd-password/passphrase')
@@ -819,7 +819,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toMatch(/new AskpassBroker\(/)
   })
 
-  // 2.1.3-beta.26 (planning #488): sudo in a post-connect command and a
+  // 2.1.3-beta.26: sudo in a post-connect command and a
   // Terminal only tab's container through the session helper, after the
   // password check and its verdict, before the upload.
   it('then runs the sudo and container check: a random password of the run given by a file\'s path only, a sudoers rule that asks it for docker only, a container, its own live file, retries off, its own report that must show a pass', () => {
@@ -869,13 +869,13 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     const live = read('tests/live/remote-sudo.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_SUDO_FILE', 'REMOTE_SUDO_CONTAINER']) expect(live).toContain(v)
     // The app's own way of making a Terminal only tab: its container's entry, its sudo answer, its launch.
-    // planning #488's review: by the app's own function (the one plainTerminalPty starts it with), never a copy of it.
+    // By the app's own function (the one plainTerminalPty starts it with), never a copy of it.
     expect(live).toContain('plainTerminalLaunchOf(id, ')
     expect(live).not.toMatch(/\bplainTerminalOf\(|\bremotePlainLaunchSpec\(/)
     expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
   })
 
-  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): a machine
+  // ADR-030 P3 on a clean-up host, its fallback: a machine
   // whose logind ends a login's processes at its end, after the sudo check
   // and its verdict, before the upload.
   it('then runs the logind check: KillUserProcesses=yes read back from logind, linger off, a third sshd whose logins are logind sessions, its own live file, retries off, its own report that must show a pass', () => {
@@ -909,7 +909,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.env?.REMOTE_LOGIND_PORT).toBe('2224')
     expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
-    // planning #489's review: the real Claude Code the job installed, for the Claude Code tab there.
+    // The real Claude Code the job installed, for the Claude Code tab there.
     expect(run.env?.REMOTE_LOGIND_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_LOGIND_CLAUDE', 'REMOTE_LOGIND_PORT'])
     const check = step('Fail the logind check when no test ran')
@@ -922,7 +922,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the logind check when no test ran'))
     const live = read('tests/live/remote-logind.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_LOGIND_PORT', 'REMOTE_LOGIND_CLAUDE']) expect(live).toContain(v)
-    // planning #489's review: the Claude Code tab by the app's own launch, held by the anchor, its next start by the conversation's id.
+    // The Claude Code tab by the app's own launch, held by the anchor, its next start by the conversation's id.
     expect(live).toContain('remoteLaunchOf(claudeRemoteLaunch, m, ')
     expect(live).toContain('kind: \'away\', anchored: true, signals: claudeSignals')
     expect(live).toContain('claudeRemoteConversation(e.payload)')
@@ -993,13 +993,13 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
   })
 
   it('has a job timeout, which no step raises', () => {
-    // planning #498: 40 (was 30), for the restart check's real Claude Code starts.
+    // 40 (was 30), for the restart check's real Claude Code starts.
     expect(job['timeout-minutes']).toBe(40)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
 
-// 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519): the
+// 2.1.3-beta.29 (plan section 5.7, step L5.6): the
 // Mac host legs, a job of their own, and its first part: zsh, the sshd
 // cascade (fact F5), and on the macos-arm64 entry the two CLIs (fact F7) and
 // the keychain readings of plan section 5.9 (fact F9).
@@ -1253,7 +1253,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
   })
 })
 
-// 2.1.3-beta.29 (plan section 5.7, step L5.8; aicc_planning#490, #519): the
+// 2.1.3-beta.29 (plan section 5.7, step L5.8): the
 // macOS job's second part, on every entry: the helper and the fake CLI built
 // for the entry's target and signed ad hoc, the manifest, tmux, the fake CLI
 // as `claude` on the login PATH, the device check and the folder check.
@@ -1458,7 +1458,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the session folder's real-shell rows (lane L7 part 2f's fix round) and the journals script's (aicc_planning#570), both pinned below, the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    // Then the session folder's real-shell rows (lane L7 part 2f's fix round) and the journals script's, both pinned below, the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].name)).toBe('Fail the real-shell rows when no test ran, or one did not pass')
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe("Run the journals script's real-shell rows on this runner's sh")
@@ -1640,7 +1640,7 @@ describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries of
   })
 })
 
-// Plan 2.1.3-beta.30, step L7.1 (section 6; aicc_planning#492, #519, #530): the
+// Plan 2.1.3-beta.30, step L7.1 (section 6): the
 // first-hour facts about a Windows host, read on GitHub's own Windows runners,
 // and F21 on ubuntu-latest. Dispatch-only evidence like the jobs above, never a
 // gate: none of the required checks, needed by no job, and named by an input of
@@ -1948,7 +1948,7 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
   })
 })
 
-// Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
+// Plan 2.1.3-beta.30, step L7.2 (C9): the
 // Windows host legs, a job of their own on the same dispatch as the Linux and
 // macOS jobs. Its first part sets each runner up as a Windows host and proves
 // the sign-ins with a trivial script per account; no helper is connected yet.
@@ -2468,7 +2468,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
 })
 
 // Plan 2.1.3-beta.30, step L7.7 (section 5: the test "fails when a host row
-// has no leg"; aicc_planning#519: each new system lands with its own CI leg).
+// has no leg"; each new system lands with its own CI leg).
 // Every row of the helper table is the row of exactly one entry of the three
 // Remote helper e2e jobs, and every entry's row is one of the table's. Both
 // Windows entries are pinned one by one above (step L7.2).
@@ -2520,7 +2520,7 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
   })
 })
 
-// Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
+// Plan 2.1.3-beta.30, step L7.6: the real app
 // (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E9, on the
 // Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
 // after every module check of its entry; and step L7.9: on the linux-x64
@@ -2610,7 +2610,7 @@ function playwrightProblems(steps: Step[]): string[] {
 describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
   it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
     const ids = job.steps.map(stepId)
-    // Lane L7 part 2f's fix round and aicc_planning#570: after the session folder's real-shell rows and the journals script's, which follow the logind check (pinned below).
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows and the journals script's, which follow the logind check (pinned below).
     const start = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
     expect(start - 5).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
@@ -2624,7 +2624,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
-    // Lane L7 part 2f's fix round and aicc_planning#570: after the session folder's real-shell rows and the journals script's, which follow the restart check (pinned below).
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows and the journals script's, which follow the restart check (pinned below).
     const start = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
     expect(start - 5).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
@@ -3625,7 +3625,7 @@ describe('ci.yml: the session folder\'s real-shell rows on every Linux and Mac e
   })
 })
 
-// aicc_planning#570 (beta.33 lane V5's review round, an independent recheck): the `journals`
+// beta.33 lane V5's review round, an independent recheck: the `journals`
 // script's sh block had never run on a real sh (the `test` job does not start on a dispatch, and
 // the session folder's step runs another file), so its write path had only text pins behind it.
 // Its file on every Linux and Mac entry, right after the session folder's verdict, then its own

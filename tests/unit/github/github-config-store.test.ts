@@ -174,7 +174,7 @@ describe('GitHubConfigStore', () => {
     expect(entries).toEqual(['github-config.json'])
   })
 
-  // aicc_planning#452: the app hands the store CONFIG's getter, because first-run
+  // The app hands the store CONFIG's getter, because first-run
   // setup moves CONFIG after start. A store that kept the first folder wrote a
   // GitHub sign-in made during the first-run walkthrough into the old CONFIG,
   // which no later start reads.

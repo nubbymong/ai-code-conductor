@@ -1,6 +1,6 @@
 /**
- * What kind of machine a Machines page card shows (2.1.3-beta.23,
- * aicc_planning#464): its mark from its OS and what its last Check read
+ * What kind of machine a Machines page card shows (2.1.3-beta.23):
+ * its mark from its OS and what its last Check read
  * (os-release's ID, the board's model, Raspberry Pi OS's own file), its
  * system by name and version, its board shortened, and its architecture by
  * the app's names. macOS records (#449) and Windows hosts have kinds of their

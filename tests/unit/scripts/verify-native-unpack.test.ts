@@ -14,7 +14,7 @@ import {
 } from '../../../scripts/verify-native-unpack.mjs'
 
 /**
- * 2.1.3-beta.30 (plan step L10.3, choice C13, planning #530): the one Windows
+ * 2.1.3-beta.30 (plan step L10.3, choice C13): the one Windows
  * installer carries an x64 app (dist/win-unpacked) and an arm64 app
  * (dist/win-arm64-unpacked), both packaged on the x64 build job, so
  * `npm run verify:package` checks each by its PACKAGE's architecture, read

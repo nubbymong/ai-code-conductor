@@ -1,4 +1,4 @@
-// 2.1.3-beta.17 section C7 (aicc_planning #371): Codex's warning count,
+// 2.1.3-beta.17 section C7: Codex's warning count,
 // "<warning sign> N warning(s) . f2 to view", at the right of the row under
 // its footer. Codex shows it for a tool server that cannot start,
 // --strict-config, or on Windows with 0.161.0+ the app run as administrator;

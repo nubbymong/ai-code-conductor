@@ -1,13 +1,13 @@
-// 2.1.3-beta.26 (planning #489): the surfaces a user reads say what the route
+// 2.1.3-beta.26: the surfaces a user reads say what the route
 // does on a machine whose logind ends your processes when you log out
 // (src/main/remote-helper/route.ts): an SSH Persistent tab goes through the
 // helper there, not kept (no re-attach), and its next start carries on its
-// conversation; every tab there lasts as long as its connection. Before
-// planning #489 each surface said SSH Persistent went through the helper ONLY
+// conversation; every tab there lasts as long as its connection. Before,
+// each surface said SSH Persistent went through the helper ONLY
 // where logind does not end your processes. The gap ships with a workaround,
 // so it is a known issue.
 //
-// planning #489's review: a machine whose logind gave the Check no answer
+// A machine whose logind gave the Check no answer
 // kept SSH Persistent on the usual SSH path (a Codex session there was not
 // kept); from 2.1.3-beta.38 (the remote cutover) every SSH Persistent tab there
 // goes through the helper not kept. The Check reads logind's own settings, not
@@ -30,7 +30,7 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
   it('the Feature Guide: through the helper too, not kept there, its next start carrying on; only an older Check keeps the usual path', () => {
     const m = body('machines')
     expect(m).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(m).toContain('On a machine whose logind ends your processes when you log out, it is not kept (no re-attach; the machine\'s bar says so under Connection, and so do the tab\'s SSH pill in its header and its config\'s SSH Persistent chip when you point at them): its session ends when you close the tab, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder (see Known issues).')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no answer goes through the helper not kept; an older Check starts nothing.
     expect(m).toContain('On a Linux machine whose logind gave the Check no answer (no loginctl there, or no logind), it goes through the helper not kept, as a Codex session there does, and its tab says Not kept (see Known issues).')
@@ -67,18 +67,18 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     const tip = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!.variants.primary.body)
     // 2.1.3-beta.30 (lane L9 fix round, 7 Dec 2026): the tip names a Windows
     // machine's reason beside a Linux machine's (beta30-release-copy.test.ts).
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(tip).toContain('Where the machine\'s bar reads **Off** for SSH Persistent, under **Connection** (a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.')
     expect(tip).not.toContain(EM_DASH)
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
     expect(guide).toContain('**SSH Persistent where logind ends your processes at logout.**')
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(guide).toContain('the machine\'s bar says SSH Persistent tabs are not kept there, under Connection (no re-attach), as do the tab\'s SSH pill and its config\'s SSH Persistent chip when you point at them: the tab\'s session ends when you close it, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder.')
     expect(guide).toContain('ask the machine\'s administrator to set `KillUserProcesses=no` in its logind settings, or to add your user to `KillExcludeUsers`, then press Check.')
     expect(guide).toContain('On a Linux machine where the Check got no answer from logind (no loginctl there, or no logind), SSH Persistent tabs go through the helper not kept, as a Codex session there does, and the tab says *Not kept* (before 2.1.3-beta.38 they took the usual SSH path, where tmux kept them); the Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer.')
   })
 
-  // planning #489's review (MAJOR): the Check reads the logind manager's own
+  // The Check reads the logind manager's own
   // settings (scripts.ts LOGIND_READS: show-session with no session named),
   // so an sshd's UsePAM changes nothing it reads, and the CI job's UsePAM no
   // sshd read `off`. No surface may offer it as a workaround, or name an ssh

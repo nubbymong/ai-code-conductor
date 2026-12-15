@@ -8,8 +8,8 @@ import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 /**
- * The Snap e2e (os) job of ci.yml (plan 2.1.3-beta.16, section A1;
- * aicc_planning#401). It builds the helper and the app and presses Snap on the
+ * The Snap e2e (os) job of ci.yml (plan 2.1.3-beta.16, section A1).
+ * It builds the helper and the app and presses Snap on the
  * GitHub Windows runner's own desktop, so it must start ONLY on a dispatch that
  * names it, never on a pull request or a push, and must not be one of the
  * checks a PR or the release gate waits for: it is section evidence, like a
@@ -131,7 +131,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
   // continue-on-error is a key of the step, never text of its command: a
   // red or retried Playwright run, or the step that fails the job on one,
-  // with that key set leaves the job green (aicc_planning#555 review).
+  // with that key set leaves the job green.
   it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
     for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
   })
@@ -168,7 +168,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(read(SPEC)).toContain('SNAP_E2E_HELPER')
   })
 
-  // Plan 2.1.3-beta.18, section 7.5 (aicc_planning#428): the spec's Codex tab
+  // Plan 2.1.3-beta.18, section 7.5: the spec's Codex tab
   // runs Codex 0.157.1 from npm, installed as the Probe P19 job installs it.
   it('installs Codex 0.157.1 from npm into a prefix and a cache of its own with scripts off, before Playwright runs, and hands the spec that prefix', () => {
     const install = step('Install Codex 0.157.1 into its own prefix')
@@ -207,13 +207,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   it('has a job timeout, which no step raises', () => {
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
-    // two, then what the paste part adds (aicc_planning#459 took its path-route
-    // group out of `gate`). Playwright gives every beforeAll, afterAll and test
+    // two, then what the paste part adds (its path-route
+    // group left `gate`). Playwright gives every beforeAll, afterAll and test
     // a slot of its own at the project timeout unless it sets one (worker
     // timeSlot, 1.63), so a close hook counts. The Accounts layout check and
     // the window motion check were not in the sum; each adds its slots
-    // (aicc_planning#555), as the tab toast layout check does (planning #553,
-    // lane L19) and the sidebar refresh shots do (planning #567, lane L16).
+    // as the tab toast layout check does (lane L19)
+    // and the sidebar refresh shots do (lane L16).
     // Every figure below is read from the specs.
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
     const MIN = 60_000
@@ -400,7 +400,7 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
   })
 })
 
-// nubbymong/aicc_planning#445 (review F2), #499: the same dispatch runs the
+// Review F2: #499: the same dispatch runs the
 // Accounts page's layout spec against the built app, after the Snap check and
 // whatever it answered, with retries off, and fails on a retried or flaky test
 // as the Snap check does; its report goes into the folder that is uploaded.
@@ -436,7 +436,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
   })
 })
 
-// nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and F3): the
+// Plan 2.1.3-beta.32, L1.5; facts F2 and F3: the
 // same dispatch runs the window's motion spec against the built app, after
 // the checks above and whatever they answered, with retries off, and fails on
 // a retried or flaky test as they do; its readings and its report go into the
@@ -490,7 +490,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
   })
 })
 
-// planning #553 (plan 2.1.3-beta.32, lane L19; recheck MAJOR 1): the same
+// Plan 2.1.3-beta.32, lane L19; recheck MAJOR 1: the same
 // dispatch runs the tab toast spec against the built app, after the motion
 // check and whatever the checks before it answered, with retries off, and
 // fails on a retried or flaky test as they do; its readings, its three shots
@@ -544,7 +544,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the tab toast layout spec', ()
   })
 })
 
-// planning #567 (plan 2.1.3-beta.32, lane L16): the same dispatch shoots the
+// Plan 2.1.3-beta.32, lane L16: the same dispatch shoots the
 // sidebar refresh against the built app, after the toast check and whatever
 // the checks before it answered, with retries off, and fails on a retried or
 // flaky test as they do; its readings, its four shots and its report go into
@@ -1003,7 +1003,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
   })
 })
 
-// nubbymong/aicc_planning#555 (review of the motion step): every `playwright
+// Review of the motion step: every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
 // the job uploads test-results at its end. A run that shares a folder with

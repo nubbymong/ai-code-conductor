@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from 'node:path'
 
 /**
  * A test run makes its folders inside the worker's own temp folder, so it leaves
- * nothing of ours in the machine temp folder (aicc_planning #332). Two rules, read
+ * nothing of ours in the machine temp folder. Two rules, read
  * from the source with comments removed:
  *
  *   configs  every vitest config at the repo root loads tests/helpers/home-isolation.ts

@@ -1,5 +1,5 @@
 // One output pipeline: a session's terminal output is sent to the window in
-// ONE place, src/main/session-output.ts (emitSessionOutput; planning #307
+// ONE place, src/main/session-output.ts (emitSessionOutput
 // phase 3, beta.33 lane S1).
 //
 // Before it, 15 places in six files each sent on the per-session output

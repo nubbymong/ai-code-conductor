@@ -37,7 +37,7 @@ function listFiles(dir: string): string[] {
 }
 
 /**
- * 2.1.3-beta.30 (plan step L10.2, choice C13, planning #530): the x64 build
+ * 2.1.3-beta.30 (plan step L10.2, choice C13): the x64 build
  * job packages the arm64 app too, so it puts into node_modules each optional
  * package of the app's tree that npm skipped for being arm64 (today only
  * node-screenshots-win32-arm64-msvc), exactly as package-lock.json pins it:

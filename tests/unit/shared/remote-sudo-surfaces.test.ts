@@ -1,4 +1,4 @@
-// 2.1.3-beta.26 (planning #488's review, MINOR): the surfaces a user reads
+// 2.1.3-beta.26: the surfaces a user reads
 // say how sudo and containers go through the session helper as built, the
 // same way the route decides it (src/main/remote-helper/route.ts):
 //   - a saved sudo password answers a sudo the post-connect command calls by

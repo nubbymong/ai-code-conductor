@@ -168,7 +168,7 @@ describe('configStore', () => {
     })
   })
 
-  // planning #542: the sidebar's drag and Alt+Up/Down hand the store a new
+  // The sidebar's drag and Alt+Up/Down hand the store a new
   // order. It is only ever a reorder of what the store holds.
   describe('reorderConfigs', () => {
     const order = () => useConfigStore.getState().configs.map((c) => c.id)

@@ -1,5 +1,5 @@
 /**
- * aicc_planning#514: the update dialog's question to main and main's answer
+ * The update dialog's question to main and main's answer
  * (src/shared/update-keep.ts). Each side reads the other's message through
  * these parsers: main never trusts the renderer's lists, and the renderer
  * never shows a count that is not a whole number.

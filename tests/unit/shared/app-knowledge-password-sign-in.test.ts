@@ -1,4 +1,4 @@
-// 2.1.3-beta.26 (planning #487): password sign-in goes through the remote
+// 2.1.3-beta.26: password sign-in goes through the remote
 // session helper, so the surfaces a user reads say so, and say where it does
 // not: the Settings switch text and How remote tabs work no longer list
 // password sign-in as not through the helper yet; the Feature Guide's remote
@@ -11,7 +11,7 @@
 // host sign-in notice no longer says key sign-in only. The Settings text, the
 // Feature Guide and the guide say that a password the machine refused is not
 // sent again, and nothing is asked for that machine, until the user corrects
-// it or presses Check (the live check of planning #487). Each surface that
+// it or presses Check. Each surface that
 // says when a passphrase or a typed password is asked names Remove beside Add
 // and Check, as machines.ts remove() opens the asking window too (the recheck
 // at the lane merge, F5). The guide, the Settings text and How remote tabs
@@ -35,7 +35,7 @@ describe('password sign-in on the surfaces a user reads', () => {
   it('How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     for (const text of [notYet]) {
-      // planning #488 review: containers are not on the list as a whole any more (a Terminal only tab's goes through).
+      // Containers are not on the list as a whole any more (a Terminal only tab's goes through).
       // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
       // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too, so only a review off Linux x86-64 is on the list.
       expect(text.startsWith('Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
@@ -55,9 +55,9 @@ describe('password sign-in on the surfaces a user reads', () => {
 
   it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
     const remote = section('machines')
-    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
+    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
     expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
-    // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
+    // 2.1.3-beta.26: a Terminal only tab's container goes through the helper; a CLI's does not.
     // 2.1.3-beta.38 (the remote cutover, ADR-046): the container sentence says what each tab does.
     expect(remote).toContain('Not through the helper yet are Claude Code sessions in a container (the assistant would run inside the container, where the helper is not): such a tab takes the usual SSH path and says so, and a Codex session in a container starts nothing and says what to change.')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
@@ -65,16 +65,16 @@ describe('password sign-in on the surfaces a user reads', () => {
     // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
     expect(remote).not.toContain('and macOS and Windows hosts.')
     expect(remote).not.toContain('not through the helper yet are password sign-in')
-    // The live check of planning #487: a refused password holds the machine to key sign-in, asking nothing, until the user acts.
+    // A refused password holds the machine to key sign-in, asking nothing, until the user acts.
     expect(remote).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
-    // The second recheck of planning #487, F1: a typed password is for a machine whose configs keep no password the app can use.
+    // A typed password is for a machine whose configs keep no password the app can use.
     expect(remote).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep')
     expect(remote).not.toContain('a password no config of that machine keeps')
     expect(ALL_KNOWLEDGE).not.toMatch(/a machine not added or not checked, password sign-in,/)
   })
 
   it('the known issues name each gap that ships, with its workaround', () => {
-    // Review of planning #487: the passphrase and a typed password are asked for now; what ships is that a step the app takes by itself never asks.
+    // The passphrase and a typed password are asked for now; what ships is that a step the app takes by itself never asks.
     expect(ALL_KNOWLEDGE).not.toContain('The helper never asks for a passphrase itself')
     expect(ALL_KNOWLEDGE).toContain('A step the app takes by itself (a reconnect after a dropped connection, a tab brought back at start-up) asks nothing: it uses what you ticked Keep for, and otherwise it says sign-in is needed. Workaround: tick Keep when the app asks, or press Check on the Machines page and then Re-attach the tab;')
     expect(ALL_KNOWLEDGE).toContain('a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for only when you press Add, Check or Remove on the Machines page or open or re-attach a tab there.')
@@ -85,13 +85,13 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password is sent that password only on a host key this computer already knows, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
     expect(ALL_KNOWLEDGE).toContain('Workaround: for the first, add it on the Machines page, whose first connection accepts its key (ssh asks, or takes the password typed in the form); for the other two, sign in to that machine with a key.')
     expect(ALL_KNOWLEDGE).not.toContain('open an SSH tab to it once with the setting off')
-    // The recheck of planning #487, F7: described only as key sign-in as before.
+    // Described only as key sign-in as before.
     expect(ALL_KNOWLEDGE).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before: the app sends no saved password there and asks for no key passphrase (Add or Check says so when the key sign-in fails). Workaround: sign in to that machine with a key that has no passphrase, or one the ssh agent holds')
   })
 
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
-    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
+    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
     expect(tip.variants.primary.body).toContain('give its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from a saved SSH config')
     // The recheck at the lane merge, F3: the tip says it as precisely as the other surfaces.
     expect(tip.variants.primary.body).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run.')
@@ -104,7 +104,6 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect(guide).toContain('or when this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. Elsewhere, a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
     expect(guide).not.toContain('passphrase works only while the ssh agent holds it')
     expect(guide).not.toContain('a password no config of that machine keeps')
-    // The recheck of planning #487, F2 and F7.
     expect(guide).toContain('Without Keep, one answer still serves every step of what you started (an Add, a Check, or a tab\'s start, each a connection of its own) for up to three minutes, so you are asked once.')
     expect(guide).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before.')
     expect(read('src/renderer/utils/hostSignIn.ts')).toContain('No saved SSH config that the session helper can use reaches')

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532): the restore notice's question and
+ * 2.1.3-beta.34 (lane UH): the restore notice's question and
  * answer across the process line (src/shared/update-handover.ts). Main reads
  * the renderer's list of restored tabs through handoverTabsFrom, the renderer
  * reads main's answer through handoverOutcomesFrom: each keeps only what

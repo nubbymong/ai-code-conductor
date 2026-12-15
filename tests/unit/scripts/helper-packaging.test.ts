@@ -32,7 +32,7 @@ import yaml from 'js-yaml'
  * join them, as resources/helper/<row id>/aicc-helper. The 32-bit ARM Linux row
  * is on HOLD (plan step L5.11), so no 32-bit ARM helper is carried.
  *
- * From 2.1.3-beta.30 (plan step L3.2, planning #491, #492 and #530) every
+ * From 2.1.3-beta.30 (plan step L3.2) every
  * package carries every host row's files and the manifest: the macOS and
  * Linux packages too, so a Mac or Linux app can add a machine. The two
  * Windows rows join the table, three files each (aicc-helper.exe,
@@ -43,7 +43,7 @@ import yaml from 'js-yaml'
  * every host file (`mac.signIgnore`): build-macos signs the two Mac host
  * helpers itself, before the manifest (plan choice C5).
  *
- * From 2.1.3-beta.30 (plan choice C13, step L10.1, planning #530) the one
+ * From 2.1.3-beta.30 (plan choice C13, step L10.1) the one
  * Windows installer carries two apps, x64 and arm64, and each app's own
  * helper is of its package's architecture: the Windows helper entry takes
  * resources/helper/aicc-helper.exe from helper/target/app-win-${arch}, which

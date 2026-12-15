@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): the words of
+// 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): the words of
 // the visible failure and of Resume's warning, and the check of what main
 // sends. Every word shown is the app's: the marker line it built and its own
 // sentence for each reason; an unknown reason is never shown as itself.

@@ -11,7 +11,7 @@ import {
 } from '../../../src/shared/machine-tools'
 
 /**
- * 2.1.3-beta.32 (plan v3.3 lane L4, planning #535): the helper's tools mode
+ * 2.1.3-beta.32 (plan v3.3 lane L4): the helper's tools mode
  * (helper/src/tools.rs) prints the line the app reads (src/shared/machine-tools.ts,
  * lane L0's contract, which lane L5 reads by). The Rust side is read here as
  * text, so a field, a tool id, a system's set or a bound changed on one side
