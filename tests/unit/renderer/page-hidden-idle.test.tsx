@@ -1,0 +1,371 @@
+// @vitest-environment jsdom
+//
+// A page that is not on screen does NO work (2.1.3-beta.39, One page tab, PR 1).
+//
+// Every page in PAGE_TAB_META (a closed list: a view other than sessions with
+// no case here fails the first test) is mounted in the page host, shown,
+// settled, then hidden. From then on, over 15 minutes of fake time, with every
+// store the pages read changed and every push listener the app holds fired:
+//   - zero timers set, zero timers pending (so none fires),
+//   - zero animation frames requested,
+//   - zero ResizeObserver observe calls,
+//   - zero WebGL getContext calls,
+//   - zero calls into window.electronAPI (every function of the mock counted),
+//   - zero live push listeners the page registered (registered minus released),
+//   - zero React commits of the page (a Profiler inside the boundary).
+// Shown again, each page reads again (one named read per page). A hidden page
+// stays still when its parent re-renders for an unrelated reason. Settings is
+// run on the tabs that hold the page's listeners and dialogs-in-waiting, each
+// as its own case.
+import React, { Profiler, useState, type ReactElement } from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
+import type { ViewType } from '../../../src/renderer/types/views'
+import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+// ---------------------------------------------------------------- the bridge
+// window.electronAPI as a recording stand-in: any function anywhere under it
+// can be called, is counted, and answers what `answers` says for its path
+// (else nothing). A call named on[A-Z]... with a function is a push listener,
+// kept until the release it returns is called. A function handed to any other
+// call (a stream's callback) is kept too, so it can be fired with the rest.
+let answers: Record<string, unknown> = {}
+const calls: string[] = []
+const handlers = new Set<(...a: unknown[]) => unknown>()
+let live = 0
+const lastOf = (path: string) => path.slice(path.lastIndexOf('.') + 1)
+
+function makeBridge(path = ''): any {
+  return new Proxy(function () {}, {
+    get(_t, prop) {
+      if (typeof prop === 'symbol' || prop === 'then') return undefined
+      return makeBridge(path ? `${path}.${String(prop)}` : String(prop))
+    },
+    apply(_t, _this, args) {
+      calls.push(path)
+      // A page that asks without end is stopped, not looped on forever.
+      if (calls.length > 4000) return new Promise(() => {})
+      const fn = args.find((a) => typeof a === 'function') as ((...a: unknown[]) => unknown) | undefined
+      if (/^on[A-Z]/.test(lastOf(path)) && fn) {
+        handlers.add(fn)
+        live++
+        let released = false
+        return () => { if (released) return; released = true; handlers.delete(fn); live-- }
+      }
+      if (fn) handlers.add(fn)
+      const a = answers[path]
+      if (a === NEVER) return new Promise(() => {})
+      return Promise.resolve(typeof a === 'function' ? (a as (...x: unknown[]) => unknown)(...args) : a)
+    },
+  })
+}
+const NEVER = Symbol('never answers')
+
+// ----------------------------------------------------- what a page may start
+const counts = { ro: 0 }
+class FakeResizeObserver {
+  observe() { counts.ro++ }
+  unobserve() {}
+  disconnect() {}
+}
+
+// ------------------------------------------------------------ the stores read
+// Every store the pages read (the union), reached through the modules the
+// pages import. "Changed" is a new reference on every array, map, set and
+// object field, so a selector returning one repaints if it is still subscribed.
+type AnyStore = { getState: () => any; setState: (s: any) => void }
+const stores: AnyStore[] = []
+function touchAllStores() {
+  for (const store of stores) {
+    const s = store.getState()
+    const next: Record<string, unknown> = {}
+    for (const k of Object.keys(s)) {
+      const v = s[k]
+      if (typeof v === 'function') continue
+      if (Array.isArray(v)) next[k] = [...v]
+      else if (v instanceof Map) next[k] = new Map(v)
+      else if (v instanceof Set) next[k] = new Set(v)
+      else if (v && typeof v === 'object') next[k] = { ...v }
+    }
+    store.setState(next)
+  }
+}
+
+// ------------------------------------------------------------- the page host
+// Today's host: a display toggle. (Replaced by components/PageHost.tsx in the
+// next commit; this file is red for exactly that.)
+function PageHost({ shown, children }: { shown: boolean; children: React.ReactNode }): ReactElement {
+  return (
+    <div style={{ display: shown ? 'flex' : 'none' }}>
+      <TabOnScreen shown={shown}>{children}</TabOnScreen>
+    </div>
+  )
+}
+
+// ----------------------------------------------------------------- the pages
+const noop = () => {}
+const DID = 'a'.repeat(32)
+const NOW = 1_800_000_000_000
+
+const THIS_STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.4.1' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } }
+const A_MACHINE = { did: DID, label: 'build-box', name: 'build-box (dev@build-box.example:22)', target: 'dev@build-box.example:22', checked: true, lastCheck: { at: NOW - 60_000, ok: true }, lastSeen: NOW - 60_000, helperVersion: '0.4.1', kind: 'linux', os: 'Ubuntu 24.04', arch: 'x86-64', reachable: true, inUse: 0 }
+const REMOTE_STATE = { available: true, bundled: { ok: true, version: '0.4.1', files: [] }, machines: [A_MACHINE], candidates: [], addMachines: [] }
+const MEMORY_READ = { sep: '/', globalPath: '~/.claude/CLAUDE.md', global: { lines: 2, bytes: 40 }, truncated: false, at: NOW, projects: [] }
+const T0 = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
+const KPI = { lifeToDateCostUsd: 20, last7dCostUsd: 2, prev7dCostUsd: 1, cacheEfficiencyPct: 50, cacheSavingsUsd: 1, lifeToDateTokens: T0, last7dTokens: T0 }
+const TK_SUMMARY = {
+  kpis: KPI, kpisByProvider: { claude: KPI, codex: KPI },
+  dailySeries: [{ day: '2026-12-01', costUsd: 10, byProvider: { claude: 10, codex: 0 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } }, { day: '2026-12-02', costUsd: 10, byProvider: { claude: 10, codex: 0 }, tokens: T0, tokensByProvider: { claude: 0, codex: 0 } }],
+  modelSplit: [], unpriced: [], cacheSplit: { inputUsd: 1, outputUsd: 1, cacheReadUsd: 1, cacheCreateUsd: 1 }, costByConfig: [], heatmap: [],
+}
+const SLOTS = [{ slotKey: 'c1', configId: 'c1', configLabel: 'APP', accountEmail: null, lastActive: 300, runCount: 2, messageCount: 12 }]
+
+interface PageCase {
+  page: Exclude<ViewType, 'sessions'>
+  label: string
+  /** The page element, as App renders it. */
+  element: (shown: boolean) => ReactElement
+  /** What the bridge answers while this page runs. */
+  answers?: Record<string, unknown>
+  /** The one read the page makes again when it comes back (a bridge path), or null for a page that reads nothing. */
+  reads: string | null
+  /** Leave the page as a user would: a transcript open, a card shown. */
+  drive?: (container: HTMLElement) => Promise<void>
+  /** Put the stores in the state the page needs. */
+  seed?: () => void
+}
+
+const click = async (el: Element | undefined) => { await act(async () => { (el as HTMLElement).click() }) }
+
+async function buildCases(): Promise<PageCase[]> {
+  const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
+  const { default: GlobalLogsView } = await import('../../../src/renderer/components/GlobalLogsView')
+  const { default: InsightsPage } = await import('../../../src/renderer/components/InsightsPage')
+  const { default: CloudAgentsPage } = await import('../../../src/renderer/components/CloudAgentsPage')
+  const { default: TokenomicsPage } = await import('../../../src/renderer/components/TokenomicsPage')
+  const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
+  const { default: AgentToolsPage } = await import('../../../src/renderer/components/AgentToolsPage')
+  const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
+  const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
+  const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
+  const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+  const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+  const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
+  const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
+  const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+  const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
+  const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+  const { useInsightsStore } = await import('../../../src/renderer/stores/insightsStore')
+  const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+  const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
+  const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
+  const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+  stores.length = 0
+  stores.push(useSettingsStore, useSessionStore, useAppMetaStore, useAccountProfilesStore, useProviderAccountsStore, useSentinelStore, useConfigStore, useInsightsStore, useTokenomicsStore, useGitHubStore, useDetachedRemotesStore, useHostAccountsStore)
+
+  const seedCommon = () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, loggingEnabled: true } as never })
+    useSessionStore.setState({ sessions: [{ id: 'loc-1', name: 'api', workingDirectory: '/work/api' }] as never })
+    useConfigStore.setState({ configs: [{ id: 'c1', label: 'APP' }] as never })
+  }
+  const settingsOn = (tab: string): PageCase => ({
+    page: 'settings', label: `settings, ${tab}`, reads: tab === 'general' ? 'tokenomics.accounts' : null, seed: seedCommon,
+    element: () => <SettingsPage initialTab={tab as never} onNavigateToSessions={noop} onUpdateRequested={noop} updateBusy={false} />,
+  })
+  return [
+    settingsOn('general'),
+    settingsOn('github'),
+    settingsOn('hooks'),
+    settingsOn('accounts'),
+    {
+      page: 'logs', label: 'logs, a transcript open', reads: 'logs2.listSlots', seed: seedCommon,
+      answers: { 'logs2.listSlots': SLOTS, 'logs2.readMessages': [], 'logs2.turnSummary': [] },
+      element: () => <GlobalLogsView />,
+      drive: async (c) => { await click(Array.from(c.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))) },
+    },
+    { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false }, element: () => <InsightsPage onNavigateToSessions={noop} /> },
+    { page: 'cloud-agents', label: 'cloud agents', reads: null, element: () => <CloudAgentsPage /> },
+    {
+      page: 'tokenomics', label: 'tokenomics', reads: 'tokenomics.indexStatus', seed: seedCommon,
+      answers: {
+        'tokenomics.indexStatus': { firstIndexComplete: true, indexing: false, filesDone: 1, filesTotal: 1, eventsTotal: 1, lastIndexAt: 1 },
+        'tokenomics.summary': TK_SUMMARY, 'tokenomics.sessions': { rows: [], nextCursor: null }, 'tokenomics.accounts': [],
+      },
+      element: () => <TokenomicsPage />,
+    },
+    {
+      page: 'machines', label: 'machines', reads: 'machines.remote.state', seed: seedCommon,
+      answers: {
+        'machines.status': THIS_STATUS, 'machines.tools': { ok: true, reading: { at: NOW, tools: [] } },
+        'machines.remote.state': REMOTE_STATE, 'machines.remote.sessions': { machines: [] }, 'machines.remote.accounts': { machines: [] },
+        'accountProfiles.authInfo': [],
+      },
+      element: (shown) => <MachinesPage active={shown} focusMachine={null} onClose={noop} />,
+    },
+    {
+      page: 'vision', label: 'agent tools', reads: 'agentTools.inUse', seed: seedCommon,
+      answers: { 'agentTools.inUse': { vision: ['loc-1'], canvas: [], review: [] }, 'machines.status': THIS_STATUS, 'machines.remote.state': REMOTE_STATE },
+      element: (shown) => <AgentToolsPage active={shown} onClose={noop} />,
+    },
+    {
+      page: 'memory', label: 'memory', reads: 'memory.map', seed: seedCommon,
+      answers: { 'memory.map': { ok: true, read: MEMORY_READ }, 'machines.remote.state': REMOTE_STATE, 'machines.remote.memory': { ok: true, read: MEMORY_READ } },
+      element: () => <MemoryPage onClose={noop} onJumpToSession={noop} />,
+    },
+    {
+      page: 'accounts', label: 'accounts', reads: 'accountProfiles.list', seed: seedCommon,
+      answers: {
+        'accountProfiles.list': [], 'accountProfiles.authInfo': [], 'accountUsage.lastKnown': [], 'accountUsage.fetchAllStream': undefined,
+        'providerAccounts.usageStream': NEVER, 'machines.status': THIS_STATUS, 'machines.remote.sessions': { machines: [] }, 'machines.remote.state': REMOTE_STATE,
+      },
+      element: () => <AccountsRoute onClose={noop} onNavigateToSessions={noop} onOpenTokenomics={noop} onOpenMachine={noop} />,
+    },
+    { page: 'help', label: 'feature guide', reads: null, seed: seedCommon, element: () => <FeatureGuidePage onNavigateToSessions={noop} onStartTour={noop} onCardShown={noop} /> },
+  ]
+}
+
+const CASES: PageCase[] = await buildCases()
+
+let container: HTMLDivElement
+let root: Root
+let commits = 0
+let getContext: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  calls.length = 0
+  handlers.clear()
+  live = 0
+  answers = {}
+  counts.ro = 0
+  commits = 0
+  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'] })
+  ;(window as any).electronPlatform = 'win32'
+  ;(window as any).electronAPI = makeBridge()
+  ;(globalThis as any).ResizeObserver = FakeResizeObserver
+  ;(HTMLElement.prototype as any).scrollTo = (HTMLElement.prototype as any).scrollTo ?? function () {}
+  getContext = vi.fn(() => null)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(getContext as never)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+/** Let what a page started settle: its reads answer, its timers up to 5 s run. */
+async function settle(ms = 5000) {
+  for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
+}
+
+/** The page in the host, in a Profiler that counts its commits. */
+const tree = (c: PageCase, shown: boolean) => (
+  <PageHost shown={shown}>
+    <Profiler id={c.label} onRender={() => { commits++ }}>{c.element(shown)}</Profiler>
+  </PageHost>
+)
+
+async function mountShown(c: PageCase) {
+  answers = c.answers ?? {}
+  c.seed?.()
+  await act(async () => { root.render(tree(c, true)) })
+  await settle()
+  await c.drive?.(container)
+  await settle()
+}
+
+describe('every page in PAGE_TAB_META has a case here', () => {
+  it('the closed list', () => {
+    expect([...new Set(CASES.map((c) => c.page))].sort()).toEqual(Object.keys(PAGE_TAB_META).sort())
+  })
+})
+
+describe('a hidden page does nothing', () => {
+  it.each(CASES.map((c) => [c.label, c] as const))('%s', async (_label, c) => {
+    await mountShown(c)
+    expect(container.innerHTML.length, `${c.label} drew something`).toBeGreaterThan(50)
+
+    await act(async () => { root.render(tree(c, false)) })
+    await settle(0)
+
+    // The window opens: everything the page is going to do from here is counted.
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+    const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame')
+    const callsFrom = calls.length
+    const roFrom = counts.ro
+    const glFrom = getContext.mock.calls.length
+    const commitsFrom = commits
+    expect(vi.getTimerCount(), `${c.label}: timers still pending at the hide`).toBe(0)
+    expect(live, `${c.label}: push listeners still live at the hide`).toBe(0)
+
+    await act(async () => {
+      touchAllStores()
+      for (const h of [...handlers]) { try { h({}) } catch { /* a handler that wants a real payload */ } }
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(15 * 60_000) })
+    await act(async () => { touchAllStores() })
+
+    expect(calls.slice(callsFrom), `${c.label}: calls into the bridge while hidden`).toEqual([])
+    expect(setTimeoutSpy, `${c.label}: timers set`).not.toHaveBeenCalled()
+    expect(setIntervalSpy, `${c.label}: intervals set`).not.toHaveBeenCalled()
+    expect(rafSpy, `${c.label}: animation frames requested`).not.toHaveBeenCalled()
+    expect(counts.ro - roFrom, `${c.label}: ResizeObserver observe calls`).toBe(0)
+    expect(getContext.mock.calls.length - glFrom, `${c.label}: getContext calls`).toBe(0)
+    expect(commits - commitsFrom, `${c.label}: React commits of the page`).toBe(0)
+    expect(vi.getTimerCount(), `${c.label}: timers pending`).toBe(0)
+  })
+})
+
+describe('a page shown again reads again', () => {
+  it.each(CASES.map((c) => [c.label, c] as const))('%s', async (_label, c) => {
+    await mountShown(c)
+    await act(async () => { root.render(tree(c, false)) })
+    await settle(0)
+    const from = calls.length
+    await act(async () => { root.render(tree(c, true)) })
+    await settle()
+    if (c.reads) expect(calls.slice(from), `${c.label} reads ${c.reads} on its return`).toContain(c.reads)
+    expect(container.innerHTML.length, `${c.label} still has its page`).toBeGreaterThan(50)
+  })
+})
+
+describe('a hidden page stays still when its parent re-renders', () => {
+  it.each(CASES.map((c) => [c.label, c] as const))('%s', async (_label, c) => {
+    let bump: () => void = () => {}
+    // The parent makes the page's element again on every render, as App does;
+    // what it hands the page must not change, so the page is left alone.
+    function Parent() {
+      const [n, setN] = useState(0)
+      bump = () => setN((x) => x + 1)
+      return (
+        <div data-n={n}>
+          <PageHost shown={false}>
+            <Profiler id={c.label} onRender={() => { commits++ }}>{c.element(false)}</Profiler>
+          </PageHost>
+        </div>
+      )
+    }
+    answers = c.answers ?? {}
+    c.seed?.()
+    await act(async () => { root.render(tree(c, true)) })
+    await settle()
+    await act(async () => { root.render(<Parent />) })
+    await settle(0)
+    const commitsFrom = commits
+    await act(async () => { bump(); bump(); bump() })
+    await settle(0)
+    expect(commits - commitsFrom, `${c.label}: commits when the parent re-rendered`).toBe(0)
+  })
+})
