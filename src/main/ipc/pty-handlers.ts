@@ -72,7 +72,7 @@ import {
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
-import { carryForgotten } from '../sessions/launch-bindings'
+import { carryForgotten } from '../sessions/carry-doors'
 import { noteConfigLaunch } from '../config-accounts'
 
 /** SSH options as received from the renderer (no passwords — only configId) */

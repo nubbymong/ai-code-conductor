@@ -51,8 +51,9 @@ local and helperHere places (PR 4). KNOWN_GAPS stays 11.
   answer from (`liveUsageFigure`, `lastSeenUsageFigure`).
 - Carry. `sessions/local-journal-carries.ts` is `providers/claude/journal-carries.ts`
   (a rename commit that changed import paths only). The app now tells every
-  registered lifecycle through three doors in `launch-bindings.ts`
-  (`carryLaunched`, `carryTranscriptReported`, `carryForgotten`); main no
+  registered lifecycle through three doors in the new light module
+  `sessions/carry-doors.ts` (`carryLaunched`, `carryTranscriptReported`,
+  `carryForgotten`; light so the close handler imports no launch bindings); main no
   longer subscribes to the hooks for the prompt, because `hookEventHeard`
   already reaches each lifecycle's `hookEvent`. The session contract's list of
   calls after a close takes `carryForgotten` for `forgetLocalClaudeCarry`.

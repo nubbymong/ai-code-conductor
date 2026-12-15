@@ -642,7 +642,7 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // transcript is noted by the run part the tab's id reaches (transcriptNamed),
     // then the caller's sinks, in the same order.
     expect(code).toMatch(/import \{[^}]*\brouteHookTranscriptPath\b[^}]*\} from '\.\/pty-manager'/)
-    expect(code).toMatch(/import \{[^}]*\bcarryTranscriptReported\b[^}]*\} from '\.\/sessions\/launch-bindings'/)
+    expect(code).toMatch(/import \{[^}]*\bcarryTranscriptReported\b[^}]*\} from '\.\/sessions\/carry-doors'/)
     const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{\s*getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\)\s*carryTranscriptReported\(sid, p\)\s*\},\s*\}\)\s*\}/
     expect(code).toMatch(route)
     expect(ptyCode).toMatch(/export function routeHookTranscriptPath\([\s\S]*?\): void \{\s*if \(keptForItsTab\(sessionId\) \|\| hookTranscriptTaken\(sessionId, transcriptPath\)\) return\s*(?:\/\/[^\n]*\n\s*)*transcriptNamed\(sessionId, transcriptPath\)\s*sinks\.attribute\(sessionId, transcriptPath\)\s*sinks\.bind\(sessionId, transcriptPath\)\s*\}/)

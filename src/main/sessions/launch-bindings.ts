@@ -87,6 +87,7 @@ import { shouldRegisterRun } from '../logging/should-register-run'
 import { getLogSupervisor } from '../logging/logging-service'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { buildResumeTranscriptPath } from '../spawn-claude-command'
+import { carryLaunched } from './carry-doors'
 import { clearClaudeAccount, getAccountIdentity, stopWatchingAccountIdentity } from '../claude-account-identity'
 import { unregisterCodexReviewSession, releaseMcpSessionProvider, recordHeldToolSession, getConductorMcpPort } from '../conductor-mcp-server'
 import { revokeCanvasUatRoots } from '../canvas/canvas-store'
@@ -757,17 +758,6 @@ export function hookTranscriptTaken(sessionId: string, transcriptPath: string): 
   // Every hook event of a session comes here: no array and no closure per call.
   for (const each of PROVIDER_IDS) if (tryGetProvider(each)?.lifecycle?.hookTranscript?.(sessionId, transcriptPath, lifecycleCore()) === true) return true
   return false
-}
-/** The carry of a switched conversation's workflow journals (HDEF39 PR 2; the lifecycle's switchCarry): every registered
- *  lifecycle that holds one is told, and one that holds none is left alone. */
-export function carryLaunched(sessionId: string, launch: { account: string; resumes: string | null | undefined } | null): void {
-  for (const lifecycle of everyLifecycle()) lifecycle.switchCarry?.launched(sessionId, launch)
-}
-export function carryTranscriptReported(sessionId: string, transcriptPath: string): void {
-  for (const lifecycle of everyLifecycle()) lifecycle.switchCarry?.reported(sessionId, transcriptPath)
-}
-export function carryForgotten(sessionId: string): void {
-  for (const lifecycle of everyLifecycle()) lifecycle.switchCarry?.forget(sessionId)
 }
 /** A hook's event, after its transcript path. */
 export function hookEventHeard(e: { sessionId?: unknown; event?: unknown; payload?: unknown }): void {

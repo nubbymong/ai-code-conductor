@@ -20,7 +20,8 @@ import { _setLocalJournalCarriesForTest } from '../../../../src/main/providers/c
 import { registerProviderPackage, _resetProviderRegistryForTest } from '../../../../src/main/providers/core'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../../src/shared/providers'
 import type { ProviderPackage } from '../../../../src/main/providers/core'
-import { carryForgotten, carryLaunched, carryTranscriptReported, hookEventHeard, setLaunchBindingPorts } from '../../../../src/main/sessions/launch-bindings'
+import { hookEventHeard, setLaunchBindingPorts } from '../../../../src/main/sessions/launch-bindings'
+import { carryForgotten, carryLaunched, carryTranscriptReported } from '../../../../src/main/sessions/carry-doors'
 import type { JournalCarries } from '../../../../src/main/sessions/carried-journals'
 
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -135,5 +136,7 @@ describe('the carry has left the app\'s own code', () => {
     expect(read('src/main/index.ts')).toMatch(/carryTranscriptReported\(sid, p\)/)
     expect(read('src/main/ipc/pty-handlers.ts')).toMatch(/carryForgotten\(sessionId\)/)
     expect(read('src/main/sessions/launch-bindings.ts')).toMatch(/carryLaunched\(sessionId, /)
+    // Light: the doors import the registry and nothing of the launch bindings, so the close handler and boot take no more.
+    expect(read('src/main/sessions/carry-doors.ts')).not.toMatch(/launch-bindings/)
   })
 })
