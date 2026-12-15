@@ -81,10 +81,9 @@ describe('the Feature Guide', () => {
     expect(issue).toContain('Mac with Docker Desktop')
     expect(issue).toContain('podman')
     // The likely cause of No engine on a Mac, and the stand-in that follows from it: the engine is looked up on the PATH of the
-    // machine's non-login shell, where Docker Desktop's folders are usually missing (the Mac and Windows container step lifts it).
+    // machine's non-login shell, where the folders Homebrew and Docker Desktop install into are usually missing (the Mac and Windows
+    // container step lifts it). The text names no folder: a path in the Feature Guide is refused by app-knowledge.test.ts.
     expect(issue).toContain('non-login shell')
-    expect(issue).toContain('/usr/local/bin')
-    expect(issue).toContain('.docker/bin')
     expect(issue).toContain('put the engine on that shell\'s PATH, or wait for the Mac and Windows container step')
     // The sudo way is named by what a test shows, and a missing or refused password is Needs sudo password, not No engine.
     expect(issue).toContain('Needs sudo password, with Edit config')
