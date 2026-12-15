@@ -207,8 +207,9 @@ Each red before it was fixed (a test commit, then the fix commit).
   re-render (keying the rows by position instead of by id turns it red); and
   `caseIsTitled` blanks block comments first (lines kept), so a case commented
   out in a block comment that opens at the start of a line is not a proof. A `/*`
-  inside a string is read as the start of one, which can only refuse a proof it
-  should have found.
+  inside a string is read as the start of a comment, which can make the guard
+  refuse a real proof or, in a contrived case (a later line comment that holds
+  the end mark, right before a commented-out case), accept a commented-out one.
 
 ### CI
 

@@ -22,9 +22,10 @@ other five PRs of the lane (below) are later runs.
   this PR started it not kept in the same holder, which the review caught
   (finding 1).
 - The tab reads Under tmux, with End. The CLI inside was started by the old
-  path: it keeps running with no status line, no hook events (attention, the
-  Watchdog), no Conductor tools (canvas, vision, review) and no image paste,
-  since all four rode the old session's reverse tunnel, which no longer exists
+  path: it keeps running with no status line, no hook events (attention, and
+  the Watchdog's StopFailure trigger; its screen detectors still read the tab),
+  no Conductor tools (canvas, vision, review) and no image paste, since all
+  four rode the old session's reverse tunnel, which no longer exists
   (finding 2: the known issue and the changelog warning name all of them).
 - End ends the tmux session through the migration's ender
   (`src/main/upgrade/end-left-tmux.ts`, `endTmuxSession`); the next start is a
@@ -337,7 +338,8 @@ Two things still run through `pty-manager.ts` and are not on the helper:
   move the four calls to the colon form and restore the assertion in the
   real-tmux row, or file a premise-reviewed public issue (a bug, not a
   vulnerability). Do not change the frozen line without checking an older tmux
-  (2.x to 3.3).
+  (2.x to 3.3, and 3.5: no leg ran 3.5 or 3.5a, so it is neither observed nor
+  in the older range).
 - No test attaches successfully to a real tmux. The real-tmux rows have no
   terminal, so they exercise the attached-then-none path, and the e2e spec does
   not Re-attach through the helper. A failed attach is safe (the none mark,
