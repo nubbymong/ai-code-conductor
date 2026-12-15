@@ -786,7 +786,9 @@ export interface ProviderPackage {
   readonly realms?: ProviderRealmOperations
   /** Present when the package reports its accounts' allowances (the
    *  `account.usage` capability's backing): Codex, once the registry's realms
-   *  are wired. Absent for a provider whose usage lives elsewhere (Claude). */
+   *  are wired, and Claude Code, once the composition root hands it the
+   *  usage figures (HDEF39 PR 2: `live` and `lastSeen` only, no fresh read of
+   *  its own). Absent where the ports are not handed over. */
   readonly usage?: ProviderUsageOperations
   /** Present when the package prices its models for Tokenomics: its part of
    *  the shared price list and its table (Claude Code's registry table, the

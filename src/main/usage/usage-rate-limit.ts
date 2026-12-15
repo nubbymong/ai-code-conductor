@@ -16,7 +16,7 @@
 // the tests run on fake time.
 import { logInfo, logWarn } from '../debug-logger'
 
-/** Where the usage read goes (account-usage.ts fetchUsageRaw). */
+/** Where the usage read goes (providers/claude/usage-read.ts). */
 export const USAGE_HOST = 'api.anthropic.com'
 
 /** The first back-off with no usable Retry-After: about fifteen minutes. */

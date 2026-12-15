@@ -34,6 +34,8 @@ import { claudeRemoteLaunch } from './remote-launch'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
 import { CLAUDE_PRICING } from './pricing'
+import { createClaudeUsageOperations } from './usage'
+import type { ClaudeUsagePorts } from './usage'
 
 // The managed-launch surface is re-exported so the composition root and the
 // conformance suite reach it through this entry point, never by deep import.
@@ -50,6 +52,10 @@ export type { AuthorityKind, AuthorityEntry } from './managed-launch'
 // profiles.json as the neutral account registry sees it (WP2, design 6.2).
 export { claudeLegacySnapshot, claudeProfilePathRef } from './legacy-accounts'
 export type { ClaudeLegacyAccountsIo } from './legacy-store'
+
+// Anthropic's usage read, and the figures the package's usage operations answer from (HDEF39 PR 2).
+export { claudeUsageRead } from './usage-read'
+export type { ClaudeUsagePorts } from './usage'
 
 // The reviewer for Codex sessions (WP2 commit 5b): its launch, discovery and
 // adapter, and the ports the composition root hands it.
@@ -78,6 +84,10 @@ export interface ClaudePackageDeps {
    *  `claude auth status` probe and the sign-out beside it. Absent: the
    *  package offers no auth operations. */
   auth?: ClaudeAuthPorts
+  /** The usage figures (HDEF39 PR 2): the registry's realm lookup and the
+   *  neutral usage module's open-session and last-seen figures. Absent: the
+   *  package offers no usage operations, and `account.usage` stays unknown. */
+  usage?: ClaudeUsagePorts
 }
 
 /** 2.1.3-beta.15 B3: the keys a quit types into a Claude
@@ -256,7 +266,7 @@ export const claudeCapabilities: ProviderCapabilities = {
   'auth.retireReplaced': { state: 'unsupported', note: 'a Claude profile signs in again in its own home; nothing is replaced' },
   'realm.isolated': { state: 'unknown', platformOverrides: { darwin: 'unsupported' }, note: 'profile homes; not on macOS in WP1 (D2); not wired through this package yet' },
   'account.labelFields': { state: 'unknown', note: 'email read from the profile identity file; not wired through this package yet' },
-  'account.usage': { state: 'unknown', note: 'the per-account usage fetch lives in src/main/usage, not on this package; wired in a later slice' },
+  'account.usage': { state: 'unknown', note: 'the usage operations (usage.live, usage.lastSeen) exist once the composition root hands the package the usage figures; this package has none' },
   'session.launch': { state: 'supported' },
   'session.history': { state: 'supported', note: 'resume picker and history listing' },
   'session.cloud': { state: 'unknown', note: 'cloud agents run through cloud-agent-manager, not through the provider package; wired in a later slice' },
@@ -281,13 +291,30 @@ export const claudeWiredCapabilities: ProviderCapabilities = {
   'auth.logout': { state: 'supported', note: 'claude auth logout in the account\'s own profile home, run from the executable discovery proved with no shell (its process tree stopped at the time limit), with the status probe\'s hold, gate and environment, refused while a session or a check uses the profile, confirmed by the profile\'s state read afresh; the CLI also revokes the token. Signing out this computer\'s own sign-in (the primary profile; every profile on macOS, D2) needs the user\'s acknowledgement' },
 }
 
+/** `account.usage` once the usage figures are handed over (HDEF39 PR 2): an
+ *  open session's latest figure and the newest reading the app holds, from
+ *  memory only. A fresh read of an idle account is the app's background
+ *  check (src/main/usage), not an operation of this package. */
+const CLAUDE_USAGE_CAPABILITY = { state: 'supported', note: 'an open session\'s latest figure and the newest reading the app holds, from memory only (usage.live, usage.lastSeen); a fresh read of an idle account is the app\'s background check, not an operation of this package' } as const
+
+/** The declaration of the package the composition root registers: every port
+ *  handed over (the CLI ports, the sign-in ports and the usage figures). */
+export const claudeFullyWiredCapabilities: ProviderCapabilities = {
+  ...claudeWiredCapabilities,
+  'account.usage': CLAUDE_USAGE_CAPABILITY,
+}
+
 /** The declaration for the ports a package was created with: each key is
  *  claimed only when the operation behind it can run. Status and sign-out
  *  run the executable discovery proved, so they need the CLI ports too. */
-function claudeCapabilitiesFor(wired: { setup: boolean; auth: boolean }): ProviderCapabilities {
-  if (wired.setup && wired.auth) return claudeWiredCapabilities
-  if (!wired.setup) return claudeCapabilities
-  return { ...claudeCapabilities, 'cli.discovery': claudeWiredCapabilities['cli.discovery'], 'install.recipes': claudeWiredCapabilities['install.recipes'] }
+function claudeCapabilitiesFor(wired: { setup: boolean; auth: boolean; usage: boolean }): ProviderCapabilities {
+  const base = wired.setup && wired.auth
+    ? claudeWiredCapabilities
+    : !wired.setup
+      ? claudeCapabilities
+      : { ...claudeCapabilities, 'cli.discovery': claudeWiredCapabilities['cli.discovery'], 'install.recipes': claudeWiredCapabilities['install.recipes'] }
+  if (!wired.usage) return base
+  return base === claudeWiredCapabilities ? claudeFullyWiredCapabilities : { ...base, 'account.usage': CLAUDE_USAGE_CAPABILITY }
 }
 
 /** Ambient variables that could override a bound Claude realm (D3).
@@ -359,7 +386,8 @@ const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
 const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
 const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
 const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
-const CLAUDE_USAGE = claudeBuiltIn('src/main/usage/account-usage.ts', 'fetchAccountUsage')
+// What an account's usage is without a request: the figure an open session delivered, and the newest reading (usage.ts).
+const CLAUDE_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 // The carry of a switched conversation's workflow journals: the lifecycle's doors (journal-carries.ts) and the prompt it hears.
 const CLAUDE_JOURNAL_CARRY: HarnessCell = { members: ['session.lifecycle.switchCarry', 'session.lifecycle.hookEvent'] }
 // The range its managed flows support (Sentinel reads it through the registry) and the review it runs.
@@ -429,10 +457,12 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     id: session.id,
     displayName: session.displayName,
     session,
-    capabilities: claudeCapabilitiesFor({ setup: !!deps.review, auth: !!deps.auth }),
+    capabilities: claudeCapabilitiesFor({ setup: !!deps.review, auth: !!deps.auth, usage: !!deps.usage }),
     harness: CLAUDE_HARNESS,
     // Its model prices, for Tokenomics (pricing.ts): the registry's table and the live list's Claude part.
     pricing: CLAUDE_PRICING,
+    // What an account's usage is without a request: an open session's figure and the newest reading (usage.ts).
+    ...(deps.usage ? { usage: createClaudeUsageOperations(deps.usage) } : {}),
     ambientAuthVariables,
     ownedLaunchVariables: claudeOwnedLaunchVariables,
     // On unless the user turned it off (A4): Claude-only users change nothing.

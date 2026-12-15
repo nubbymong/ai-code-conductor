@@ -66,6 +66,8 @@ vi.mock('https', () => {
 
 const { fetchAccountUsage, accountUsageNow, _resetSnapshotsForTest, _resetLiveUsageForTest, _resetUsageCheckerForTest, _usageCheckerForTest } =
   await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const { usageHostPauses } = await import('../../src/main/usage/usage-rate-limit')
 
 const USAGE = 'api.anthropic.com'

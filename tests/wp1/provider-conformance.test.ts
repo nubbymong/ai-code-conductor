@@ -24,7 +24,7 @@ vi.mock('../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () 
 
 import { CAPABILITY_KEYS, CAPABILITY_PLATFORMS, WP1_REQUIRED_CAPABILITIES, PROVIDER_IDS, missingCapabilityKeys, isNeverOwnedLaunchVariable, NEVER_OWNED_LAUNCH_VARIABLES, resolveCapability } from '../../src/shared/providers'
 import type { CapabilityPlatform, ProviderCapabilities, ScopedCapabilityKey } from '../../src/shared/providers'
-import { createClaudePackage, claudeWiredCapabilities } from '../../src/main/providers/claude'
+import { createClaudePackage, claudeFullyWiredCapabilities } from '../../src/main/providers/claude'
 import { createCodexPackage, codexWiredCapabilities } from '../../src/main/providers/codex'
 import { claudeDescriptor } from '../../src/renderer/providers/claude'
 import { codexDescriptor } from '../../src/renderer/providers/codex'
@@ -94,7 +94,7 @@ describe.each(cases)('provider conformance: $id', ({ id, create, descriptor, amb
   })
 
   // [host] PR 4 P4.10 review: the candidate judges the declaration the app
-  // registers. Each wired table (codexWiredCapabilities, claudeWiredCapabilities)
+  // registers. Each wired table (codexWiredCapabilities, claudeFullyWiredCapabilities)
   // supports every WP1-required key; a bare factory table never can, so a
   // candidate that judged it could never pass. WP2 PR 4 (owner answers
   // 2026-10-04): the Claude adapter's discovery, sign-in status and sign-out
@@ -105,7 +105,7 @@ describe.each(cases)('provider conformance: $id', ({ id, create, descriptor, amb
     const judged = judgedPackage(id)
     expect(packageRegistrationProblem(judged)).toBeNull()
     expect(missingCapabilityKeys(judged.capabilities)).toEqual([])
-    expect(judged.capabilities).toBe(id === 'codex' ? codexWiredCapabilities : claudeWiredCapabilities)
+    expect(judged.capabilities).toBe(id === 'codex' ? codexWiredCapabilities : claudeFullyWiredCapabilities)
     expect(candidateGaps(judged.capabilities), `${id}: WP1-required capabilities the candidate would refuse`).toEqual([])
     for (const k of WP1_REQUIRED_CAPABILITIES) {
       const overrides = judged.capabilities[k].platformOverrides ?? {}
@@ -433,7 +433,7 @@ describe('the harness contract: each registered package claims a level, and is h
    *  ceilings do: a row added to this list and to a claim in one change raises
    *  the number, and a row taken out lowers it in the same change, so a freed
    *  row can never be added back without a changed number in review. */
-  const BUILT_IN_CEILING = 12
+  const BUILT_IN_CEILING = 10
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
     ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
@@ -445,8 +445,6 @@ describe('the harness contract: each registered package claims a level, and is h
     ['claude', 'events', 'helperHere', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
     ['claude', 'accountIsolation', 'local', 'src/main/account-profiles.ts', 'withProfileHome'],
     ['claude', 'accountIsolation', 'helperHere', 'src/main/account-profiles.ts', 'withProfileHome'],
-    ['claude', 'weeklyUsage', 'local', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
-    ['claude', 'weeklyUsage', 'helperHere', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
   ]
 
   /** THE PINNED KNOWN GAPS (harness, item, place, name): a Full item a

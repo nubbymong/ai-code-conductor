@@ -71,6 +71,8 @@ const {
   recordLiveUsageForSession, setLiveUsageTranscriptProfile, _resetLiveUsageForTest, _resetSnapshotsForTest,
   _usageCheckerForTest, _resetUsageCheckerForTest,
 } = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 
 // P3.2: the recorder files a figure under a profile only when the session's
 // transcript lies in that profile's folder (the Tokenomics folder rule, tested
