@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { TerminalConfig, ProviderId, CodexOptions, useConfigStore } from '../stores/configStore'
 import { CodexFormFields } from './SessionDialog/CodexFormFields'
-import { entryChange, entryOnMachine, formOfEntry } from './SessionDialog/container-entry'
+import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt, mirrorRuntime } from './SessionDialog/container-entry'
+import { CONTAINER_NAME_MAX } from '../../shared/container-entries'
 import { registryHostAccounts } from '../utils/hostProviderAccounts'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, bucketLegacyColorToKey, type IdentityColorKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -481,9 +482,13 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   }, [sessionType])
   // 2.1.3-beta.39 (containers under machines): the entry the config's machine keeps for the container
   // named here. Where there is one, the section shows its engine, mode, sudo and shell, and a save
-  // writes them to the entry (the one save door); the config's own runtime stays as it was.
+  // writes what changed to the entry (the one save door) and to the config's own runtime, which a
+  // tab still starts from. Where the machine is added and keeps none for the name, the save makes it.
   const entryFound = sessionType === 'ssh' && runtimeType === 'container'
     ? entryOnMachine(machineViews, sshHost.trim(), sshPort, sshUser.trim() || 'root', rtContainer)
+    : null
+  const machineHere = sessionType === 'ssh' && runtimeType === 'container' && !entryFound
+    ? machineAt(machineViews, sshHost.trim(), sshPort, sshUser.trim() || 'root')
     : null
   const entryKey = entryFound ? JSON.stringify([entryFound.did, entryFound.entry]) : ''
   useEffect(() => {
@@ -566,6 +571,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       const name = rtContainer.trim()
       if (!name) return 'Name the container to save'
       if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name)) return 'Container name can only use letters, numbers and _ . -'
+      if (name.length > CONTAINER_NAME_MAX) return `Container name is too long (${CONTAINER_NAME_MAX} at most)`
       if (rtDir.trim() && !/^[A-Za-z0-9_./~-]+$/.test(rtDir.trim())) return 'Container directory can only use letters, numbers and _ . / - ~'
     }
     if (uiProvider === 'codex' && !codexOnMachine) {
@@ -588,8 +594,13 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     e.preventDefault()
     if (validationMsg || !uiProvider || !sessionType) return
     // 2.1.3-beta.39: what the form changed of an entry's four goes to the entry first, through the one
-    // save door; the config is saved after it, and not at all where the door refuses.
-    const change = !entrySaved && entryFound ? entryChange(entryFound, { engine: rtEngine, mode: rtMode, sudo: rtSudo, shell: rtShell }) : null
+    // save door (an entry the added machine lacks is made by it); the config is saved after it, and not
+    // at all where the door refuses.
+    const form = { engine: rtEngine, mode: rtMode, sudo: rtSudo, shell: rtShell } as const
+    const change = entrySaved ? null
+      : entryFound ? entryChange(entryFound, form)
+      : machineHere ? entryMake(machineHere, rtContainer.trim(), form)
+      : null
     if (change) {
       if (entrySaving.current) return
       entrySaving.current = true
@@ -693,8 +704,9 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     // (its real home, item e) or a legacy free-text prep command.
     // 2.1.3-beta.39: a config whose own runtime keeps its copy keeps the sudo password that copy needs,
     // whatever the entry says (nothing is lost to it).
+    // What the user changed reaches it too (the launch still reads it); what they did not touch stays.
     const keptRuntime = entryFound && initialRuntime?.type === 'container' && initialRuntime.container === rtContainer.trim()
-      ? { ...initialRuntime, containerDir: rtDir.trim() || undefined }
+      ? mirrorRuntime({ ...initialRuntime, containerDir: rtDir.trim() || undefined }, entryFound, form)
       : null
     const sudoWarranted = (runtimeType === 'container' && (rtSudo || keptRuntime?.sudo === true)) || postCommand.trim().length > 0
     const sudoSaved = isSsh && sudoWarranted && saveSudo && (sudoPassword.length > 0 || keepStoredSudo)
