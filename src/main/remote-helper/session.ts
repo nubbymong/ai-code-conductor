@@ -333,6 +333,10 @@ export interface RemoteLaunchPlan {
    *  the same. */
   readonly first: RemoteLaunch
   readonly spec: LaunchSpec
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): files of core's own for the session's folder on the host, written with the
+   *  provider's (the `files` exec) before the launch: the file a Windows machine's post-connect command runs from
+   *  (postConnectFilesOf). Absent: none. */
+  readonly ownFiles?: RemoteLaunch['files']
 }
 
 /**
@@ -353,14 +357,15 @@ export interface RemoteLaunchPlan {
  * Check that fills it; the scripts' gap is said first. Any other launch,
  * and every launch on a POSIX machine: null.
  */
-export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript): string | null {
-  if (!plan || hostFlavour(m) !== 'windows') return null
-  const reads = plan.reads.length > 0
-  const files = plan.first.files.length > 0
+export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first' | 'ownFiles'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript, ownFiles = 0): string | null {
+  if ((!plan && ownFiles === 0) || hostFlavour(m) !== 'windows') return null
+  const reads = (plan?.reads.length ?? 0) > 0
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the session's own files of core's (the post-connect command's file) are written by the same exec.
+  const files = (plan?.first.files.length ?? 0) + (plan?.ownFiles?.length ?? 0) + ownFiles > 0
   const needs: string[] = []
   if (reads && !has('reads')) needs.push('read its settings files on the machine')
   if (files && !has('files')) needs.push('write the session\'s own files there')
-  const name = plan.name ?? 'Claude Code'
+  const name = plan ? plan.name ?? 'Claude Code' : 'The terminal'
   if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
   if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
   return null
@@ -445,8 +450,10 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // Windows machine its ssh shell, cmd.exe or Windows PowerShell.
   const runsIn = command !== undefined ? postConnectShell(m) : undefined
   if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
-  if (runsIn === 'git-bash') throw new Error(gitBashCliRefused(m))
+  // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe and Git Bash run the command from its file (postConnectFileOf), the step of a line of cmd.exe's own.
+  const fileStep = fileStepShellOf(runsIn, false)
   const folder = sessionFolderOn(m, remotePath)
+  if (fileStep !== undefined && sessionFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
   // itself, an .exe by its argument list and a command file by cmd.exe's
@@ -455,8 +462,8 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // powershellCliScript).
   const windows: { argv: string[]; line?: string; env?: Record<string, string> } | undefined = hostFlavour(m) !== 'windows'
     ? undefined
-    : runsIn === 'cmd'
-      ? windowsCmdCliLine(m, folder, name, cli.program, cli.args)
+    : fileStep !== undefined
+      ? windowsCmdCliLine(m, folder, name, cli.program, cli.args, { shell: fileStep, folder: sessionFolder! })
       : runsIn === 'powershell' || runsIn === 'pwsh'
         ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
         : windowsProgramStart(m, cli.program, cli.args)
@@ -480,7 +487,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -517,13 +524,6 @@ export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
   if (kept !== undefined && hostPathIsAbsolute(kept, 'windows') && ((m.outerShell === 'pwsh' && /\\pwsh\.exe$/i.test(kept)) || (m.outerShell === 'git-bash' && /\\bash\.exe$/i.test(kept)))) return kept
   const shell = m.outerShell ? windowsShellName(m.outerShell) : 'not read'
   throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper; press Check on its card`)
-}
-
-/** Lane L6's second fix round (review MAJOR F5(b)): why a CLI tab's
- *  post-connect command does not run in Git Bash on machine `m` (route.ts
- *  `windowsGitBashCli` keeps such a tab on the usual path). */
-function gitBashCliRefused(m: RemoteMachineRecord): string {
-  return `its post-connect command would run in Git Bash, the ssh shell of ${m.host}, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there`
 }
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): why a post-connect command cannot
@@ -947,27 +947,142 @@ export const POST_CONNECT_CLI_WRAPPER = [
   'exec "$@"',
 ].join('; ')
 
-/** 2.1.3-beta.30 (plan C7, step L6.5): the cmd.exe text that takes a
- *  post-connect command from POST_CONNECT_ENV and clears that variable,
- *  then runs the command as its line (`%AICC_POST_CONNECT%`, read once:
- *  cmd.exe reads its `&`, `|`, quotes, brackets and carets as it reads a
- *  typed line, and expands no `%NAME%` inside it again, so a command that
- *  holds `%` keeps the usual path: route.ts `windowsCmdPercent`). */
-const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 3): a post-connect command on a Windows
+ * machine whose ssh shell is cmd.exe or Git Bash runs from a FILE, as a step
+ * of its own, and the CLI (or the tab's shell) starts after it with the
+ * environment the step leaves. One mechanism for every shape the one-line
+ * form could not run as typed:
+ *
+ * - the file (POST_CONNECT_FILE) is the session's own file on the machine,
+ *   written before the launch by the `files` exec (data, never run by it),
+ *   next to the session's other files, and gone with the folder at the
+ *   session's end; the command is in no argument and no variable;
+ * - the step is the ssh shell reading that file as its input, so the command
+ *   runs by that shell's own rules for a typed line, not a batch file's: for
+ *   cmd.exe a lone `%` stays, `%NAME%` expands once and `rem` takes only its
+ *   own line (`cmd /d /q /k "@echo off"` with the file as standard input; a
+ *   batch file would drop the `%` and expand `%%`); for Git Bash its own bash
+ *   (`bash -i <file>`), the shell the usual path types the line at;
+ * - the file ends with the step's own lines: the command's last status, a
+ *   marker, the environment it leaves (cmd.exe's `set`, for Git Bash too, run
+ *   through `cmd //c set`, so the CLI gets the values a Windows program
+ *   started from that prompt gets) into POST_ENV_FILE, and for cmd.exe the
+ *   folder it leaves into POST_CD_FILE; the step ends with the command's
+ *   last status;
+ * - the line of cmd.exe that started the step takes those variables back
+ *   (`for /f`, each as `set "NAME=value"`), clears the files and its own
+ *   variables, and goes on with the status the step ended with: the CLI's
+ *   start (windowsCmdCliLine's tail), or the tab's own shell (/k). A step
+ *   that ended before its last lines (the command ran `exit`) leaves no
+ *   marker: the line ends too, with that status, as `exit` in the command
+ *   ends the tab on the usual path.
+ *
+ * The path of the session's own folder rides in STEP_FOLDER_ENV, never the
+ * line (a folder may hold `%`), cleared once the step has run. A command with
+ * a character outside ASCII runs under code page 65001 (its file is UTF-8):
+ * the step's first line sets it, and the tab keeps it, where a code page of
+ * another kind would read the file's bytes as other letters.
+ */
+export const POST_CONNECT_FILE = 'post-connect.txt'
+/** The environment the step leaves, as cmd.exe's `set` prints it (and the marker's line). */
+export const POST_ENV_FILE = 'post-env.txt'
+/** The folder the step leaves (cmd.exe only; a CLI tab goes to its own folder). */
+export const POST_CD_FILE = 'post-cd.txt'
+/** The variable that carries the session's own folder to the line and to the step's own lines. */
+export const STEP_FOLDER_ENV = 'AICC_STEP_FOLDER'
+/** The marker the step's last lines set, so the line knows the step reached them. */
+const STEP_DONE = 'AICC_DONE'
+/** The command's last status, as the step's own lines keep it. */
+const STEP_STATUS = 'AICC_S'
+
+/** The two ssh shells whose post-connect command runs from a file. */
+export type FileStepShell = 'cmd' | 'git-bash'
+
+/** Whether a post-connect command in `shell` on a Windows machine runs from a file: cmd.exe for any tab, Git Bash for a CLI tab (a Terminal only tab in Git Bash keeps its own wrapper, GIT_BASH_PLAIN_WRAPPER). */
+const fileStepShellOf = (runsIn: ReturnType<typeof postConnectShell>, plain: boolean): FileStepShell | undefined => (runsIn === 'cmd' ? 'cmd' : runsIn === 'git-bash' && !plain ? 'git-bash' : undefined)
+
+/** A value as a bash single-quoted word: each `'` closed, escaped and opened again. */
+const bashLiteral = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
 
 /**
- * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a Terminal
- * only tab's post-connect command on a Windows machine whose ssh shell is
- * cmd.exe (`cmd`, windowsCmdExe's): `/s /k` with CMD_TAKE_COMMAND, the
- * command carried in POST_CONNECT_ENV, never on the line itself. `/k` keeps
- * cmd.exe after the command as the tab's shell, with its folder and the
- * variables it set, as the usual path's typed line leaves its prompt;
- * Ctrl-C in the command comes back to that prompt, and `exit` in it ends
- * the tab. Without `/d`, so cmd.exe's AutoRun runs first, as for
- * `ssh host`.
+ * The file a post-connect command runs from (see the block's note): the
+ * command, then the step's own lines for `shell`. Throws for Git Bash when
+ * the record keeps no cmd.exe to take its environment through.
  */
-export function windowsCmdPlainLine(cmd: string): string {
-  return `"${cmd}" /s /k "${CMD_TAKE_COMMAND}"`
+export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell: FileStepShell): { name: string; content: string } {
+  const env = `"%${STEP_FOLDER_ENV}%\\${POST_ENV_FILE}"`
+  if (shell === 'cmd') {
+    // cmd.exe reads the file's bytes in the console's code page: a command with a letter outside ASCII is UTF-8 here, so the step reads it under 65001.
+    // eslint-disable-next-line no-control-regex
+    const wide = /[^\x00-\x7f]/.test(command)
+    const lines = [
+      ...(wide ? ['chcp 65001>nul'] : []),
+      ...command.split(/\r\n|\r|\n/),
+      `set "${STEP_STATUS}=%errorlevel%"`,
+      `set "${STEP_DONE}=1"`,
+      `(set) > ${env}`,
+      `cd > "%${STEP_FOLDER_ENV}%\\${POST_CD_FILE}"`,
+      `exit %${STEP_STATUS}%`,
+    ]
+    return { name: POST_CONNECT_FILE, content: `${lines.join('\r\n')}\r\n` }
+  }
+  const out = `"$${STEP_FOLDER_ENV}/${POST_ENV_FILE}"`
+  const lines = [
+    ...command.split(/\r\n|\r|\n/),
+    'aicc_s=$?',
+    `${bashLiteral(windowsCmdExe(m))} //c set > ${out}`,
+    `echo ${STEP_DONE}=1 >> ${out}`,
+    'exit $aicc_s',
+  ]
+  return { name: POST_CONNECT_FILE, content: `${lines.join('\n')}\n` }
+}
+
+/**
+ * The session's own files a post-connect command needs on machine `m`: the
+ * command file (postConnectFileOf), for a tab whose command runs from one;
+ * none otherwise (a login shell of the sh family, PowerShell, and a Terminal
+ * only tab in Git Bash run the command from their own wrapper's variable).
+ * `plain`: a Terminal only tab or a partner terminal.
+ */
+export function postConnectFilesOf(m: RemoteMachineRecord, command: string | undefined, plain: boolean): RemoteLaunch['files'] {
+  if (command === undefined || command.trim() === '' || hostFlavour(m) !== 'windows') return []
+  const shell = fileStepShellOf(postConnectShell(m), plain)
+  return shell === undefined ? [] : [postConnectFileOf(m, command, shell)]
+}
+
+/** What the line of cmd.exe does before the step and after it, for the
+ *  step's own file (`D`: the folder's variable, expanded as the line is
+ *  read). `@`: a command in a `for` body is shown as it runs, and one of
+ *  them would show every variable of the environment. */
+const stepEnvFile = `"%${STEP_FOLDER_ENV}%\\${POST_ENV_FILE}"`
+const stepEmpty = `@echo.> ${stepEnvFile}`
+const stepTake = `(for /f "usebackq eol== delims=" %a in (${stepEnvFile}) do @set "%a")`
+
+/** The step's run: the ssh shell reading the command file (see the block's note). */
+function stepRun(m: RemoteMachineRecord, shell: FileStepShell): string {
+  const file = `"%${STEP_FOLDER_ENV}%\\${POST_CONNECT_FILE}"`
+  return shell === 'cmd' ? `"${windowsCmdExe(m)}" /d /q /k "@echo off" < ${file}` : `"${windowsOuterShellProgram(m)}" -i ${file}`
+}
+
+/** The step, then what takes its environment back; `then` runs where the step reached its last lines, else the line ends with the step's status. */
+function stepLine(m: RemoteMachineRecord, shell: FileStepShell, then: string): string {
+  return `set "${STEP_DONE}=" & (call ) & ${stepEmpty} & ${stepRun(m, shell)} & ${stepTake} & if not defined ${STEP_DONE} (exit) else (${stepEmpty} & set "${STEP_FOLDER_ENV}=" & set "${STEP_DONE}=" & set "${STEP_STATUS}=" & ${then})`
+}
+
+/**
+ * 2.1.3-beta.30 (plan C7, step L6.5), 2.1.3-beta.39 (lane LEG39, PR 3): the
+ * exact cmd.exe line of a Terminal only tab's post-connect command on a
+ * Windows machine whose ssh shell is cmd.exe (windowsCmdExe's): the step
+ * (the block's note), then the folder the command left (cmd.exe's `cd`), and
+ * `/k` keeps cmd.exe after it as the tab's shell, with the variables it set,
+ * as the usual path's typed line leaves its prompt; Ctrl-C in the command
+ * comes back to that prompt, and `exit` in it ends the tab. Without `/d`, so
+ * cmd.exe's AutoRun runs first, as for `ssh host`.
+ */
+export function windowsCmdPlainLine(m: RemoteMachineRecord): string {
+  const cd = `(for /f "usebackq delims=" %c in ("%${STEP_FOLDER_ENV}%\\${POST_CD_FILE}") do @cd /d "%c")`
+  return `"${windowsCmdExe(m)}" /s /k "${stepLine(m, 'cmd', cd)}"`
 }
 
 /** Text for a cmd.exe `echo` inside a bracketed block of its line: the
@@ -978,42 +1093,47 @@ const cmdEchoText = (text: string): string => text.replace(/[\^&|<>()]/g, (c) =>
 const WINDOWS_PLAIN_SHELL = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
 
 /**
- * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a CLI tab
- * with a post-connect command on a Windows machine whose ssh shell is
- * cmd.exe, as POST_CONNECT_CLI_WRAPPER is for the sh family: the command
- * (CMD_TAKE_COMMAND, the status reset first) in the home folder; when it
- * succeeded (status 0), the session's folder, the CLI's start, and `exit`
- * after it, so the tab ends with the CLI; when it failed or the folder is
- * not there, one line that says why, and cmd.exe as a plain shell (`/k`).
- * `/v:off`, so a `!` on the line is a letter. The CLI's program, its values
- * and the CLI's name are on the line in double quotes, so each of them with
- * `%`, `"` or a control character (and a shim with `&` or `^`) is refused
- * with a sentence (windowsProgramIsShim, checkWindowsLineValues).
- * 2.1.3-beta.30 (lane L7 part 2f): the folder is not on the line: the line
- * names CMD_FOLDER_ENV, which the launch's `env` carries, so a folder with
- * `%` or any other character Windows allows in a path starts there; only a
- * `"` (Windows forbids it) or a control character in it is refused.
+ * 2.1.3-beta.30 (plan C7, step L6.5), 2.1.3-beta.39 (lane LEG39, PR 3): the
+ * exact cmd.exe line of a CLI tab with a post-connect command on a Windows
+ * machine, as POST_CONNECT_CLI_WRAPPER is for the sh family: the command in
+ * the home folder as the step (the block's note; `shell` is the ssh shell
+ * that reads it, cmd.exe or Git Bash, the line itself is cmd.exe's from the
+ * record's SystemRoot either way); when it succeeded (status 0), the
+ * session's folder, the CLI's start, and `exit` after it, so the tab ends
+ * with the CLI; when it failed or the folder is not there, one line that
+ * says why, and cmd.exe as a plain shell (`/k`). `/v:off`, so a `!` on the
+ * line is a letter. The CLI's program, its values and the CLI's name are on
+ * the line in double quotes, so each of them with `%`, `"` or a control
+ * character (and a shim with `&` or `^`) is refused with a sentence
+ * (windowsProgramIsShim, checkWindowsLineValues). 2.1.3-beta.30 (lane L7
+ * part 2f): the folder is not on the line: the line names CMD_FOLDER_ENV,
+ * which the launch's `env` carries, so a folder with `%` or any other
+ * character Windows allows in a path starts there; only a `"` (Windows
+ * forbids it) or a control character in it is refused. The session's own
+ * folder, where the step's files are, rides in STEP_FOLDER_ENV the same way.
  * Lane L7 part 2f's fix round (the independent review): the CLI starts only
  * when `cd /d` went there (`&&`); a folder that is there but cannot be
- * entered (one the account has no right to enter, or a network path, which
- * cmd.exe will not make its current folder) gives the folder's line and a
- * plain shell (`||`), as the sh wrapper does (`cd -- "$aicc_dir" ||`).
- * Before, the CLI started in the home folder, the launch's own, unsaid.
- * A command that takes the rest of the line with it
- * (post-connect-shape.ts cmdCommandTakesTheLine) never gets here: the
- * route keeps it on the usual path (route.ts `windowsCmdLine`).
+ * entered gives the folder's line and a plain shell (`||`), as the sh
+ * wrapper does (`cd -- "$aicc_dir" ||`). Every command the step runs is
+ * read by the shell as a typed line, so no shape of command takes the
+ * CLI's start with it (the one-line form's `rem`, `if`, `for`, a label or an
+ * open quote did).
  */
-export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): { argv: string[]; line: string; env: Record<string, string> } {
+export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[], step: { shell: FileStepShell; folder: string }): { argv: string[]; line: string; env: Record<string, string> } {
   const shim = windowsProgramIsShim(m, program)
   checkWindowsLineValues(m, program, shim ? [...args, name] : [program, ...args, name])
   // eslint-disable-next-line no-control-regex
-  if (/["\x00-\x1f\x7f]/.test(folder)) throw new Error(`the session's folder on ${m.host} holds a character cmd.exe would act on (" or a control character), so it is not started through the session helper`)
+  if (/["\x00-\x1f\x7f]/.test(folder) || /["\x00-\x1f\x7f]/.test(step.folder)) throw new Error(`the session's folder on ${m.host} holds a character cmd.exe would act on (" or a control character), so it is not started through the session helper`)
   const cmd = windowsCmdExe(m)
-  const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
+  const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ${step.shell === 'cmd' ? '& (call )' : '; true'} in the config's After connecting, run, and ${name} starts anyway.]`)}`
   const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
   const start = `cd /d "%${CMD_FOLDER_ENV}%\\" && ("${program}"${windowsLineArgs(args)} & exit) || (${noFolder})`
   const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%${CMD_FOLDER_ENV}%\\" (${start}) else (${noFolder})`
-  return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
+  return {
+    argv: [cmd],
+    line: `"${cmd}" /v:off /s /k "set "${CMD_FOLDER_ENV}=" & ${stepLine(m, step.shell, tail)}"`,
+    env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, ''), [STEP_FOLDER_ENV]: step.folder.replace(/\\+$/, '') },
+  }
 }
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): a script as Windows PowerShell's
@@ -1170,7 +1290,7 @@ export interface PlainTerminal {
  * The folder is the one it is given: index.ts plainTerminalLaunchOf gives
  * none (the home folder) to a Terminal only tab that enters a container.
  */
-export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
+export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch, stepFolder?: string): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
   // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
   // (route.ts postConnectShell), as remoteLaunchSpec's.
@@ -1187,13 +1307,16 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
     : postCommand !== undefined
       ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
       : [m.shell, m.shellIsSh ? '-il' : '-l']
-  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdPlainLine(windowsShell) : undefined
+  // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe runs the command from its file (postConnectFileOf), in the session's own folder, stepFolder.
+  const fileStep = fileStepShellOf(runsIn, true)
+  if (fileStep !== undefined && stepFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
+  const line = windowsShell !== undefined && fileStep === 'cmd' ? windowsCmdPlainLine(m) : undefined
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(fileStep !== undefined && stepFolder !== undefined ? { [STEP_FOLDER_ENV]: stepFolder.replace(/\\+$/, '') } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
   return { argv, cwd: sessionFolderOn(m, remotePath), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
@@ -1340,6 +1463,9 @@ export interface RemoteSessionOptions {
    *  read first, the session's files written before the launch and removed at
    *  its end, and the keep-lists. Absent: none of that, the spec alone. */
   plan?: RemoteLaunchPlan
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): a plain terminal's files of core's own (a tab with a plan carries
+   *  them on its plan: RemoteLaunchPlan.ownFiles). Absent: none. */
+  ownFiles?: RemoteLaunch['files']
   /** 2.1.3-beta.26: what the program it launches is called in
    *  its notes when it has no plan (a plain terminal's login shell). Absent:
    *  its plan's name, else Claude Code. */
@@ -1828,6 +1954,7 @@ export class RemoteDriver implements HelperPtyDriver {
       this.adopted = true
       this.untilEnded = true
     }
+    const own = this.o.ownFiles ?? this.current.plan?.ownFiles ?? []
     // Launch or attach, now that the holder answered: which account the
     // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
@@ -1841,8 +1968,8 @@ export class RemoteDriver implements HelperPtyDriver {
         await this.readKeptStandIn(sid, launch)
         // Plan phase 5: the data-control socket its own launch was given.
         await this.readKeptWayland(sid, launch)
-      } else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
-    }
+      } else if (launch.files.length + own.length > 0) await this.writeFiles(sid, held.record, { ...launch, files: [...launch.files, ...own] })
+    } else if (own.length > 0 && !held.attach) await this.writeFiles(sid, held.record, { files: own })
     return held
   }
 
@@ -2229,7 +2356,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  into the session's bin/ folder when the launch asks for them (`clip`,
    *  with the helper's folder, which they name); a stand-in it could not write
    *  fails nothing: the start goes on, and the log says why. */
-  private async writeFiles(sid: string, record: HolderRecord, launch: RemoteLaunch): Promise<void> {
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
@@ -2791,11 +2918,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // needs a script its table does not have yet is refused before anything
     // is made (the tab keeps the usual path). A tab on an account's other
     // launch is the same provider's on the same machine, with the same needs.
-    const gap = windowsStartGap(o.machine, o.plan)
+    const gap = windowsStartGap(o.machine, o.plan, hasWindowsScript, o.ownFiles?.length ?? 0)
     // Lane L6's second fix round (review item 6a): a gap the table's scripts
     // would close is this build's (no Check mends it); one they would not is
     // the record's (its local folder: a Check mends it).
-    if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true))
+    if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true, o.ownFiles?.length ?? 0))
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
     this.inContainer = !!o.container

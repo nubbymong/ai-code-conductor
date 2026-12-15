@@ -40,7 +40,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import { readHelperUpdateNotice, helperUpdateReason, type HelperUpdateNotice } from '../../../src/shared/helper-update'
 import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, sweepEarlierSoon, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
+import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, shellReadThisRun, sweepEarlierSoon, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { RemoteMachines, type HelperUpdateResult, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
@@ -423,6 +423,32 @@ describe('the update is bounded and one per machine', () => {
     expect(d.n()).toBe(2)
   })
 
+  // 2.1.3-beta.39 (lane LEG39, PR 3): a tab whose command needs its machine's ssh shell read asks the update to run its Check
+  // even where the helper is this build's; this run remembers that it read, so a second such tab is told it is not supported.
+  it('a read of the ssh shell is the update with its flag, remembered for this run once it ran, and never by an update that joined another', async () => {
+    const seen: unknown[] = []
+    const d: HelperUpdateDeps = { machines: { updateHelper: async (_did: unknown, _want: unknown, readShell?: boolean) => { seen.push(readShell); return { ok: true, installed: false } }, sweepEarlier: async () => ({ swept: false, kept: 0 }), get: () => BETA31 } as never, bundledSha256: () => NEW, log: (l) => logs.push(l) }
+    expect(shellReadThisRun(DID)).toBe(false)
+    await updateHelperOnce(d, DID)
+    expect(seen).toEqual([false])
+    expect(shellReadThisRun(DID)).toBe(false)
+    await updateHelperOnce(d, DID, undefined, true)
+    expect(seen).toEqual([false, true])
+    expect(shellReadThisRun(DID)).toBe(true)
+    expect(shellReadThisRun('0'.repeat(32))).toBe(false)
+    resetHelperUpdates()
+    expect(shellReadThisRun(DID)).toBe(false)
+    // One that finds an update running joins it: that run did not read the shell, so none is remembered.
+    let release: () => void = () => {}
+    const slow: HelperUpdateDeps = { ...d, machines: { updateHelper: () => new Promise((res) => { release = () => res({ ok: true, installed: false }) }), sweepEarlier: async () => ({ swept: false, kept: 0 }), get: () => BETA31 } as never }
+    const first = updateHelperOnce(slow, DID)
+    const joined = updateHelperOnce(slow, DID, undefined, true)
+    await flush()
+    release()
+    await Promise.all([first, joined])
+    expect(shellReadThisRun(DID)).toBe(false)
+  })
+
   it('an update that throws ends as No answer, never a throw', async () => {
     const d = deps(async () => { throw new Error('boom') })
     expect(await updateHelperOnce(d, DID)).toEqual({ ok: false, code: 'no-answer' })
@@ -575,6 +601,18 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
   it('a machine with no helper there at all (removed by hand) gets this build\'s', async () => {
     const { m, did } = await beta31Machine({ helperThere: false })
     expect(await m.updateHelper(did, () => NEW)).toEqual({ ok: true, installed: true })
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 3): a tab whose post-connect command needs the machine's ssh shell read runs the Check
+  // even where this build's helper is there already (readShell); without that flag such a machine needs nothing.
+  it('a machine with this build\'s helper needs nothing, unless its ssh shell is to be read: then its Check runs', async () => {
+    const { m, did, ssh } = await beta31Machine()
+    expect(await m.updateHelper(did, () => NEW)).toEqual({ ok: true, installed: true })
+    ssh.calls.length = 0
+    expect(await m.updateHelper(did, () => NEW)).toEqual({ ok: true, installed: false })
+    expect(ssh.calls).toEqual([])
+    expect(await m.updateHelper(did, () => NEW, true)).toEqual({ ok: true, installed: false })
+    expect(ssh.calls.some((c) => c.script === 'probe')).toBe(true)
   })
 
   it('a Check already running there is waited for, and its result is enough: one install', async () => {

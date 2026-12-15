@@ -75,6 +75,16 @@ const running = new Map<string, Promise<HelperUpdateResult>>()
  *  id (cleared by one that passed; an unreachable one is not recorded). */
 const failedAt = new Map<string, number>()
 
+/** 2.1.3-beta.39 (lane LEG39, PR 3): the machines whose ssh shell this run read already, by id (a tab whose command
+ *  needs the shell read: Route.readShell): a second read finds nothing new, so a tab starting after one says
+ *  Shell not supported (RouteInput.shellRead) where it would read again. */
+const shellRead = new Set<string>()
+
+/** Whether this run read machine `did`'s ssh shell for a tab's start already. */
+export function shellReadThisRun(did: string): boolean {
+  return shellRead.has(did)
+}
+
 /** Whether machine `did`'s last update failed within UPDATE_FAILED_HOLD_MS of `now`. */
 export function updateFailedLately(did: string, now: number = Date.now()): boolean {
   const at = failedAt.get(did)
@@ -82,17 +92,19 @@ export function updateFailedLately(did: string, now: number = Date.now()): boole
 }
 
 /** The update of machine `did`'s helper: the one already running there, or a
- *  new one; bounded by `waitMs`. Never throws. */
-export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: number = UPDATE_WAIT_MS): Promise<HelperUpdateResult> {
+ *  new one; bounded by `waitMs`. Never throws. `readShell` (2.1.3-beta.39, lane LEG39 PR 3): the machine's
+ *  Check runs even where its helper is this build's, which reads its ssh shell into its record. */
+export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: number = UPDATE_WAIT_MS, readShell = false): Promise<HelperUpdateResult> {
   const now = running.get(did)
   if (now) return now
+  if (readShell) shellRead.add(did)
   let timer: ReturnType<typeof setTimeout> | undefined
   const bounded = new Promise<HelperUpdateResult>((resolve) => {
     timer = setTimeout(() => resolve({ ok: false, code: 'no-answer' }), waitMs)
   })
   const run = Promise.race([
     // A machine list with no update, or one that throws at once, ends as No answer too.
-    Promise.resolve().then(() => d.machines.updateHelper(did, (m) => d.bundledSha256(m))).catch((err: unknown): HelperUpdateResult => {
+    Promise.resolve().then(() => d.machines.updateHelper(did, (m) => d.bundledSha256(m), readShell)).catch((err: unknown): HelperUpdateResult => {
       d.log(`[remote-helper] ${did.slice(0, 8)}: its helper update stopped (${(err as Error)?.message ?? err})`)
       return { ok: false, code: 'no-answer' }
     }),
@@ -167,6 +179,7 @@ export function forgetHelperUpdateTab(sessionId: string): void {
 export function resetHelperUpdates(): void {
   running.clear()
   failedAt.clear()
+  shellRead.clear()
   for (const t of sweeps.values()) clearTimeout(t)
   sweeps.clear()
   retryNext.clear()
@@ -212,14 +225,14 @@ export class HelperUpdateWait implements IPty {
  * update failed, Retry). 2.1.3-beta.38 (the remote cutover): for every tab;
  * one that had the usual SSH path once took it after a failure.
  */
-export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number }): HelperUpdateWait {
+export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): HelperUpdateWait {
   const wait = new HelperUpdateWait(opts.cols, opts.rows)
   const send = (n: HelperUpdateNotice): void => {
     if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_HELPER_UPDATE, n)
   }
   d.log(`[remote-helper] ${sessionId}: waits while the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) is updated to this build's`)
   send({ sessionId, state: 'updating' })
-  void updateHelperOnce(d, m.did).then((r) => {
+  void updateHelperOnce(d, m.did, UPDATE_WAIT_MS, opts.readShell === true).then((r) => {
     if (wait.ended) return
     if (r.ok) {
       d.log(`[remote-helper] ${sessionId}: the session helper there is this build's now; the tab starts again`)

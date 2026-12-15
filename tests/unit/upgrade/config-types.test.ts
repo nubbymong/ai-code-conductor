@@ -59,7 +59,7 @@ const STANDING: Record<'new' | 'leftUnderTmux' | 'restored' | 'thisRun', Persist
 }
 type Standing = keyof typeof STANDING
 type Kind = 'cli' | 'terminal' | 'second'
-type Outcome = 'helper' | RemoteRouteReason
+type Outcome = 'helper' | 'readShell' | RemoteRouteReason
 
 interface Row { shape: SavedName; kind: Kind; where: Where; want: Outcome; standing?: Standing; oldSsh?: true }
 const r = (shape: SavedName, kind: Kind, where: Where, want: Outcome, more: { standing?: Standing; oldSsh?: true } = {}): Row => ({ shape, kind, where, want, ...more })
@@ -83,10 +83,12 @@ const ROWS: Row[] = [
   r('runtimeCmd', 'cli', 'linux', 'containerPostCommand'), r('runtimeCmd', 'terminal', 'linux', 'containerPostCommand'), r('runtimeCmd', 'second', 'linux', 'containerPostCommand'),
   r('runtimeCmd', 'cli', 'mac', 'containerPostCommand'), r('runtimeCmd', 'cli', 'windows', 'windowsContainer'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
   r('cd', 'cli', 'fish', 'postCommandShell'),
-  r('winCd', 'cli', 'pwshOld', 'windowsPostCommandShell'),
-  r('winCd', 'cli', 'gitBash', 'windowsGitBashCli'), r('winCd', 'terminal', 'gitBash', 'helper'),
-  r('cmdRem', 'cli', 'windows', 'windowsCmdLine'), r('cmdRem', 'terminal', 'windows', 'helper'),
-  r('percent', 'cli', 'windows', 'windowsCmdPercent'),
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the four Windows post-connect shapes are lifted onto the helper. A record that names no ssh
+  // shell this build runs a command in is read first (readShell), then the tab starts again; every other shape just starts.
+  r('winCd', 'cli', 'pwshOld', 'readShell'), r('winCd', 'terminal', 'pwshOld', 'readShell'), r('winCd', 'second', 'pwshOld', 'readShell'),
+  r('winCd', 'cli', 'gitBash', 'helper'), r('winCd', 'terminal', 'gitBash', 'helper'), r('winCd', 'second', 'gitBash', 'helper'),
+  r('cmdRem', 'cli', 'windows', 'helper'), r('cmdRem', 'terminal', 'windows', 'helper'), r('cmdRem', 'second', 'windows', 'helper'),
+  r('percent', 'cli', 'windows', 'helper'), r('percent', 'terminal', 'windows', 'helper'), r('percent', 'second', 'windows', 'helper'),
   r('opens', 'cli', 'linux', 'postCommandOpens'), r('opens', 'terminal', 'linux', 'helper'),
   r('password', 'cli', 'linux', 'password', { oldSsh: true }),
   // A runtime the app does not compose: refused, its config to edit.
@@ -119,7 +121,7 @@ function outcome(row: Row): Outcome {
     passwordSignIn: row.oldSsh ? ASKPASS_TEXT.oldSsh([8, 1]) : null,
   }
   const route = routeSshTab(input)
-  return route.via === 'helper' ? (route.tmux?.reason ?? 'helper') : route.reason
+  return route.via === 'helper' ? (route.tmux?.reason ?? (route.readShell ? 'readShell' : 'helper')) : route.reason
 }
 
 describe('every config type after the page, by hand', () => {
@@ -144,7 +146,7 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['containerPostCommand', 'password', 'postCommandOpens', 'postCommandShell', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
+    const notYet = ['containerPostCommand', 'password', 'postCommandOpens', 'postCommandShell', 'windowsContainer']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

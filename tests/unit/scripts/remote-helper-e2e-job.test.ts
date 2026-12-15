@@ -3280,7 +3280,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     // This runner's ssh config, as found, put back after the run.
     expect(spec).toContain('sshConfigAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null')
     expect(spec).toContain('if (sshConfigAsFound) fs.writeFileSync(SSH_CONFIG, sshConfigAsFound)')
-    // A post-connect command before a CLI does not run under Git Bash (route.ts windowsGitBashCli): the run needs cmd.exe or a PowerShell.
+    // This run's post-connect command is written for cmd.exe and the PowerShells; Git Bash's is the live file's E13 round (2.1.3-beta.39, LEG39 PR 3).
     // In cmd.exe the name and value in quotes, as the live file's own (no space ends up in the value).
     expect(spec).toContain('postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === \'cmd\' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = \'${PC_MARK}\'`,')
     expect(read('tests/live/remote-windows-host.live.ts')).toContain('sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,')

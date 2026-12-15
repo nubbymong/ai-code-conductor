@@ -118,8 +118,8 @@ import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
 import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
-import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
-import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
+import { RemoteHelperPty, remoteHelperCommands, remoteSessionId } from '../../src/main/remote-helper/session'
+import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
@@ -131,6 +131,7 @@ import { windowsCommandOpensShell } from '../../src/shared/post-connect-shape'
 import type { SSHOptions } from '../../src/main/ssh-options'
 import type { RemoteSignalDeps } from '../../src/main/remote-helper'
 import { HolderConnection } from '../../src/main/session-helper/connection'
+import type { LaunchSpec } from '../../src/main/session-helper/protocol'
 import { Terminal } from '@xterm/headless'
 
 const need = (name: string): string => {
@@ -159,6 +160,7 @@ const SCENARIOS: ReadonlyArray<{ readonly id: string; readonly what: string }> =
   { id: 'E8', what: 'parity with the fake CLI: a status line field, one hook event, one tool call, the environment names the program sees' },
   { id: 'E11', what: 'the scrollback reading under the bundled console, the system console as the control' },
   { id: 'E12', what: 'a session ended on the machine reads as gone' },
+  { id: 'E13', what: 'a post-connect command runs from a file as typed, and the CLI starts with the environment it left (cmd.exe and Git Bash)' },
 ]
 
 /** The scenarios no test of this file runs yet, and why: none since lane L7
@@ -781,11 +783,11 @@ interface ShellTexts {
 const SHELL_TEXTS: Readonly<Record<ShellId, ShellTexts>> = {
   cmd: {
     sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,
-    readsBack: 'if defined AICC_POST_CONNECT (echo T8:%AICC_E2E_MARK%:SET:%CD%) else (echo T8:%AICC_E2E_MARK%:CLEAR:%CD%)',
+    readsBack: 'if defined AICC_STEP_FOLDER (echo T8:%AICC_E2E_MARK%:SET:%CD%) else (echo T8:%AICC_E2E_MARK%:CLEAR:%CD%)',
     readBack: (home) => `T8:from-command:CLEAR:${home}`,
     waits: (t) => `echo T5:${t} & ping -n 120 127.0.0.1 > nul`,
     program: 'PING',
-    afterStop: 'if defined AICC_POST_CONNECT (echo T6:SET:%CD%) else (echo T6:CLEAR:%CD%)',
+    afterStop: 'if defined AICC_STEP_FOLDER (echo T6:SET:%CD%) else (echo T6:CLEAR:%CD%)',
     stopped: (home) => `T6:CLEAR:${home}`,
     exits: (t) => `echo T7:${t} & exit 3`,
   },
@@ -826,12 +828,12 @@ const SHELL_TEXTS: Readonly<Record<ShellId, ShellTexts>> = {
  *  `set`, PowerShell's `Remove-Item` in its encoded script, Git Bash's
  *  `unset` of its wrapper's variable). Throws when the text is not there, so
  *  the fault is never a silent no-op. */
-function keepsItsVariable(spec: ReturnType<typeof remotePlainLaunchSpec>): ReturnType<typeof remotePlainLaunchSpec> {
+function keepsItsVariable(spec: LaunchSpec): LaunchSpec {
   const cut = (text: string, part: string): string => {
     if (!text.includes(part)) throw new Error(`the wrapper fault finds no ${JSON.stringify(part)}`)
     return text.replace(part, '')
   }
-  if (spec.line) return { ...spec, line: cut(spec.line, 'set "AICC_POST_CONNECT=" & ') }
+  if (spec.line) return { ...spec, line: cut(spec.line, 'set "AICC_STEP_FOLDER=" & ') }
   const at = spec.argv.indexOf('-EncodedCommand')
   if (at >= 0) {
     const text = cut(Buffer.from(spec.argv[at + 1], 'base64').toString('utf16le'), '; Remove-Item -LiteralPath Env:AICC_POST_CONNECT')
@@ -845,11 +847,13 @@ function keepsItsVariable(spec: ReturnType<typeof remotePlainLaunchSpec>): Retur
 /** A Terminal only tab (or a partner) through the route and the helper. */
 function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: string): { t: Tab; sid: string } {
   const route = helperRoute(routeOf(r.m, r.a, { shellOnly: true, persistent: false, postCommand, partner: partnerFolder !== undefined }))
-  const made = remotePlainLaunchSpec(r.m, plainTerminalOf(id, postCommand ? { postCommand } : {}), {}, mutant('partner-in-home', r.name) ? undefined : partnerFolder, 200, 30)
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the app's own composition (index.ts plainTerminalLaunchOf), which gives a cmd.exe command's file too.
+  const launch = plainTerminalLaunchOf(id, { ...(postCommand ? { postCommand } : {}), remotePath: mutant('partner-in-home', r.name) ? undefined : partnerFolder }, r.m, {}, 200, 30)
+  const made = launch.spec
   const spec = mutant('wrapper-keeps-variable', r.name) && postCommand ? keepsItsVariable(made) : made
   note(`${id}-argv`, { argv: spec.argv, line: spec.line ?? null, cwd: spec.cwd })
   inUse = 1
-  const pty = new RemoteHelperPty({ appPtyId: id, machine: r.m, installId: r.machines.installId(), runner, spec, kind: route.kind, log })
+  const pty = new RemoteHelperPty({ appPtyId: id, machine: r.m, installId: r.machines.installId(), runner, spec, kind: route.kind, log, ...(launch.files.length > 0 ? { ownFiles: launch.files } : {}) })
   return { t: watch(pty), sid: pty.sid }
 }
 
@@ -969,6 +973,125 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
   }
   note(`${r.name}-wrappers`, readingsOf)
   ran('E5', r.name)
+}
+
+/**
+ * E13 (2.1.3-beta.39, lane LEG39 PR 3): a CLI tab's post-connect command on a cmd.exe or Git Bash machine, run from a FILE of the
+ * session's folder as that shell runs a typed line, and the CLI started after it with the environment it left. The fake CLI reads its
+ * own environment (`env NAME`) and its own arguments (`argv`). cmd.exe: the prompt's rules, not a batch file's (a lone % stays,
+ * %NAME% expands once, `rem` takes its own line, `if` and a letter outside ASCII work). Git Bash: its bash's own rules, and the
+ * CLI's arguments reach it as the launch gave them (nothing went through bash). The command is on no process's command line; the
+ * file is there while the CLI runs and the environment file is emptied. A command that fails starts no CLI and says so; one that
+ * runs `exit` ends the tab with its status.
+ */
+async function postFileOn(r: Round, shell: ShellId): Promise<void> {
+  const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
+  const ssh = { host: hosts.host, port: hosts.port, username: r.a.user, remotePath: '~', detachable: false } as SSHOptions
+  const cmdText = [
+    'set "AICC_E2E_MARK=from-command"',
+    'set AICC_E2E_PCT=100%',
+    'set AICC_E2E_NAME=%COMPUTERNAME:~0,0%x%%',
+    'rem set AICC_E2E_REM=1 & echo SHOULD-NOT-RUN',
+    'if exist "%SystemRoot%" (set AICC_E2E_IF=yes) else (set AICC_E2E_IF=no)',
+    'set "AICC_E2E_U=Zo\u00eb"',
+  ].join('\n')
+  const bashText = ['export AICC_E2E_MARK=from-command', 'export AICC_E2E_PCT=100%', "export AICC_E2E_Q='a b'", 'export PATH="$PATH:/usr/local/aicc-e2e"', 'cd /c/Windows'].join('\n')
+  const wants: Array<[string, string]> = shell === 'cmd'
+    ? [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_NAME', 'x%%'], ['AICC_E2E_IF', 'yes'], ['AICC_E2E_U', 'Zo\u00eb']]
+    : [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_Q', 'a b']]
+  const unsets = shell === 'cmd'
+    ? ['AICC_E2E_REM', 'AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
+    : ['AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
+  const tabOf = (id: string, postCommand: string): { plan: ReturnType<typeof remoteLaunchOf>; t: Tab } => {
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false, postCommand }))
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { ...ssh, postCommand } }, null, () => true, remoteSessionId(id), 200, 30, true)
+    let spec = plan.spec
+    // The mutation run's faults: the step read as a batch file would be (a lone % lost), and the environment it left not taken back.
+    if (mutant('batch-rules', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/"[^"]*cmd\.exe" \/d \/q \/k "@echo off" < ("%AICC_STEP_FOLDER%\\post-connect\.txt")/, 'call $1') }
+    if (mutant('drop-env', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/\(for \/f [^&]*?\) & /, '') }
+    note(`${id}-line`, { argv: spec.argv, line: spec.line ?? null, ownFiles: (plan.ownFiles ?? []).map((f) => f.name) })
+    inUse = 1
+    return { plan, t: watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec, plan: { ...plan, spec }, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) })) }
+  }
+  const readingsOf: Record<string, unknown> = {}
+  // 1. The command ran as typed; the CLI started after it with what it left.
+  {
+    const id = `e2e-${r.name}-pcfile`
+    const { plan, t } = tabOf(id, shell === 'cmd' ? cmdText : bashText)
+    try {
+      await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'), 90_000)
+      expect(t.text(), 'a rem line ran its & part').not.toContain('SHOULD-NOT-RUN')
+      for (const [name, value] of wants) {
+        t.pty.write(`env ${name}\r`)
+        await until(`env ${name}`, () => t.text().includes(`env ${name}=${value}`))
+      }
+      for (const name of unsets) {
+        t.pty.write(`env ${name}\r`)
+        await until(`env ${name} unset`, () => t.text().includes(`env ${name} unset`))
+      }
+      if (shell === 'git-bash') {
+        t.pty.write('env PATH\r')
+        await until('the PATH the command extended', () => /env PATH=.*usr\\local\\aicc-e2e(\r|\n|$)/.test(t.text()))
+      }
+      // The CLI's own arguments reached it as the launch gave them.
+      t.pty.write('argv\r')
+      await until('argv', () => /argv \d+: /.test(t.text()))
+      const argvLine = /argv \d+: ([0-9a-f,]*)/.exec(t.text())?.[1] ?? ''
+      const gave = plan.first.args.map((a) => Buffer.from(a, 'utf8').toString('hex'))
+      expect(argvLine.split(',').slice(1), t.text()).toEqual(gave)
+      t.pty.write('pwd\r')
+      await until('its folder', () => t.text().includes(`cwd: ${m.home}`))
+      // The command's file is there while the CLI runs, the environment file is emptied, and no process holds the command.
+      const files = onHost(r.a, TOOLS.text([`${plan.helper.folder}\\post-connect.txt`, `${plan.helper.folder}\\post-env.txt`]))
+      expect(files.status, files.err).toBe(0)
+      const texts = TOOLS.readText(files.out)
+      const fileText = texts.get(`${plan.helper.folder}\\post-connect.txt`) ?? ''
+      const envText = texts.get(`${plan.helper.folder}\\post-env.txt`) ?? ''
+      readingsOf.files = { file: fileText.split(/\r?\n/).slice(0, 3), envBytes: envText.length }
+      expect(fileText).toContain('AICC_E2E_PCT=100%')
+      expect(envText.trim(), 'the environment file is emptied once taken').toBe('')
+      expect(processesWith('AICC_E2E_PCT'), 'the command is on no process command line').toEqual([])
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+    await untilHost(`${id}'s folder to go`, () => existsThere(r.a, plan.helper.folder), (v) => v === 'none')
+  }
+  // 2. A command that fails starts no CLI and says so; the tab is a plain shell that ends at exit.
+  {
+    const id = `e2e-${r.name}-pcfile-fail`
+    const { plan, t } = tabOf(id, shell === 'cmd' ? 'cmd /c exit 7' : 'false')
+    try {
+      await until('the failed command\'s line', () => t.text().includes('The post-connect command failed, so'), 90_000)
+      expect(t.text()).not.toContain('FAKE-CLI READY')
+      // A line typed as a signal may be dropped by the console: typed again each second until the shell takes it.
+      const deadline = Date.now() + 30_000
+      while (t.exit() === undefined && Date.now() < deadline) {
+        t.pty.write('exit\r')
+        await new Promise((res) => setTimeout(res, 1000))
+      }
+      expect(t.exit(), 'the plain shell ended at exit').toBeDefined()
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  // 3. `exit 3` in the command ends the tab with 3 and starts no CLI.
+  {
+    const id = `e2e-${r.name}-pcfile-exit`
+    const { plan, t } = tabOf(id, mutant('exit-4', r.name) ? 'exit 4' : 'exit 3')
+    try {
+      await until('the tab to end', () => t.exit() !== undefined, 90_000)
+      readingsOf.exit = { exit: t.exit() }
+      expect(t.exit()).toBe(3)
+      expect(t.text()).not.toContain('FAKE-CLI READY')
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  note(`${r.name}-postfile`, readingsOf)
+  ran('E13', r.name)
 }
 
 /** E6: a partner terminal opens in the session's folder there, nothing typed into it. */
@@ -1179,7 +1302,7 @@ async function parityOn(r: Round): Promise<void> {
 }
 
 /** A launch without `conpty`: the system console there (E11's control). */
-function systemConsoleOf(spec: ReturnType<typeof remotePlainLaunchSpec>): ReturnType<typeof remotePlainLaunchSpec> {
+function systemConsoleOf(spec: LaunchSpec): LaunchSpec {
   const { conpty, ...rest } = spec
   void conpty
   return rest
@@ -1476,6 +1599,11 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it(`E5 the post-connect wrapper of ${SHELLS[shell].name}, run in it: the command first, Ctrl-C leaves the shell, exit 3 ends the tab`, async () => {
           await wrappersOn(round(), shell)
         }, 420_000)
+        if (shell === 'cmd' || shell === 'git-bash') {
+          it(`E13 a CLI tab's post-connect command under ${SHELLS[shell].name} runs from a file as typed, and the CLI starts with the environment it left`, async () => {
+            await postFileOn(round(), shell)
+          }, 420_000)
+        }
         it(`E6 a partner terminal under ${SHELLS[shell].name} opens in its folder`, async () => {
           await partnerOn(round(), shell)
         }, 180_000)

@@ -77,6 +77,8 @@ interface MachineCase {
   bundled?: false
   /** Its helper update failed for this start (index.ts gives it only to a tab not kept and not helper-only). */
   updateFailed?: true
+  /** This run read its ssh shell already (index.ts: helper-update.ts shellReadThisRun). */
+  shellRead?: true
 }
 
 const MACHINES = {
@@ -104,6 +106,8 @@ const MACHINES = {
   winPwsh: { record: { ...WINDOWS, outerShell: 'pwsh', outerShellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' } },
   /** PowerShell 7 on a record of an earlier build (its program not kept). */
   winPwshOld: { record: { ...WINDOWS, outerShell: 'pwsh' } },
+  /** The same, read once this run and still not named (2.1.3-beta.39, LEG39 PR 3). */
+  winPwshOldRead: { record: { ...WINDOWS, outerShell: 'pwsh' }, shellRead: true },
   /** Git Bash. */
   winGitBash: { record: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' } },
   /** A Check that failed. */
@@ -147,11 +151,11 @@ type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
 // ── The outcomes ────────────────────────────────────────────────────────────
 
 type Want =
-  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key; container?: string }
+  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string }
   | { via: 'today'; reason: Key }
   | { via: 'nothing'; reason: Key }
 
-const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key; container?: string } = {}): Want => ({ via: 'helper', kind, ...more })
+const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string } = {}): Want => ({ via: 'helper', kind, ...more })
 /** 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux, attached to through the helper, not kept. */
 const TMUX = (tmux: Key, more: { anchored?: true; otherHelper?: true } = {}): Want => H('away', { noReattach: true, tmux, ...more })
 const OLD = (reason: Key): Want => ({ via: 'today', reason })
@@ -266,17 +270,23 @@ const ROWS: Row[] = [
   r('winCd', 'cli', 'winCmd', H('away')),
   r('winCd', 'cli', 'winPs', H('away')),
   r('winCd', 'cli', 'winPwsh', H('away')),
-  r('winCd', 'cli', 'winPwshOld', OLD('windowsPostCommandShell')),
-  r('winCd', 'second', 'winPwshOld', NONE('windowsPostCommandShell')),
-  r('winCd', 'cli', 'winGitBash', OLD('windowsGitBashCli')),
-  r('winCd', 'second', 'winGitBash', NONE('windowsGitBashCli')),
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the four Windows post-connect shapes are on the helper. A record whose ssh shell this build
+  // does not name is read first (readShell), and Shell not supported once it was read this run and still names none.
+  r('winCd', 'cli', 'winPwshOld', H('away', { readShell: true })),
+  r('winCd', 'second', 'winPwshOld', H('away', { readShell: true })),
+  r('winCd', 'terminal', 'winPwshOld', H('away', { readShell: true })),
+  r('winCd', 'cli', 'winPwshOldRead', NONE('windowsShell')),
+  r('winCd', 'second', 'winPwshOldRead', NONE('windowsShell')),
+  r('winCd', 'terminal', 'winPwshOldRead', NONE('windowsShell')),
+  r('winCd', 'cli', 'winGitBash', H('away')),
+  r('winCd', 'second', 'winGitBash', H('away')),
   r('winCd', 'terminal', 'winGitBash', H('away')),
-  r('cmdRem', 'cli', 'winCmd', OLD('windowsCmdLine')),
-  r('cmdRem', 'second', 'winCmd', NONE('windowsCmdLine')),
+  r('cmdRem', 'cli', 'winCmd', H('away')),
+  r('cmdRem', 'second', 'winCmd', H('away')),
   r('cmdRem', 'terminal', 'winCmd', H('away')),
-  r('percent', 'cli', 'winCmd', OLD('windowsCmdPercent')),
-  r('percent', 'terminal', 'winCmd', OLD('windowsCmdPercent')),
-  r('percent', 'second', 'winCmd', NONE('windowsCmdPercent')),
+  r('percent', 'cli', 'winCmd', H('away')),
+  r('percent', 'terminal', 'winCmd', H('away')),
+  r('percent', 'second', 'winCmd', H('away')),
   r('percent', 'cli', 'winPs', H('away')),
   r('opens', 'cli', 'linuxOff', OLD('postCommandOpens')),
   r('opens', 'second', 'linuxOff', NONE('postCommandOpens')),
@@ -374,6 +384,7 @@ function inputOf(row: Row): RouteInput {
     ...(standing ? { standing } : {}),
     ...(helperOnly ? { helperOnly: true } : {}),
     ...(m.updateFailed && !marked && !helperOnly ? { otherHelperFailed: true as const } : {}),
+    ...(m.shellRead ? { shellRead: true as const } : {}),
   }
 }
 
@@ -386,6 +397,7 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
       ...(route.anchored ? { anchored: true as const } : {}),
       ...(route.noReattach ? { noReattach: true as const } : {}),
       ...(route.otherHelper ? { otherHelper: true as const } : {}),
+      ...(route.readShell ? { readShell: true as const } : {}),
       ...(route.tmux ? { tmux: route.tmux.reason } : {}),
       ...(route.container ? { container: route.container.entry.name } : {}),
     }
@@ -408,13 +420,12 @@ const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}$
 // ── The closed lists ────────────────────────────────────────────────────────
 
 /** Reasons no route rule gives, each with why: the start gives `launch`
- *  (index.ts, a launch through the helper it could not make); `windowsShell`
- *  is named for a later lane; and from the cutover the three the old path
- *  once took go through the helper all the same. */
+ *  (index.ts, a launch through the helper it could not make); and from the cutover the three the old path
+ *  once took go through the helper all the same. (`windowsShell` is given from 2.1.3-beta.39, LEG39 PR 3.) */
 // 2.1.3-beta.39: a container that is stopped, one the helper cannot run in and an engine that cannot be run are read at the START (container.ts),
 // not by a route rule; the one Not found row waits for a saved shape that writes a container name (the Add container page, PR 3), and
 // route-container-ref.test.ts has its rows.
-const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo']
+const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo']
 
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
@@ -422,10 +433,6 @@ const NOT_YET_BY_HAND: Record<string, string> = {
   containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): containers PR 3 lifts it: it runs the command there, then the container step',
   windowsContainer: 'a tab in a container on a Windows machine (2.1.3-beta.39 PR 4 lifts it)',
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
-  windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
-  windowsGitBashCli: 'a CLI tab with a post-connect command on a Windows machine whose ssh shell is Git Bash',
-  windowsCmdLine: 'a cmd.exe post-connect command that takes the rest of its line (rem)',
-  windowsCmdPercent: 'a cmd.exe post-connect command that holds %',
   postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
   password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
 }
@@ -445,8 +452,8 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 9: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stays 9.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(9)
+    // 5: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 5.
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(5)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)

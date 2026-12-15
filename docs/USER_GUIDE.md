@@ -68,7 +68,7 @@ instance of it. You can run many sessions from the same config.
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
   the whole reason. A few saved shapes the helper cannot run yet (a config in a
   container on a Windows machine, a post-connect command on a login shell outside
-  the sh family or one that opens a shell of its own, some Windows commands, a
+  the sh family or one that opens a shell of its own, a
   password sign-in the app cannot answer here) start on the usual SSH path as
   before, and say *Usual SSH path* every time; the Feature Guide's Known issues
   lists each, with what to change. A tab whose session an older version left
@@ -261,8 +261,10 @@ instance of it. You can run many sessions from the same config.
   Windows is not needed there. The machine's bar shows that shell and, under
   Connection, whether SSH Persistent tabs are kept there after a disconnect; where they are not, such
   a tab ends with its connection and carries on its conversation at its next
-  start. A post-connect command runs first in that shell; the few cases the
-  helper cannot run there (a container, a cmd.exe command that holds %, among
+  start. A post-connect command runs first in that shell, as that shell runs a
+  line typed at its prompt (a cmd.exe command with %, rem or if included), and
+  the assistant starts with the folder and variables it left; the few cases the
+  helper cannot run there (a container, among
   them) keep the usual SSH path, and the tab's toast says so (point at it for
   why and what to change); a saved sudo password with a post-connect command
   goes through the helper, and that sudo asks in the terminal. A session's folder
