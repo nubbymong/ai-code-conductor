@@ -263,7 +263,7 @@ describe('the mark\'s containers flag is written only once the entries are on th
     await settle()
     expect(names(c.m)).toBeUndefined()
     expect(markOf(c)).not.toHaveProperty('containers')
-    expect(c.logs.filter((l) => l.includes('the pass runs again at the next start'))).toHaveLength(1)
+    expect(c.logs.filter((l) => l.includes('the containers pass runs again at the next start'))).toHaveLength(1)
     w.mend()
     expect(c.start().plan()).toEqual({ due: false, rows: [], left: [] })
     await settle()

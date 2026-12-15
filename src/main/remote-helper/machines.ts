@@ -1597,7 +1597,15 @@ export class RemoteMachines {
 
   /** Keep the records from a caller that cannot wait: a failure is logged. */
   private saveSoon(f: RecordsFile, what: string): void {
-    this.save(f).catch((err) => { this.deps.log(`[remote-helper] ${what} was not written to the remote machines file: ${(err as Error)?.message ?? err}`) })
+    void this.saveLogged(f, what)
+  }
+
+  /** saveSoon, and whether the records landed (false: a failure, logged). */
+  private saveLogged(f: RecordsFile, what: string): Promise<boolean> {
+    return this.save(f).then(() => true, (err) => {
+      this.deps.log(`[remote-helper] ${what} was not written to the remote machines file: ${(err as Error)?.message ?? err}`)
+      return false
+    })
   }
 
   /** This install's id (section 1's marker holds it), made once. */
@@ -1660,22 +1668,24 @@ export class RemoteMachines {
   /**
    * 2.1.3-beta.39: entries added to machine `did`'s record: those whose names
    * it lacks, each read again by the strict reader, up to the most a machine
-   * keeps; an entry it has is never written over. How many were added. The
-   * record only: nothing reaches the machine. The write is queued, as a job
-   * reading's is (noteJobReading); a failure is logged.
+   * keeps; an entry it has is never written over. How many were added, and
+   * `saved`: whether the write landed (true at once where none was queued; false
+   * where it failed, which is logged). The record only: nothing reaches the
+   * machine. The write is queued, as a job reading's is (noteJobReading); a caller
+   * that records "done" (the update's mark) waits for `saved` first.
    */
-  addContainers(did: string, entries: readonly ContainerEntry[]): number {
-    if (entries.length === 0) return 0
+  addContainers(did: string, entries: readonly ContainerEntry[]): { added: number; saved: Promise<boolean> } {
+    const none = { added: 0, saved: Promise.resolve(true) }
+    if (entries.length === 0) return none
     const f = this.load()
     const m = f.machines.find((x) => x.did === did)
-    if (!m) return 0
+    if (!m) return none
     const have = m.containers ?? []
     const room = Math.max(0, CONTAINER_ENTRIES_MAX - have.length)
     const fresh = readContainerEntries(entries).filter((e) => !have.some((h) => h.name === e.name)).slice(0, room)
-    if (fresh.length === 0) return 0
+    if (fresh.length === 0) return none
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, containers: [...have, ...fresh] } : x))
-    this.saveSoon(f, `${did.slice(0, 8)}'s container entries`)
-    return fresh.length
+    return { added: fresh.length, saved: this.saveLogged(f, `${did.slice(0, 8)}'s container entries`) }
   }
 
   /** The cards. `bundledSha256`: the SHA-256 of this build's helper for a

@@ -28,7 +28,7 @@ import type { ContainerEntry } from '../../shared/container-entries'
 import { containerMap } from '../../shared/upgrade/container-map'
 import { readOldData, type OldConfig, type OldData } from '../../shared/upgrade/old-data'
 import { movePlan, type MoveLeftRow, type MoveMachines, type MovePlan, type MoveRow } from './move-plan'
-import { moveCountsLine, moveRecordOf, moveRecordRead, moveRecordText, moveStartOf, type MoveStart } from './move-record'
+import { moveCountsLine, moveRecordOf, moveRecordRead, moveRecordText, moveStartOf, type MoveRecord, type MoveStart } from './move-record'
 
 /** The files as main reads them: each value as parsed; `read` false when configs.json did not read. */
 export interface MoveFiles {
@@ -43,8 +43,8 @@ export interface MoveEngineDeps {
   /** The machines list; null when this run has none. */
   machines(): (MoveMachines & {
     findByTarget(t: { host: string; port: number; username: string }): { did: string } | undefined
-    /** Entries added to a machine's record, those whose names it lacks; how many were added. */
-    addContainers(did: string, entries: readonly ContainerEntry[]): number
+    /** Entries added to a machine's record, those whose names it lacks: how many, and whether the queued write landed. */
+    addContainers(did: string, entries: readonly ContainerEntry[]): { added: number; saved: Promise<boolean> }
   }) | null
   mark: { present(): boolean; read(): string | null; write(text: string): boolean }
   version: () => string
@@ -87,6 +87,32 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
     const t = targetOf(target)
     return t !== null && machines.findByTarget(t) !== undefined
   }
+  /**
+   * The records writes the pass has queued and not seen land: null where none is outstanding. The mark says
+   * "the pass ran" (its containers flag) only once they have landed: the entries are queued, not written, when
+   * the pass returns, and a write that fails (a full disk, a refused rename) loses them, so a flag written
+   * before it would stop the pass ever running again.
+   */
+  let outstanding: Promise<boolean> | null = null
+  const track = (saved: Promise<boolean>): void => {
+    const all: Promise<boolean> = outstanding ? Promise.all([outstanding, saved]).then(([a, b]) => a && b) : saved
+    outstanding = all
+    void all.then(() => { if (outstanding === all) outstanding = null })
+  }
+  /** The mark: written as `rec` says where no write is outstanding; else without the flag now, and with it once they have landed. */
+  const markWritten = (rec: MoveRecord): boolean => {
+    const waiting = outstanding
+    if (!waiting || rec.containers !== true) return deps.mark.write(moveRecordText(rec))
+    const open: MoveRecord = { ...rec }
+    delete open.containers
+    const ok = deps.mark.write(moveRecordText(open))
+    void waiting.then((landed) => {
+      if (!landed) { deps.log('[upgrade] container entries were not written; the containers pass runs again at the next start'); return }
+      const now = moveRecordRead(deps.mark.read())
+      if (now && now.containers !== true && !deps.mark.write(moveRecordText({ ...now, containers: true }))) deps.log('[upgrade] the mark could not be written; the containers pass runs again at the next start')
+    })
+    return ok
+  }
   const containersPass = (old: OldData, machines: Machines): void => {
     const map = containerMap(old.configs, deps.now())
     if (!mapLogged) { mapLogged = true; for (const line of map.log) deps.log(line) }
@@ -96,8 +122,8 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
       const t = targetOf(m.target)
       const rec = t ? machines.findByTarget(t) : undefined
       if (!rec) continue
-      const n = machines.addContainers(rec.did, m.entries)
-      if (n > 0) { written += n; touched++ }
+      const r = machines.addContainers(rec.did, m.entries)
+      if (r.added > 0) { written += r.added; touched++; track(r.saved) }
     }
     if (written > 0) deps.log(`[upgrade] containers: entries written ${written}, machines ${touched}`)
   }
@@ -120,7 +146,7 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
         const machines = deps.machines()
         if (!files.read || !machines) return NOT_DUE
         containersPass(readOldData(files), machines)
-        if (rec && !deps.mark.write(moveRecordText({ ...rec, containers: true }))) deps.log('[upgrade] the mark could not be written; the containers pass runs again at the next start')
+        if (rec && !markWritten({ ...rec, containers: true })) deps.log('[upgrade] the mark could not be written; the containers pass runs again at the next start')
         return NOT_DUE
       }
       const { start, plan, old, machines } = read()
@@ -131,7 +157,7 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
         deps.log(plan ? moveCountsLine(plan.counts, start) : '[upgrade] old configs: not read; nothing done')
       }
       if (start === 'mark' && plan && machines) {
-        if (!deps.mark.write(moveRecordText(moveRecordOf(plan, addedOn(machines), [], deps.version(), deps.now(), false)))) deps.log('[upgrade] the mark could not be written; asked again at the next start')
+        if (!markWritten(moveRecordOf(plan, addedOn(machines), [], deps.version(), deps.now(), false))) deps.log('[upgrade] the mark could not be written; asked again at the next start')
         return NOT_DUE
       }
       return start === 'ask' && plan ? { due: true, rows: plan.rows, left: plan.left } : NOT_DUE
@@ -141,7 +167,7 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
       const { plan, files, old, machines } = read()
       if (!plan || !old || !files.read || !machines) return false
       containersPass(old, machines)
-      const ok = deps.mark.write(moveRecordText(moveRecordOf(plan, addedOn(machines), notReached, deps.version(), deps.now(), true)))
+      const ok = markWritten(moveRecordOf(plan, addedOn(machines), notReached, deps.version(), deps.now(), true))
       if (!ok) deps.log('[upgrade] the mark could not be written; asked again at the next start')
       return ok
     },
