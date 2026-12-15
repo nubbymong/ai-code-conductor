@@ -70,6 +70,7 @@ export function buildSessionState(): SessionState {
           postCommand: s.sshConfig.postCommand,
           hasSudoPassword: s.sshConfig.hasSudoPassword,
           runtime: s.sshConfig.runtime,
+          containerRef: s.sshConfig.containerRef,
           detachable: s.sshConfig.detachable,
           remoteOs: s.sshConfig.remoteOs,
         }

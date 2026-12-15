@@ -48,7 +48,7 @@ describe('from the latest beta: the seed, the page, every config after it', () =
     engine = moveEngine({
       files: () => ({ configs: data.configs, sessionState: data.sessionState, settings: data.settings, read: true }),
       machines: () => m,
-      mark: { present: () => mark.text !== null, write: (t) => { mark.text = t; return true } },
+      mark: { present: () => mark.text !== null, read: () => mark.text, write: (t) => { mark.text = t; return true } },
       version: () => '2.1.3-beta.38', now: () => 1_765_000_000_000, log: (l) => { logs.push(l) },
     })
   })
@@ -78,8 +78,14 @@ describe('from the latest beta: the seed, the page, every config after it', () =
   })
 
   it('the counts line names the switch the beta saved, and no host or user', () => {
-    expect(logs).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch saved on; page due`])
-    expect(logs.join('\n')).not.toMatch(/example|dev@/)
+    // The machine the beta added gets its entries at this start (the containers pass), by counts only.
+    expect(logs.filter((l) => !l.startsWith('[upgrade] containers'))).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch saved on; page due`])
+    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual([
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+      '[upgrade] containers: entries written 2, machines 1',
+    ])
+    expect(logs.join('\n')).not.toMatch(/example|dev@|ccc-test|web/)
   })
 
   it('Install of the saved password\'s machine adds it; the page is passed; the mark keeps each answer', async () => {

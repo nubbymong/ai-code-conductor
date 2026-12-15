@@ -73,7 +73,7 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
+import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -1087,7 +1087,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   }
   if (route.via === 'nothing') return startsNothing(route)
   // 2.1.3-beta.38 (the remote cutover): only a reason on the NOT-YET list.
-  if (route.via === 'today') return usualPath(route.reason, route.why)
+  // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine never
+  // starts on the usual path, which would run it on the machine itself, outside the container it names.
+  if (route.via === 'today') return ssh.containerRef !== undefined ? cannotTake(CONTAINER_REF_WHY, HELPER_ONLY_STEP.launch) : usualPath(route.reason, route.why)
   // 2.1.3-beta.32 (lane L15): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept

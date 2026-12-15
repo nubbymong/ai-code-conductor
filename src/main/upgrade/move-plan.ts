@@ -26,6 +26,7 @@ import type { MachineReasonCode } from '../../shared/machine-reason-words'
 import type { RemoteAddCandidate, RemoteAddMachine } from '../../shared/remote-machines'
 import { detachedDestinationAgrees } from '../../shared/detached-destination'
 import type { SshRuntime } from '../../shared/types'
+import { containerMap } from '../../shared/upgrade/container-map'
 import type { OldConfig, OldData, OldLeftRunning, OldSwitch } from '../../shared/upgrade/old-data'
 
 /** What the plan asks of the machines list (RemoteMachines' own methods). */
@@ -52,6 +53,8 @@ export interface MoveRow {
   data?: string
   /** An Added row's machine. */
   did?: string
+  /** 2.1.3-beta.39: the containers its configs name (the field map's entries), by name; none: no field. */
+  containers?: string[]
 }
 
 /** A session left running under tmux that the page can end. */
@@ -132,6 +135,12 @@ export function movePlan(configs: unknown, old: OldData, machines: MoveMachines)
     refused.set(c.target, row)
   }
   rows.push(...refused.values())
+  // 2.1.3-beta.39: each machine's containers, under its row (a refused one has no machine to put them under).
+  const entries = new Map(containerMap(old.configs, 0).machines.map((m) => [m.target, m.entries.map((e) => e.name)]))
+  for (const r of rows) {
+    const names = r.state === 'refused' ? undefined : entries.get(r.target)
+    if (names && names.length > 0) r.containers = names
+  }
 
   const byId = new Map(old.configs.map((c) => [c.id, c]))
   const left: MoveLeftRow[] = []

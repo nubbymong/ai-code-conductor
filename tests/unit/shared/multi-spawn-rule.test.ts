@@ -160,7 +160,7 @@ describe('the partner of an SSH session (#86)', () => {
   const session = {
     host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
     postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container', engine: 'docker', container: 'app' },
-    dockerContainer: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
+    dockerContainer: 'app', containerRef: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
   } as const
 
   it('the parent id is the partner id without the suffix, and nothing for any other id', () => {
@@ -199,6 +199,7 @@ describe('the partner of an SSH session (#86)', () => {
     not({ postCommand: 'sudo docker exec -it app bash' }, 'post-connect command')
     not({ runtime: session.runtime }, 'container')
     not({ dockerContainer: 'app' }, 'legacy container')
+    not({ containerRef: 'app' }, 'a container under its machine (2.1.3-beta.39)')
     not({ detachable: true }, 'persistence')
     not({ detachable: undefined }, 'persistence unsaid')
     not({ reconnect: true }, 'reconnect')

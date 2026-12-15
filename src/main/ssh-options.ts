@@ -16,6 +16,9 @@ export interface SSHOptions {
   /** Structured container runtime (item e) — injected from the SAVED config by
    *  spawn-credential-binding, composed into the effective post-command below. */
   runtime?: SshRuntime
+  /** 2.1.3-beta.39 (containers under machines): the name of a container under this config's machine
+   *  (SshConfig.containerRef). Injected from the SAVED config by spawn-credential-binding, like the runtime. */
+  containerRef?: string
   sudoPassword?: string
   /**
    * #242 tier 5: true when this spawn respawns a session that had

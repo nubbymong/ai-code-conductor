@@ -121,7 +121,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the seventeen machines:remote:* channels and the upgrade migration\'s two (2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26: a sign-in answer; and a restart of a CLI on its machine)', () => {
+  it('registers exactly the eighteen machines:remote:* channels and the upgrade migration\'s two (2.1.3-beta.39: a container\'s entry saved; 2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26: a sign-in answer; and a restart of a CLI on its machine)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
@@ -134,6 +134,8 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.MACHINES_REMOTE_PICK_KEY_FILE,
       // 2.1.3-beta.34 (lane MB): a machine's memory for the Memory page.
       IPC.MACHINES_REMOTE_MEMORY,
+      // 2.1.3-beta.39 (containers under machines): save one container's entry.
+      IPC.MACHINES_REMOTE_SAVE_CONTAINER,
       // 2.1.3-beta.38 (the upgrade migration): its two doors, registered with the machines list they need.
       IPC.UPGRADE_MOVE_PLAN, IPC.UPGRADE_MOVE_ANSWER,
     ].sort())
@@ -358,6 +360,92 @@ describe('every system', () => {
     h.settings = {}
     expect(d.settings()).toEqual({})
     expect(await call(IPC.MACHINES_REMOTE_STATE)).not.toHaveProperty('switchOn')
+  })
+})
+
+// 2.1.3-beta.39 (containers under machines): the machines answer carries each
+// machine's container entries, and one door saves an entry from the app window.
+describe('containers under machines (2.1.3-beta.39)', () => {
+  const ENTRY = { name: 'web', engine: 'docker', sudo: true, mode: 'start', shell: 'sh', image: 'registry.example/team/web:2', addedAt: 9 }
+  const SAVE = { did: DID, name: 'maps-dev', engine: 'podman', mode: 'join', sudo: false, shell: 'bash' }
+  const withEntries = (): void => { h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY, { name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 10 }] }] } }
+
+  it('the answer holds each machine\'s entries: name, engine, sudo, mode, shell and the image; never a time, an id or a secret', async () => {
+    withEntries()
+    register()
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0].containers).toEqual([
+      { name: 'web', engine: 'docker', sudo: true, mode: 'start', shell: 'sh', image: 'registry.example/team/web:2' },
+      { name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash' },
+    ])
+    for (const e of s.machines[0].containers!) expect(Object.keys(e).every((k) => ['name', 'engine', 'sudo', 'mode', 'shell', 'image'].includes(k))).toBe(true)
+    expect(JSON.stringify(s.machines[0].containers)).not.toMatch(/addedAt|password|"id"/i)
+  })
+
+  it('a machine with no entries has no containers field', async () => {
+    register()
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0]).not.toHaveProperty('containers')
+  })
+
+  it('an entry that does not read in the file is not in the answer', async () => {
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY, { ...ENTRY, name: 'bad;name' }, { ...ENTRY, name: 'with-id', id: 'f'.repeat(64) }] }] }
+    register()
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0].containers!.map((e) => e.name)).toEqual(['web'])
+  })
+
+  it('Save refuses anything but the app window, writes nothing and starts no ssh', async () => {
+    register()
+    const before = JSON.stringify(h.stored)
+    const save = vi.spyOn(RemoteMachines.prototype, 'saveContainer')
+    for (const stranger of strangers) {
+      expect(await handlers.get(IPC.MACHINES_REMOTE_SAVE_CONTAINER)!(stranger, SAVE)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+    }
+    expect(save).not.toHaveBeenCalled()
+    expect(JSON.stringify(h.stored)).toBe(before)
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('Save refuses every request outside its schema before the machine list is asked', async () => {
+    register()
+    const save = vi.spyOn(RemoteMachines.prototype, 'saveContainer')
+    const before = JSON.stringify(h.stored)
+    const bad: unknown[] = [
+      undefined, null, 3, 'maps-dev', [], [SAVE],
+      { ...SAVE, sudoPassword: 'hunter2' }, { ...SAVE, id: 'f'.repeat(64) }, { ...SAVE, dir: '/srv' }, { ...SAVE, addedAt: 1 }, { ...SAVE, image: 'img:1' },
+      { ...SAVE, did: 'abc' }, { ...SAVE, did: undefined }, { ...SAVE, name: 'a b' }, { ...SAVE, name: undefined }, { ...SAVE, engine: 'lxc' },
+      { ...SAVE, mode: 'exec' }, { ...SAVE, sudo: 'yes' }, { ...SAVE, shell: 'zsh' },
+    ]
+    for (const b of bad) expect(await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, b), JSON.stringify(b)).toMatchObject({ ok: false, messageCode: 'refused' })
+    expect(save).not.toHaveBeenCalled()
+    expect(JSON.stringify(h.stored)).toBe(before)
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('a request of its schema reaches the machine list, writes the entry, shows in the answer, and starts no ssh', async () => {
+    register()
+    const save = vi.spyOn(RemoteMachines.prototype, 'saveContainer')
+    const r = await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, SAVE)
+    expect(r.ok).toBe(true)
+    expect(save).toHaveBeenCalledWith(SAVE)
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0].containers).toEqual([{ name: 'maps-dev', engine: 'podman', sudo: false, mode: 'join', shell: 'bash' }])
+    expect(((h.stored as any).machines[0].containers[0]).addedAt).toEqual(expect.any(Number))
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('a machine that is not on the list: refused with its code', async () => {
+    register()
+    expect(await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, { ...SAVE, did: '2'.repeat(32) })).toMatchObject({ ok: false, messageCode: 'machine-not-listed' })
+  })
+
+  it('a records file that does not read: refused, and the file is not written', async () => {
+    const kept = { installId: 'not an install id', machines: 'not a list' }
+    h.stored = kept
+    register()
+    expect((await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, SAVE)).ok).toBe(false)
+    expect(h.stored).toBe(kept)
   })
 })
 

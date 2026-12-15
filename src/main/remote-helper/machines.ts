@@ -68,6 +68,10 @@ import * as path from 'path'
 import { HELPER_FOLDER_RE, RESULT_PREFIX, SHA256_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
 import { CLI_READ_MAX, DID_RE, HOST_KEY_TYPES, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
+import { CONTAINER_ENTRIES_MAX, containerEntryView, readContainerEntries, type ContainerEntry } from '../../shared/container-entries'
+import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/container-save'
+import { containerMap } from '../../shared/upgrade/container-map'
+import { readOldData } from '../../shared/upgrade/old-data'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
   SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
@@ -242,6 +246,12 @@ export interface RemoteMachineRecord {
    *  and until then such a terminal, and a post-connect command, keep the
    *  usual path. */
   outerShellPath?: string
+  /** 2.1.3-beta.39 (containers under machines): the containers the user runs
+   *  sessions in on this machine, one entry each (shared/container-entries.ts):
+   *  name, engine, sudo, mode, shell, image and when it was added; never an
+   *  id, a folder or a secret. Read strictly: an entry that does not read is
+   *  dropped and logged. Absent: none. A Check keeps them (withContainersOf). */
+  containers?: ContainerEntry[]
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -600,8 +610,9 @@ function readConnectFields(r: Record<string, unknown>): Pick<RemoteMachineRecord
   }
 }
 
-/** One record, read strictly; null when any field is off. */
-function readRecord(v: unknown): RemoteMachineRecord | null {
+/** One record, read strictly; null when any field is off. `log` hears each
+ *  container entry it drops (the record is kept without it). */
+function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineRecord | null {
   if (!v || typeof v !== 'object') return null
   const r = v as Record<string, unknown>
   const helper = r.helper as Record<string, unknown> | undefined
@@ -661,8 +672,16 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...readReviewFields(r, flavour),
+    ...readContainersField(r, log),
     ...own,
   }
+}
+
+/** 2.1.3-beta.39: a record's container entries, read strictly (shared/container-entries.ts):
+ *  the ones that read, none as no field. */
+function readContainersField(r: Record<string, unknown>, log?: (line: string) => void): Pick<RemoteMachineRecord, 'containers'> {
+  const containers = readContainerEntries(r.containers, log)
+  return containers.length > 0 ? { containers } : {}
 }
 
 /** The system a Windows record names (manifest.ts HostSystem). */
@@ -1316,6 +1335,10 @@ interface Pending {
   /** 2.1.3-beta.32 (step L5.5): the key file Connect was given, which Add's
    *  ssh takes (keyFileFor) and the record keeps. */
   keyFile?: string
+  /** 2.1.3-beta.39 (containers under machines): the entries the saved configs
+   *  that reach this machine name (containersFor), written into its record in
+   *  the same step as the record. Records only: nothing is run in a container. */
+  containers?: ContainerEntry[]
 }
 
 /** 2.1.3-beta.32 lane L5's recheck (NIT): an Add list entry as candidates()
@@ -1476,6 +1499,14 @@ function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): Remo
   return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
 }
 
+/** 2.1.3-beta.39: `rec` with the container entries of `from` (a Check makes its
+ *  record afresh from its probe, and the entries are the user's, not the probe's). */
+function withContainersOf(rec: RemoteMachineRecord, from: Pick<RemoteMachineRecord, 'containers'>): RemoteMachineRecord {
+  const out: RemoteMachineRecord = { ...rec }
+  delete out.containers
+  return from.containers && from.containers.length > 0 ? { ...out, containers: from.containers } : out
+}
+
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
   /** 2.1.3-beta.32 lane L5's fix round (plan A9): for each question that
@@ -1496,6 +1527,8 @@ export class RemoteMachines {
   /** 2.1.3-beta.32 (step L5.5): the key file given at Connect, by
    *  `user@host:port`, while that machine's Connect and Add run (keyFileFor). */
   private readonly keyFiles = new Map<string, string>()
+  /** 2.1.3-beta.39: the lines droppedLog has said this run. */
+  private readonly droppedSeen = new Set<string>()
 
   constructor(private readonly deps: MachinesDeps) {}
 
@@ -1539,7 +1572,20 @@ export class RemoteMachines {
     }
     const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<RecordsFile>
     if (typeof r.installId !== 'string' || !INSTALL_ID_RE.test(r.installId) || !Array.isArray(r.machines)) throw new Error(RECORDS_UNREAD)
-    return { v: 1, installId: r.installId, machines: r.machines.map(readRecord).filter((m): m is RemoteMachineRecord => m !== null) }
+    return { v: 1, installId: r.installId, machines: r.machines.map((m) => readRecord(m, this.droppedLog(m))).filter((m): m is RemoteMachineRecord => m !== null) }
+  }
+
+  /** The container entries a record drops, each logged once for the run (the
+   *  records are read at every use), with the machine's short id. */
+  private droppedLog(raw: unknown): (line: string) => void {
+    const did = raw && typeof raw === 'object' ? (raw as { did?: unknown }).did : undefined
+    const who = typeof did === 'string' && DID_RE.test(did) ? did.slice(0, 8) : 'unread record'
+    return (line) => {
+      const text = `${line} (${who})`
+      if (this.droppedSeen.has(text)) return
+      this.droppedSeen.add(text)
+      this.deps.log(text)
+    }
   }
 
   /** Keep the records: settles once they are on the disk (a store in
@@ -1551,7 +1597,15 @@ export class RemoteMachines {
 
   /** Keep the records from a caller that cannot wait: a failure is logged. */
   private saveSoon(f: RecordsFile, what: string): void {
-    this.save(f).catch((err) => { this.deps.log(`[remote-helper] ${what} was not written to the remote machines file: ${(err as Error)?.message ?? err}`) })
+    void this.saveLogged(f, what)
+  }
+
+  /** saveSoon, and whether the records landed (false: a failure, logged). */
+  private saveLogged(f: RecordsFile, what: string): Promise<boolean> {
+    return this.save(f).then(() => true, (err) => {
+      this.deps.log(`[remote-helper] ${what} was not written to the remote machines file: ${(err as Error)?.message ?? err}`)
+      return false
+    })
   }
 
   /** This install's id (section 1's marker holds it), made once. */
@@ -1586,6 +1640,54 @@ export class RemoteMachines {
     return this.list().find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
   }
 
+  /**
+   * 2.1.3-beta.39 (containers under machines): the entries the saved configs
+   * that reach `target` name, by the update's field map (the old-data
+   * reader's output and shared/upgrade/container-map.ts: one rule for the
+   * update page, a tab's Install and Connect). They are written into the
+   * machine's record as it is added, never before, and reach nothing: no exec,
+   * nothing placed or started in a container. None when the configs are not a
+   * list or name no container there.
+   */
+  containersFor(configs: unknown, target: { host: string; port: number; user: string }): ContainerEntry[] {
+    if (!Array.isArray(configs)) return []
+    try {
+      const map = containerMap(readOldData({ configs, sessionState: null, settings: null }).configs, this.now())
+      return map.machines.find((m) => m.target === `${target.user}@${target.host}:${target.port}`)?.entries ?? []
+    } catch {
+      return []
+    }
+  }
+
+  /** `containersFor` as a question's held field: none, no field. */
+  private containersHeld(configs: unknown, target: { host: string; port: number; user: string }): Pick<Pending, 'containers'> {
+    const containers = this.containersFor(configs, target)
+    return containers.length > 0 ? { containers } : {}
+  }
+
+  /**
+   * 2.1.3-beta.39: entries added to machine `did`'s record: those whose names
+   * it lacks, each read again by the strict reader, up to the most a machine
+   * keeps; an entry it has is never written over. How many were added, and
+   * `saved`: whether the write landed (true at once where none was queued; false
+   * where it failed, which is logged). The record only: nothing reaches the
+   * machine. The write is queued, as a job reading's is (noteJobReading); a caller
+   * that records "done" (the update's mark) waits for `saved` first.
+   */
+  addContainers(did: string, entries: readonly ContainerEntry[]): { added: number; saved: Promise<boolean> } {
+    const none = { added: 0, saved: Promise.resolve(true) }
+    if (entries.length === 0) return none
+    const f = this.load()
+    const m = f.machines.find((x) => x.did === did)
+    if (!m) return none
+    const have = m.containers ?? []
+    const room = Math.max(0, CONTAINER_ENTRIES_MAX - have.length)
+    const fresh = readContainerEntries(entries).filter((e) => !have.some((h) => h.name === e.name)).slice(0, room)
+    if (fresh.length === 0) return none
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, containers: [...have, ...fresh] } : x))
+    return { added: fresh.length, saved: this.saveLogged(f, `${did.slice(0, 8)}'s container entries`) }
+  }
+
   /** The cards. `bundledSha256`: the SHA-256 of this build's helper for a
    *  host's row (null: none for it), asked with each machine's own system and
    *  architecture. A machine holding another reads not checked, and says
@@ -1613,6 +1715,8 @@ export class RemoteMachines {
         // 2.1.3-beta.32 (plan D34): its tools reading, as old as its last Check.
         ...(m.tools ? { tools: m.tools } : {}),
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
+        // 2.1.3-beta.39 (containers under machines): its saved containers, without the time they were added.
+        ...(m.containers && m.containers.length > 0 ? { containers: m.containers.map(containerEntryView) } : {}),
         // The CLIs' versions its last Check found there.
         ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
         ...(m.codex?.version ? { codexVersion: m.codex.version } : {}),
@@ -1739,7 +1843,7 @@ export class RemoteMachines {
     // 2.1.3-beta.32 (plan D39): the machine is named
     // `user@host` until its probe answers with its own name; never after the
     // saved config it was picked from.
-    this.hold(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), ownPassword: s.hasPassword === true, system })
+    this.hold(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), ownPassword: s.hasPassword === true, system, ...this.containersHeld(configs, target) })
     return { ok: true, token, target: cand.target, details: consentDetails(helpers, system), ...(system === 'windows' ? { system, lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET } : {}) }
   }
 
@@ -1748,7 +1852,7 @@ export class RemoteMachines {
    *  one-time token for the files of the machine's own row alone. */
   private askAgain(p: Pending, again: NonNullable<ProvisionRefused['again']>): RemoteConsentAsk {
     const token = this.rand()
-    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}) })
+    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}), ...(p.containers ? { containers: p.containers } : {}) })
     return {
       ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
       details: consentDetails([again.helper], again.system, true),
@@ -1803,7 +1907,7 @@ export class RemoteMachines {
       // this Add in, as the askpass saw it (a saved config's password is a
       // password, never "key"), else Connect's; and it keeps the key file.
       const method = signedInByOf(this.deps.runner.signIn, p.target) ?? p.signIn
-      const added: RemoteMachineRecord = { ...named, ...(method ? { signIn: method } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}) }
+      const added: RemoteMachineRecord = { ...named, ...(method ? { signIn: method } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}), ...(p.containers ? { containers: p.containers } : {}) }
       // A password the machine did not need at this Add (its own reading is a key) is not kept.
       // Connect checks the credential store only on the Password side: on the
       // Key side, an answer to ssh's question can meet a store that cannot keep
@@ -1884,7 +1988,8 @@ export class RemoteMachines {
           ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
           check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
         }, cur)
-      f.machines = f.machines.map((x) => (x.did === m.did ? record : x))
+      // 2.1.3-beta.39: the entries as they are now (one saved while the Check ran counts).
+      f.machines = f.machines.map((x) => (x.did === m.did ? withContainersOf(record, cur) : x))
       await this.save(f)
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
@@ -2012,6 +2117,35 @@ export class RemoteMachines {
     await this.save(f)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}): ${n ? 'renamed by the user' : 'named after itself again'}`)
     return { ok: true, did: m.did, message: `Renamed it ${named.label}.` }
+  }
+
+  /**
+   * 2.1.3-beta.39 (containers under machines): save one container's entry on
+   * its machine: the entry the request names is made, or, where the machine
+   * has one by that name, its engine, mode, sudo and shell are changed (its
+   * image, its time added and its place among the others stay). The request is
+   * read again by the strict reader (shared/container-save.ts): anything but
+   * the machine's id, the name and the four settings is refused whole. At most
+   * CONTAINER_ENTRIES_MAX entries; a name over that is refused. Writes the
+   * record; nothing reaches the machine (no ssh, no exec).
+   */
+  async saveContainer(req: unknown): Promise<RemoteActionResult> {
+    const r = readContainerSave(req)
+    if (!r) return { ok: false, message: CONTAINER_SAVE_REFUSED, messageCode: 'refused' }
+    const f = this.load()
+    const cur = f.machines.find((x) => x.did === r.did)
+    if (!cur) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
+    const have = cur.containers ?? []
+    const mine = have.find((e) => e.name === r.name)
+    if (!mine && have.length >= CONTAINER_ENTRIES_MAX) return { ok: false, message: CONTAINER_SAVE_REFUSED, messageCode: 'refused' }
+    const next: ContainerEntry = mine
+      ? { ...mine, engine: r.engine, mode: r.mode, sudo: r.sudo, shell: r.shell }
+      : { name: r.name, engine: r.engine, sudo: r.sudo, mode: r.mode, shell: r.shell, addedAt: this.now() }
+    const containers = mine ? have.map((e) => (e.name === r.name ? next : e)) : [...have, next]
+    f.machines = f.machines.map((x) => (x.did === r.did ? { ...x, containers } : x))
+    await this.save(f)
+    this.deps.log(`[remote-helper] ${cur.user}@${cur.host}:${cur.port} (${cur.did.slice(0, 8)}): a container entry ${mine ? 'was changed' : 'was added'} by the user`)
+    return { ok: true, did: cur.did, message: 'Saved.' }
   }
 
   /** Remove: refused while a tab or a held session runs there; then (2.1.3-beta.20
@@ -2236,7 +2370,7 @@ export class RemoteMachines {
       const token = this.rand()
       this.hold(token, {
         target, label: look.hostName ?? `${user}@${host}`, offered: hashesOf([look.helper]),
-        ownPassword, system: look.system, did, signIn: method, ...(keep ? { password: keep } : {}), ...(typeof keyFile === 'string' ? { keyFile } : {}),
+        ownPassword, system: look.system, did, signIn: method, ...(keep ? { password: keep } : {}), ...(typeof keyFile === 'string' ? { keyFile } : {}), ...this.containersHeld(configs, target),
       })
       this.deps.log(`[remote-helper] ${key}: connected (${look.os} ${look.arch}); asked to install`)
       const ask: RemoteConsentAsk = {

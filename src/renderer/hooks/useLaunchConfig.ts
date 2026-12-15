@@ -230,6 +230,7 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
       hasSudoPassword: config.sshConfig.hasSudoPassword,
       dockerContainer: config.sshConfig.dockerContainer,
       runtime: config.sshConfig.runtime,
+      containerRef: config.sshConfig.containerRef,
       // SSH tmux enhancement (items 1/3): these MUST ride through to the
       // launched session or the spawn never sees them. Dropping `detachable`
       // here left the owner's "never silently install tmux" opt-out inert

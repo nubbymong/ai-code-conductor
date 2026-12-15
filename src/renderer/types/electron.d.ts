@@ -261,6 +261,7 @@ export interface ElectronAPI {
         remotePath: string
         postCommand?: string
         dockerContainer?: string
+        containerRef?: string
         /** item e: structured container runtime (main rebuilds it from the
          *  saved config via spawn-credential-binding; the request's copy is
          *  informational only). */
@@ -1001,6 +1002,8 @@ export interface ElectronAPI {
       pickKeyFile: () => Promise<string | null>
       /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
       rename: (did: string, name: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.39 (containers under machines): save one container's entry on its machine. */
+      saveContainer: (req: import('../../shared/container-save').ContainerSave) => Promise<import('../../shared/remote-machines').RemoteActionResult>
     }
   }
   /** 2.1.3-beta.38 (the upgrade migration): the update flow's machines page. */

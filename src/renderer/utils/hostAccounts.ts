@@ -222,7 +222,7 @@ export function signInConfigFor(
   const usable = configs.filter((c) => {
     const s = c.sessionType === 'ssh' ? c.sshConfig : undefined
     if (!s || sshTarget(s) !== machine.target) return false
-    return !isContainerRuntime(parseDockerPostCommand(s.postCommand ?? '') ?? undefined) && !s.dockerContainer?.trim() && s.runtime?.type !== 'container'
+    return !isContainerRuntime(parseDockerPostCommand(s.postCommand ?? '') ?? undefined) && !s.dockerContainer?.trim() && s.runtime?.type !== 'container' && s.containerRef === undefined
   })
   const byKey = usable.filter((c) => c.sshConfig?.hasPassword !== true)
   const byPassword = usable.filter((c) => c.sshConfig?.hasPassword === true)

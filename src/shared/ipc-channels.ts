@@ -333,6 +333,10 @@ export const IPC = {
   // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel): Browse for a key file. The
   // system's file picker; the answer is a path, never the file (the app never opens or reads it).
   MACHINES_REMOTE_PICK_KEY_FILE: 'machines:remote:pickKeyFile', // () -> string | null
+  // 2.1.3-beta.39 (containers under machines): save one container's entry on its machine (the app
+  // window only): exactly the machine's id, the container's name and its engine, mode, sudo and shell
+  // (shared/container-save.ts). Writes the machine's record; nothing reaches the machine.
+  MACHINES_REMOTE_SAVE_CONTAINER: 'machines:remote:saveContainer', // (req: ContainerSave) -> RemoteActionResult
 
   // CLI
   CLI_CHECK: 'cli:check',

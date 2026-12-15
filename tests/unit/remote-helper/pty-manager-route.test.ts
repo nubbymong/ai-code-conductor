@@ -53,7 +53,7 @@ import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-
 import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { CONTAINER_LEFT, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { CONTAINER_LEFT, CONTAINER_REF_WHY, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { HelperUpdateWait, resetHelperUpdates } from '../../../src/main/remote-helper/helper-update'
@@ -187,6 +187,11 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['SSH Persistent (no detachable value) on a machine whose logind was not read', { ...SSH_TAB, detachable: undefined }, MACHINE, ROUTE_WHY.cleanUpUnknown],
     ['SSH Persistent (detachable true) on a machine whose logind was not read', { ...SSH_TAB, detachable: true }, MACHINE, ROUTE_WHY.cleanUpUnknown],
     ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, MACHINE, ROUTE_WHY.containerUnread],
+    // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine never
+    // runs on the host on the usual path: nothing starts, where the helper does not enter it yet.
+    ['a config that names a container under its machine', { ...SSH_TAB, containerRef: 'maps-dev' }, MACHINE, CONTAINER_REF_WHY],
+    ['a config that names a container, with a saved password the app cannot sign in with', { ...SSH_TAB, containerRef: 'maps-dev', password: 'pw' }, MACHINE, CONTAINER_REF_WHY],
+    ['a config that names a container whose name does not read', { ...SSH_TAB, containerRef: 'bad name' }, MACHINE, ROUTE_WHY.containerUnread],
     ['a machine not added', SSH_TAB, null, ROUTE_WHY.notAdded],
     ['a machine not checked', SSH_TAB, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
   ]

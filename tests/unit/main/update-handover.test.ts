@@ -272,6 +272,12 @@ describe('savedSshOf: the SSH block the tab\'s start is bound to', () => {
     expect(JSON.stringify(s)).not.toContain('never-read-from-here')
   })
 
+  it('the saved containerRef a config names (2.1.3-beta.39), and none where it names none', () => {
+    const withRef = [{ id: 'cfgR', sessionType: 'ssh', sshConfig: { host: 'box.example', port: 22, username: 'dev', remotePath: '~', containerRef: 'maps-dev' } }]
+    expect(savedSshOf('cfgR', { ...read(), configs: () => withRef })).toMatchObject({ containerRef: 'maps-dev' })
+    expect(savedSshOf('cfg1', read())).not.toHaveProperty('containerRef')
+  })
+
   it('a machine added as a Windows machine resolves its remote OS', () => {
     expect(savedSshOf('cfg4', read())).toEqual({ host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w', remoteOs: 'windows', password: 'saved' })
     expect(savedSshOf('cfg4', read([]))).toEqual({ host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w', password: 'saved' })

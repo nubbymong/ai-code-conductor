@@ -48,6 +48,7 @@ import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
 import { codexRemoteReview, registeredClaudeRemoteReview, setRemoteReviewDeps } from '../codex-review-mcp-tool'
 import { registerUpgradeMoveHandlers } from './upgrade-move-handlers'
+import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/container-save'
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
 
@@ -155,6 +156,8 @@ export const REMOTE_SENTENCE_CODES: Readonly<Record<string, MachineReasonCode>> 
   [NOT_ACCOUNTS]: 'refused',
   [NOT_AN_ACCOUNT]: 'refused',
   [NOT_ASKED_SIGN_OUT]: 'refused',
+  // 2.1.3-beta.39 (containers under machines): a request to save a container's entry outside its schema.
+  [CONTAINER_SAVE_REFUSED]: 'refused',
 })
 
 /** The code beside one of main's sentences, and the part of it that is data
@@ -479,6 +482,19 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // A string far past the bound is refused before it is read further.
     if (typeof name !== 'string' || name.length > 4 * REMOTE_MACHINE_NAME_MAX) return refuse(MACHINE_TEXT.nameRefused(`it is over ${REMOTE_MACHINE_NAME_MAX} characters`))
     return codedRemote(await answer('remote rename', REMOTE_STATE_TIMEOUT_MS, async () => m.rename(did, name), () => refuse(MACHINES_NO_ANSWER)))
+  })
+
+  // 2.1.3-beta.39 (containers under machines): save one container's entry on its machine, from the app
+  // window only. The request is exactly the machine's id, the container's name and its engine, mode,
+  // sudo and shell; any other field, or a value outside its set, is refused whole before the machine
+  // list is asked. Writes the machine's record; nothing reaches the machine.
+  ipcMain.handle(IPC.MACHINES_REMOTE_SAVE_CONTAINER, async (event, req: unknown): Promise<RemoteActionResult> => {
+    if (!trusted(event)) { logWarn('[machines] remote container save refused: not the app window'); return refuse(MACHINES_NOT_APP) }
+    const m = machines
+    if (!m) return refuse(REMOTE_NOT_AVAILABLE)
+    const save = readContainerSave(req)
+    if (!save) return refuse(CONTAINER_SAVE_REFUSED)
+    return codedRemote(await answer('remote container save', REMOTE_STATE_TIMEOUT_MS, () => m.saveContainer(save), () => refuse(MACHINES_NO_ANSWER)))
   })
 
   // 2.1.3-beta.20 section 3: each machine's accounts as its last read found them (no exec).
