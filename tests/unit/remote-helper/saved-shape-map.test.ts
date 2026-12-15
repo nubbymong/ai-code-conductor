@@ -147,11 +147,13 @@ type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
 // ── The outcomes ────────────────────────────────────────────────────────────
 
 type Want =
-  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true }
+  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key }
   | { via: 'today'; reason: Key }
   | { via: 'nothing'; reason: Key }
 
-const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true } = {}): Want => ({ via: 'helper', kind, ...more })
+const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key } = {}): Want => ({ via: 'helper', kind, ...more })
+/** 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux, attached to through the helper, not kept. */
+const TMUX = (tmux: Key, more: { anchored?: true; otherHelper?: true } = {}): Want => H('away', { noReattach: true, tmux, ...more })
 const OLD = (reason: Key): Want => ({ via: 'today', reason })
 const NONE = (reason: Key): Want => ({ via: 'nothing', reason })
 
@@ -210,10 +212,19 @@ const ROWS: Row[] = [
   r('persistent', 'cli', 'winCmdOn', H('away', { anchored: true, noReattach: true })),
   r('persistent', 'cli', 'none', NONE('notAdded')),
   r('persistent', 'cli', 'failed', NONE('notChecked')),
-  r('persistent', 'cli', 'linuxOff', OLD('sessionUnderTmux'), { standing: 'tmux' }),
-  r('persistent', 'cli', 'linuxOff', OLD('restoredUnmarked'), { standing: 'restored' }),
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to through the helper, not kept.
+  r('persistent', 'cli', 'linuxOff', TMUX('sessionUnderTmux'), { standing: 'tmux' }),
+  r('persistent', 'cli', 'linuxOff', TMUX('restoredUnmarked'), { standing: 'restored' }),
   r('persistent', 'cli', 'linuxOn', H('away', { anchored: true, noReattach: true }), { standing: 'restored' }),
-  r('persistent', 'cli', 'linuxOff', OLD('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxOff', TMUX('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxOn', TMUX('sessionUnderTmux', { anchored: true }), { standing: 'tmux' }),
+  r('persistent', 'cli', 'linuxOn', TMUX('configUnderTmux', { anchored: true }), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxUnread', TMUX('restoredUnmarked'), { standing: 'restored' }),
+  r('persistent', 'cli', 'linuxUnknown', TMUX('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'mac', TMUX('sessionUnderTmux'), { standing: 'tmux' }),
+  r('persistent', 'cli', 'otherHelper', TMUX('configUnderTmux', { otherHelper: true }), { standing: 'cfgTmux' }),
+  // A Windows machine has no tmux: no standing holds a tab there.
+  r('persistent', 'cli', 'winCmd', H('until-ended'), { standing: 'tmux' }),
   r('persistent', 'cli', 'none', NONE('notAdded'), { standing: 'cfgTmux' }),
   r('persistent', 'cli', 'linuxOff', H('until-ended'), { standing: 'kept' }),
   r('persistent', 'cli', 'linuxUnread', H('until-ended'), { standing: 'kept' }),
@@ -226,7 +237,7 @@ const ROWS: Row[] = [
   r('persistent', 'second', 'linuxUnknown', NONE('cleanUpUnknown')),
   r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'tmux' }),
   r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'restored' }),
-  r('persistent', 'second', 'linuxOff', NONE('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'cfgTmux' }),
   r('persistent', 'terminal', 'linuxUnread', H('away')),
   r('persistent', 'terminal', 'linuxUnknown', H('away')),
   r('persistent', 'partner', 'linuxOn', H('away', { anchored: true })),
@@ -352,6 +363,7 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
       ...(route.anchored ? { anchored: true as const } : {}),
       ...(route.noReattach ? { noReattach: true as const } : {}),
       ...(route.otherHelper ? { otherHelper: true as const } : {}),
+      ...(route.tmux ? { tmux: route.tmux.reason } : {}),
     }
   }
   // 2.1.3-beta.38 (the remote cutover): the route carries its key; its words
@@ -389,9 +401,6 @@ const NOT_YET_BY_HAND: Record<string, string> = {
   windowsCmdPercent: 'a cmd.exe post-connect command that holds %',
   postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
   password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
-  sessionUnderTmux: 'a Restart of a tab that started on the old path this run',
-  restoredUnmarked: 'a tab restored with no mark of the session helper',
-  configUnderTmux: 'a config with a left-running tmux session',
 }
 
 describe('the closed lists', () => {
@@ -403,13 +412,13 @@ describe('the closed lists', () => {
   })
 
   it('every reason is the outcome of a row, or on the list of reasons no rule gives', () => {
-    const outcomes = new Set(ROWS.flatMap((row) => (row.want.via === 'helper' ? [] : [row.want.reason])))
+    const outcomes = new Set(ROWS.flatMap((row) => (row.want.via === 'helper' ? (row.want.tmux ? [row.want.tmux] : []) : [row.want.reason])))
     for (const k of keys) expect(outcomes.has(k) !== GIVEN_BY_NO_RULE.includes(k), k).toBe(true)
   })
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(12)
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(9)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)
@@ -420,6 +429,16 @@ describe('the closed lists', () => {
   it('a reason no rule gives is never a NOT-YET one; the three the old path once took are of the helper class', () => {
     for (const k of GIVEN_BY_NO_RULE) expect(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class, k).not.toBe('notYet')
     for (const k of ['sudoNotByName', 'windowsSudo', 'cleanUpUnread'] as const) expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to by the helper; the route gives these three, in its `tmux`, so each is a row's outcome.
+  it('the three keys of a session under tmux are of the helper class, given by a rule (a row names each), and no row sends one to the old path', () => {
+    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+      expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
+      expect(GIVEN_BY_NO_RULE, k).not.toContain(k)
+      expect(ROWS.some((row) => row.want.via === 'helper' && row.want.tmux === k), k).toBe(true)
+      expect(ROWS.some((row) => row.want.via !== 'helper' && row.want.reason === k), k).toBe(false)
+    }
   })
 
   it('prints the counts by class', () => {

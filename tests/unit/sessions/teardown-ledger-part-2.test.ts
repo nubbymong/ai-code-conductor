@@ -418,7 +418,6 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   // The tab's own marks
   'pty:kill restoredTabsNotStarted': { store: 'ipc/pty-handlers.ts:335', klass: 't1', how: 'state', read: (id) => ptyHandlerTabStoresForTest(id).restoredTabsNotStarted },
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
-  'remote todayTabs': { store: 'remote-helper/index.ts:242', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).todayTabs },
   // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
   'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
   'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, local-journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
@@ -833,7 +832,6 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   // The restored-tabs message the renderer sends at its start (pty:kill's and the remote helper's marks).
   take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }]) })
   take('remote restoredTabs', () => {})
-  take('remote todayTabs', () => {})
   // The tab's browser pane opens its view (the webview:open handler's own call).
   take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
   // A Switch account on a conversation arms its carry; the transcript the tab then reports is its last id and its account's.

@@ -12,6 +12,12 @@
  * said while it does (the mockup). `failed`: Helper update failed, its one
  * reason line (D57), and Retry, the tab's Restart, which runs the update
  * again. Heard whether or not a view of the tab listens.
+ *
+ * 2.1.3-beta.39 (lane LEG39, PR 1): `again`: the tab's own Restart for a
+ * reason that is no update (the session helper found no tmux session to
+ * attach the tab to: remote-helper/tmux-reattach.ts), so the tab starts as a
+ * new one does. Nothing is said, no machine is read again, and no update
+ * toast is touched.
  */
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import { helperUpdateReason } from '../../shared/helper-update'
@@ -90,6 +96,11 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
         },
       },
     })
+    return
+  }
+  if (n.state === 'again') {
+    link.set(n.sessionId, 'attaching')
+    if (!startAgain(n.sessionId, deps)) link.set(n.sessionId, null)
     return
   }
   // `updated`: re-attach, said by nothing more.

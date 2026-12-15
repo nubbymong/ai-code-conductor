@@ -55,16 +55,18 @@ describe('route: an SSH Persistent tab, switch on', () => {
     expect(route({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root dev', linger: 'no' } } })).toMatchObject({ via: 'helper' })
   })
 
-  const today: Array<[string, Partial<RouteInput>, string]> = [
-    ['its config has a tmux entry (or an open tab on the usual path)', { standing: { ...NEW, configUnderTmux: true } }, ROUTE_WHY.configUnderTmux],
+  // 2.1.3-beta.39 (lane LEG39, PR 1): the helper attaches to such a session
+  // (tmux-reattach.ts); the tab is not kept by the helper, tmux keeps its session.
+  const underTmux: Array<[string, Partial<RouteInput>, string]> = [
+    ['its own session was left running under tmux (a Re-attach, or its entry in the left-running list)', { standing: { ...NEW, configUnderTmux: true } }, ROUTE_WHY.configUnderTmux],
     ['its own session last started on the usual path this run (a Restart)', { standing: { ...NEW, sessionUnderTmux: true } }, ROUTE_WHY.sessionUnderTmux],
     // A restored tab with no mark has a reason of its own.
     ['the restore brought it back with no mark (a machine whose logind does not end processes at logout)', { standing: { ...NEW, restoredUnmarked: true } }, ROUTE_WHY.restoredUnmarked],
     ['the restore brought it back with no mark (a machine whose logind gave the Check no answer)', { standing: { ...NEW, restoredUnmarked: true }, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } }, ROUTE_WHY.restoredUnmarked],
   ]
-  for (const [name, over, why] of today) {
-    it(`keeps today's path when ${name}, saying why`, () => {
-      expect(route(over)).toEqual({ via: 'today', reason: keyOf(why), why })
+  for (const [name, over, why] of underTmux) {
+    it(`goes through the helper, not kept, with its session under tmux named, when ${name}`, () => {
+      expect(route(over)).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: keyOf(why), why } })
     })
   }
 
@@ -73,15 +75,15 @@ describe('route: an SSH Persistent tab, switch on', () => {
     expect(route({ machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'nothing', reason: 'cleanUpUnknown', why: ROUTE_WHY.cleanUpUnknown, step: HELPER_ONLY_STEP.cleanUpUnknown })
   })
 
-  it('the reason for a tab under tmux names the step', () => {
-    expect(ROUTE_WHY.sessionUnderTmux).toBe('this tab\'s session runs under tmux; End it to move this config to the helper')
-  })
-
-  // A tab restored with no mark may have run through the
-  // helper not kept, which leaves no mark, so its reason says the app
-  // cannot tell, never that its session runs under tmux.
-  it('the reason for a tab restored with no mark says the app cannot tell, and names the step', () => {
-    expect(ROUTE_WHY.restoredUnmarked).toBe('this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper')
+  // The note of a tab under tmux goes out only once the attach is confirmed (index.ts: the step's
+  // mark), so its three reasons say what the tab IS: attached to its own session under tmux, and
+  // how the app came to attach it. None says "may" (a tab with no session there gets no note) and
+  // none says "its config" (each tab attaches to the session of its own id).
+  it('the reasons for a tab under tmux say the tab is attached to its own session there, and how it came to be', () => {
+    expect(ROUTE_WHY.sessionUnderTmux).toBe('this tab\'s own session was started under tmux, and still runs there')
+    expect(ROUTE_WHY.restoredUnmarked).toBe('this tab came back from the last run with no mark of the session helper, and its session there runs under tmux')
+    expect(ROUTE_WHY.configUnderTmux).toBe('this tab\'s own session was left running under tmux on its machine')
+    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) expect(ROUTE_WHY[k], k).not.toMatch(/\bmay\b|its config|End it/)
   })
 })
 
@@ -121,14 +123,14 @@ describe('route: an SSH Persistent tab its machine cannot keep (P3 on a clean-up
     expect(route({ ssh: PLAIN, machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'helper', machine: { ...MACHINE, logind: undefined }, kind: 'away' })
   })
 
-  it('a restored tab with no mark goes through the helper where logind reads on (no tmux session there outlived its connection), and is held to tmux where it gave no answer', () => {
-    expect(route({ machine: ON, standing: { ...NEW, restoredUnmarked: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true })
-    expect(route({ machine: UNREAD, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', reason: 'restoredUnmarked', why: ROUTE_WHY.restoredUnmarked })
+  it('a restored tab with no mark names no tmux session where logind reads on (none there outlived its connection), and names one where it gave no answer', () => {
+    expect(route({ machine: ON, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true, noReattach: true })
+    expect(route({ machine: UNREAD, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'helper', machine: UNREAD, kind: 'away', noReattach: true, tmux: { reason: 'restoredUnmarked', why: ROUTE_WHY.restoredUnmarked } })
   })
 
-  it('a session started on the usual path this run, or one of its config\'s, still holds it there, on any machine', () => {
-    expect(route({ machine: ON, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
-    expect(route({ machine: ON, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux })
+  it('a session started on the usual path this run, or one left running, is attached to on any machine, its holder anchored where logind reads on', () => {
+    expect(route({ machine: ON, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true, noReattach: true, tmux: { reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux } })
+    expect(route({ machine: ON, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'helper', machine: ON, kind: 'away', anchored: true, noReattach: true, tmux: { reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux } })
   })
 
   it('a marked tab there is attached to as before: kept until it is ended, with no anchor', () => {

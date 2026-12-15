@@ -46,7 +46,9 @@ const CONFIG_NAME = /^vitest(?:\.[\w-]+)?\.config\.(?:ts|mts|cts|js|mjs|cjs)$/
 const CODE_FILE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/
 
 /** Files that may hand mkdtemp or mkdir a hard-coded temp root, each with its reason. */
-const ALLOWED: Record<string, string> = {}
+const ALLOWED: Record<string, string> = {
+  'tests/unit/remote-helper/tmux-reattach-sh.test.ts': 'a tmux socket is a unix socket whose path is limited (104 characters on macOS), and the worker temp folder alone is 93 characters there, so its folder is under /tmp; the file runs on the CI legs only, and every row removes the folder it made',
+}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

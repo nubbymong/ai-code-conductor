@@ -808,8 +808,9 @@ export async function restoreSavedSessions(
     // sessions that were open reattach by keeping their id; the registry
     // feeds the resume surface + the amber re-attachable counter. A config
     // launch always starts new; from 2.1.3-beta.19 main reads the registry's
-    // tmux entries at an SSH Persistent launch only to pick its path
-    // (remote-helper/index.ts configUnderTmux).
+    // tmux entries at an SSH Persistent launch only to pick its path, and from
+    // 2.1.3-beta.39 only for the tab's own session id (a Re-attach, or a tab
+    // that is in it: remote-helper/index.ts sessionLeftUnderTmux).
     useDetachedRemotesStore.getState().hydrate(savedState.detachedRemotes)
     // SSH Persistent (resume liveness, tier 1): ONE initial reachability pass
     // over the distinct hosts we just rehydrated, so a box that is off at

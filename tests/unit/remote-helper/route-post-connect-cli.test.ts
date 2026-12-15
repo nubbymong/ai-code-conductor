@@ -137,7 +137,8 @@ describe('route: a CLI tab with a post-connect command goes through the session 
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' }, passwordSignIn: null })).toEqual(AWAY)
     // 2.1.3-beta.38 (the remote cutover): the usual path until then; now nothing starts (Needs helper, Install).
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
-    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux })
+    // 2.1.3-beta.39 (lane LEG39, PR 1): a session left under tmux is attached to through the helper, whose step comes before the command (an attach runs neither the command nor the CLI).
+    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'away', noReattach: true, tmux: { reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux } })
   })
 })
 

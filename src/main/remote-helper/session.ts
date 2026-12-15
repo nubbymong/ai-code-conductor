@@ -135,6 +135,7 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
+import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, noInboxWhy, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
 import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -414,8 +415,24 @@ export class WindowsStartRefused extends Error {
  * <program> <args>` in the home folder, the command in POST_CONNECT_ENV
  * (never an argument). Throws for one on a login shell outside the sh family
  * (the route keeps such a tab off the helper).
+ *
+ * 2.1.3-beta.39 (lane LEG39, PR 1): `tmuxName` (tmuxSidOf's name) puts the
+ * tmux re-attach step (tmux-reattach.ts TMUX_REATTACH_STEP) first in the
+ * `-c` text of every shape below and the name first among the arguments
+ * after the program, where the step takes it off: a tab whose session an
+ * earlier build left running under tmux attaches to it; where none runs the
+ * step says so and ends the launch (the none mark: the CLI is not started),
+ * and the app starts the tab again with no step (index.ts). Throws for a name
+ * outside the gate and for a Windows machine (no tmux there).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
+  if (tmuxName !== undefined) {
+    if (!TMUX_SID_RE.test(tmuxName)) throw new Error('the tmux session name is outside the gate (letters, digits, _ and -, at most 128)')
+    if (hostFlavour(m) === 'windows') throw new Error(`${m.host} is a Windows machine: there is no tmux to attach to`)
+  }
+  // The step and its argument, where a name is given: the machine's shell reads the name first.
+  const step = tmuxName === undefined ? '' : `${TMUX_REATTACH_STEP}; `
+  const sid = tmuxName === undefined ? [] : [tmuxName]
   const bin = clipStandInFolder(m, cli, sessionFolder)
   // 2.1.3-beta.26 (ADR-030 D8): a post-connect command runs
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
@@ -444,12 +461,13 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const argv = windows
     ? windows.argv
     : command !== undefined
-      ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
+      ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
       : !m.shellIsSh
-        ? [cli.program, ...cli.args]
+        // A login shell outside the sh family runs no wrapper (the program starts itself); the step needs one, so the machine's sh runs it, as the wrapper's own text is the same one word.
+        ? (tmuxName === undefined ? [cli.program, ...cli.args] : ['/bin/sh', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args])
         : bin
-          ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
-          : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
+          ? [m.shell, '-il', '-c', step + CLIP_STAND_IN_WRAPPER, cli.program, ...sid, bin, ...cli.args]
+          : [m.shell, '-il', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args]
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26: the sudo answer's variables, only beside a
@@ -1234,7 +1252,7 @@ async function afterEnding(sid: string): Promise<void> {
  *  owed to its tab (RemoteHelperPty.owedWrite): the tab's next start (a
  *  Restart reuses the id) waits for it, as for an ending, so the Enter owed
  *  to the session goes before another connection takes the holder. */
-function waitBeforeNextStart(sid: string, until: Promise<void>): void {
+export function waitBeforeNextStart(sid: string, until: Promise<void>): void {
   const prior = endings.get(sid)
   const whole = prior ? Promise.all([prior.catch(() => undefined), until]).then(() => undefined) : until
   endings.set(sid, whole)

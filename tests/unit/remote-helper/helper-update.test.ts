@@ -122,9 +122,10 @@ describe('the route: another helper file there', () => {
   })
 
   // 2.1.3-beta.38 (the remote cutover): no machine added kept the usual path until then; it starts nothing now (Needs helper).
-  it('the legacy starting point: no machine added starts nothing, and a session kept under tmux there keeps the usual path; neither waits for anything', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux no longer keeps the usual path; the tab waits for the update as any tab the helper takes does.
+  it('the legacy starting point: no machine added starts nothing; a session left under tmux there waits for the update, then is attached to', () => {
     expect(routeSshTab(input(undefined))).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
-    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
+    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'helper', machine: BETA31, kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux }, otherHelper: true })
   })
 })
 
@@ -482,6 +483,8 @@ describe('the notice main sends is read strictly', () => {
   it('reads a state with its reason, and refuses what is off', () => {
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'failed', code: 'no-answer', data: 'x', unreachable: true })).toEqual({ sessionId: 't', state: 'failed', code: 'no-answer', data: 'x', unreachable: true })
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'updated', code: 'no-answer' })).toEqual({ sessionId: 't', state: 'updated' })
+    // 2.1.3-beta.39 (lane LEG39, PR 1): `again` is the tab starting again by its own Restart for a reason of its own (its tmux session was gone), with no update, no code and nothing else.
+    expect(readHelperUpdateNotice({ sessionId: 't', state: 'again', code: 'no-answer', data: 'x', unreachable: true })).toEqual({ sessionId: 't', state: 'again' })
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'other' })).toBeNull()
     expect(readHelperUpdateNotice({ sessionId: '', state: 'updated' })).toBeNull()
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'failed', code: 'not-a-code' })).toBeNull()

@@ -4,8 +4,10 @@
  * as its tab starts once the page is passed, on a machine the page added
  * (Linux, macOS, Windows), on one it did not add (skipped, not reached,
  * refused: Needs helper with Install), and under a session an older build
- * left running under tmux (until it is ended). The REAL route decides
- * (route.ts), fed as the window's start feeds it.
+ * left running under tmux (2.1.3-beta.39: attached to through the helper, not
+ * kept, until it is ended; its outcome here is the key the route names in
+ * `tmux`). The REAL route decides (route.ts), fed as the window's start
+ * feeds it.
  *
  * Fails: a shape of the list with no row, a shape of a seed with no row,
  * and a NOT-YET reason that is no row's outcome (the deletion's list).
@@ -87,7 +89,7 @@ const ROWS: Row[] = [
   // Skipped, not reached, refused on the page: Needs helper with Install.
   r('key', 'cli', 'notAdded', 'notAdded'), r('persistent', 'cli', 'notAdded', 'notAdded'), r('password', 'cli', 'notAdded', 'notAdded'),
   r('winOs', 'cli', 'notAdded', 'notAdded'), r('docker', 'cli', 'notAdded', 'notAdded'), r('key', 'terminal', 'notAdded', 'notAdded'),
-  // A session left under tmux: the usual path until it is ended (the page's End).
+  // A session left under tmux: attached to through the helper, not kept, until it is ended (the page's End; the tab's own).
   r('persistent', 'cli', 'linux', 'configUnderTmux', { standing: 'leftUnderTmux' }),
   r('persistent', 'cli', 'linux', 'restoredUnmarked', { standing: 'restored' }),
   r('persistent', 'cli', 'linux', 'sessionUnderTmux', { standing: 'thisRun' }),
@@ -112,7 +114,7 @@ function outcome(row: Row): Outcome {
     passwordSignIn: row.oldSsh ? ASKPASS_TEXT.oldSsh([8, 1]) : null,
   }
   const route = routeSshTab(input)
-  return route.via === 'helper' ? 'helper' : route.reason
+  return route.via === 'helper' ? (route.tmux?.reason ?? 'helper') : route.reason
 }
 
 describe('every config type after the page, by hand', () => {
@@ -130,22 +132,22 @@ describe('every config type after the page, by hand', () => {
     expect(Object.entries(SEED_SSH).filter(([, s]) => !shown.has(s.shape)).map(([id]) => id)).toEqual([])
   })
 
-  it('every NOT-YET reason is some row\'s outcome, and says the usual path (a tab\'s own session under tmux offers End)', () => {
+  it('every NOT-YET reason is some row\'s outcome, and says the usual path', () => {
     const got = new Set(ROWS.map((row) => row.want))
     expect(REMOTE_NOT_YET.filter((k) => !got.has(k))).toEqual([])
-    for (const k of REMOTE_NOT_YET) expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Usual SSH path', action: k === 'sessionUnderTmux' || k === 'restoredUnmarked' ? 'end' : null })
+    for (const k of REMOTE_NOT_YET) expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Usual SSH path', action: null })
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['configUnderTmux', 'container', 'password', 'postCommandOpens', 'postCommandShell', 'restoredUnmarked', 'sessionUnderTmux', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
+    const notYet = ['container', 'password', 'postCommandOpens', 'postCommandShell', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })
 
-  it('the three tmux keys stay NOT YET, and their lift names the old code\'s deletion (the page\'s End ends such a session now)', () => {
+  it('the three tmux keys are lifted: of the helper class with no lift, their tab says Under tmux with End (the page\'s End ends such a session too)', () => {
     for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
-      expect(REMOTE_ROUTE_REASONS[k].class).toBe('notYet')
-      expect(REMOTE_ROUTE_REASONS[k].lift).toBe('DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends')
+      expect(REMOTE_ROUTE_REASONS[k]).toEqual({ class: 'helper' })
+      expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Under tmux', action: 'end' })
     }
   })
 

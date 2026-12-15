@@ -65,9 +65,10 @@
  */
 import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
-import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SshEndRemoteResult, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
@@ -75,7 +76,9 @@ import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, Re
 import type { SSHOptions } from '../ssh-options'
 import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
+import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
@@ -307,14 +310,21 @@ function openTerminals(): RemoteHelperPty[] {
  *  closes the account's sign-in window (account-web/sign-in-link.ts): nothing
  *  that window shows can finish once the CLI that would take its code is gone. */
 const signInTabs = new Map<string, string>()
+/** 2.1.3-beta.39 (lane LEG39, PR 1): a tab through the helper that is
+ *  attached to its session under tmux (its start's step found the session and
+ *  said so: tmux-reattach.ts): how that session is ended (End; a Restart of
+ *  the tab), and the window's word that it is not under tmux once it has been. */
+interface UnderTmux {
+  end(): Promise<SshEndRemoteResult>
+  left(): void
+}
 /** 2.1.3-beta.19: each SSH tab's last path this run, by app session id,
  *  until the tab is closed: `kept` through the helper until it is ended (an
  *  SSH Persistent tab's), `clock` through it with the away clock, `today`
- *  the usual path. */
-const lastPath = new Map<string, 'kept' | 'clock' | 'today'>()
-/** The SSH Persistent tabs whose last start took the usual path, by app
- *  session id, with their config's id: their config is under tmux. */
-const todayTabs = new Map<string, string | undefined>()
+ *  the usual path, and (2.1.3-beta.39) an UnderTmux once the tab attached to
+ *  its session under tmux, back to `clock` when that session is ended. Read
+ *  by `===` and `has`, so an UnderTmux is read as none of the three words. */
+const lastPath = new Map<string, 'kept' | 'clock' | 'today' | UnderTmux>()
 /** The tabs the last restore brought back (their saved mark, if any, comes
  *  with their spawn): one with no mark reads as tmux. */
 const restoredTabs = new Set<string>()
@@ -438,12 +448,15 @@ export function remoteTabScreen(sessionId: string): (() => Promise<HeldScreenRow
  *  forgotten. A close also forgets its path (2.1.3-beta.19); a Restart keeps
  *  it, so the tab starts again on the path it started on. */
 export function forgetRemoteHelperTab(sessionId: string, restart = false): void {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a Restart of a tab attached to its
+  // session under tmux ends that session first; the tab's next start is a new
+  // session of the helper's, which never attaches, and waits for the End.
+  if (restart) endUnderTmuxAtRestart(sessionId)
   forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
   forgetHelperUpdateTab(sessionId)
   lastPath.delete(sessionId)
-  todayTabs.delete(sessionId)
   restoredTabs.delete(sessionId)
   freshAsked.delete(sessionId)
   keptOn.delete(sessionId)
@@ -454,6 +467,47 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
   journalCarries.forget(sessionId)
+}
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): ends tab `sessionId`'s tmux session on
+ *  machine `m` through the migration's ender (upgrade/end-left-tmux.ts): one
+ *  exec over the runner, signed in by the machine's own record. Says what it
+ *  came to as the End's result; never throws. */
+async function endTmuxOf(d: RemoteHelperDeps, m: RemoteMachineRecord, sessionId: string): Promise<SshEndRemoteResult> {
+  try {
+    const r = await endTmuxSession({ runner: d.runner }, sessionId, { host: m.host, port: m.port, user: m.user })
+    if (r.kind === 'ended') {
+      d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was ended`)
+      return { outcome: 'completed' }
+    }
+    d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${r.kind === 'notReached' ? r.why : r.kind})`)
+  } catch (err) {
+    d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${(err as Error).message})`)
+  }
+  return { outcome: 'failed' }
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 1): End for a tab attached to its session under
+ * tmux (the close dialog's End, the toast's End): the tmux session is ended on
+ * its machine, and the tab's own session of the helper's ends with it (its
+ * attach returns). Read the moment it is called, as every End is (the
+ * ssh:endRemote handler, which nothing may precede): the renderer's kill
+ * follows at once. Null for any other tab: a tab not attached (a new tab, a
+ * kept one, one whose session was gone when it started, one not marked yet).
+ */
+export function endRemoteTmuxTab(sessionId: string): Promise<SshEndRemoteResult> | null {
+  const path = lastPath.get(sessionId)
+  return typeof path === 'object' ? path.end() : null
+}
+
+/** A Restart of tab `sessionId` (forgetRemoteHelperTab): where it is still attached to its session under tmux (no End has completed), that session is ended (the End in flight, or a new try where one failed), the window is told the tab is not under tmux, and the tab's next start waits for the End. */
+function endUnderTmuxAtRestart(sessionId: string): void {
+  const path = lastPath.get(sessionId)
+  if (typeof path !== 'object') return
+  lastPath.set(sessionId, 'clock')
+  path.left()
+  waitBeforeNextStart(remoteSessionId(sessionId), path.end().then(() => undefined))
 }
 
 /** A sign-in tab was closed (not restarted): its account's sign-in window goes
@@ -537,17 +591,14 @@ export async function updateRemoteProgram(sessionId: string, providerId: string,
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
- *  Persistent one that starts with no mark takes the usual path. One the
- *  renderer names with `tmuxConfigId` (a restored SSH Persistent tab with no
- *  mark) puts its config under tmux at once, before it spawns: a restored tab
- *  not on screen spawns only once shown, and a new tab of that config
- *  meanwhile must not take the helper (D13: one config, one path). A forged
- *  value can only keep a config on the usual path. */
+ *  Persistent one that starts with no mark is attached to its session under
+ *  tmux through the helper (2.1.3-beta.39; until then it took the usual path).
+ *  `tmuxConfigId` (a restored SSH Persistent tab with no mark, by its
+ *  config) held that config on the usual path until 2.1.3-beta.39; nothing
+ *  reads it now, and the PR that takes the old path's standing off this
+ *  module takes the field with it. */
 export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxConfigId?: string }>): void {
-  for (const t of tabs) {
-    restoredTabs.add(t.id)
-    if (t.tmuxConfigId !== undefined) todayTabs.set(t.id, t.tmuxConfigId)
-  }
+  for (const t of tabs) restoredTabs.add(t.id)
 }
 
 /** Where a restored SSH tab stands before it starts (restoredTabStanding). */
@@ -558,8 +609,10 @@ export type RestoredTabStanding = 'reattach' | 'notPersistent' | 'notKeptThere' 
  * that an after-update restore brought back stands before it starts, for the
  * restore notice. `reattach`: its start goes back to the session its machine
  * kept for it, its session helper's (a tab with the mark: `marked`) or
- * tmux's (an SSH Persistent tab on the usual path, to a machine that is not
- * a Windows one; the restore's own probe says when that session is gone).
+ * tmux's (an SSH Persistent tab with no mark, to a machine that is not a
+ * Windows one: through the helper from 2.1.3-beta.39, which attaches to it
+ * (`tmux` on the route), or on the usual path; the restore's own probe says
+ * when that session is gone).
  * Otherwise why not: `notPersistent` (its config's Connection is SSH, which
  * nothing keeps), `notKeptThere` (its machine ends a session with its
  * connection: the route's no re-attach), `notKept` (the helper starts it
@@ -587,6 +640,8 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
     const noTmux = machine?.flavour === 'windows'
     windows = windows || noTmux
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+    // No tmux session to attach this tab to: a Windows machine has none, nor has a tab whose id the name gate refuses.
+    const noSession = noTmux || tmuxSidOf(sessionId) === null
     route = routeSshTab({
       platform: d.platform,
       ssh,
@@ -595,9 +650,9 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
       bundledSha256: d.bundledSha256,
       standing: {
         marked,
-        sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
-        restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
-        configUnderTmux: !noTmux && !marked && configUnderTmux(d, tab.configId, ssh, sessionId, cleansUp),
+        sessionUnderTmux: !noSession && lastPath.get(sessionId) === 'today',
+        restoredUnmarked: !noSession && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
+        configUnderTmux: !noSession && !marked && sessionLeftUnderTmux(d, ssh, sessionId, cleansUp, false),
       },
       helperOnly,
       ...passwordSignInOf(d, ssh),
@@ -606,7 +661,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
   } catch {
     return 'notKept'
   }
-  if (route.via === 'helper') return marked ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
+  if (route.via === 'helper') return marked || route.tmux ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
   if (route.via === 'today' && !windows) return 'reattach'
   // 2.1.3-beta.38 (the remote cutover): the route's own key, never its words.
   return route.reason
@@ -671,24 +726,36 @@ function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: s
  *  and type into its note. */
 const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as const
 
-/** The left-running entries that hold a config under tmux: a tmux one (or
- *  one from before the field had another value) for this config, by its id,
- *  or by its host, user and port when the entry has no config id.
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 1): whether tab `sessionId`'s own session was
+ * left running under tmux (PersistentStanding.configUnderTmux): a tmux entry
+ * (or one from before the field had another value) of the left-running
+ * registry named by its session id, for the destination the tab reaches; or a
+ * Re-attach (`reconnect`), whose resume dropped its entry before this spawn may
+ * read it, of a first start this run; or a tab attached to its session already
+ * (its `lastPath` is an UnderTmux, until an End completes) that starts again. Until 2.1.3-beta.39 this was any
+ * session of the tab's config under tmux, or an open tab of it on the usual
+ * path (one config, one path); each tab has a session of its own now, and the
+ * helper attaches to it by that id, so a new tab of the config is kept as any
+ * new tab is.
  *
- *  `startedOnly` (a machine whose logind reads `on`): only a
- *  tab of the config that started on the usual path this run holds it. No
- *  session the app started under tmux there outlived the connection that
- *  started it, and the last run's quit closed every one, so a left-running
- *  entry, and a tab the restore brought back that has not started since,
- *  names none. */
-function configUnderTmux(d: RemoteHelperDeps, configId: string | undefined, ssh: SSHOptions, sessionId: string, startedOnly = false): boolean {
-  for (const [id, cfg] of todayTabs) if (id !== sessionId && configId !== undefined && cfg === configId && (!startedOnly || lastPath.get(id) === 'today')) return true
-  if (startedOnly) return false
+ * `cleansUp` (a machine whose logind reads `on`): no session the app started
+ * under tmux there outlived the connection that started it, and the last
+ * run's quit closed every one, so an entry names none. A tab attached to its
+ * session this run is no entry: that session exists, wherever logind says.
+ */
+function sessionLeftUnderTmux(d: RemoteHelperDeps, ssh: SSHOptions, sessionId: string, cleansUp: boolean, reconnect: boolean): boolean {
+  const path = lastPath.get(sessionId)
+  // A tab attached to its session that starts again with no End between (its pty gone, a Re-attach asked of it) attaches again.
+  if (typeof path === 'object') return true
+  if (cleansUp) return false
+  // A tab already started this run otherwise is no session left running: its own path says where it stands (a Restart after its End starts new).
+  if (path !== undefined) return false
+  if (reconnect) return true
   let entries: readonly DetachedRemote[] = []
   try { entries = d.registry?.() ?? [] } catch { entries = [] }
-  return entries.some((e) => e.mux !== 'helper' && (configId !== undefined && e.configId !== undefined
-    ? e.configId === configId
-    : e.host === ssh.host && e.username === ssh.username && (e.port ?? 22) === ssh.port))
+  const sid = safeSid(sessionId)
+  return entries.some((e) => e.mux !== 'helper' && safeSid(e.sessionId) === sid && e.host === ssh.host && e.username === ssh.username && (e.port ?? 22) === ssh.port)
 }
 
 /** The spawn options this reads: pty-manager's own, structurally. */
@@ -803,7 +870,7 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * section 3), and the conversation the tab is on, or the user's ask to pick
  * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
@@ -855,7 +922,7 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   // command, when the tab's start made a token for its saved sudo password.
   const sudo = preLaunch && sudoToken ? sudoLaunchOf(helper, sudoToken) : undefined
   // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
-  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo)
+  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo, tmuxName)
   return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
 }
 
@@ -1023,10 +1090,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // (a restored tab's saved one) no longer says which: none is saved or
     // resumed by id for it (as before Claude Code's tabs kept one).
     conversations.delete(sessionId)
-    if (persistent) {
-      lastPath.set(sessionId, 'today')
-      todayTabs.set(sessionId, options.configId)
-    }
+    if (persistent) lastPath.set(sessionId, 'today')
     // 2.1.3-beta.30: the tab says why on the tab as well as
     // in the log (sayRouteNote). 2.1.3-beta.38 (the remote cutover): every
     // time, with no switch to gate it, as its state (Usual SSH path).
@@ -1055,14 +1119,17 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // 2.1.3-beta.30 (plan step L5.6): a Windows machine has no tmux (the
     // usual path starts its tabs with none: ssh-tmux.ts), so no session of
     // its is under tmux there to keep a tab on the usual path for.
-    const noTmux = machine?.flavour === 'windows'
+    // 2.1.3-beta.39 (lane LEG39, PR 1): a tab whose id the name gate refuses
+    // has no tmux session to attach to (the step needs a name): it is no tab
+    // under tmux, whatever else says so, and starts as any new tab does.
+    const noTmux = machine?.flavour === 'windows' || tmuxSidOf(sessionId) === null
     const standing: PersistentStanding | undefined = persistent
       ? {
           marked,
           sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
           // A restored tab with no mark, not started since (the route reads it with the machine's logind).
           restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
-          configUnderTmux: !noTmux && !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
+          configUnderTmux: !noTmux && !marked && sessionLeftUnderTmux(d, ssh, sessionId, cleansUp, ssh.reconnect === true),
         }
       : undefined
     route = routeSshTab({
@@ -1110,6 +1177,11 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
   if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, m)
   const kind: HolderKind = route.kind
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a tab under tmux attaches to its session
+  // by the fixed step at the head of its launch (tmux-reattach.ts), given the
+  // tmux session's name only through the gate; a name the gate refuses has no
+  // tmux standing at all (noTmux below), so its tab routes as any new tab.
+  const tmuxName = route.tmux ? tmuxSidOf(sessionId) ?? undefined : undefined
   // Its holder starts from an exec kept open for the tab.
   const anchored = route.anchored === true
   // Launched again on its conversation when its kept session is gone: only a
@@ -1154,7 +1226,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // launches a tab on an account may run.
     const sudo = sudoAnswerOf(ssh, ssh.postCommand)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token)
+      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
@@ -1215,11 +1287,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // What holds it on a machine whose logind ends a login's
   // processes; review (MAJOR): a helper-only tab on one whose logind gave
   // the Check no answer is not kept either, on the one-shot hold.
-  const held = route.noReattach
-    ? anchored
-      ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
-      : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
-    : anchored ? ', held by a connection kept open for it' : ''
+  const held = route.tmux && tmuxName !== undefined
+    ? ', not kept (it attaches to its session under tmux where one runs, and where none does it starts again as a new tab, kept)'
+    : route.noReattach
+      ? anchored
+        ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
+        : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
+      : anchored ? ', held by a connection kept open for it' : ''
   d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}${pty.replacesKept ? ', its CLI launched again after its Restart on the machine' : ''}`)
   // 2.1.3-beta.21: a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
@@ -1251,8 +1325,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId) }) } catch { /* the start goes on */ }
   }
   setTransport(sessionId, 'started', pty)
-  if (persistent) todayTabs.delete(sessionId)
   lastPath.set(sessionId, kind === 'until-ended' ? 'kept' : 'clock')
+  // The window reads this start as not under tmux until its session says it is (the mark below).
+  if (tmuxName !== undefined) sayUnderTmux(win, sessionId, false)
   if (kind === 'until-ended') keptOn.set(sessionId, m.did)
   else keptOn.delete(sessionId)
   // The tab's SSH flow overlay hides now, also over a card the usual path
@@ -1270,6 +1345,64 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // it is its session's current run (S2.6 H4: the one answer, isCurrent).
   const output: SessionOutputRoute = { current: () => currentTerminal(pty), screen: provider.runScreen }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
+  // 2.1.3-beta.39 (lane LEG39, PR 1): the step's two marks in the output (each read across chunks) say how its start came
+  // out. The attached mark: the tab is attached to its session under tmux (the first one; the step prints it once for each
+  // tmux location that has the session): its state reads Under tmux with End, and the window is told its session runs there
+  // (its close dialog's End and Leave, its wheel). The none mark, which is the step's last word before it ends the launch:
+  // no location attached (no session there, or every attach failed), so the CLI never started. The tab is not under tmux
+  // then (a mark before it is taken back: the window is told), and the window is told to start it again by its own Restart,
+  // which is the start of any new tab: kept until it is ended, on its conversation, with no step (its path is `clock` now,
+  // so no standing reads it as under tmux and nothing asks again). Not where End or a Restart asked for the end of the
+  // attach: the attach ends then, as asked, and the tab's own end is the answer.
+  const underTmux = route.tmux
+  if (underTmux && tmuxName !== undefined) {
+    const scan = tmuxMarkScanner()
+    let attached = false
+    let asked = false
+    let finished = false
+    let here: UnderTmux | null = null
+    pty.onData((data) => {
+      if (finished) return
+      for (const mark of scan(data)) {
+        if (over || transportOf(sessionId)?.open !== pty) return
+        if (mark === 'attached') {
+          if (attached) continue
+          attached = true
+          // One End at a time (the dialog's and the toast's, or a Restart's, give one answer); one that failed is tried again; one that completed leaves the tab as ended: the window is told, and a start of it attaches to nothing.
+          let ending: Promise<SshEndRemoteResult> | null = null
+          const mine: UnderTmux = {
+            end: () => {
+              asked = true
+              return (ending ??= endTmuxOf(d, m, sessionId).then((r) => {
+                if (r.outcome !== 'completed') { ending = null; return r }
+                if (lastPath.get(sessionId) === mine) {
+                  lastPath.set(sessionId, 'clock')
+                  sayUnderTmux(win, sessionId, false)
+                }
+                return r
+              }))
+            },
+            left: () => { asked = true; sayUnderTmux(win, sessionId, false) },
+          }
+          here = mine
+          lastPath.set(sessionId, mine)
+          d.log(`[remote-helper] ${sessionId}: attached to its session under tmux on ${m.user}@${m.host}:${m.port} (${underTmux.reason})`)
+          sayUnderTmux(win, sessionId, true)
+          sayRouteNote(win, sessionId, underTmux.reason, underTmux.why)
+          continue
+        }
+        finished = true
+        if (asked) return
+        if (here !== null && lastPath.get(sessionId) === here) {
+          lastPath.set(sessionId, 'clock')
+          sayUnderTmux(win, sessionId, false)
+        }
+        d.log(`[remote-helper] ${sessionId}: ${attached ? 'its attach to its session under tmux' : 'no session of its under tmux'} on ${m.user}@${m.host}:${m.port} ${attached ? 'did not hold' : 'was there'}; it starts again as a new tab, kept as any is`)
+        tellStartAgain(win, sessionId)
+        return
+      }
+    })
+  }
   // 2.1.3-beta.19 fix round: the Watchdog arms once the CLI runs in the
   // holder (the tab's first attach), as an SSH tab's: the pane is drawn by
   // the host, so its retry needs the CLI's own chrome on screen (2.1.3-beta.25
@@ -1419,8 +1552,6 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
   setTransport(sessionId, 'open', pty)
   setTransport(sessionId, 'started', pty)
-  // It holds nothing under tmux, whatever a restore said of it.
-  todayTabs.delete(sessionId)
   lastPath.set(sessionId, 'clock')
   keptOn.delete(sessionId)
   noteHeldAs(sessionId, { anchored })
@@ -1735,6 +1866,8 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
  * a launch refused for a reason no Check mends (WINDOWS_LAUNCH_LATER_STEP).
  */
 function mappedFor(reason: RouteReason, step?: string): boolean {
+  // A tab under tmux (2.1.3-beta.39) starts through the helper, never nothing: no step names it.
+  if (isUnderTmuxReason(reason)) return false
   const c = REMOTE_ROUTE_REASONS[reason].class
   return (c === 'machine' || c === 'refused') && (step === undefined || step === HELPER_ONLY_STEP[reason])
 }
@@ -1770,6 +1903,19 @@ function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why
 function sayRouteNote(win: OutputWindow, sessionId: string, reason: RouteReason, why: string): void {
   if (win.isDestroyed()) return
   try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), routeNoteOf(reason, why)) } catch { /* the window is going */ }
+}
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): tells the window whether tab `sessionId`'s session runs under tmux
+ *  (its `ssh:sessionInfo` push, as pty-manager.ts's: the close dialog's End and Leave, the wheel). */
+function sayUnderTmux(win: OutputWindow, sessionId: string, on: boolean): void {
+  if (win.isDestroyed()) return
+  try { win.webContents.send(`${IPC.SSH_SESSION_INFO}:${sessionId}`, { tmuxPersistent: on }) } catch { /* the window is going */ }
+}
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): tells the window to start tab `sessionId` again by its own Restart (its helper-update channel's `again`: the renderer's Restart, the path a manual Restart takes; renderer/utils/helperUpdate.ts). */
+function tellStartAgain(win: OutputWindow, sessionId: string): void {
+  if (win.isDestroyed()) return
+  try { win.webContents.send(IPC.REMOTE_HELPER_UPDATE, { sessionId, state: 'again' } satisfies HelperUpdateNotice) } catch { /* the window is going */ }
 }
 
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
@@ -2279,7 +2425,7 @@ export function remoteTabStoresForTest(sessionId: string): Readonly<Record<strin
     openTabs: !!transportOf(sessionId)?.open, startedThroughHelper: !!transportOf(sessionId)?.started, heldAs: !!transportOf(sessionId)?.held,
     signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
-    lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
+    lastPath: lastPath.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
     keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
   }
 }

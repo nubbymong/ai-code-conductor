@@ -45,10 +45,14 @@ export const changelog: ChangelogEntry[] = [
   {
     version: '2.1.3-beta.39',
     date: '2026-12-15',
-    highlights: 'A machine now keeps the containers you run sessions in. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine. Nothing is run in a container to do it, and every container tab starts as it did.',
+    highlights: 'A machine now keeps the containers you run sessions in. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine. Nothing is run in a container to do it, and every container tab starts as it did. A tab whose session an older version left running under tmux now goes through the session helper too: it attaches to that session and says Under tmux, with End.',
+    warnings: [
+      'A tab attached to its session under tmux shows the terminal and nothing more, and the session helper does not keep it: the assistant inside was started by the older version, so it has no status line, no needs-you signal on the tab, none of the app\'s tools (the canvas, the browser, review) and no image paste. It keeps running under tmux until you press End, and the next start of the tab is a new session of the session helper\'s, with all of those. A Restart of such a tab ends the tmux session first and starts new. A tab whose tmux session is gone starts again by itself, as a new tab does, kept until you end it.',
+    ],
     changes: [
       { type: 'feature', description: 'A machine keeps its containers. The update writes each container your saved SSH configs name onto the machine they reach: its name, engine, mode, sudo and shell, never a password, a folder or a container id. Where two configs name one container with other settings, its entry keeps sudo, start and sh if either has them, and the first config\'s engine. The update page lists them under each machine, one line each. No config is changed, and nothing is run on a machine or in a container to do it.' },
       { type: 'improvement', description: 'In a config\'s Runtime section, a container its machine keeps shows the machine\'s engine, mode, sudo and shell, and a change to them is saved on the machine and on the config, so the tab starts as you set it. Saving a config that names a container its added machine does not keep yet adds the container to the machine. A container tab starts as it did.' },
+      { type: 'improvement', description: 'A tab restored with no mark of the session helper, a session you Re-attach to, or a session an older version left running under tmux is attached to by the session helper, and its tab says Under tmux, with End. Where no such session runs, the tab starts again by itself, as a new tab does, kept until you end it. End ends the tmux session on its machine, and a Restart of the tab ends it and starts a new session of the helper\'s, which never attaches. These tabs no longer take the usual SSH path.' },
     ],
   },
   {

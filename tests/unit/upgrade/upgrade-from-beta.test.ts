@@ -104,7 +104,7 @@ describe('from the latest beta: the seed, the page, every config after it', () =
   it('every config after the page, through the real route, by hand (the older helper is updated at the tab\'s start)', () => {
     const want: Record<string, Outcome> = {
       'cfg-l1-key': 'helper',
-      'cfg-l1-persistent': 'configUnderTmux',
+      'cfg-l1-persistent': 'helper',
       'cfg-l1-persistent-chosen': 'helper',
       'cfg-l1-cd': 'helper',
       'cfg-l1-sudo-named': 'helper',
@@ -132,6 +132,9 @@ describe('from the latest beta: the seed, the page, every config after it', () =
     expect(Object.keys(want).sort()).toEqual(Object.keys(SEED_SSH).sort())
     const old = readOldData({ configs: data.configs, sessionState: data.sessionState, settings: data.settings })
     expect(Object.fromEntries(Object.keys(want).map((id) => [id, routeOf(id, data.configs, old, m)]))).toEqual(want)
+    // The same config's other two tabs, each by its own session: the tab the restore brought back (no mark) and the Re-attach of the session the old build left under tmux are attached to by the helper; a new tab of it is kept (above).
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'restored')).toBe('restoredUnmarked')
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'reattach')).toBe('configUnderTmux')
   })
 
   it('nothing lost: the kept tab keeps its mark and conversation; the three old files byte for byte', () => {

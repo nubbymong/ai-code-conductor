@@ -9,7 +9,7 @@
  * does.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput, type UsualPathReason } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -50,7 +50,6 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   ['noHelper', { bundledSha256: () => null }],
   // 2.1.3-beta.32 (lane L15): a reason only once the app's own update failed.
   ['oldHelper', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, otherHelperFailed: true }],
-  ['configUnderTmux', { ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } }],
   // Logind on, or not read, is no reason any more (below); a record no Check of this build wrote is.
   ['cleanUpUnknown', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: undefined } }],
 ]
@@ -83,19 +82,31 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   })
 
   it('every reason the route can give has a step, and none of the words name Claude Code or the usual path', () => {
-    for (const reason of Object.keys(ROUTE_WHY) as Array<keyof typeof ROUTE_WHY>) {
+    // 2.1.3-beta.39 (lane LEG39, PR 1): the three reasons of a tab attached under tmux are no reason to start nothing: a tab
+    // gets them as the words of its note once attached, and has no step (HELPER_ONLY_STEP does not list them).
+    const underTmux = ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux']
+    for (const reason of Object.keys(ROUTE_WHY).filter((k) => !underTmux.includes(k)) as UsualPathReason[]) {
       expect(HELPER_ONLY_STEP[reason], reason).toMatch(/\S/)
       const why = HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]
-      if (reason !== 'sessionUnderTmux' && reason !== 'configUnderTmux') expect(`${why} ${HELPER_ONLY_STEP[reason]}`, reason).not.toMatch(/Claude Code|usual SSH path/)
+      expect(`${why} ${HELPER_ONLY_STEP[reason]}`, reason).not.toMatch(/Claude Code|usual SSH path/)
+    }
+    for (const reason of underTmux as Array<keyof typeof ROUTE_WHY>) {
+      expect(Object.keys(HELPER_ONLY_STEP), reason).not.toContain(reason)
+      expect(HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason], reason).not.toMatch(/Claude Code|usual SSH path/)
     }
   })
 
-  it('its own session never runs under tmux, so a Restart or a restore with no mark is not held to tmux', () => {
-    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a Claude Code tab with such a session
+  // is attached to through the helper (not kept); a Codex one has none, nor
+  // does its config's (a left-running session is a Claude Code session's).
+  it('its own session never runs under tmux, so a Restart, a restore with no mark or a config with a session left running holds it to nothing', () => {
+    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux' } })
     expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
     // A restore with no mark has a reason of its own.
-    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', reason: 'restoredUnmarked', why: ROUTE_WHY.restoredUnmarked })
+    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'restoredUnmarked' } })
     expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'configUnderTmux' } })
+    expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
   })
 
   // P3 on a clean-up host, its fallback: a Codex SSH

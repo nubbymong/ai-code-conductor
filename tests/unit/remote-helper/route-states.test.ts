@@ -77,9 +77,9 @@ describe('every reason key has a state and at most one action', () => {
       windowsCmdPercent: ['Usual SSH path', null],
       postCommandOpens: ['Usual SSH path', null],
       password: ['Usual SSH path', null],
-      sessionUnderTmux: ['Usual SSH path', 'End'],
-      restoredUnmarked: ['Usual SSH path', 'End'],
-      configUnderTmux: ['Usual SSH path', null],
+      sessionUnderTmux: ['Under tmux', 'End'],
+      restoredUnmarked: ['Under tmux', 'End'],
+      configUnderTmux: ['Under tmux', 'End'],
     }
     for (const k of KEYS) {
       const { state, action } = REMOTE_ROUTE_STATES[k]
@@ -136,6 +136,16 @@ describe('the note leads with the key, and the key is what is read', () => {
   it('a NOT-YET note and a start-nothing note, each with its own sentence', () => {
     expect(routeNoteOf('container', ROUTE_WHY.container)).toBe(`container: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.container}.`)
     expect(routeNoteOf('notAdded', ROUTE_WHY.notAdded)).toBe(`notAdded: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a tab under tmux is attached to by the helper: its note is neither the usual SSH path's nor a start-nothing one's.
+  it('a note of a tab under tmux says it is attached to its session, never the usual SSH path nor that it cannot start', () => {
+    for (const reason of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+      const note = routeNoteOf(reason, ROUTE_WHY[reason])
+      expect(note, reason).toBe(`${reason}: This tab is attached to its session under tmux, because ${ROUTE_WHY[reason]}.`)
+      expect(note, reason).not.toMatch(/usual SSH path|cannot start/)
+      expect(routeNoteFrom(note)?.reason, reason).toBe(reason)
+    }
   })
 
   it('read back: its key and its sentence; a note with no key reads as none', () => {
@@ -198,9 +208,10 @@ describe('the toast: the state and the action by key, the sentence on its title'
       sayRouteNote('tab-1', routeNoteOf(reason, ROUTE_WHY[reason]), deps())
       const n = notices[0][1]
       expect(n.text, reason).toBe(REMOTE_ROUTE_STATES[reason].state)
-      expect(n.tone, reason).toBe(REMOTE_ROUTE_REASONS[reason].class === 'notYet' ? 'info' : 'needs')
-      // A NOT-YET note goes once seen; a start-nothing one stays until a Restart.
-      if (REMOTE_ROUTE_REASONS[reason].class === 'notYet') expect(n.ms, reason).toBeGreaterThan(0)
+      // The note of a tab that started (a NOT-YET start on the usual path, or one attached under tmux) is an info toast that goes once seen; a start-nothing one stays until a Restart.
+      const started = REMOTE_ROUTE_REASONS[reason].class === 'notYet' || ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'].includes(reason)
+      expect(n.tone, reason).toBe(started ? 'info' : 'needs')
+      if (started) expect(n.ms, reason).toBeGreaterThan(0)
       else expect(n.ms, reason).toBeNull()
       n.action!.run()
       await new Promise((r) => setTimeout(r, 0))

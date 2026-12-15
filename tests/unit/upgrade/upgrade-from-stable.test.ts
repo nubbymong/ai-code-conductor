@@ -166,7 +166,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
   it('every config after the page, through the real route, by hand', () => {
     const want: Record<string, Outcome> = {
       'cfg-l1-key': 'helper',
-      'cfg-l1-persistent': 'configUnderTmux',
+      'cfg-l1-persistent': 'helper',
       'cfg-l1-persistent-chosen': 'helper',
       'cfg-l1-cd': 'helper',
       'cfg-l1-sudo-named': 'helper',
@@ -195,6 +195,9 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     const old = readOldData({ configs: data.configs, sessionState: data.sessionState, settings: data.settings })
     const got = Object.fromEntries(Object.keys(want).map((id) => [id, routeOf(id, data.configs, old, m)]))
     expect(got).toEqual(want)
+    // The same config's other two tabs, each by its own session: the tab the restore brought back (no mark) and the Re-attach of the session 2.1.2 left under tmux are attached to by the helper; a new tab of it is kept (above).
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'restored')).toBe('restoredUnmarked')
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'reattach')).toBe('configUnderTmux')
   })
 
   it('nothing lost: every config, tab, account and conversation reads again; the three old files byte for byte', () => {
