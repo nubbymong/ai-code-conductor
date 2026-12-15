@@ -1194,10 +1194,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // The config's folder may exist only inside the container (the 2.1.2 path made it with a `cd` after the container hop), so the
   // machine may have none of it, and a holder asked to spawn into a missing folder fails before the step runs: no attach, no none
   // mark, and the user's Restart then takes the container route beside the old CLI still under tmux. The step ends the launch before
-  // any wrapper's `cd`, so a container config's tmux launch needs no folder: it starts in the machine's home. Only that launch: the
+  // any wrapper's `cd`, so a container config's tmux launch needs no folder: `~` is the machine's home. Only that launch: the
   // conversation bookkeeping below (`sameFolder`, `keepingConversation`) keeps reading the config's folder, as the container route
   // after the none mark does, and a tab that is not a container config keeps its own folder as the launch's cwd.
-  const launchSsh: SSHOptions = containerTmux ? { ...sshHere, remotePath: undefined } : sshHere
+  const launchSsh: SSHOptions = containerTmux ? { ...sshHere, remotePath: '~' } : sshHere
   // 2.1.3-beta.26: a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
