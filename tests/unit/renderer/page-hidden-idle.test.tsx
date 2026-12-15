@@ -324,6 +324,41 @@ describe('a page shown again reads again', () => {
   })
 })
 
+// A page that is hidden has its effects cleaned up and set again at the show
+// (PageHost); what the user had open on it is not theirs to lose by that.
+describe('a page shown again keeps what the user had open', () => {
+  const tokenomics = () => CASES.find((c) => c.page === 'tokenomics')!
+  const detail = {
+    sessionId: 'session-1', provider: 'claude', configId: null, configLabel: 'APP', model: 'opus', costUsd: 1.5, unpricedTokens: 0,
+    inTok: 10, outTok: 20, cacheReadTok: 0, cacheCreateTok: 0, msgCount: 3, lastTs: NOW, accountKey: '',
+    firstTs: NOW - 1000, projectDir: '/work/api',
+    byModel: [{ model: 'opus', costUsd: 1.5, inTok: 10, outTok: 20, cacheReadTok: 0, cacheCreateTok: 0, msgCount: 3 }],
+  }
+
+  it('Tokenomics: the session detail stays open through a hide and a show', async () => {
+    const c = tokenomics()
+    const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+    await mountShown(c)
+    await act(async () => { useTokenomicsStore.setState({ selected: detail as never }) })
+    await act(async () => { root.render(tree(c, false)) })
+    await settle(0)
+    await act(async () => { root.render(tree(c, true)) })
+    await settle()
+    expect(useTokenomicsStore.getState().selected?.sessionId).toBe('session-1')
+  })
+
+  it('Tokenomics: opened again after it was closed, it starts without one', async () => {
+    const c = tokenomics()
+    const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+    await mountShown(c)
+    await act(async () => { useTokenomicsStore.setState({ selected: detail as never }) })
+    await act(async () => { root.render(null) })
+    await act(async () => { root.render(tree(c, true)) })
+    await settle()
+    expect(useTokenomicsStore.getState().selected).toBeNull()
+  })
+})
+
 describe('a hidden page stays still when its parent re-renders', () => {
   it.each(CASES.map((c) => [c.label, c] as const))('%s', async (_label, c) => {
     let bump: () => void = () => {}
