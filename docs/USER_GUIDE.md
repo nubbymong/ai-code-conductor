@@ -69,9 +69,11 @@ instance of it. You can run many sessions from the same config.
   the whole reason. A few saved shapes the helper cannot run yet (a Claude
   Code config in a container, a post-connect command on a login shell outside
   the sh family or one that opens a shell of its own, some Windows commands, a
-  password sign-in the app cannot answer here, and a session already under
-  tmux) start on the usual SSH path as before, and say *Usual SSH path* every
-  time; the Feature Guide's Known issues lists each, with what to change.
+  password sign-in the app cannot answer here) start on the usual SSH path as
+  before, and say *Usual SSH path* every time; the Feature Guide's Known issues
+  lists each, with what to change. A tab whose session an older version left
+  running under tmux attaches to it through the helper and says *Under tmux*,
+  with *End*; it has no status line until it is ended and started again.
 - **Plain terminals on another machine.** Through the session helper (a
   preview, in the app on every system),
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab

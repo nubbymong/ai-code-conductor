@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.39] - 2026-12-15
+
+### Warnings
+- A tab attached to its session under tmux has no status line and is not kept by the session helper: the assistant keeps running under tmux until you press End, and the next start of the tab is a new session of the session helper's. A Restart of such a tab ends the tmux session first and starts new.
+
+> A tab whose session an older version left running under tmux now goes through the session helper too: it attaches to that session and says Under tmux, with End.
+
+### Changed
+- A tab restored with no mark of the session helper, a session you Re-attach to, or a session an older version left running under tmux is attached to by the session helper, and its tab says Under tmux, with End. Where no such session runs, the tab starts new through the helper. End ends the tmux session on its machine, and a Restart of the tab ends it and starts a new session of the helper's, which never attaches. These tabs no longer take the usual SSH path.
+
 ## [2.1.3-beta.38] - 2026-12-13
 
 ### Warnings
@@ -2983,6 +2993,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36

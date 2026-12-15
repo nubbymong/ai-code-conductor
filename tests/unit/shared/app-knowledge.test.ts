@@ -4928,7 +4928,8 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
   })
 
   it('the changelog has one line for all three', () => {
-    const lines = changelog[0].changes.filter((c) => /credits/.test(c.description) && /refresh/.test(c.description) && /Pick a conversation/.test(c.description))
+    // The 2.1.3-beta.38 entry by its version: a later entry above it does not move this.
+    const lines = changelog.find((e) => e.version === '2.1.3-beta.38')!.changes.filter((c) => /credits/.test(c.description) && /refresh/.test(c.description) && /Pick a conversation/.test(c.description))
     expect(lines).toHaveLength(1)
     expect(lines[0].description).toContain('Pick a conversation is now a choice in the Restart warning')
   })
