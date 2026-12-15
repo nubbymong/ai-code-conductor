@@ -267,7 +267,7 @@ describe('the pinned 2.1.278 result line (--output-format json)', () => {
   })
 })
 
-// nubbymong/aicc_planning#446 (ADR-031): a review's argv is CLAUDE_REVIEW_ARGS
+// ADR-031: a review's argv is CLAUDE_REVIEW_ARGS
 // plus two allow-listed values, `--model <id>` and `--effort <level>`. Main
 // has already taken each from its allow-list; the package checks them again,
 // and a value outside them holds nothing and runs nothing, on either route.

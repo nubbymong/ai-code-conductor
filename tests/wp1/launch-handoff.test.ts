@@ -87,7 +87,7 @@ describe('preparing a launch in its account\'s realm (WP1.38, WP1.42)', () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+// 2.1.3-beta.25 plan phase 2: Codex runs on another
 // machine through the session helper only, on that machine's own sign-in, so
 // a remote Codex session is never prepared on this computer.
 describe('a Codex session on another machine is never prepared on this computer', () => {
