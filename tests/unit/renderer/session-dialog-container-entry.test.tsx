@@ -272,11 +272,21 @@ describe('SessionDialog\'s Runtime section with an entry under the machine', () 
     expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toMatchObject({ engine: 'podman', container: 'fresh', mode: 'exec' })
   })
 
-  it('an entry the door refuses to make: the config is not saved and the refusal is said where the validation is', async () => {
+  it('an entry the door refuses to make (a machine that keeps its 100 already): the config still saves, with its runtime from the form as it always was, and nothing is said against it', async () => {
     save.mockResolvedValue({ ok: false, message: 'That container was not saved: its details are not valid.', messageCode: 'refused' })
-    const onConfirm = render(config({ container: 'fresh' }))
+    const onConfirm = render(config({ container: 'fresh', engine: 'docker', mode: 'exec', containerDir: '/w' }))
     await submit()
     expect(save).toHaveBeenCalledTimes(1)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toMatchObject({ type: 'container', engine: 'docker', container: 'fresh', mode: 'exec', containerDir: '/w' })
+    expect(container.textContent).not.toContain('not valid')
+  })
+
+  it('an entry the door refuses to change still holds the save: a change the entry did not take is not half saved', async () => {
+    save.mockResolvedValue({ ok: false, message: 'That container was not saved: its details are not valid.', messageCode: 'refused' })
+    const onConfirm = render(config())
+    choose(q('runtime-engine'), 'podman')
+    await submit()
     expect(onConfirm).not.toHaveBeenCalled()
     expect(q('session-dialog-validation').textContent).toContain('not valid')
   })

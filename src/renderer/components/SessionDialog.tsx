@@ -600,7 +600,9 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     if (validationMsg || !uiProvider || !sessionType) return
     // 2.1.3-beta.39: what the form changed of an entry's four goes to the entry first, through the one
     // save door (an entry the added machine lacks is made by it); the config is saved after it, and not
-    // at all where the door refuses.
+    // at all where the door refuses a CHANGE (a change the entry did not take must not be half saved). A
+    // MAKE the door refuses (a machine that keeps its 100 already) leaves the config to save as it always
+    // did: the launch reads the config's own runtime, and the entry is only an addition to it.
     const form = { engine: rtEngine, mode: rtMode, sudo: rtSudo, shell: rtShell } as const
     const change = entrySaved ? null
       : entryFound ? entryChange(entryFound, form)
@@ -612,7 +614,9 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       setEntryRefusal('')
       void window.electronAPI.machines.remote.saveContainer(change)
         .then((r) => {
-          if (r.ok) { void useHostAccountsStore.getState().load({ force: true }).catch(() => undefined); handleSubmit(e, true) } else setEntryRefusal(r.message || 'The container was not saved.')
+          if (r.ok) { void useHostAccountsStore.getState().load({ force: true }).catch(() => undefined); handleSubmit(e, true) }
+          else if (!entryFound) handleSubmit(e, true)
+          else setEntryRefusal(r.message || 'The container was not saved.')
         })
         .catch(() => setEntryRefusal('The container was not saved.'))
         .finally(() => { entrySaving.current = false })
