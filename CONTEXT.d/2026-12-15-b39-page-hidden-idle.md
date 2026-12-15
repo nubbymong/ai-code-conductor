@@ -24,20 +24,34 @@ would defeat the boundary.
 1. Cleanups run at hide and effects run again at show: yes. State is kept.
 2. A zustand selector inside a hidden boundary does not re-render on a store
    change, and picks up the current value at show: yes.
-3. A portal onto `document.body` is hidden with the page: NO. The portal's
-   effects are torn down (Escape, focus trap, overlay count) but its DOM stays
-   on screen. The brief asked for this to be recorded, not worked around.
+3. A portal onto `document.body` is hidden with the page: NO (React hides the
+   page's own boxes; where the portal stands in the tree decides, and a page
+   has a root box, so its portals are left alone). The portal's effects are
+   torn down (Escape, focus trap, overlay count) but its DOM stays on screen.
 
 ### What fact 3 costs, and what PR 1 does about it
 
-A modal a page portals to the body and leaves open while the page is hidden
-stays on screen with nothing listening. A modal has a scrim over the window, so
-a click cannot reach the tab strip under it; the keys could, so
-`useKeyboardShortcuts.ts` (`switchTab`, `overlayHeld`) now takes Ctrl+Tab,
-Ctrl+Shift+Tab and Ctrl+1-9 and changes no tab while the overlay count is above
-zero (`keyboard-tab-cycle.test.tsx`). What is left: a tab change the app makes
-itself while a modal is open (a jump from a toast or a pushed event). That is
-PR 2's to settle (close it, or hold the page shown); it is not new in kind.
+A menu, a popover or a dialog a page portals to the body and leaves open while
+the page is hidden would stay on screen with nothing listening. Two parts, both
+in the host (`page-host-layers.test.tsx`):
+
+- A hide takes two steps. `TabOnScreen` leaves the screen first, so a menu the
+  page had open closes by its own rule ("its tab left the screen"), its hold on
+  the native panes is released, and the identity editor (Settings > Accounts)
+  closes, keeping a name typed and not yet committed; the Activity is hidden in
+  the step after. A show is one step.
+- `PortalOnScreen`, inside a page, draws its content in a box (`PageLayer`,
+  `display: contents`) that is hidden by a layout effect's cleanup in the very
+  commit that hides the page and shown again by its setup. A dialog (Add
+  account, Add profile) is hidden with its page and back with it, what was typed
+  in it kept. Outside a page (sessions, the sidebar) it draws as it always did.
+
+The first build guarded the tab chords instead (nothing changed tab while any
+overlay was held). That is gone: it also stopped Ctrl+Tab under an in-page
+drawer, the expanded walkthrough and every session dialog, and with the layer
+there is nothing left on screen for it to guard. This also settles the residual
+the first build named (a tab change the app makes itself while a modal is open):
+the modal goes with its page whatever changed the tab.
 
 ### The close-only hook
 
@@ -91,7 +105,32 @@ nothing beside the host and are a later simplification (PR 2 or after).
   when the page opens or Tokenomics is switched on, not at a show. A detail
   that holds an account left out in the meantime is still read again, and let
   go, by the left-out effect.
-- The tab chords while a modal holds the overlay (above).
+- The tab chords guard of the first build is removed (above).
+- Found in review, each with a red test first (`page-close-effect.test.tsx`,
+  `page-host-layers.test.tsx`, `page-hidden-idle.test.tsx`):
+  - The two Machines hooks (`useRemoteMachines`, `useThisComputer`) cleared a
+    `mounted` flag in a plain cleanup and skipped the setState that ends Check,
+    Remove, Rename, Sign out, End kept, the connect and the self test: an answer
+    that landed while the page was hidden left it busy. Set in setup, cleared by
+    `usePageCloseEffect`.
+  - Effects that reset the page's own state ran again at every show. Logs: the
+    first read cleared the loaded pages, put follow back on and read the tail
+    (the reader was sent to the end behind a loading row); it is now tied to
+    the scope key it landed for, so a show keeps the window and, while
+    following, reads the tail again to catch up; a search hit's jump is taken
+    once. Insights: the report is read again quietly, the help stays as it is,
+    an open confirmation closes only when the account choice changes. Feature
+    Guide: the card asked for is scrolled to once per ask. The Add machine panel
+    and a name being written take the focus once.
+  - Timers a hide lets go, and the state that was waiting on them: the page
+    toast keeps the rest of its time (one that had all of it is gone); Copied
+    and an armed Delete (Memory) end with their timer; a search typed in the last
+    300 ms before leaving is applied at the show (Tokenomics); a Rescan that
+    ended while the page was hidden is settled from main's status at the start.
+  - Not reproduced, on purpose: `MachinesPage` cleared a pending Remove
+    question when it was left (an effect on `active`, which a hidden page no
+    longer runs). That file is CON39's and is not edited here; the question now
+    stays until it is answered.
 
 ### The page inventory as built
 
@@ -102,8 +141,10 @@ four tabs; Logs with a transcript open) in a jsdom with a recording bridge and
 fake timers, and asserts for each: no listener left live at the hide, no call
 into the bridge, no timer, interval, frame, resize observer or canvas context,
 no React commit of the page (even while its parent re-renders and every store
-is touched), and its reads again at show. A closed-list test fails when
-`PAGE_TAB_META` gains a page without a case.
+in `src/renderer/stores` is changed: references made again, flags, counts and
+words flipped), and its reads again at show. The list is closed against
+`ViewType` (read from the type): a view with no case or no tab meta fails, and
+`PageBody`'s switch is exhaustive, so a view with no page fails the typecheck.
 
 ### Open page tabs are not saved
 
@@ -121,8 +162,9 @@ closing a portaled modal automatically at hide (loses what they typed).
 ### What PR 1 leaves for PR 2
 
 One shared page tab anchored right, pins, the page menu, the strip changes, and
-`closePageTab` / `openPageTabs`, which are untouched here. Also the gates in
-the first section and the programmatic tab change over an open modal.
+`closePageTab` / `openPageTabs`, which are untouched here. Also removing the
+`active` props and the `useSurfaceOnScreen` gates named above (they cost nothing
+beside the host and are in files other lanes change in this beta).
 
 ### ADR-009 note
 
@@ -142,6 +184,10 @@ drawn outside the boundary (`page-hidden-idle.test.tsx`); an inline arrow prop
 handed to the page body (`page-hidden-idle.test.tsx`, App text pin); the GitHub
 sign-in cancel back in a plain cleanup, the account sign-in undo back in a plain
 cleanup, the `alive` flag not set in setup and the `mounted` flag not set in
-setup (`page-close-effect.test.tsx`); the chord guard removed
-(`keyboard-tab-cycle.test.tsx`); the Tokenomics reset at every setup
-(`page-hidden-idle.test.tsx`).
+setup (`page-close-effect.test.tsx`); the Tokenomics reset at every setup
+(`page-hidden-idle.test.tsx`). Review round: a one-step hide and a layer that is
+never hidden (`page-host-layers.test.tsx`); the chord guard back in
+(`keyboard-tab-cycle.test.tsx`); the Machines flags cleared in a plain cleanup
+(`page-close-effect.test.tsx`); each place-kept fix undone in turn
+(`page-hidden-idle.test.tsx`, `memory-page.test.tsx`,
+`insights-codex-page.test.tsx`).
