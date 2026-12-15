@@ -449,6 +449,30 @@ describe('the update is bounded and one per machine', () => {
     expect(shellReadThisRun(DID)).toBe(false)
   })
 
+  // The review's finding (15 Dec 2026): the read was remembered before it ran, so a Check that failed or could not reach the
+  // machine still counted as a read, and the Retry said Shell not supported, a reason that was never found.
+  it('a read of the ssh shell that failed, or could not reach the machine, is not remembered: its Retry reads again and the route says so, not Shell not supported', async () => {
+    let answer: HelperUpdateResult = { ok: false, unreachable: true }
+    const d: HelperUpdateDeps = { machines: { updateHelper: async () => answer, sweepEarlier: async () => ({ swept: false, kept: 0 }), get: () => BETA31 } as never, bundledSha256: () => NEW, log: (l) => logs.push(l) }
+    // A Windows machine whose record names no ssh shell this build runs a command in (a record of a build before this one).
+    const MACHINE: RemoteMachineRecord = {
+      ...CURRENT, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', logind: undefined,
+      helper: { ...CURRENT.helper, path: 'windows-x64/aicc-helper.exe' }, flavour: 'windows', outerShell: 'pwsh', outerShellPath: undefined, systemRoot: 'C:\\Windows', jobReading: 'left',
+    }
+    const retry = () => routeSshTab({ platform: 'win32', ssh: { host: 'h', port: 22, username: 'u', remotePath: '~', detachable: false, postCommand: 'cd x' }, shellOnly: false, machine: MACHINE, bundledSha256: () => NEW, shellRead: shellReadThisRun(DID) })
+    for (const failed of [{ ok: false, unreachable: true }, { ok: false, code: 'no-answer' }] as HelperUpdateResult[]) {
+      answer = failed
+      await updateHelperOnce(d, DID, undefined, true)
+      expect(shellReadThisRun(DID), JSON.stringify(failed)).toBe(false)
+      expect(retry(), JSON.stringify(failed)).toEqual(expect.objectContaining({ via: 'helper', readShell: true }))
+    }
+    // A Check that completed read it: the next such tab is told it is not supported.
+    answer = { ok: true, installed: false }
+    await updateHelperOnce(d, DID, undefined, true)
+    expect(shellReadThisRun(DID)).toBe(true)
+    expect(retry()).toEqual(expect.objectContaining({ via: 'nothing', reason: 'windowsShell' }))
+  })
+
   it('an update that throws ends as No answer, never a throw', async () => {
     const d = deps(async () => { throw new Error('boom') })
     expect(await updateHelperOnce(d, DID)).toEqual({ ok: false, code: 'no-answer' })

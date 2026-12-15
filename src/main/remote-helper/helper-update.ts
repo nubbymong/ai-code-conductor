@@ -77,7 +77,9 @@ const failedAt = new Map<string, number>()
 
 /** 2.1.3-beta.39 (lane LEG39, PR 3): the machines whose ssh shell this run read already, by id (a tab whose command
  *  needs the shell read: Route.readShell): a second read finds nothing new, so a tab starting after one says
- *  Shell not supported (RouteInput.shellRead) where it would read again. */
+ *  Shell not supported (RouteInput.shellRead) where it would read again. Recorded only once the Check completed
+ *  (the review's finding: a read that failed or found the machine unreachable read nothing, so its Retry reads
+ *  again and does not say a reason that is not true). */
 const shellRead = new Set<string>()
 
 /** Whether this run read machine `did`'s ssh shell for a tab's start already. */
@@ -97,7 +99,6 @@ export function updateFailedLately(did: string, now: number = Date.now()): boole
 export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: number = UPDATE_WAIT_MS, readShell = false): Promise<HelperUpdateResult> {
   const now = running.get(did)
   if (now) return now
-  if (readShell) shellRead.add(did)
   let timer: ReturnType<typeof setTimeout> | undefined
   const bounded = new Promise<HelperUpdateResult>((resolve) => {
     timer = setTimeout(() => resolve({ ok: false, code: 'no-answer' }), waitMs)
@@ -115,6 +116,7 @@ export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: numbe
     // its next connection (the VPN up a minute later) must try again.
     if (r.ok) failedAt.delete(did)
     else if (!r.unreachable) failedAt.set(did, Date.now())
+    if (readShell && r.ok) shellRead.add(did)
     if (r.ok && r.installed) {
       try { d.onInstalled?.(did) } catch { /* the accounts are read at the next Check */ }
     }
@@ -230,17 +232,18 @@ export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sess
   const send = (n: HelperUpdateNotice): void => {
     if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_HELPER_UPDATE, n)
   }
-  d.log(`[remote-helper] ${sessionId}: waits while the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) is updated to this build's`)
+  const reading = opts.readShell === true
+  d.log(`[remote-helper] ${sessionId}: waits while ${reading ? 'the Check of' : 'the session helper on'} ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) ${reading ? 'reads its ssh shell (the tab\'s post-connect command needs it)' : 'is updated to this build\'s'}`)
   send({ sessionId, state: 'updating' })
   void updateHelperOnce(d, m.did, UPDATE_WAIT_MS, opts.readShell === true).then((r) => {
     if (wait.ended) return
     if (r.ok) {
-      d.log(`[remote-helper] ${sessionId}: the session helper there is this build's now; the tab starts again`)
+      d.log(`[remote-helper] ${sessionId}: ${reading ? 'the Check there read its ssh shell' : 'the session helper there is this build\'s now'}; the tab starts again`)
       send({ sessionId, state: 'updated' })
       return
     }
     const why = r.unreachable ? 'not reachable' : r.code ?? r.data ?? 'no reason read'
-    d.log(`[remote-helper] ${sessionId}: the helper update there failed (${why}); the tab waits for Retry`)
+    d.log(`[remote-helper] ${sessionId}: the ${reading ? 'Check' : 'helper update'} there failed (${why}); the tab waits for Retry`)
     retryNext.add(sessionId)
     send({ sessionId, state: 'failed', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(r.unreachable ? { unreachable: true as const } : {}) })
   })
