@@ -939,14 +939,15 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
       for (const m of [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
     }
     const cmd = String(runStep.run).trim()
-    expect(cmd).toBe('npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"')
+    // 2.1.3-beta.39 (CON39 PR 4): and the frame a Windows machine's container exec runs in the container's shell, which no other dispatched job reaches.
+    expect(cmd).toBe('npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts tests/unit/remote-helper/windows-container-frame-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"')
     expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
     expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
     expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-container-real-shell.json' })
     expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
     expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'container script and sudo head real-shell rows (sh family)' vitest-container-real-shell.json")
     // Both files are host quarantine ones (CI only), and neither skips a row on a POSIX system.
-    for (const file of ['tests/unit/remote-helper/container-script-sh.test.ts', 'tests/unit/remote-helper/container-exec-head-sh.test.ts']) {
+    for (const file of ['tests/unit/remote-helper/container-script-sh.test.ts', 'tests/unit/remote-helper/container-exec-head-sh.test.ts', 'tests/unit/remote-helper/windows-container-frame-sh.test.ts']) {
       const text = read(file)
       expect(text.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `), file).toBe(true)
       expect(text, file).not.toMatch(/\bit\.skipIf|\.skip\(|\.todo\(/)
