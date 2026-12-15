@@ -450,6 +450,25 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   built, and is owed to the pre-stable round: the shared-mount inspection
   above and the container's own consent. A container whose mounts share the
   user's home is therefore not told apart in this build.
+- **Containers from a Windows machine and a Mac (CON39 PR 4).** A container on
+  a Windows machine adds two commands the app builds, both from the closed
+  script list and from checked values only: the machine-side facts script in
+  the Windows table, and the exec wrapper. The wrapper starts the engine with
+  the container's id (64 hex, read by the facts script at that start), the fixed
+  frame, and the sh script's values; the sh script's text, which is one of the
+  fixed scripts and the only thing the container's shell runs, is the first
+  line of the exec's input, and what follows it is data to that script. No
+  sudo exists there, so no password is read, held, sent or passed on, and
+  `container.sudoLine` is never made. The engine is found by its own two names
+  in absolute drive folders of the account's `Path` and Docker Desktop's own
+  folder, never the current folder, so a program of that name in a folder the
+  attacker controls but the account does not have on its `Path` is not run;
+  one on the account's own `Path` is the engine, as it is for the account's
+  own shell. On a Mac, the fixed folder list put after the machine's `PATH`
+  is a lookup only: a program of the engine's name in a folder the account can
+  write is run as the account would run it by hand, no wider than the account's
+  own `PATH`, and a folder earlier on the machine's own `PATH` still wins. A
+  Windows container (Docker Desktop in Windows mode) is refused, never joined.
 - **Machines sharing a home.** Each spec names its machine identity (machine
   id, host name, node id) and boot (protocol 1). The app never ends or removes
   a session on another or an unknown machine; the removal script refuses while

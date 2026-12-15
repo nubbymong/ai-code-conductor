@@ -4,10 +4,10 @@
  * container the section names, the section shows the entry's engine, mode, sudo
  * and shell, and a save writes them to the entry, not to the config.
  *
- * Until a container tab runs through the session helper, every launch still
- * reads the config's own runtime, so a setting the user changes reaches the
- * entry AND the config's own runtime (mirrorRuntime): what the user did not
- * touch stays as the config had it. Where the machine is added and keeps no
+ * A config with a command of its own beside a Runtime still starts on the usual
+ * path from its own runtime (a later pull request lifts that hold), so a
+ * setting the user changes reaches the entry AND the config's own runtime
+ * (mirrorRuntime): what the user did not touch stays as the config had it. Where the machine is added and keeps no
  * entry for the name (a config made or renamed after the update), the save
  * makes the entry (entryMake): the door makes an absent one.
  *
