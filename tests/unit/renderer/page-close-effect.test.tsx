@@ -42,7 +42,13 @@ const pa = {
   cancelSignIn: vi.fn(ok),
   completeSetup: vi.fn(),
   abandonSetup: vi.fn(ok),
+  addToPath: vi.fn(),
 }
+// The sign-in output the app pushes: only a handler that is registered when the line is pushed hears it.
+const outputHandlers = new Set<(ev: unknown) => void>()
+const pushOutput = (ev: unknown) => { for (const h of [...outputHandlers]) h(ev) }
+let answerMapHere: (r: unknown) => void = () => {}
+let answerMemoryOf: (r: unknown) => void = () => {}
 let machinesState: unknown = { machines: [] }
 let answerCheck: (r: unknown) => void = () => {}
 let answerSelfTest: (r: unknown) => void = () => {}
@@ -59,8 +65,10 @@ const bridge = () => ({
       state: vi.fn(async () => machinesState),
       check: vi.fn(() => new Promise((resolve) => { answerCheck = resolve })),
       remove: vi.fn(() => new Promise((resolve) => { answerRemove = resolve })),
+      memory: vi.fn(() => new Promise((resolve) => { answerMemoryOf = resolve })),
     },
   },
+  memory: { map: vi.fn(() => new Promise((resolve) => { answerMapHere = resolve })) },
   accounts: { sessions: vi.fn(async () => []) },
   config: { save: vi.fn().mockResolvedValue(undefined) },
 })
@@ -77,6 +85,9 @@ const { useRemoteMachines } = await import('../../../src/renderer/components/mac
 const { useThisComputer } = await import('../../../src/renderer/components/machines/useThisComputer')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { PathHintNotice } = await import('../../../src/renderer/onboarding/PathHintNotice')
+const { useMemoryMap, forgetMemoryReadings } = await import('../../../src/renderer/components/memory/useMemoryMap')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 
 let container: HTMLDivElement
 let root: Root
@@ -89,7 +100,9 @@ beforeEach(() => {
   oauthPoll.mockClear()
   for (const fn of Object.values(pa)) fn.mockReset()
   pa.onChanged.mockImplementation(() => () => {})
-  pa.onSignInOutput.mockImplementation(() => () => {})
+  outputHandlers.clear()
+  pa.onSignInOutput.mockImplementation((h: (ev: unknown) => void) => { outputHandlers.add(h); return () => { outputHandlers.delete(h) } })
+  forgetMemoryReadings()
   pa.cancelSignIn.mockImplementation(ok)
   pa.abandonSetup.mockImplementation(ok)
   pa.setEnabled.mockImplementation(ok)
@@ -493,5 +506,163 @@ describe('Machines: an action started on the page and answered while it is hidde
     await act(async () => { answerCheck({ ok: true, message: '' }) })
     await settle()
     expect(vi.mocked(console.error).mock.calls.length).toBe(errors)
+  })
+})
+
+// ------------------------------------------- the Add machine panel, opened for a tab
+describe('the Add machine panel opened from a tab (Install): what the reader did in it is kept', () => {
+  const initial = { configId: 'c1', label: 'App', target: 'dev@build-box.example:22', host: 'build-box.example', user: 'dev', port: 22, inactive: false }
+  let connectAnswer: (r: unknown) => void = () => {}
+  const panel = (extra: { onPickKeyFile?: () => Promise<string | null> } = {}) => (
+    <AddMachinePanel
+      fill={[]} passwordConfigs={new Set()} addedAt={() => undefined} nameOf={() => undefined}
+      onConnect={() => new Promise((resolve) => { connectAnswer = resolve as never })}
+      onInstall={async () => ({ ok: true, message: '' })} onRename={async () => ({ ok: true, message: '' })}
+      onOpen={() => {}} onAdded={() => {}} onCancel={() => {}} onPickKeyFile={extra.onPickKeyFile ?? (async () => null)} initial={initial}
+    />
+  )
+  const type = async (id: string, value: string) => {
+    const el = q(id) as HTMLInputElement
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })) })
+  }
+
+  it('is filled with the config once; a user and a key file the reader changed are there when the page is shown again', async () => {
+    const el = panel({ onPickKeyFile: async () => '/keys/id_ed25519' })
+    await show(el, true)
+    await settle()
+    expect((q('machines-add-host') as HTMLInputElement).value, 'filled from the config').toBe('build-box.example')
+    await type('machines-add-user', 'ops')
+    await act(async () => { q('machines-add-key-browse')!.click() })
+    await settle()
+    expect((q('machines-add-key-file') as HTMLInputElement).value).toBe('/keys/id_ed25519')
+
+    await show(el, false)
+    await settle(1000)
+    await show(el, true)
+    await settle()
+    expect((q('machines-add-user') as HTMLInputElement).value, 'the user the reader wrote').toBe('ops')
+    expect((q('machines-add-key-file') as HTMLInputElement).value, 'the key file they picked').toBe('/keys/id_ed25519')
+  })
+
+  it('a Connect answered while the page is hidden: the install question is there when it is shown, not the form', async () => {
+    const el = panel()
+    await show(el, true)
+    await settle()
+    await act(async () => { q('machines-add-submit')!.click() })
+    await settle()
+    await show(el, false)
+    await settle()
+    await act(async () => {
+      connectAnswer({
+        ok: true, kind: 'new',
+        seen: { target: initial.target, hostName: 'build-box', kind: 'linux', os: 'Ubuntu 24.04', arch: 'x86-64' },
+        ask: { ok: true, token: 't1', target: initial.target, details: ['one thing'] },
+      })
+    })
+    await settle()
+    await show(el, true)
+    await settle()
+    expect(q('remote-consent'), 'the question').not.toBeNull()
+    expect(q('machines-add-submit'), 'not the form again, with Connect enabled beside a running install').toBeNull()
+  })
+})
+
+// ---------------------------------- the sign-in output belongs to the sign-in
+describe('an account sign-in goes on while its page is hidden: what it prints is kept', () => {
+  const cap = { enabled: true, labelExperimental: false }
+  const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+  const provider: ProviderInstallationView = {
+    providerId, displayName: 'Second provider', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
+    signInMethods: { browser: cap, device: cap, apiKey: cap }, status: cap, logout: cap, inUse: 0,
+  }
+  const snapshot: AccountsSnapshot = {
+    revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
+  }
+  const dialog = <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />
+
+  it('an address and a code printed while the page is hidden are drawn when it is shown', async () => {
+    useProviderAccountsStore.setState({ snapshot, loaded: true })
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
+    pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+    pa.signIn.mockImplementation(() => new Promise((r) => { finishSignIn = r }))
+    await show(dialog, true)
+    await settle()
+    await act(async () => { q('add-account-method-device')!.click() })
+    await settle()
+    expect(outputHandlers.size, 'the sign-in listens').toBe(1)
+
+    await show(dialog, false)
+    await settle(1000)
+    pushOutput({ accountId: 'acc-new', text: 'Open https://example.invalid/device and enter ABCD-1234' })
+    await settle()
+    await show(dialog, true)
+    await settle()
+    expect(document.body.textContent).toContain('https://example.invalid/device')
+    expect(document.body.textContent).toContain('ABCD-1234')
+  })
+
+  it('the listener is let go when the dialog really closes', async () => {
+    useProviderAccountsStore.setState({ snapshot, loaded: true })
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
+    await show(dialog, true)
+    await settle()
+    expect(outputHandlers.size).toBe(1)
+    await show(dialog, false)
+    await settle()
+    await show(null, false)
+    await settle(10)
+    expect(outputHandlers.size, 'nothing left listening').toBe(0)
+  })
+})
+
+// ------------------------------------------ Add it to PATH, answered while hidden
+describe('Add it to PATH: an answer that lands while the page is hidden', () => {
+  it('the notice is not left on Adding, and a refusal is drawn', async () => {
+    let answerAdd: (r: unknown) => void = () => {}
+    pa.addToPath.mockImplementation(() => new Promise((resolve) => { answerAdd = resolve }))
+    const hint = { kind: 'add-to-path' as const, folder: 'C:\\Tools\\bin' }
+    const el = <PathHintNotice hint={hint} toolName="The tool" providerId={DEFAULT_PROVIDER_ID} testIdPrefix="t" />
+    await show(el, true)
+    await settle()
+    await act(async () => { q('t-path-add')!.click() })
+    await settle()
+    expect((q('t-path-add') as HTMLButtonElement).disabled, 'adding').toBe(true)
+
+    await show(el, false)
+    await settle()
+    await act(async () => { answerAdd({ ok: false, message: 'Access is denied.' }) })
+    await settle()
+    await show(el, true)
+    await settle()
+    expect((q('t-path-add') as HTMLButtonElement).disabled, 'pressable again').toBe(false)
+    expect(q('t-path-error')?.textContent, 'the reason').toContain('Access is denied.')
+  })
+})
+
+// ------------------------------------------------- the Memory page's reading
+describe('Memory: a reading that lands while the page is hidden', () => {
+  it('is kept: a read of This computer that ended while hidden is on the page when a slower machine finishes after the show', async () => {
+    const machine = { did: 'd1', label: 'build-box', target: 'dev@build-box.example:22', checked: true } as never
+    useHostAccountsStore.setState({ machines: [machine], load: vi.fn(async () => {}) } as never)
+    let seen: ReturnType<typeof useMemoryMap>
+    function Probe() {
+      seen = useMemoryMap()
+      return <div data-testid="mm" data-here={seen.readings.here ? 'read' : ''} data-reading={String(seen.reading)} />
+    }
+    await show(<Probe />, true)
+    await settle()
+    expect(q('mm')!.dataset.reading).toBe('true')
+    await show(<Probe />, false)
+    await settle()
+    const read = { sep: '/', globalPath: '~/.claude/CLAUDE.md', global: { lines: 2, bytes: 40 }, truncated: false, at: 1, projects: [] }
+    await act(async () => { answerMapHere({ ok: true, read }) })
+    await settle()
+    await show(<Probe />, true)
+    await settle()
+    await act(async () => { answerMemoryOf({ ok: false, why: 'no-answer' }) })
+    await settle()
+    expect(q('mm')!.dataset.here, 'This computer is read').toBe('read')
+    expect(q('mm')!.dataset.reading, 'and the reading is over').toBe('false')
   })
 })

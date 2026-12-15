@@ -447,8 +447,9 @@ describe('a page shown again keeps what the user had open', () => {
     const reads: string[] = []
     const HIT = { runId: 1, idx: 3, configId: 'c1', sessionId: 's1', snippet: 'three' }
     const c = logsWith((a) => { reads.push(typeof a.anchor === 'string' ? a.anchor : a.dir ?? 'window'); return [msg(1, 3, 'three')] }, { 'logs2.search': [HIT] })
-    // A jump scrolls the hit into view; jsdom has no such call.
-    ;(HTMLElement.prototype as any).scrollIntoView = vi.fn()
+    // A jump scrolls the hit into view; jsdom has no such call: counted, so a scroll made again at a show is seen.
+    const scrolled = vi.fn()
+    ;(HTMLElement.prototype as any).scrollIntoView = scrolled
     await mountShown(c)
     await type(container.querySelector('input[placeholder="Search all conversations"]') as HTMLInputElement, 'three')
     await settle(400)
@@ -456,12 +457,16 @@ describe('a page shown again keeps what the user had open', () => {
     await settle()
     expect(container.querySelector('[data-testid="chat-transcript"]'), 'the transcript is back, on the hit').not.toBeNull()
     const before = reads.length
+    expect(scrolled, 'the hit is scrolled to when it is pressed').toHaveBeenCalledTimes(1)
 
+    await hide(c)
+    await showAgain(c)
     await hide(c)
     await showAgain(c)
     delete (HTMLElement.prototype as any).scrollIntoView
     expect(reads.slice(before), 'reads made when the page came back').toEqual([])
     expect(msgKeys()).toEqual(['1:3'])
+    expect(scrolled, 'the reader is not pulled back to the hit at a show').toHaveBeenCalledTimes(1)
   })
 
   // ---- Insights
@@ -497,6 +502,33 @@ describe('a page shown again keeps what the user had open', () => {
     await showAgain(c)
     expect(field().value).toBe('build-b')
     expect([field().selectionStart, field().selectionEnd]).toEqual([7, 7])
+  })
+
+  it('Machines: a name typed in the machine bar and not yet sent is not put back at a show', async () => {
+    const c = CASES.find((x) => x.page === 'machines')!
+    await mountShown(c)
+    await click(container.querySelector('[data-testid="remote-machine"]') ?? undefined)
+    await settle(0)
+    const field = () => container.querySelector('[data-testid="machines-bar-name"]') as HTMLInputElement
+    expect(field(), 'the machine bar is open on its name').not.toBeNull()
+    await type(field(), 'build-box-2')
+    await hide(c)
+    await showAgain(c)
+    expect(field().value).toBe('build-box-2')
+  })
+
+  it('Machines: a new name shows at once and stays until the list confirms it, through a hide and a show', async () => {
+    const c: PageCase = { ...CASES.find((x) => x.page === 'machines')!, answers: { ...CASES.find((x) => x.page === 'machines')!.answers, 'machines.remote.rename': { ok: true, message: '' } } }
+    await mountShown(c)
+    await click(container.querySelector('[data-testid="remote-machine-rename"]') ?? undefined)
+    const field = () => container.querySelector('[data-testid="remote-machine-name-input"]') as HTMLInputElement
+    await type(field(), 'renamed-box')
+    await act(async () => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await settle(0)
+    expect(container.querySelector('[data-testid="remote-machine-name"]')?.textContent).toBe('renamed-box')
+    await hide(c)
+    act(() => { root.render(tree(c, true)) })
+    expect(container.querySelector('[data-testid="remote-machine-name"]')?.textContent, 'the first commit of the show').toBe('renamed-box')
   })
 
   // ---- Feature Guide
