@@ -1612,20 +1612,15 @@ export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
         className={settings.conductorToolsEnabled !== false ? 'pl-6 space-y-1.5' : 'pl-6 space-y-1.5 opacity-40'}
         data-testid="builtin-tools-list"
       >
-        {([
-          ['vision', 'Vision: see & drive a browser'],
-          ['canvas', 'Agent Canvas: read the rendered page'],
-        ] as const).map(([key, label]) => (
-          <label key={key} className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS)[key] !== false}
-              onChange={(e) => { void writeConductorToolSwitch(key, e.target.checked) }}
-              className="rounded border-surface1"
-            />
-            {label}
-          </label>
-        ))}
+        <label className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS).vision !== false}
+            onChange={(e) => { void writeConductorToolSwitch('vision', e.target.checked) }}
+            className="rounded border-surface1"
+          />
+          Vision: see &amp; drive a browser
+        </label>
         <div className="pt-2">
           <CodeReviewTools onOpenAccounts={onOpenAccounts} />
         </div>

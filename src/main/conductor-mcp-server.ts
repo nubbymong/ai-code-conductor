@@ -1118,7 +1118,7 @@ export async function startMcpServer(
     // master off, so this connection is registered no tool at all.
     const { tools: toolSwitches, settings: savedSettings } = readConductorToolSettings()
     const toolsMaster = toolSwitches.master
-    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer' | 'canvas') =>
+    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer') =>
       toolsMaster && toolSwitches.switches !== null && toolSwitches.switches[k] !== false
 
     // Diagnostics (opt-in, verbose-gated): wrap server.tool ONCE so every tool
@@ -1449,7 +1449,13 @@ export async function startMcpServer(
     // authedSession` on the /mcp route), and the serving rule is keyed on that
     // session id and checks no provider (canvas-store, ADR-016, ADR-017), so a
     // Codex session's canvas is its own exactly as a Claude session's is.
-    if (toolOn('canvas')) {
+    // 2.1.3-beta.39: no switch of its own; registered under the master alone
+    // (toolsMaster is off while the saved settings cannot be read, so none is
+    // registered then either). A canvas switch saved by an earlier build is read
+    // by nobody: it guards nothing private, charges no account and starts no
+    // process, and a session handed the canvas skill with the master on must
+    // have the tools the skill names.
+    if (toolsMaster) {
       registerCanvasTools(server, z, () => boundSessionId, {
         getCanvasState: (sessionId: string) => getCanvasStateForSession(sessionId),
         // canvas_snapshot only: follows the agent's drafting canvas while a

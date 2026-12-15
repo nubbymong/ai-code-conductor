@@ -226,8 +226,6 @@ describe('the switches', () => {
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorToolsEnabled: false })
     act(() => { (row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } })
-    act(() => { (row('canvas').querySelector('[role="switch"]') as HTMLButtonElement).click() })
-    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, canvas: false } })
     act(() => { (row('review').querySelector('[role="switch"][aria-label="Claude review"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
   })
@@ -243,11 +241,25 @@ describe('the switches', () => {
     useSettingsStore.setState({ updateSettings: applying } as never)
     await render()
     const vision = row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement
-    const canvas = row('canvas').querySelector('[role="switch"]') as HTMLButtonElement
+    const host = q('[data-testid="host-screenshots-switch"] [role="switch"]') as HTMLButtonElement
     const claude = row('review').querySelector('[role="switch"][aria-label="Claude review"]') as HTMLButtonElement
-    act(() => { vision.click(); canvas.click(); claude.click() })
+    act(() => { vision.click(); host.click(); claude.click() })
     expect(applying).toHaveBeenCalledTimes(3)
-    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, canvas: false, claudeReview: false })
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, hostTransfer: false, claudeReview: false })
+  })
+
+  // 2.1.3-beta.39: Agent Canvas is on whenever the master is, so its row has
+  // no switch and says so; it reads Off with the master, and writes nothing.
+  it('the Agent Canvas row has no switch: Always on, and Off while the master is off', async () => {
+    await render()
+    expect(row('canvas').querySelector('[role="switch"]')).toBeNull()
+    expect(q('[data-testid="agent-tool-canvas-state"]')!.textContent).toBe('Always on')
+    expect(Object.hasOwn(DEFAULT_CONDUCTOR_TOOLS, 'canvas')).toBe(false)
+    setup({ conductorToolsEnabled: false })
+    await render()
+    expect(row('canvas').querySelector('[role="switch"]')).toBeNull()
+    expect(q('[data-testid="agent-tool-canvas-state"]')!.textContent).toBe('Off')
+    expect(updateSettings).not.toHaveBeenCalled()
   })
 
   it('Code review ends in two switches, each led by its harness mark, the Claude one second', async () => {
@@ -344,7 +356,7 @@ describe('the switches', () => {
 })
 
 describe('no sentences', () => {
-  const WORDS = new Set(['Agent tools', 'Bundled', '3', 'Vision', 'Agent Canvas', 'Code review', 'This computer', 'build-box', '2', '1'])
+  const WORDS = new Set(['Agent tools', 'Bundled', '3', 'Vision', 'Agent Canvas', 'Always on', 'Off', 'Code review', 'This computer', 'build-box', '2', '1'])
   const leafTexts = (el: Element): string[] => {
     const out: string[] = []
     const walk = (n: Node) => {

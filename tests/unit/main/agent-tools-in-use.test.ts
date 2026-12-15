@@ -323,9 +323,11 @@ describe('the table of tool names is closed against what the server registers', 
     let names = await registeredNames()
     expect(AGENT_TOOL_ROWS.vision.filter((n) => names.has(n))).toEqual([])
     expect(AGENT_TOOL_ROWS.canvas.every((n) => names.has(n))).toBe(true)
+    // 2.1.3-beta.39: Agent Canvas has no switch of its own, its tools follow
+    // the master: a canvas off saved by an earlier build changes nothing.
     h.settings.value = { ...SECOND_ON, conductorTools: { canvas: false } }
     names = await registeredNames()
-    expect(AGENT_TOOL_ROWS.canvas.filter((n) => names.has(n))).toEqual([])
+    expect(AGENT_TOOL_ROWS.canvas.every((n) => names.has(n))).toBe(true)
     expect(AGENT_TOOL_ROWS.vision.every((n) => names.has(n))).toBe(true)
     h.settings.value = { ...SECOND_ON, conductorTools: { [`${SECOND}Review`]: false, [`${DEFAULT_PROVIDER_ID}Review`]: false } }
     names = await registeredNames()

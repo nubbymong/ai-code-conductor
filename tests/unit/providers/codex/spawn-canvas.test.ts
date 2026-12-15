@@ -137,7 +137,8 @@ describe('approvals (PB2), by parity per preset', () => {
   it('a switched-off group gets no key under Unrestricted', () => {
     expect(codexPresetApprovedTools('unrestricted', { conductorTools: { vision: false } }).some((t) => t.startsWith('vision_'))).toBe(false)
     expect(codexPresetApprovedTools('unrestricted', { conductorTools: { vision: false } })).toContain('open_in_app_browser')
-    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { canvas: false } }).some((t) => t.startsWith('canvas_'))).toBe(false)
+    // 2.1.3-beta.39: the canvas has no switch; a canvas off saved before is read by nobody.
+    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { canvas: false } } as never).some((t) => t.startsWith('canvas_'))).toBe(true)
     expect(codexPresetApprovedTools('unrestricted', { conductorToolsEnabled: false })).toEqual([])
   })
 

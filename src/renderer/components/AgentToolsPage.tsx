@@ -200,7 +200,11 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
                     {row === 'vision' ? <HostScreenshotsSwitch on={tools.hostTransfer !== false} /> : null}
                     {row === 'review'
                       ? <ReviewSwitches />
-                      : <ToggleSwitch state={tools[row] !== false ? 'on' : 'off'} onToggle={() => { void writeConductorToolSwitch(row, tools[row] === false) }} label={NAMES[row]} title={NAMES[row]} />}
+                      : row === 'canvas'
+                        // 2.1.3-beta.39: Agent Canvas has no switch; it is on
+                        // while the master is, and reads Off with it.
+                        ? <span className="text-[12px] leading-4 font-medium" style={{ color: 'var(--color-subtext1)' }} data-testid="agent-tool-canvas-state">{masterOn ? 'Always on' : 'Off'}</span>
+                        : <ToggleSwitch state={tools.vision !== false ? 'on' : 'off'} onToggle={() => { void writeConductorToolSwitch('vision', tools.vision === false) }} label={NAMES.vision} title={NAMES.vision} />}
                   </span>
                 </TrayRow>
               ))}

@@ -10,7 +10,7 @@ import { AGENT_TOOL_ROWS } from '../../conductor-tools-groups'
  *  offered (Settings, General, Built-in Tools): a key that is absent is ON. */
 export interface ConductorToolSwitches {
   conductorToolsEnabled?: boolean
-  conductorTools?: { vision?: boolean; codexReview?: boolean; claudeReview?: boolean; hostTransfer?: boolean; canvas?: boolean }
+  conductorTools?: { vision?: boolean; codexReview?: boolean; claudeReview?: boolean; hostTransfer?: boolean }
 }
 
 type SwitchKey = keyof NonNullable<ConductorToolSwitches['conductorTools']>
@@ -19,7 +19,8 @@ const switchOn = (s: ConductorToolSwitches, k: SwitchKey): boolean =>
   s.conductorToolsEnabled !== false && s.conductorTools?.[k] !== false
 
 /** The Agent Canvas tools (canvas-mcp-tool.ts registerCanvasTools): the
- *  Agent tools page's Agent Canvas row, one list (conductor-tools-groups.ts). */
+ *  Agent tools page's Agent Canvas row, one list (conductor-tools-groups.ts).
+ *  Offered under the master alone (2.1.3-beta.39): the row has no switch. */
 export const CANVAS_TOOL_NAMES: readonly string[] = AGENT_TOOL_ROWS.canvas
 
 /** The Conductor vision tools (conductor-mcp-server.ts, the vision group):
@@ -40,7 +41,7 @@ export const CODEX_CONDUCTOR_TOOLS: ReadonlyArray<CodexConductorTool> = [
   // saved off is read.
   { name: 'fetch_host_screenshot', offered: (s) => switchOn(s, 'hostTransfer') },
   { name: 'claude_review', offered: (s) => switchOn(s, 'claudeReview') },
-  ...CANVAS_TOOL_NAMES.map((name): CodexConductorTool => ({ name, offered: (s) => switchOn(s, 'canvas') })),
+  ...CANVAS_TOOL_NAMES.map((name): CodexConductorTool => ({ name, offered: (s) => s.conductorToolsEnabled !== false })),
   // P4.2 (row 52): the vision tools under their switch, and the push to the
   // user's in-app browser under the built-in tools alone (it is neither a
   // vision nor a canvas tool).
