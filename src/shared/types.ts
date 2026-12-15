@@ -80,8 +80,10 @@ export interface SshConfig {
    * 2.1.3-beta.39 (containers under machines): the name of a container under
    * the machine this config's address names. The machine keeps the container's
    * entry (engine, mode, sudo, shell); a config that has this holds no container
-   * fields of its own. This build writes no config with it yet; every reader of
-   * a saved SSH block reads it, and a config that has it never runs on the host.
+   * fields of its own. This build writes no config with it yet; the readers of
+   * a saved SSH block read it (all but the three the container tab takes: the
+   * detached destination identity, the End-remote exec target and the SSH flow
+   * overlay's persistence gate), and a config that has it never runs on the host.
    */
   containerRef?: string
   /**

@@ -291,6 +291,12 @@ describe('the field map, over every 2.1.2 shape of the seeds', () => {
     expect(JSON.stringify(map)).not.toContain('/srv')
   })
 
+  it('a docker line beside a Runtime saved as host is read as an entry, as the old-data reader reads it (PR 2 decides which rule the route follows)', () => {
+    // The old path runs the line itself, which enters that container; the map follows the one reader of the old files.
+    const map = containerMap(configsOf(ssh('a', { runtime: { type: 'host' }, postCommand: 'docker exec -it web bash' })), 1)
+    expect(entryOf(map, 'dev@node.lan:22', 'web')).toMatchObject({ name: 'web', engine: 'docker', mode: 'join', sudo: false })
+  })
+
   it('dockerContainer alone (the sidebar\'s badge field) makes no entry and is no refusal', () => {
     const map = containerMap(configsOf(ssh('a', { dockerContainer: 'ccc-test' })), 1)
     expect(map.machines).toEqual([])

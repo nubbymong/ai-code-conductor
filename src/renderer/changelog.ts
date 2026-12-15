@@ -47,8 +47,8 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-15',
     highlights: 'A machine now keeps the containers you run sessions in. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine. Nothing is run in a container to do it, and every container tab starts as it did.',
     changes: [
-      { type: 'feature', description: 'A machine keeps its containers. The update writes each container your saved SSH configs name onto the machine they reach: its name, engine, mode, sudo and shell, never a password, a folder or a container id. The update page lists them under each machine, one line each. No config is changed, and nothing is run on a machine or in a container to do it.' },
-      { type: 'improvement', description: 'In a config\'s Runtime section, a container its machine keeps shows the machine\'s engine, mode, sudo and shell, and a change to them is saved on the machine. The config keeps its own copy, and a container tab starts as it did.' },
+      { type: 'feature', description: 'A machine keeps its containers. The update writes each container your saved SSH configs name onto the machine they reach: its name, engine, mode, sudo and shell, never a password, a folder or a container id. Where two configs name one container with other settings, its entry keeps sudo, start and sh if either has them, and the first config\'s engine. The update page lists them under each machine, one line each. No config is changed, and nothing is run on a machine or in a container to do it.' },
+      { type: 'improvement', description: 'In a config\'s Runtime section, a container its machine keeps shows the machine\'s engine, mode, sudo and shell, and a change to them is saved on the machine and on the config, so the tab starts as you set it. Saving a config that names a container its added machine does not keep yet adds the container to the machine. A container tab starts as it did.' },
     ],
   },
   {

@@ -14,8 +14,8 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
 ### The entry and its field map, as built
 
 - The entry, its type and strict reader: `src/shared/container-entries.ts`
-  (`ContainerEntry` :26, `readContainerEntry` :55, `readContainerEntries`
-  :79). Fields: name, engine (docker or podman), sudo, mode (join or
+  (`ContainerEntry` :26, `readContainerEntry` :74, `readContainerEntries`
+  :98). Fields: name, engine (docker or podman), sudo, mode (join or
   start), shell (bash or sh), image (shown only), addedAt. No id, folder or
   secret; an entry with any other field is dropped whole and logged by its
   position (never by name). 100 entries a machine at most.
@@ -24,7 +24,7 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   `readContainersField` :682, kept through a Check by `withContainersOf`
   :1504 (a Check builds the record afresh from its probe).
 - The field map: `containerMap`
-  (`src/shared/upgrade/container-map.ts` :71, `entryOf` :64), over the
+  (`src/shared/upgrade/container-map.ts` :86, `entryOf` :69, `mergedEntry` :76), over the
   old-data reader's output, never a second reader. Where each saved field
   goes:
   - runtime.type container becomes the entry; runtime.container is its name
@@ -43,9 +43,14 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
     read through, never copied to a machine record.
   - `sshConfig.containerRef` is new: the container's name under the
     machine the config's address names. Written by no config in this PR.
-  Two configs naming one container with other settings give one entry, from
-  the first by config id; the others read through it, one log line each, no
-  name or id in it.
+  Two configs naming one container with other settings give one entry the
+  pass never writes over, so it is one both can run on: the engine is the
+  first config's by id (two engines cannot be merged), and sudo, start and sh
+  are kept where either config has them (the review found the first-by-id
+  rule gave the 2.1.2 seed's sudo container sudo:false for good). The others
+  read through it, one log line for each that differs, no name or id in it.
+  A container name is kept to 255 characters at most (the entry reader, so
+  the save door, and the map; a config's longer name is refused in the map).
 - The answer: `RemoteMachineView.containers`
   (`src/shared/remote-machines.ts`), set in `views()`
   (`machines.ts` :1708): name, engine, sudo, mode, shell, image; never the
@@ -62,15 +67,15 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   `src/main/ipc/remote-machines-handlers.ts` :491; preload
   `src/preload/index.ts` :1777; the request reader
   `src/shared/container-save.ts` :28; `RemoteMachines.saveContainer`
-  `machines.ts` :2122). The request is exactly did, name, engine, mode, sudo
+  `machines.ts` :2132). The request is exactly did, name, engine, mode, sudo
   and shell; the app window only; anything else is refused whole before the
   list is asked.
-- The update: `RemoteMachines.containersFor` (`machines.ts` :1644) holds the
+- The update: `RemoteMachines.containersFor` (`machines.ts` :1652) holds the
   entries for a machine being added (the page's Install, a tab's Install,
   Connect) and writes them in the same step as the record;
-  `addContainers` :1667 adds those a record lacks and never writes one over;
+  `addContainers` :1677 adds those a record lacks and never writes one over;
   the silent pass is `containersPass` in `src/main/upgrade/move-engine.ts`
-  :90, run at a start with no mark and once at a start whose mark has no
+  :116 (the mark's flag is written by `markWritten` :103, once the pass's writes have landed), run at a start with no mark and once at a start whose mark has no
   `containers` flag (`move-record.ts` :45, `moveRecordRead` :49). It writes
   records only.
 - The page: each row lists its containers, one line under the configs line
@@ -78,21 +83,30 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the row's name and the container's. No new control, no sentence. The row's
   `containers` come from the plan (`move-plan.ts` :139).
 - Today's editor: the Runtime section of the session dialog
-  (`SessionDialog.tsx` :485 on, helper `SessionDialog/container-entry.ts`)
+  (`SessionDialog.tsx` :487 on, helper `SessionDialog/container-entry.ts`)
   shows the entry's engine, mode, sudo and shell where the config's machine
   keeps one for the container named, and saves what changed to the entry
-  before the config. The config's runtime stays as it was, and its saved
-  sudo password is kept whatever the entry says. A door refusal stops the
-  save and is said in the dialog's validation line.
-- `containerRef` is read by: the type (`src/shared/types.ts` :86, and
-  `ssh-options.ts`), the launch binding (taken from the SAVED config, never
+  before the config, and to the config's own runtime too (`mirrorRuntime`):
+  every tab still starts from that runtime, so a setting the dialog kept and
+  the launch ignored would have been a regression. A setting the user did not
+  touch stays as the config had it; the saved sudo password is kept whatever
+  the entry says. Where the config's machine is added and keeps no entry for
+  the name (`machineAt`, `entryMake`; a config made or renamed after the
+  update), the save makes the entry through the same door. A door refusal
+  stops the save and is said in the dialog's validation line. A name over 255
+  characters holds Save.
+- `containerRef` is read through one reader, `readContainerRef`
+  (`container-entries.ts`: the name as written, nothing trimmed, 255 at most)
+  by the route and the badge; the sign-in config pick and the usual-path
+  guard treat any value but undefined as a container config. It is read by:
+  the type (`src/shared/types.ts` :86, and `ssh-options.ts`), the launch binding (taken from the SAVED config, never
   the request, and not by the partner's plain shell,
   `spawn-credential-binding.ts` :128), the update handover
-  (`update-handover.ts` :233), the route (`route.ts` :568: a name that reads
+  (`update-handover.ts` :233), the route (`route.ts` :569: a name that reads
   is `container` on the usual path, one that does not is `containerUnread`),
   the guard that starts nothing on the usual path for it (`index.ts` :1092,
-  `CONTAINER_REF_WHY` `route.ts` :707), the badge (`transportBadge.ts`
-  :50), the sign-in config pick (`hostAccounts.ts` :225), the partner block
+  `CONTAINER_REF_WHY` `route.ts` :708), the badge (`transportBadge.ts`
+  :52), the sign-in config pick (`hostAccounts.ts` :225), the partner block
   (`multi-spawn-rule.ts`) and the renderer's carriers (`useLaunchConfig.ts`,
   `session-persistence.ts`, the two stores' types, `electron.d.ts`).
 
@@ -114,7 +128,9 @@ blast radius is touched.
 An entry per config; an entry carrying an id, a folder or a secret; adding
 entries from what an engine lists; giving a machine only the entries of the
 config being added (every saved config that reaches the machine contributes,
-by the one rule); mirroring the entry back into each config's own runtime.
+by the one rule); mirroring the entry's settings into every config's own
+runtime (only the config being edited takes what its user changed, while its
+launch reads that runtime).
 
 ### A fix on the way
 
@@ -122,6 +138,31 @@ The mark a start with nothing to ask writes silently recorded every machine
 already added as skipped; it now says added, as the page's own mark does
 (`move-engine.ts` :86, own commit with a red test). Nothing reads the answers
 back.
+
+### The review's findings, and what was done (one fix round, new commits on top)
+
+- MAJOR, the editor wrote only to the entry while every launch reads the
+  config's own runtime: fixed by option (a). A changed setting also reaches
+  the config's own runtime; the What's New line says so. The editor's display
+  stays the entry's values (the brief's wording); a config whose own copy
+  differs from a merged entry shows the entry's until its user changes one.
+- MINOR, the first-by-id rule wrote sudo:false for the seed's sudo container:
+  sudo, start and sh are kept where any config has them; engine stays the
+  first config's. The seed's result is pinned.
+- MINOR, no entry for a container config made or renamed after the update:
+  the editor makes it on a save where the machine is added. A start still
+  does not; PR 2's launch reads through the field map or says Not found.
+- MINOR, the containers flag was written before the queued records write had
+  landed: `addContainers` answers whether it landed, and the mark is written
+  without the flag first, with it once every queued write has landed; a
+  failed write leaves the pass to run again. Tested with a store whose write
+  rejects and one whose write is held.
+- MINOR, no length bound on a container name: 255, in the entry reader, the
+  field map and the dialog.
+- NIT, containerRef read three ways: one reader for the route and the badge.
+- NIT, the ADR and the type comment claimed more than the code: reworded.
+- NIT, old-data reads a docker line beside runtime host as a container
+  (pre-existing): pinned in the field-map test, named above for PR 2.
 
 ### ADR-009 note
 
@@ -136,9 +177,10 @@ security-sensitive path PR 1 touches, as what the code does:
   caller adds. A stranger's call starts no ssh and writes nothing (held by
   tests, red under a mutant that drops the check).
 - Credentials: the sudo password is never copied to a machine record. An
-  entry holds the yes or no of "the engine needs sudo"; the saved sudo
-  password stays the config's, kept under its own key, and the editor keeps
-  it whatever the entry says. The update's pass reads no secret. A test reads
+  entry holds the yes or no of "the engine needs sudo" (kept on where any
+  config that names the container has it); the saved sudo password stays the
+  config's, kept under its own key, and the editor keeps it whatever the
+  entry says. The update's pass reads no secret. A test reads
   the stored records raw for any secret, id or folder.
 - Launch: the saved block a launch is bound to (`spawn-credential-binding`)
   now carries `containerRef` from the SAVED config only, never from the
@@ -151,9 +193,14 @@ security-sensitive path PR 1 touches, as what the code does:
 ### What PR 1 leaves for the next PRs
 
 - PR 2: the container tab through the session helper, probes first: the
-  launch reading the entry (until then a setting changed in the editor
-  reaches the entry and not the launch), the config naming "machine >
-  container" (writing `containerRef`), the readers PR 1 did not need: the
+  launch reading the entry (until then the editor writes a changed setting
+  to the entry and to the config's own runtime; PR 2 removes the second
+  write), the config naming "machine > container" (writing `containerRef`),
+  read-through for a config whose machine keeps no entry for its container
+  (the editor makes it on a save, a start does not), the rule the route
+  follows for a docker line beside a Runtime saved as host (the field map
+  reads it as an entry, as the old-data reader does; pinned in the field-map
+  test), the readers PR 1 did not need: the
   detached destination identity, the End-remote exec target
   (`pty-handlers.ts` :889), the SSH flow overlay's persistence gate, and the
   Feature Guide's Runtime paragraph (`app-knowledge.ts`), which needs
