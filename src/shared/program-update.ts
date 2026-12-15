@@ -79,6 +79,8 @@ export const UPDATE_FAILURE_WORDS = {
   installerOnly: 'Installer only',
   notVersion: 'No release read',
   refused: 'Not allowed',
+  /** A tab in a container: the program there is the container's own to install (2.1.3-beta.39). */
+  container: 'In a container',
 } as const
 
 /** The failures a Retry never changes: the install is one the app has no

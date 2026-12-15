@@ -300,10 +300,11 @@ describe('a marked tab never starts on the usual path', () => {
 
 // 2.1.3-beta.38 (the remote cutover): the switch off took every unmarked
 // config here until then; now only a shape on the NOT-YET list does, a
-// container (the five other shapes go through the helper, above).
-describe('a NOT-YET shape: an unmarked config in a container takes cc36c7f3\'s spawn exactly', () => {
+// command that opens a shell of its own (the other shapes go through the
+// helper, above; 2.1.3-beta.39: a container too, placed in it).
+describe('a NOT-YET shape: an unmarked config whose command opens a shell takes cc36c7f3\'s spawn exactly', () => {
   const table: Array<[string, SSHOptions, Record<string, unknown>]> = [
-    ['a container', { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, {}],
+    ['a command that opens a shell', { ...PERSISTENT, postCommand: 'su -' }, {}],
   ]
   for (const [name, s, extra] of table) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and no ssh exec runs`, () => {
@@ -312,7 +313,7 @@ describe('a NOT-YET shape: an unmarked config in a container takes cc36c7f3\'s s
       plugIn(true)
       expect(spawnSsh('psr-off', s, extra)).toEqual(before)
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.container}`)
+      expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.postCommandOpens}`)
       forgetRemoteHelperTab('psr-off')
     })
   }

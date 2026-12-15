@@ -317,11 +317,12 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteTabResumeTarget(helperId)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     await closed(helperId, t)
     // The usual SSH path, where no hook event of the helper's names what it is
-    // on: reached through a config in a container (on the NOT-YET list; the
-    // switch off reached it until 2.1.3-beta.38).
+    // on: reached through a config on the NOT-YET list (a command that opens a
+    // shell of its own; the switch off reached it until 2.1.3-beta.38, and a
+    // container did until 2.1.3-beta.39).
     const usualId = 'cl-resume-usual'
     forgetRemoteHelperTab(usualId)
-    expect(remoteHelperPty(win, usualId, { ssh: { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
+    expect(remoteHelperPty(win, usualId, { ssh: { ...SSH_TAB, postCommand: 'su -' }, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
     expect(remoteTabResumeTarget(usualId)).toBeUndefined()
     forgetRemoteHelperTab(usualId)
   })

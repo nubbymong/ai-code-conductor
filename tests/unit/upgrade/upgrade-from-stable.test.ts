@@ -172,10 +172,13 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
       'cfg-l1-sudo-named': 'helper',
       'cfg-l1-sudo-script': 'helper',
       'cfg-l1-opens': 'postCommandOpens',
-      'cfg-l1-runtime': 'container',
+      // 2.1.3-beta.39 (containers under machines): a container config goes through the helper placed in it.
+      'cfg-l1-runtime': 'helper',
+      // A Runtime container beside a command of its own keeps the usual path (the command runs on the machine, then the container step, as 2.1.2 ran it) until a later step runs it before the container.
+      'cfg-l1-runtime-cmd': 'containerPostCommand',
       'cfg-l1-runtime-bad': 'containerUnread',
-      'cfg-l1-docker': 'container',
-      'cfg-l1-docker-sudo': 'container',
+      'cfg-l1-docker': 'helper',
+      'cfg-l1-docker-sudo': 'helper',
       'cfg-l1-term': 'helper',
       'cfg-l1-docker-term': 'helper',
       'cfg-l1-second': 'helper',

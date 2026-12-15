@@ -9,16 +9,17 @@
  * started elsewhere, D20) goes too, run first in its login shell, except
  * where its machine's login shell is not of the sh family.
  * A sudo password saved for it goes too (the helper answers its sudo),
- * and so does a container: its entry is a step in the login shell after the
- * command; a Runtime the app does not compose keeps the usual path, which
- * refuses it. A Claude Code tab's route is unchanged. The launch is the login
+ * and so does a container (2.1.3-beta.39): a Terminal only tab in a container is
+ * its login shell there, through the session helper placed in the container,
+ * after the config's own command; a Runtime the app does not compose starts
+ * nothing. A Claude Code tab's route is unchanged. The launch is the login
  * shell itself, in the session's folder for a Terminal only tab and a partner
  * (2.1.3-beta.37: a Terminal only tab opened in the home folder before), with
  * the command carried by a variable and never by an argument, and nothing of
  * any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput, type RouteReason } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput, type RouteReason } from '../../../src/main/remote-helper/route'
 import { persistentTab } from '../../../src/shared/ssh-persistent'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, plainTerminalOf } from '../../../src/main/remote-helper'
@@ -48,6 +49,8 @@ const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, config
 const shellTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: true, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
+/** A tab in container `name` of the machine: through the helper there (2.1.3-beta.39; the entry is the runtime's own, the machine keeps none here). */
+const IN = (name: string, machine: RemoteMachineRecord = MACHINE) => ({ ...AWAY, machine, container: expect.objectContaining({ entry: expect.objectContaining({ name }) }) })
 
 describe('route: a plain terminal goes through the session helper, never kept', () => {
   it('a Terminal only tab, SSH or SSH Persistent, and a partner terminal (its block has persistence off): through the helper with the away clock', () => {
@@ -100,14 +103,16 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(Object.keys(ROUTE_WHY)).not.toContain('sudo')
   })
 
-  // Its container's entry runs as a step in its login shell
-  // (index.ts plainTerminalOf), on a post-connect command's checks.
-  it('a container (its Runtime, or a legacy docker post-connect command): through the helper, sudo and its saved password included; on a login shell outside the sh family the usual path', () => {
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' } } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash' } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+  // 2.1.3-beta.39 (containers under machines): a Terminal only tab in a container is its login shell
+  // there, through the session helper placed in the container (container.ts), so its route is the
+  // container's (route-container-ref.test.ts has the table); the machine's own login shell is not
+  // the one it runs, so one outside the sh family does not stop it.
+  it('a container (its Runtime, or a legacy docker post-connect command): through the helper, in that container, sudo and its saved password included, whatever the machine\'s own login shell', () => {
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } } })).toEqual(IN('dev'))
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' } } })).toEqual(IN('dev'))
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash' } })).toEqual(IN('dev'))
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(IN('dev'))
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, machine: FISH })).toEqual(IN('dev', FISH))
     expect(Object.keys(PLAIN_WHY)).toEqual([])
   })
 
@@ -121,21 +126,20 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     const notByName = AWAY
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(notByName)
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '/usr/bin/sudo -v', sudoPassword: 'pw' } })).toEqual(notByName)
-    // A container entered with no sudo, and a sudo only in the script before it.
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(notByName)
+    // A container entered with no sudo, and a command of the config's own before it: the command ran on the machine in 2.1.2, so the config keeps the usual path (owner question 4).
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'containerPostCommand', why: ROUTE_WHY.containerPostCommand })
     // The recheck at the lane merge, F7: with no post-connect command of its
     // own, its one step is the app's composed entry, which calls sudo by name
     // or none (a docker exec with no sudo shows no sudo prompt, so the usual
     // path would type nothing): through the helper, ticked or not.
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ' ', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' }, sudoPassword: 'pw' } })).toEqual(AWAY)
-    // The container's own sudo calls it by name.
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(IN('dev'))
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ' ', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(IN('dev'))
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' }, sudoPassword: 'pw' } })).toEqual(IN('dev'))
+    // The container's own sudo is the engine's (the machine's sudo, answered by the app from the saved password at the engine, never in the container).
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'containerPostCommand', why: ROUTE_WHY.containerPostCommand })
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
-    // A partner terminal never enters the container: its entry's sudo is not its.
-    expect(shellTab({ partner: true, ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(notByName)
-    expect(shellTab({ partner: true, ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
+    // A partner terminal never enters the container: its ssh block has no Runtime (shared/multi-spawn-rule.ts), so it stays on the machine.
+    expect(shellTab({ ssh: { ...PERSISTENT, sudoPassword: 'pw' } })).toEqual(AWAY)
     // No saved sudo password, or no command: nothing to type on either path.
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh' } })).toEqual(AWAY)
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '  ', sudoPassword: 'pw' } })).toEqual(AWAY)
@@ -143,18 +147,15 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ helperOnly: true, ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(AWAY)
   })
 
-  it('helperPostConnect: the command, then a Terminal only tab\'s container entry, joined by &&, then the one line after it; none for spaces only', () => {
-    const runtime = { type: 'container' as const, container: 'dev', sudo: true }
-    expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, true)).toBe(`cd /srv && sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
-    expect(helperPostConnect({ postCommand: 'cd /srv', runtime }, false)).toBe('cd /srv')
-    expect(helperPostConnect({ runtime }, true)).toBe(`sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
-    // A legacy docker post-connect command is the command, as it is written: no line after it.
-    expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
-    // The line is fixed, neutral text that any sh-family shell prints.
-    expect(CONTAINER_LEFT).toBe("printf '\\n[Back on the machine, outside the container.]\\n'")
-    expect(helperPostConnect({ runtime }, false)).toBeUndefined()
-    expect(helperPostConnect({ postCommand: ' \t ' }, true)).toBeUndefined()
-    expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
+  // 2.1.3-beta.39 (containers under machines, one way in): the container's entry is no step of the
+  // login shell any more (it was typed after the command, then a "Back on the machine" line). The
+  // post-connect command is the config's own and nothing else; where it runs is the route's.
+  it('helperPostConnect: the config\'s own post-connect command, as it is written; none for spaces only; no container entry, no line after it', () => {
+    expect(helperPostConnect({ postCommand: 'cd /srv' })).toBe('cd /srv')
+    expect(helperPostConnect({ postCommand: ' \t ' })).toBeUndefined()
+    expect(helperPostConnect({})).toBeUndefined()
+    // The way in (the 2.1.2 docker line) is the route's to read, never this text's: the route consumes it (container-target.ts).
+    expect(helperPostConnect.length).toBe(1)
   })
 
   // 2.1.3-beta.38 (the remote cutover): the usual path refused it, saying
@@ -230,10 +231,12 @@ describe('route: a Claude Code tab', () => {
     expect(Object.keys(ROUTE_WHY)).not.toContain('postCommand')
   })
 
-  it('a container keeps the usual path, named in its own words (its CLI would run where the helper is not), and a sudo password with no command changes nothing', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
-    expect(ROUTE_WHY.container).toMatch(/^it runs Claude Code in a container, where the session helper does not run/)
+  it('a container: a Claude Code tab goes through the helper placed in it, and a sudo password with no command changes nothing', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual(IN('dev'))
     expect(claudeTab({ ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(AWAY)
+    // The words a container that cannot run says: the route's own states (route-states.test.ts).
+    expect(ROUTE_WHY.containerStopped).toMatch(/not running/)
+    expect(ROUTE_WHY.containerNotSupported).toMatch(/Windows/)
   })
 
   it('SSH Persistent is still kept until it is ended', () => {
@@ -246,8 +249,18 @@ describe('route: a Claude Code tab', () => {
     expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/post-connect command/)
     // A Terminal only tab's container entry is
     // run as a post-connect step too, so the reason and its step name it.
-    expect(ROUTE_WHY.postCommandShell).toMatch(/runs a post-connect command or a container entry only in one of those/)
-    expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/for a Terminal only tab in a container, set its Runtime to On the host/)
+    expect(ROUTE_WHY.postCommandShell).toMatch(/runs a post-connect command/)
+    // A container tab's login shell is the container's, so its entry is no part of this reason any more.
+    expect(HELPER_ONLY_STEP.postCommandShell).not.toMatch(/container/)
+    expect(HELPER_ONLY_STEP.containerStopped).toMatch(/start its container/)
+    expect(HELPER_ONLY_STEP.containerNotFound).toMatch(/container its machine keeps/)
+    // A container config's own command keeps the usual path (a lift of its own); a tab with no usual path says what mends it.
+    expect(ROUTE_WHY.containerPostCommand).toMatch(/container/)
+    expect(ROUTE_WHY.containerPostCommand).toMatch(/post-connect command/)
+    expect(HELPER_ONLY_STEP.containerPostCommand).toMatch(/post-connect command/)
+    // A sudo password the engine needs: its why and its step name the config's saved sudo password.
+    expect(ROUTE_WHY.containerSudo).toMatch(/sudo password/)
+    expect(HELPER_ONLY_STEP.containerSudo).toMatch(/sudo password/)
   })
 })
 
@@ -371,36 +384,25 @@ describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its
     expect(plainTerminalOf('s-1', { postCommand: ' \t ' })).toEqual({ partner: false })
   })
 
-  // A Terminal only tab's container entry after its command,
-  // joined by &&, as the usual path types the two.
-  it('a Terminal only tab in a container: its entry, after its command; a partner never enters one', () => {
-    const runtime = { type: 'container' as const, container: 'dev' }
-    expect(plainTerminalOf('s-1', { runtime })).toEqual({ partner: false, postCommand: `docker exec -it dev bash; ${CONTAINER_LEFT}` })
-    expect(plainTerminalOf('s-1', { runtime: { ...runtime, sudo: true, engine: 'podman' as const, containerDir: '/work' } })).toEqual({ partner: false, postCommand: `sudo podman exec -it -w /work dev bash; ${CONTAINER_LEFT}` })
-    expect(plainTerminalOf('s-1', { runtime: { ...runtime, mode: 'start' as const } })).toEqual({ partner: false, postCommand: `docker start -ai dev; ${CONTAINER_LEFT}` })
-    expect(plainTerminalOf('s-1', { postCommand: 'cd /srv', runtime })).toEqual({ partner: false, postCommand: `cd /srv && docker exec -it dev bash; ${CONTAINER_LEFT}` })
-    expect(plainTerminalOf('s-1', { postCommand: 'sudo docker exec -it dev sh' })).toEqual({ partner: false, postCommand: 'sudo docker exec -it dev sh' })
-    expect(plainTerminalOf('s-1', { runtime: { type: 'host' } })).toEqual({ partner: false })
-    expect(plainTerminalOf('s-1-partner', { runtime })).toEqual({ partner: true })
-    expect(() => plainTerminalOf('s-1', { runtime: { ...runtime, container: 'bad name' } })).toThrow(/unsafe container name/)
+  // 2.1.3-beta.39 (one way in): the container's entry is no step of the login shell and plainTerminalOf
+  // reads no Runtime: the tab's post-connect command is the config's own, and the route (not this) says
+  // whether the tab runs in a container (container-target.ts).
+  it('a Terminal only tab: the config\'s own command only; the docker line and the Runtime are the route\'s to read', () => {
+    expect(plainTerminalOf('s-1', { postCommand: 'cd /srv' })).toEqual({ partner: false, postCommand: 'cd /srv' })
+    expect(plainTerminalOf('s-1', { postCommand: ' ' })).toEqual({ partner: false })
+    expect(plainTerminalOf('s-1', {})).toEqual({ partner: false })
+    expect(plainTerminalOf('s-1-partner', { postCommand: 'cd /srv' })).toEqual({ partner: true, postCommand: 'cd /srv' })
   })
 
-  // 2.1.3-beta.37: a Terminal only tab that enters a container opens in the
-  // home folder there, as on the usual path, which types no folder line
-  // before the container's entry: such a config's folder is the one inside
-  // the container. A partner of it, a Runtime on the host and any other
-  // command open in the folder. Mutation to prove this can fail:
-  // plainTerminalLaunchOf giving every tab its config's folder.
-  it('a Terminal only tab that enters a container: its launch in the home folder there', () => {
-    const runtime = { type: 'container' as const, container: 'dev' }
-    const cwd = (id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>): string => plainTerminalLaunchOf(id, { remotePath: '/srv/app', ...ssh }, MACHINE, {}, 100, 30).spec.cwd
-    expect(cwd('s-1', { runtime })).toBe('/home/dev')
-    expect(cwd('s-1', { postCommand: 'cd /srv', runtime })).toBe('/home/dev')
-    expect(cwd('s-1', { postCommand: 'sudo docker exec -it dev sh' })).toBe('/home/dev')
-    expect(cwd('s-1-partner', { runtime })).toBe('/srv/app')
-    expect(cwd('s-1', { runtime: { type: 'host' } })).toBe('/srv/app')
-    expect(cwd('s-1', { postCommand: ATTACH })).toBe('/srv/app')
-    expect(cwd('s-1', {})).toBe('/srv/app')
+  // 2.1.3-beta.37 and 2.1.3-beta.39: a Terminal only tab opens in its config's folder; a tab in a
+  // container opens in the folder the route read for it (the config's folder inside the container, else
+  // the container user's home), which plainTerminalPty hands over as the folder it passes here.
+  it('a Terminal only tab: its launch in the folder it is given, whatever its command', () => {
+    const cwd = (id: string, ssh: Pick<SSHOptions, 'postCommand' | 'remotePath'>): string => plainTerminalLaunchOf(id, ssh, MACHINE, {}, 100, 30).spec.cwd
+    expect(cwd('s-1', { remotePath: '/srv/app' })).toBe('/srv/app')
+    expect(cwd('s-1', { postCommand: 'cd /srv', remotePath: '/srv/app' })).toBe('/srv/app')
+    expect(cwd('s-1-partner', { remotePath: '/srv/app' })).toBe('/srv/app')
+    expect(cwd('s-1', { postCommand: ATTACH, remotePath: '/srv/app' })).toBe('/srv/app')
   })
 })
 

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { endRemoteTmuxTab, forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -2142,6 +2142,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // it, or the renderer's pty kill, sent right after the End call, is handled
   // first, drops the live target, and End finds nothing to end
   // (end-remote-detached-fallback.test.ts pins this).
+  //
+  // 2.1.3-beta.39 (containers under machines): a tab the session helper runs
+  // has no target here. Its container's helper folder goes with its last
+  // session (container.ts tabEnded), and there is no tmux session on the
+  // machine; the saved config's runtime and sudo password would run a second
+  // way into the container by name, outside the helper
+  // (end-remote-helper-tab.test.ts pins this). The question is answered
+  // synchronously too, so the order above holds.
   ipcMain.handle(IPC.SSH_END_REMOTE, async (_event, payload: unknown): Promise<SshEndRemoteResult> => {
     const parsed = endRemoteSchema.parse(payload)
     const sessionId = typeof parsed === 'string' ? parsed : parsed.sessionId
@@ -2150,7 +2158,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const underTmux = endRemoteTmuxTab(sessionId)
     if (underTmux) return underTmux
     const configId = typeof parsed === 'string' ? undefined : parsed.configId
-    const fallback = configId ? endTargetFromSavedConfig(configId, sessionId) : undefined
+    const fallback = configId && !isRemoteHelperTab(sessionId) ? endTargetFromSavedConfig(configId, sessionId) : undefined
     return typeof parsed !== 'string' && parsed.restart === true
       ? endSshRemoteForRestart(sessionId, fallback)
       : endSshRemoteDetailed(sessionId, fallback)

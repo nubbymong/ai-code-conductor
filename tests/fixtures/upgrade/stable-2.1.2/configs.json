@@ -157,6 +157,27 @@
     }
   },
   {
+    "id": "cfg-l1-runtime-cmd",
+    "label": "l1-runtime-cmd",
+    "workingDirectory": "~/work",
+    "color": "#89b4fa",
+    "sessionType": "ssh",
+    "provider": "claude",
+    "claudeOptions": {},
+    "sshConfig": {
+      "host": "linux1.example",
+      "port": 22,
+      "username": "dev",
+      "remotePath": "~/work",
+      "detachable": false,
+      "postCommand": "cd /srv/app && docker compose up -d",
+      "runtime": {
+        "type": "container",
+        "container": "web"
+      }
+    }
+  },
+  {
     "id": "cfg-l1-runtime-bad",
     "label": "l1-runtime-bad",
     "workingDirectory": "~/work",

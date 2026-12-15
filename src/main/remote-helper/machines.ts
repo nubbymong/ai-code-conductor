@@ -90,7 +90,8 @@ import { signInAnswerProblem } from '../../shared/remote-sign-in'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
-import type { ScriptHost } from './host-scripts'
+import type { ScriptContainer, ScriptHost } from './host-scripts'
+import type { ContainerDeps } from './container'
 import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
 // review.ts imports this file too; both use the other's only inside functions.
@@ -252,6 +253,10 @@ export interface RemoteMachineRecord {
    *  id, a folder or a secret. Read strictly: an entry that does not read is
    *  dropped and logged. Absent: none. A Check keeps them (withContainersOf). */
   containers?: ContainerEntry[]
+  /** 2.1.3-beta.39 (containers under machines): set ONLY on the record a container tab runs from (container.ts
+   *  derives it from the machine's and the container's own probe), never saved, never read from a file, and
+   *  never holding a secret as data: the container its execs run in (host-scripts.ts ScriptContainer). */
+  container?: ScriptContainer
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -492,18 +497,38 @@ export function fileStore(file: string): MachineStore {
 
 const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 /** Host text: at most `max` characters, no control or format character. */
-function hostText(v: unknown, max: number): string | null {
+export function hostText(v: unknown, max: number): string | null {
   return typeof v === 'string' && v.length > 0 && v.length <= max && !CONTROL.test(v) ? v : null
 }
 /** A host path: absolute, at most `max` bytes, no control or format character.
  *  2.1.3-beta.30 (plan lane L1): absolute as its machine's flavour reads it
  *  (host-flavour.ts hostPathIsAbsolute): a POSIX one starts with `/`, as
  *  before; a Windows one is a drive path in its one strict form. */
-function hostPath(v: unknown, max = 1024, flavour: HostFlavour = 'posix'): string | null {
+export function hostPath(v: unknown, max = 1024, flavour: HostFlavour = 'posix'): string | null {
   const s = hostText(v, max)
   return s && hostPathIsAbsolute(s, flavour) && Buffer.byteLength(s, 'utf8') <= max ? s : null
 }
 const LANG_RE = /^[A-Za-z0-9_.@-]{1,64}$/
+
+/**
+ * 2.1.3-beta.39 (containers under machines): the assistants' paths a container's own probe reads, for the
+ * record its tab runs from: each from the login shell's lookup first, else the plain PATH's, as the
+ * machine's own probe reads them. No version is read there (a tab in a container takes the paths).
+ */
+export function assistantPathsOf(values: ReadonlyMap<string, string>): Pick<RemoteMachineRecord, 'claudePath' | 'codex'> {
+  const claudePath = hostPath(values.get('il-claude'), 4096) ?? hostPath(values.get('claude'), 4096)
+  const codexPath = hostPath(values.get('il-codex'), 4096) ?? hostPath(values.get('codex'), 4096)
+  return { claudePath, ...(codexPath ? { codex: { path: codexPath, version: null } } : {}) }
+}
+
+/**
+ * What a record has before its container was read (container.ts provisionalRecord): the system, folder, shell and
+ * search path every Linux container has, and an absolute path that always holds for each assistant (none is its own).
+ */
+export function placeholderPlace(): Pick<RemoteMachineRecord, 'os' | 'home' | 'shell' | 'shellIsSh' | 'path' | 'lang' | 'claudePath' | 'codex'> {
+  const any = '/usr/bin/env'
+  return { os: 'Linux', home: '/', shell: '/bin/sh', shellIsSh: true, path: '/usr/local/bin:/usr/bin:/bin', lang: null, claudePath: any, codex: { path: any, version: null } }
+}
 
 /** The most bytes of a machine's own name the app reads (the probes print
  *  at most 256, HOST_NAME_READS). */
@@ -739,8 +764,8 @@ function bundledLaunchHash(h: BundledHostHelper): string {
  *  (review NIT F12): the one definition; kept.ts re-exports it for the
  *  execs of a tab, the kept list, the host reads and the accounts (it
  *  imports this file already, so this file does not import it back). */
-export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell'>): ScriptHost {
-  return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix' }
+export function scriptHostOf(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'container'>): ScriptHost {
+  return m.flavour === 'windows' ? { flavour: 'windows', ...(m.outerShell ? { outerShell: m.outerShell } : {}) } : { flavour: 'posix', ...(m.container ? { container: m.container } : {}) }
 }
 
 /** The CLI names the Windows probe looks for (its `L` value, plan C4).
@@ -1813,6 +1838,13 @@ export class RemoteMachines {
     const signIn = this.deps.runner.signIn
     if (!signIn) return PASSWORD_SIGN_IN_ABSENT
     try { return signIn.problem(target) } catch (err) { return (err as Error).message }
+  }
+
+  /** 2.1.3-beta.39 (containers under machines): what a container's open and its leftover sweep need of this
+   *  store (container.ts): the runner, this install's id, this build's helper files (read at each call, as the Add
+   *  and the Check read them) and the log. */
+  containerDeps(): ContainerDeps {
+    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}) }
   }
 
   /** Step 1: the question, with a one-time token. Nothing reaches the machine. */

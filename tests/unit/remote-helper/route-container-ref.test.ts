@@ -1,48 +1,192 @@
 /**
- * Containers under machines (2.1.3-beta.39): a config names "machine >
- * container" in one field, `sshConfig.containerRef` (the container's name on
- * the machine the config's address names). This build writes no config with
- * it yet; every reader of a saved SSH block reads it now, so no config that
- * has it can run on the HOST by being read as a plain one.
+ * Containers under machines (2.1.3-beta.39, PR 2): the route's container
+ * rules. A config runs in a container when it names one in any of the three
+ * ways (its `containerRef`, a Runtime of type container, a 2.1.2 docker or
+ * podman exec line in its post-connect command), and a tab of it, a CLI tab
+ * (either assistant) and a Terminal only tab alike, runs through the
+ * session helper placed in that container, never on the usual SSH path.
  *
- * The route reads the name by the one name rule: a name that reads is a
- * container (the usual-path reason `container`, for a CLI tab and a Terminal
- * only tab alike: the session helper does not enter it yet), one that does not
- * read is `containerUnread` and starts nothing, as an unreadable Runtime does.
+ * The table: each container shape goes to the helper; a name the machine keeps
+ * no entry for starts nothing (Not found); a name that does not read starts
+ * nothing (Runtime not valid); a container on a Windows machine stays on the
+ * usual path (PR 4 lifts it); a container route is never anchored and, for an
+ * SSH Persistent config, never re-attached (it is not kept by a logout).
+ *
+ * The file keeps its PR 1 name: its first cases (a name that does not read,
+ * a machine not added first) are PR 1's, unchanged.
  */
 import { describe, it, expect } from 'vitest'
 import { routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { ContainerEntry } from '../../../src/shared/container-entries'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
 const SHA = 'a'.repeat(64)
+const ENTRY: ContainerEntry = { name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 5 }
+const SUDO_ENTRY: ContainerEntry = { name: 'sudo-dev', engine: 'podman', sudo: true, mode: 'start', shell: 'sh', addedAt: 6 }
 const MACHINE: RemoteMachineRecord = {
   did: '0123456789abcdef0123456789abcdef', host: 'linux-box.lan', port: 22, user: 'dev', label: 'Linux box', addedAt: 1,
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
   path: '/usr/local/bin:/usr/bin:/bin', lang: 'en_GB.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
+  containers: [ENTRY, SUDO_ENTRY],
 }
+const WINDOWS: RemoteMachineRecord = { ...MACHINE, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', os: 'Windows', shell: 'powershell', shellIsSh: false, home: 'C:\\Users\\dev', helper: { path: 'win-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` } }
 const PLAIN: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const tab = (ssh: SSHOptions, shellOnly: boolean, o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh, shellOnly, machine: MACHINE, bundledSha256: () => SHA, ...o })
 const withRef = (containerRef: unknown): SSHOptions => ({ ...PLAIN, containerRef } as SSHOptions)
+const withRuntime = (container: string, extra: Record<string, unknown> = {}): SSHOptions => ({ ...PLAIN, runtime: { type: 'container', engine: 'docker', container, ...extra } } as SSHOptions)
+const TABS: Array<[string, boolean]> = [['a CLI tab', false], ['a Terminal only tab', true]]
 
 describe('route: a config that names a container under its machine', () => {
-  it.each([['a CLI tab', false], ['a Terminal only tab', true]])('%s: a name that reads is a container, on the usual path until the helper enters it', (_k, shellOnly) => {
-    expect(tab(withRef('maps-dev'), shellOnly)).toMatchObject({ via: 'today', reason: 'container' })
+  it.each(TABS)('%s: a name the machine keeps an entry for goes to the helper, in that container, with its own folder', (_k, shellOnly) => {
+    const r = tab(withRef('maps-dev'), shellOnly)
+    expect(r).toMatchObject({ via: 'helper', kind: 'away', container: { entry: ENTRY, from: 'ref', folder: '~/work' } })
+    // A container tab is never anchored; the key a Persistent config would add is absent here.
+    expect(r).not.toHaveProperty('noReattach')
   })
 
-  it.each([['a CLI tab', false], ['a Terminal only tab', true]])('%s: a name that does not read starts nothing, saying Runtime not valid', (_k, shellOnly) => {
+  it.each(TABS)('%s: a name the machine keeps no entry for starts nothing, saying Not found', (_k, shellOnly) => {
+    expect(tab(withRef('other-box'), shellOnly)).toMatchObject({ via: 'nothing', reason: 'containerNotFound' })
+    expect(tab(withRef('maps-dev'), shellOnly, { machine: { ...MACHINE, containers: undefined } })).toMatchObject({ via: 'nothing', reason: 'containerNotFound' })
+  })
+
+  it.each(TABS)('%s: a name that does not read starts nothing, saying Runtime not valid', (_k, shellOnly) => {
     for (const bad of ['bad name', 'a;b', '.hidden', '', '-x', ' maps-dev', 'maps-dev ', 'a'.repeat(256), 5, null, {}, ['a']]) {
       expect(tab(withRef(bad), shellOnly), JSON.stringify(bad)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
     }
   })
 
-  it('a config with no containerRef is routed as before: a Terminal only tab goes through the helper, a CLI tab too', () => {
-    expect(tab(PLAIN, true)).toMatchObject({ via: 'helper' })
-    expect(tab(PLAIN, false)).toMatchObject({ via: 'helper' })
+  it('a config with no container is routed as before: a Terminal only tab goes through the helper, a CLI tab too, neither in a container', () => {
+    for (const shellOnly of [true, false]) {
+      const r = tab(PLAIN, shellOnly)
+      expect(r).toMatchObject({ via: 'helper' })
+      expect(r).not.toHaveProperty('container')
+    }
   })
 
   it('a machine not added still says so first: the reason is the machine\'s, not the container\'s', () => {
     expect(tab(withRef('maps-dev'), false, { machine: undefined })).toMatchObject({ via: 'nothing', reason: 'notAdded' })
+    expect(tab(withRef('maps-dev'), true, { machine: undefined })).toMatchObject({ via: 'nothing', reason: 'notAdded' })
+  })
+
+  it.each(TABS)('%s: the machine\'s own checks still apply before the container: a machine whose Check did not pass starts nothing, saying so', (_k, shellOnly) => {
+    const r = tab(withRef('maps-dev'), shellOnly, { machine: { ...MACHINE, check: { at: 1, ok: false } } })
+    expect(r).toMatchObject({ via: 'nothing', reason: 'notChecked' })
+  })
+
+  it.each(TABS)('%s: the machine\'s own helper is not the one a container tab runs, so a machine whose helper is another build still goes to the container', (_k, shellOnly) => {
+    const r = tab(withRef('maps-dev'), shellOnly, { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } })
+    expect(r).toMatchObject({ via: 'helper', container: { entry: ENTRY } })
+  })
+})
+
+describe('route: a Runtime of type container', () => {
+  it.each(TABS)('%s: goes to the helper, in the entry it makes (the docker engine, exec joins), with the folder it names', (_k, shellOnly) => {
+    const r = tab(withRuntime('not-kept', { containerDir: '/srv/app', mode: 'exec' }), shellOnly)
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'runtime', folder: '/srv/app', entry: { name: 'not-kept', engine: 'docker', mode: 'join', sudo: false } } })
+  })
+
+  it.each(TABS)('%s: the machine\'s entry of that name is the one that runs (its sudo, its engine, its mode)', (_k, shellOnly) => {
+    const r = tab(withRuntime('sudo-dev'), shellOnly)
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'runtime', entry: SUDO_ENTRY } })
+  })
+
+  it.each(TABS)('%s: a podman runtime with sudo, mode start, shell sh reads as that entry', (_k, shellOnly) => {
+    const r = tab(withRuntime('ephemeral', { engine: 'podman', sudo: true, mode: 'start', shell: 'sh' }), shellOnly)
+    expect(r).toMatchObject({ via: 'helper', container: { entry: { engine: 'podman', sudo: true, mode: 'start', shell: 'sh' } } })
+  })
+
+  it.each(TABS)('%s: a container name or folder the app does not accept starts nothing, saying Runtime not valid', (_k, shellOnly) => {
+    expect(tab(withRuntime('bad name'), shellOnly)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
+    expect(tab(withRuntime('ok', { containerDir: 'a;b' }), shellOnly)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
+  })
+
+  it('a Runtime on the host is not a container', () => {
+    const ssh = { ...PLAIN, runtime: { type: 'host' } } as SSHOptions
+    for (const shellOnly of [true, false]) {
+      expect(tab(ssh, shellOnly)).toMatchObject({ via: 'helper' })
+      expect(tab(ssh, shellOnly)).not.toHaveProperty('container')
+    }
+  })
+
+  // Question 4's default, held: a 2.1.2 config with a Runtime container and a command of its own ("prep", on the machine, before the
+  // container step) keeps doing what it did, on the usual path, until a later step runs the command on the machine before the container.
+  describe.each(TABS)('%s with a command of its own beside the Runtime', (_k, shellOnly) => {
+    const CMD = 'cd /srv && docker compose up -d'
+    it('keeps the usual path (its command runs on the machine, then the container step, as today), in a reason of its own', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly)
+      expect(r).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
+      expect(r).not.toHaveProperty('container')
+    })
+
+    it('a blank command is no command: the container route, as before', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: '  ' }, shellOnly)).toMatchObject({ via: 'helper', container: { from: 'runtime' } })
+    })
+
+    it('a helper-only tab (no usual path) starts nothing and says the step that mends it', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { helperOnly: true })
+      expect(r).toMatchObject({ via: 'nothing', reason: 'containerPostCommand' })
+    })
+
+    it('a Windows machine\'s container still says windowsContainer first', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'windowsContainer' })
+    })
+
+    it('a machine not added, not checked, or a name that does not read says its own reason first', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: undefined })).toMatchObject({ reason: 'notAdded' })
+      expect(tab({ ...withRuntime('bad name'), postCommand: CMD }, shellOnly)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
+    })
+  })
+
+  it('a config that names its container by containerRef (nothing writes one yet) runs its command in the container\'s login shell, before its program: the other reading, named in the fragment', () => {
+    const r = tab({ ...withRef('maps-dev'), postCommand: 'cd /srv && . ./env.sh' }, true)
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'ref', postCommand: 'cd /srv && . ./env.sh' } })
+  })
+})
+
+describe('route: a 2.1.2 docker exec line in the post-connect command', () => {
+  const LINE = 'sudo docker exec -it dev bash'
+  it.each(TABS)('%s: is the way in, read as an entry, and is not a post-connect command', (_k, shellOnly) => {
+    const r = tab({ ...PLAIN, postCommand: LINE }, shellOnly)
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'line', entry: { name: 'dev', engine: 'docker', sudo: true } } })
+    expect((r as { container: Record<string, unknown> }).container).not.toHaveProperty('postCommand')
+  })
+
+  // The review's finding 12: the update's field map wrote an entry for a host runtime beside such a line, and the route ran the line
+  // as text on the machine. One rule now (shared/upgrade/old-data.ts containerOf): the line is the way in, read as an entry.
+  it('a runtime saved as host beside a docker line is read as the update reads it: an entry, and the line is the way in', () => {
+    const r = tab({ ...PLAIN, runtime: { type: 'host' }, postCommand: LINE } as SSHOptions, true)
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'line', entry: { name: 'dev', engine: 'docker', sudo: true } } })
+    expect((r as { container: Record<string, unknown> }).container).not.toHaveProperty('postCommand')
+  })
+})
+
+describe('route: the rest of a container tab\'s route', () => {
+  it('a Windows machine with a container stays on the usual path, in its own words', () => {
+    for (const shellOnly of [true, false]) {
+      const r = tab(withRef('maps-dev'), shellOnly, { machine: WINDOWS })
+      expect(r).toMatchObject({ via: 'today', reason: 'windowsContainer' })
+    }
+  })
+
+  it('a config kept under tmux (SSH Persistent) takes the container route and is never re-attached', () => {
+    const ssh = { ...withRef('maps-dev'), detachable: true } as SSHOptions
+    expect(tab(ssh, false)).toMatchObject({ via: 'helper', noReattach: true, container: { entry: ENTRY } })
+  })
+
+  it('a tab of a provider that runs through the helper only takes the container route too', () => {
+    expect(tab(withRef('maps-dev'), false, { helperOnly: true })).toMatchObject({ via: 'helper', container: { entry: ENTRY } })
+  })
+
+  it('a partner terminal beside a container tab stays on the machine: its ssh has neither a runtime nor a containerRef', async () => {
+    const { partnerSshOf } = await import('../../../src/shared/multi-spawn-rule')
+    const partner = partnerSshOf({ ...withRef('maps-dev'), runtime: { type: 'container', engine: 'docker', container: 'maps-dev' }, postCommand: 'sudo docker exec -it maps-dev bash' } as never) as SSHOptions
+    expect(partner).not.toHaveProperty('containerRef')
+    expect(partner).not.toHaveProperty('runtime')
+    expect(partner).not.toHaveProperty('postCommand')
+    const r = tab(partner, true)
+    expect(r).toMatchObject({ via: 'helper' })
+    expect(r).not.toHaveProperty('container')
   })
 })

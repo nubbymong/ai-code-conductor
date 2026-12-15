@@ -824,7 +824,11 @@ export async function runScript(
     child.on('error', (e) => { err.note(e.message); done(null, child.pid === undefined) })
     child.on('close', (code, signal) => done(typeof code === 'number' ? code : null, false, signal))
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
-    if (opts.stdin) child.stdin?.end(opts.stdin)
+    // 2.1.3-beta.39 (containers under machines): the engine's sudo password line comes first on a
+    // container exec's input (host-scripts.ts ScriptContainer), where sudo reads it; never any other exec's.
+    const first = opts.host?.container?.sudo === 'stdin' ? opts.host.container.sudoLine?.() : undefined
+    const input = first ? (opts.stdin ? Buffer.concat([first, opts.stdin]) : first) : opts.stdin
+    if (input) child.stdin?.end(input)
     else if (!opts.openWhen) child.stdin?.end()
   })
 }
@@ -1054,6 +1058,9 @@ export async function openScriptStream(
   let child: ChildProcess
   try {
     child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
+    // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
+    const first = host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined
+    if (first) child.stdin?.write(first)
   } catch (e) {
     lease?.end({ code: null, stderr: '' })
     // No ssh found, or none that could be spawned: nothing started.

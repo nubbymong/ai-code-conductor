@@ -30,7 +30,7 @@ import { HELPER_ONLY_WHY, ROUTE_WHY, routeSshTab, type PersistentStanding, type 
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { savedSshOf } from '../../../src/main/update-handover'
-import { parseDockerPostCommand } from '../../../src/shared/container-command'
+import { partnerSshOf } from '../../../src/shared/multi-spawn-rule'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import { SAVED, type Saved, type SavedName } from '../../fixtures/upgrade/shapes'
@@ -147,11 +147,11 @@ type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
 // ── The outcomes ────────────────────────────────────────────────────────────
 
 type Want =
-  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key }
+  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key; container?: string }
   | { via: 'today'; reason: Key }
   | { via: 'nothing'; reason: Key }
 
-const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key } = {}): Want => ({ via: 'helper', kind, ...more })
+const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; tmux?: Key; container?: string } = {}): Want => ({ via: 'helper', kind, ...more })
 /** 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux, attached to through the helper, not kept. */
 const TMUX = (tmux: Key, more: { anchored?: true; otherHelper?: true } = {}): Want => H('away', { noReattach: true, tmux, ...more })
 const OLD = (reason: Key): Want => ({ via: 'today', reason })
@@ -293,25 +293,48 @@ const ROWS: Row[] = [
   r('winSudo', 'second', 'winCmd', H('away')),
 
   // A container.
-  r('runtime', 'cli', 'linuxOff', OLD('container')),
+  // 2.1.3-beta.39 (containers under machines): a tab in a container, a CLI tab, the other assistant's and a Terminal only tab alike, goes
+  // through the session helper placed in the container (`container` is the entry's name); a partner terminal beside it stays on the machine (its
+  // ssh block has no Runtime and no command); a machine's own state still comes first; a Windows machine's container is the usual path, PR 4's.
+  r('runtime', 'cli', 'linuxOff', H('away', { container: 'web' })),
+  r('runtime', 'cli', 'mac', H('away', { container: 'web' })),
   r('runtime', 'cli', 'none', NONE('notAdded')),
-  r('runtime', 'second', 'linuxOff', NONE('container')),
-  r('runtime', 'terminal', 'linuxOff', H('away')),
+  r('runtime', 'cli', 'failed', NONE('notChecked')),
+  r('runtime', 'cli', 'noBuild', NONE('noHelper')),
+  r('runtime', 'cli', 'otherHelper', H('away', { container: 'web' })),
+  r('runtime', 'cli', 'winCmd', OLD('windowsContainer')),
+  r('runtime', 'second', 'linuxOff', H('away', { container: 'web' })),
+  r('runtime', 'terminal', 'linuxOff', H('away', { container: 'web' })),
   r('runtime', 'partner', 'linuxOff', H('away')),
-  r('runtime', 'terminal', 'fish', OLD('postCommandShell')),
+  r('runtime', 'terminal', 'fish', H('away', { container: 'web' })),
   r('runtime', 'terminal', 'winCmd', OLD('windowsContainer')),
-  r('runtime', 'second', 'winCmd', NONE('container')),
-  r('runtime', 'signIn', 'linuxOff', NONE('container')),
+  r('runtime', 'second', 'winCmd', NONE('windowsContainer')),
+  r('runtime', 'signIn', 'linuxOff', H('away')),
+  // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): the usual path, which runs it so,
+  // until a later step runs it on the machine before the container; the other assistant's tab starts nothing; a partner terminal and a sign-in tab are the machine's.
+  r('runtimeCmd', 'cli', 'linuxOff', OLD('containerPostCommand')),
+  r('runtimeCmd', 'cli', 'mac', OLD('containerPostCommand')),
+  r('runtimeCmd', 'terminal', 'linuxOff', OLD('containerPostCommand')),
+  r('runtimeCmd', 'second', 'linuxOff', NONE('containerPostCommand')),
+  r('runtimeCmd', 'partner', 'linuxOff', H('away')),
+  r('runtimeCmd', 'signIn', 'linuxOff', H('away')),
+  r('runtimeCmd', 'cli', 'none', NONE('notAdded')),
+  r('runtimeCmd', 'cli', 'winCmd', OLD('windowsContainer')),
   r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
-  r('docker', 'cli', 'linuxOff', OLD('container')),
-  r('docker', 'terminal', 'linuxOff', H('away')),
-  r('docker', 'second', 'linuxOff', NONE('container')),
-  r('docker', 'signIn', 'linuxOff', NONE('container')),
-  r('dockerSudo', 'cli', 'linuxOff', OLD('container')),
-  r('dockerSudo', 'cli', 'linuxOff', NONE('container'), { standing: 'kept' }),
-  r('dockerSudo', 'terminal', 'linuxOff', H('away')),
+  r('docker', 'cli', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('docker', 'cli', 'mac', H('away', { container: 'ccc-test' })),
+  r('docker', 'cli', 'winCmd', OLD('windowsContainer')),
+  r('docker', 'terminal', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('docker', 'second', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('docker', 'signIn', 'linuxOff', H('away')),
+  r('docker', 'partner', 'linuxOff', H('away')),
+  // The Tmux docker with sudo: a container tab is not kept by a logout, so it is never re-attached.
+  r('dockerSudo', 'cli', 'linuxOff', H('away', { noReattach: true, container: 'ccc-test' })),
+  r('dockerSudo', 'cli', 'linuxOff', H('away', { noReattach: true, container: 'ccc-test' }), { standing: 'kept' }),
+  r('dockerSudo', 'terminal', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('dockerSudo', 'cli', 'linuxOn', H('away', { noReattach: true, container: 'ccc-test' })),
 ]
 
 // ── Asking the route as the app asks it ─────────────────────────────────────
@@ -340,13 +363,13 @@ function inputOf(row: Row): RouteInput {
   const password = signIn ? { passwordSignIn: app, ...(saved !== null ? { savedPassword: saved } : {}) } : {}
   const common = { platform: 'win32' as const, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
   if (row.kind === 'signIn') {
-    // signInPty: as a plain SSH tab, never its post-connect command; a legacy docker command is read as its container.
-    const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
-    return { ...common, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false }
+    // signInPty: as a plain SSH tab, never its post-connect command, and on the machine itself: a sign-in is the machine's account, never a container's.
+    return { ...common, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime: undefined, containerRef: undefined }, shellOnly: false }
   }
   return {
     ...common,
-    ssh,
+    // A partner terminal's block is the session's with no command, no Runtime, no container name and persistence off (multi-spawn-rule.ts).
+    ssh: row.kind === 'partner' ? (partnerSshOf(ssh) as SSHOptions) : ssh,
     shellOnly: row.kind === 'terminal' || row.kind === 'partner',
     ...(standing ? { standing } : {}),
     ...(helperOnly ? { helperOnly: true } : {}),
@@ -364,6 +387,7 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
       ...(route.noReattach ? { noReattach: true as const } : {}),
       ...(route.otherHelper ? { otherHelper: true as const } : {}),
       ...(route.tmux ? { tmux: route.tmux.reason } : {}),
+      ...(route.container ? { container: route.container.entry.name } : {}),
     }
   }
   // 2.1.3-beta.38 (the remote cutover): the route carries its key; its words
@@ -387,13 +411,16 @@ const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}$
  *  (index.ts, a launch through the helper it could not make); `windowsShell`
  *  is named for a later lane; and from the cutover the three the old path
  *  once took go through the helper all the same. */
-const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread']
+// 2.1.3-beta.39: a container that is stopped, one the helper cannot run in and an engine that cannot be run are read at the START (container.ts),
+// not by a route rule; the one Not found row waits for a saved shape that writes a container name (the Add container page, PR 3), and
+// route-container-ref.test.ts has its rows.
+const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo']
 
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  container: 'a CLI tab whose config runs in a container (the Runtime, or 2.1.2\'s docker post-connect command)',
-  windowsContainer: 'a Terminal only tab in a container on a Windows machine',
+  containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): its lift runs it there, then the container step',
+  windowsContainer: 'a tab in a container on a Windows machine (2.1.3-beta.39 PR 4 lifts it)',
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
   windowsGitBashCli: 'a CLI tab with a post-connect command on a Windows machine whose ssh shell is Git Bash',
@@ -418,6 +445,7 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
+    // 9: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stays 9.
     expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(9)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })

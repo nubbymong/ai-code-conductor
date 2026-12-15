@@ -21,9 +21,7 @@
  *   sees none of the wrapper's arguments: a script it sources reads `$#` as
  *   0, and one that sets or shifts its own leaves the CLI's whole.
  * - POST_CONNECT_WRAPPER: the shell after the command has what it exported
- *   and its folder, and not the command's variable; `exit` ends it; after a
- *   container entry, its one line (route.ts CONTAINER_LEFT),
- *   however the entry ended.
+ *   and its folder, and not the command's variable; `exit` ends it.
  * - Both, on bash under an rc file's `set -a` (BASH_ENV here): none of the
  *   wrapper's functions reaches the CLI or the shell after the command
  *   (forgetOnBash).
@@ -48,7 +46,6 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
-import { CONTAINER_LEFT } from '../../../src/main/remote-helper/route'
 
 const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
 const SHELLS = POSIX ? ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/usr/bin/zsh'].filter((s) => fs.existsSync(s)) : []
@@ -189,17 +186,8 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.code, r.err).toBe(5)
       })
 
-      // A Terminal only tab's container entry
-      // is followed by one neutral line (route.ts CONTAINER_LEFT), whether
-      // the entry ended well or failed, and the shell after it reads on.
-      it.skipIf(isZsh(sh))('Terminal only: after a container entry, one line saying the tab is back on the machine, however the entry ended', () => {
-        for (const entry of ['true', 'false', 'sh -c "exit 125"']) {
-          const r = run(sh, POST_CONNECT_WRAPPER, [], `${entry}; ${CONTAINER_LEFT}`, 'echo "AFTER:$((2+3))"\nexit 0\n')
-          expect(r.out, r.err).toContain('\n[Back on the machine, outside the container.]\n')
-          expect(r.out.split('[Back on the machine').length - 1).toBe(1)
-          expect(r.out.indexOf('AFTER:5')).toBeGreaterThan(r.out.indexOf('[Back on the machine'))
-        }
-      })
+      // 2.1.3-beta.39 (containers under machines): a container entry is no step of this wrapper any more (the tab
+      // runs in the container through the session helper placed in it), so no line follows the command.
 
       // SUDO_STEP: the stand-in sudo first on PATH.
       const sudoCli = (command: string, more: Record<string, string> = SUDO_VARS, input = '') =>

@@ -68,7 +68,12 @@ describe('every reason key has a state and at most one action', () => {
       windowsSudo: ['Sudo asks in terminal', null],
       cleanUpUnread: ['Not kept', null],
       containerUnread: ['Runtime not valid', 'Edit config'],
-      container: ['Usual SSH path', null],
+      containerNotFound: ['Not found', 'Edit config'],
+      containerStopped: ['Stopped', 'Retry'],
+      containerNotSupported: ['Not supported', null],
+      containerNoEngine: ['No engine', 'Check'],
+      containerSudo: ['Needs sudo password', 'Edit config'],
+      containerPostCommand: ['Usual SSH path', null],
       windowsContainer: ['Usual SSH path', null],
       postCommandShell: ['Usual SSH path', null],
       windowsPostCommandShell: ['Usual SSH path', null],
@@ -96,7 +101,8 @@ describe('every reason key has a state and at most one action', () => {
   it('a reason that starts nothing and that one press mends names that press', () => {
     for (const k of KEYS) {
       const c = REMOTE_ROUTE_REASONS[k].class
-      if ((c === 'machine' || c === 'refused') && k !== 'noHelper') expect(REMOTE_ROUTE_STATES[k].action, k).not.toBeNull()
+      // A reason no press mends: no helper build for the system (noHelper), and a container the helper cannot run in (a Windows container, a system with no build).
+      if ((c === 'machine' || c === 'refused') && k !== 'noHelper' && k !== 'containerNotSupported') expect(REMOTE_ROUTE_STATES[k].action, k).not.toBeNull()
     }
   })
 })
@@ -134,7 +140,7 @@ describe('one state, one wording, across the surfaces', () => {
 
 describe('the note leads with the key, and the key is what is read', () => {
   it('a NOT-YET note and a start-nothing note, each with its own sentence', () => {
-    expect(routeNoteOf('container', ROUTE_WHY.container)).toBe(`container: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.container}.`)
+    expect(routeNoteOf('windowsContainer', ROUTE_WHY.windowsContainer)).toBe(`windowsContainer: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.windowsContainer}.`)
     expect(routeNoteOf('notAdded', ROUTE_WHY.notAdded)).toBe(`notAdded: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`)
   })
 
@@ -189,7 +195,7 @@ describe('the toast: the state and the action by key, the sentence on its title'
 
   it('reads the key, not the sentence: a container note whose sentence names a machine not added still reads Usual SSH path', async () => {
     const { sayRouteNote } = await import('../../../src/renderer/lib/routeStateToast')
-    expect(sayRouteNote('tab-1', `container: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`, deps())).toBe(true)
+    expect(sayRouteNote('tab-1', `windowsContainer: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`, deps())).toBe(true)
     expect(notices[0][1].text).toBe('Usual SSH path')
     expect(notices[0][1].action).toBeUndefined()
     expect(notices[0][1].title).toBe(`This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`)
@@ -230,6 +236,20 @@ describe('the toast: the state and the action by key, the sentence on its title'
     expect(calls).toEqual(['end tab-1'])
     calls = []
     expect(await press('containerUnread')).toBe('Edit config')
+    expect(calls).toEqual(['edit cfgA'])
+    // 2.1.3-beta.39 (containers under machines): a container that is not there is mended in its config, one that is stopped by a Retry, no engine by a Check.
+    calls = []
+    expect(await press('containerNotFound')).toBe('Edit config')
+    expect(calls).toEqual(['edit cfgA'])
+    calls = []
+    expect(await press('containerStopped')).toBe('Retry')
+    expect(calls).toEqual(['restart tab-1'])
+    calls = []
+    expect(await press('containerNoEngine')).toBe('Check')
+    expect(calls).toEqual(['check did-1', 'restart tab-1'])
+    // A sudo password the config does not save, or the machine's sudo does not take, is mended in the config.
+    calls = []
+    expect(await press('containerSudo')).toBe('Edit config')
     expect(calls).toEqual(['edit cfgA'])
   })
 })

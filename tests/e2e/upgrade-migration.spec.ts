@@ -5,7 +5,11 @@
  *
  * A data folder as 2.1.2 left it (stable channel, its notes last seen at
  * 2.1.2): saved SSH configs on the leg's sshd, plain, Persistent and in a
- * container, one more on a second address of the same sshd that the page
+ * container (one Terminal only config, and one that runs Claude Code: the 2.1.2
+ * shape of this config, kept beside the Terminal only one the first pass of
+ * containers under machines changed it into; and one with a command of its own
+ * beside the container, which 2.1.2 ran on the machine before the container
+ * step), one more on a second address of the same sshd that the page
  * skips, and (POSIX entries) a session an older build left under tmux,
  * whose tmux session the spec starts on the runner first.
  *
@@ -14,8 +18,14 @@
  * Install (no new helper folder appears); End ends the tmux session; Install
  * answers the Add panel's consent and puts a real helper there; Skip on the
  * other row; Continue ends the run. Then the plain and the Persistent tabs
- * start through the session helper, the container config takes the usual
- * SSH path (its NOT YET reason), the skipped machine's tab starts nothing
+ * start through the session helper; the container config (2.1.3-beta.39,
+ * containers under machines) starts through the helper placed in the leg's
+ * container where the leg has Docker and a container (REMOTE_UPGRADE_CONTAINER:
+ * the Linux x64 entry), says its engine is not there on the Mac entry, and takes
+ * the usual SSH path on the Windows entry (a container on a Windows machine is
+ * a later pull request's); the container config with a command of its own keeps
+ * the usual SSH path on every entry, where 2.1.2 ran that command on the
+ * machine; the skipped machine's tab starts nothing
  * and says Needs helper: Install. A second start on the same folder shows
  * no page, and logs no counts line (the mark is there).
  */
@@ -43,6 +53,13 @@ const SSH_CONFIG = path.join(os.homedir(), '.ssh', 'config')
 const PLAIN = { id: `cfgMigPlain${RUN}`, label: `Mig plain ${RUN}` }
 const KEPT = { id: `cfgMigKept${RUN}`, label: `Mig kept ${RUN}` }
 const BOXED = { id: `cfgMigBoxed${RUN}`, label: `Mig boxed ${RUN}` }
+/** The 2.1.2 shape of the same config: a Claude Code session in the container (BOXED is its Terminal only twin). */
+const BOXED_CLI = { id: `cfgMigBoxedCli${RUN}`, label: `Mig boxed cli ${RUN}` }
+/** The same container beside a command of its own (2.1.2 ran it on the machine, before the container step): it keeps the usual SSH path. */
+const BOXED_CMD = { id: `cfgMigBoxedCmd${RUN}`, label: `Mig boxed cmd ${RUN}` }
+/** The leg's own running container (a Linux entry's, given by the job); where none is given the name is one no engine holds. */
+const BOX = process.env.REMOTE_UPGRADE_CONTAINER ?? `mig-${RUN}`
+const BOX_IS_THERE = Boolean(process.env.REMOTE_UPGRADE_CONTAINER)
 const SKIP = { id: `cfgMigSkip${RUN}`, label: `Mig skip ${RUN}` }
 /** The session an older build left under tmux (POSIX entries); its tmux session is ccc-<id>. */
 const LEFT = { id: `mig-left-${RUN}`, label: `Mig left ${RUN}` }
@@ -94,7 +111,9 @@ function seed(dir: string): void {
   write('configs.json', [
     { ...base, id: PLAIN.id, label: PLAIN.label, sshConfig: ssh('127.0.0.1', { detachable: false }) },
     { ...base, id: KEPT.id, label: KEPT.label, sshConfig: ssh('127.0.0.1') },
-    { ...base, id: BOXED.id, label: BOXED.label, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: `mig-${RUN}` } }) },
+    { ...base, id: BOXED.id, label: BOXED.label, shellOnly: true, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
+    { ...base, id: BOXED_CLI.id, label: BOXED_CLI.label, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
+    { ...base, id: BOXED_CMD.id, label: BOXED_CMD.label, sshConfig: ssh('127.0.0.1', { detachable: false, postCommand: `echo mig-prep-${RUN}`, runtime: { type: 'container', container: BOX } }) },
     // A second address of the same sshd: another machine to the plan, skipped on the page.
     { ...base, id: SKIP.id, label: SKIP.label, shellOnly: true, sshConfig: ssh('localhost', { detachable: false }) },
   ])
@@ -152,11 +171,11 @@ async function launchConfig(label: string): Promise<string> {
 }
 
 /** The main process's line for tab `id`'s start, from line `from` on. */
-async function routeLine(id: string, from: number, ms = 60_000): Promise<string> {
+async function routeLine(id: string, from: number, ms = 60_000, also?: RegExp): Promise<string> {
   const re = new RegExp(`\\[remote-helper\\] ${escape(id)}: `)
   const until = Date.now() + ms
   while (Date.now() < until) {
-    const l = mainLines.slice(from).find((x) => re.test(x))
+    const l = mainLines.slice(from).find((x) => re.test(x) && (!also || also.test(x)))
     if (l) return l
     await sleep(250)
   }
@@ -230,10 +249,10 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await expect.poll(() => mainLines.some((l) => l.startsWith('[upgrade] old configs:')), { message: 'no counts line', timeout: 15_000 }).toBe(true)
     const counts = mainLines.find((l) => l.startsWith('[upgrade] old configs:'))
     note('counts', counts ?? null)
-    expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 4, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
+    expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 6, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
     expect(await rowOf(target('127.0.0.1')).getAttribute('data-state')).toBe('needsHelper')
     expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('needsHelper')
-    for (const c of [PLAIN, KEPT, BOXED]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
+    for (const c of [PLAIN, KEPT, BOXED, BOXED_CLI, BOXED_CMD]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
     await expect(rowOf(target('localhost')).locator('[data-testid="machines-move-configs"]')).toHaveText(SKIP.label)
     if (!IS_WIN) await expect(page.locator(`[data-testid="machines-move-left-row"][data-session="${LEFT.id}"]`)).toHaveAttribute('data-state', 'underTmux')
     // Nothing reaches the machine before its Install.
@@ -281,7 +300,7 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     note('upgrade-lines', marks)
   })
 
-  test('after Continue: plain and Persistent tabs through the helper, the container config on its NOT YET path, the skipped machine\'s tab Needs helper', async () => {
+  test('after Continue: plain and Persistent tabs through the helper, the container config in the leg\'s container (or refused where the leg has none), the skipped machine\'s tab Needs helper', async () => {
     test.setTimeout(300_000)
     let from = mainLines.length
     const plain = await launchConfig(PLAIN.label)
@@ -298,7 +317,38 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     const boxed = await launchConfig(BOXED.label)
     const boxedLine = await routeLine(boxed, from)
     note('boxed', boxedLine)
-    expect(boxedLine).toMatch(/: the usual SSH path, because .*container/)
+    if (BOX_IS_THERE) expect(boxedLine).toMatch(new RegExp(`: a Terminal only tab in container ${escape(BOX)} through the session helper on `))
+    else if (IS_WIN) expect(boxedLine).toMatch(/: the usual SSH path, because .*container/)
+    else {
+      // A leg with no container: the route is still the helper's (the line above names the container), and the start then refuses in its own words.
+      expect(boxedLine).toMatch(/: a Terminal only tab in container \S+ through the session helper on /)
+      expect(await routeLine(boxed, from, 60_000, /: nothing started, because /)).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
+    }
+    // The Claude Code twin (the config as 2.1.2 saved it): the same route, and its own outcome. The leg's container is an
+    // alpine one with no Claude Code in it, so the helper is placed, the program is not there, and the tab says so in words
+    // that name the container and nothing about the machine's last Check (a Windows machine's container keeps the usual path).
+    from = mainLines.length
+    const boxedCli = await launchConfig(BOXED_CLI.label)
+    const boxedCliLine = await routeLine(boxedCli, from)
+    note('boxed-cli', boxedCliLine)
+    if (IS_WIN) expect(boxedCliLine).toMatch(/: the usual SSH path, because .*container/)
+    else {
+      expect(boxedCliLine).toMatch(new RegExp(`: through the session helper on \\S+ \\(\\w+\\), in container ${escape(BOX)}, session `))
+      const refusal = await routeLine(boxedCli, from, 60_000, /: nothing started, because /)
+      note('boxed-cli-refusal', refusal)
+      if (BOX_IS_THERE) expect(refusal).toMatch(/: nothing started, because its container has no Claude Code on the PATH of its login shell/)
+      else expect(refusal).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
+      expect(refusal).not.toMatch(/last Check/)
+    }
+    // The container beside a command of its own: 2.1.2 ran the command on the machine and then the container step, so the config keeps the usual
+    // SSH path on every entry (the helper placed in the container has no machine session to run it in yet), and the line names both.
+    from = mainLines.length
+    const boxedCmd = await launchConfig(BOXED_CMD.label)
+    const boxedCmdLine = await routeLine(boxedCmd, from)
+    note('boxed-cmd', boxedCmdLine)
+    if (IS_WIN) expect(boxedCmdLine).toMatch(/: the usual SSH path, because .*container/)
+    else expect(boxedCmdLine).toMatch(/: the usual SSH path, because .*container.*post-connect command/)
+    expect(boxedCmdLine).not.toMatch(/through the session helper/)
     from = mainLines.length
     const skipped = await launchConfig(SKIP.label)
     const skippedLine = await routeLine(skipped, from)

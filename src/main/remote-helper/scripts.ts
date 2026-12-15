@@ -84,7 +84,15 @@
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
+import { CONTAINER_NAME_RE } from '../../shared/container-command'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
+
+/** The container script's operations, engines and sudo policies (a closed set of words, never text of a config). */
+export const CONTAINER_OPERATION_RE = /^(inspect|start)$/
+export const CONTAINER_ENGINE_RE = /^(docker|podman)$/
+export const CONTAINER_SUDO_POLICY_RE = /^(plain|n|stdin)$/
+/** A container's name as the script takes it: the name rule every container command is built from, at most 255 (the entry reader's bound). */
+export const CONTAINER_SCRIPT_NAME_RE = new RegExp(`^(?=.{1,255}$)${CONTAINER_NAME_RE.source.slice(1, -1)}$`)
 
 /** A device id (section 1): 32 random lower-case hex characters. */
 export const DID_RE = /^[0-9a-f]{32}$/
@@ -879,6 +887,69 @@ const SPECS = {
       'rmdir -- "$HOME/.aicc" 2>/dev/null',
       'pv "/tmp/aicc-$u" && rmdir -- "/tmp/aicc-$u" 2>/dev/null',
       '[ -e "$A" ] && no still-there',
+      'r end ok',
+    ]),
+  },
+  /**
+   * 2.1.3-beta.39 (containers under machines): the machine-side facts of one container, read by its name from
+   * the machine's own engine: its id (64 hex), its state, its platform, and how the machine ran the engine
+   * (`sudo` is plain, n or stdin, the first the policy allows that FINDS THE CONTAINER: the user's own rights
+   * first, so a config that never used sudo is never refused for an entry that says sudo). A way is chosen by
+   * the container being there under it, never by the engine answering `ps` (podman keeps one store for the user
+   * and another for root: its `ps` answers for the user either way, and a container of root's is not in the
+   * user's), and with sudo on the entry podman's own-rights store is not tried at all. Only when no way finds
+   * it does `ps` say whether the engine or the container was not there. The id is read once, by the name; the
+   * state and the platform are read by that id (a container made again under the name between two reads never
+   * gives facts of two containers), and `start` starts it by that id. Runs on the MACHINE, never in a
+   * container, so it takes no home, device folder or install check; it writes nothing but the container's own
+   * state. With policy `stdin` the engine's password is the FIRST line of standard input, read once (blanks at
+   * either end kept) and handed to sudo only: `-S -v` once to find the way, checked by a `sudo -n` of the same
+   * shell (a ticket is keyed on the process that asked: the way the exec runs, host-scripts.ts SUDO_STDIN_HEAD),
+   * and `-S -k` for each later call; it is never an argument of any command and never printed, and sudo is given
+   * it once. The name is checked here again, after the pattern the app checked, and is only ever an argument of
+   * the engine.
+   *
+   * What it answers when no way finds the container (`miss`): `no-engine` where the engine (or, for an entry that
+   * says sudo, sudo) is not installed, where the entry says no sudo and its user cannot run the engine, and where
+   * the engine's daemon is down; `no-container` where a way that works does not hold the container; `no-sudo`
+   * where the entry says sudo and the machine's sudo took no password (none saved, or the saved one refused);
+   * `no-ticket` where it took the saved password and a `sudo -n` of the same shell then finds no ticket (a machine
+   * whose timestamp_timeout is 0).
+   */
+  container: {
+    values: [
+      { name: 'operation', re: CONTAINER_OPERATION_RE },
+      { name: 'engine', re: CONTAINER_ENGINE_RE },
+      { name: 'sudo policy', re: CONTAINER_SUDO_POLICY_RE },
+      { name: 'container name', re: CONTAINER_SCRIPT_NAME_RE },
+    ],
+    text: join([
+      'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
+      'r() { echo "AICC-RESULT $N $*"; }',
+      'no() { r end refused "$1"; exit 0; }',
+      'qn() { sudo -n "$E" "$@"; }',
+      'au() { { printf "%s" "$pw"; echo; } | sudo -S -v -p ""; }',
+      'q() { case "$M" in plain) "$E" "$@";; n) qn "$@";; stdin) { printf "%s" "$pw"; echo; } | sudo -S -k -p "" "$E" "$@";; esac; }',
+      'fits() { [ "$E" != podman ] || [ "$P" = plain ] || [ "$1" != plain ]; }',
+      'try() { M=$1; fits "$1" || return 1; if [ "$1" = stdin ]; then au >/dev/null 2>&1 || { A=bad; return 1; }; A=ok; qn inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; else q inspect --type container --format "{{.Id}}" "$C" >/dev/null 2>&1; fi; }',
+      'alive() { M=$1; fits "$1" || return 1; q ps -q >/dev/null 2>&1; }',
+      'miss() { command -v "$E" >/dev/null 2>&1 || no no-engine; [ "$P" = plain ] || command -v sudo >/dev/null 2>&1 || no no-engine; alive plain && no no-container; [ "$P" = plain ] && no no-engine; [ "$A" = bad ] && no no-sudo; qn --version >/dev/null 2>&1 || { [ "$A" = ok ] && no no-ticket; no no-sudo; }; alive n && no no-container; no no-engine; }',
+      `case "$C" in -*|.*|"") no bad-name;; *${NOT_NAME}*) no bad-name;; esac`,
+      'case "$O" in inspect|start) ;; *) no bad-operation;; esac',
+      'if [ "$P" = stdin ]; then IFS= read -r pw || pw=; fi',
+      'try plain || { [ "$P" != plain ] && try n; } || { [ "$P" = stdin ] && try stdin; } || miss',
+      'f=$(q inspect --type container --format "{{.Id}}" "$C" 2>/dev/null) || no no-container',
+      'id=$f',
+      `case "$id" in *${NOT_HEX}*|"") no no-container;; esac`,
+      '[ ${#id} -eq 64 ] || no no-container',
+      'if [ "$O" = start ]; then q start "$id" >/dev/null 2>&1 || no cannot-start; fi',
+      'st=$(q inspect --type container --format "{{.State.Status}}" "$id" 2>/dev/null) || no no-container',
+      `case "$st" in *${NOT_LOWER}*|"") st=unknown;; esac`,
+      'pl=$(q inspect --type container --format "{{.Platform}}" "$id" 2>/dev/null); case "$pl" in windows) pl=windows;; *) pl=linux;; esac',
+      'r id "$id"',
+      'r state "$st"',
+      'r platform "$pl"',
+      'r sudo "$M"',
       'r end ok',
     ]),
   },

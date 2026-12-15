@@ -173,8 +173,7 @@
  *
  * This file imports nothing of Electron.
  */
-import { composeRuntimeCommand, isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
-import { readContainerRef } from '../../shared/container-entries'
+import { containerTargetOf, type ContainerTarget } from './container-target'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import type { HostPair } from './manifest'
@@ -224,6 +223,10 @@ export type Route =
        *  own Restart, which reads the machine's record again. Absent: the
        *  machine has this build's. */
       otherHelper?: true
+      /** 2.1.3-beta.39 (containers under machines): the tab runs in this container, through a session
+       *  helper placed in it (container.ts); `machine` is the machine that holds the container. Never
+       *  anchored: a holder in a container is the engine's, not the login's. */
+      container?: ContainerRun
     }
   /** 2.1.3-beta.38 (the remote cutover): `reason` is the key (of class
    *  `notYet`), which the tab's state is read by (shared/remote-machines.ts
@@ -233,6 +236,9 @@ export type Route =
    *  state (`reason`'s, REMOTE_ROUTE_STATES), or for a marked or helper-only
    *  tab (RouteInput.helperOnly), `step`. */
   | { via: 'nothing'; reason: RouteReason; why: string; step: string }
+
+/** The container a tab runs in, as the route read it (container-target.ts): the entry's checked fields, the config's own folder in it and its own post-connect command. */
+export type ContainerRun = Omit<Extract<ContainerTarget, { kind: 'entry' }>, 'kind'>
 
 /** An SSH Persistent tab's standing (2.1.3-beta.19 section 1.2). */
 export interface PersistentStanding {
@@ -316,23 +322,28 @@ export const ROUTE_WHY = {
    *  it. 2.1.3-beta.38 (the remote cutover): given by no rule; the tab goes
    *  through the helper not kept (Route.noReattach), as a helper-only one did. */
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session there runs through the session helper not kept',
-  /** 2.1.3-beta.26: a CLI tab whose config runs in a
-   *  container: the CLI would run inside the container, where the session
-   *  helper is not (its status line, hook events, tools and image paste run
-   *  through the helper on the machine). A Terminal only tab's container goes
-   *  through the helper. */
-  container: 'it runs Claude Code in a container, where the session helper does not run in this preview (a Terminal only tab enters its container through the session helper)',
+  /** 2.1.3-beta.39 (containers under machines): the tab runs in a container its machine holds, through a
+   *  session helper placed in it. The route gives the first (its config names one the machine keeps no entry
+   *  for); the start gives the other three, once it has read the container (container.ts). */
+  containerNotFound: 'its config names a container its machine keeps no entry for',
+  containerStopped: 'its container is not running, and its entry joins a running container',
+  containerNotSupported: 'its container runs Windows, or no session helper of this build runs on its system and architecture',
+  containerNoEngine: 'its machine\'s container engine could not be run for it (not installed, not allowed for its user, or its sudo keeps no ticket between two commands)',
+  /** The machine's sudo is what stood in the way of the engine: it asked a password and the config saves none, or the one saved was refused. */
+  containerSudo: 'its machine\'s container engine needs sudo, and the config saves no sudo password the machine\'s sudo takes',
+  /** 2.1.3-beta.39 (owner question 4): 2.1.2 ran a container config's own command on the machine, then the container step. A session helper placed in a container has no machine session to run it in yet, so the config keeps the usual path, which does. */
+  containerPostCommand: 'its config runs a container and a post-connect command of its own, which the session helper does not run on the machine before the container step yet',
   /** 2.1.3-beta.26: a config whose Runtime the app does not
    *  compose (a container name or folder it refuses, or a Runtime of a kind
    *  it does not know: shared/container-command.ts composeRuntimeCommand),
    *  which the usual path refuses to start, saying why, where the helper
    *  would start it on the machine itself. */
-  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know), and the usual SSH path refuses to start it too, saying why in the tab',
+  containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
   /** 2.1.3-beta.26 (D8): a post-connect
    *  command, or a Terminal only tab's container entry, on a
    *  machine whose login shell is not of the sh family (fish, tcsh), as the
    *  machine's Check reads it (machines.ts shellIsSh). */
-  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview',
+  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview',
   /** 2.1.3-beta.30 (plan C7, step L6.5; lane L6's fix round): a post-connect
    *  command on a Windows machine whose ssh shell (its OpenSSH DefaultShell,
    *  as its last Check read it) the session helper cannot run one in there
@@ -423,7 +434,6 @@ export const ROUTE_WHY = {
  *  where ROUTE_WHY's words name Claude Code or the usual SSH path; every
  *  other reason reads as ROUTE_WHY says it. */
 export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {
-  container: 'it runs in a container, where the session helper does not run in this preview',
   containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
   /** Never given to a helper-only tab (it goes
    *  through the helper not kept), worded for one all the same. */
@@ -465,9 +475,14 @@ export type UsualPathReason = Exclude<RouteReason, TmuxReason>
 export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   cleanUpUnknown: 'press Check on the Machines page, then Restart',
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
-  container: 'set its config to run on the machine itself, not in a container, then Restart',
   containerUnread: 'mend its config\'s Runtime settings (the container name or folder), then Restart',
-  postCommandShell: 'remove its config\'s post-connect command (and, for a Terminal only tab in a container, set its Runtime to On the host), then Restart',
+  containerNotFound: 'name a container its machine keeps in its config, then Restart',
+  containerStopped: 'start its container, then Restart',
+  containerNotSupported: 'use a container that runs Linux, on a system and architecture this build carries a session helper for',
+  containerNoEngine: 'make its container engine usable for the machine\'s user, press Check on the Machines page, then Restart',
+  containerSudo: 'save the sudo password the machine\'s sudo takes in its config (Edit config), then Restart',
+  containerPostCommand: 'remove its config\'s post-connect command (or run it on the machine yourself first), then Restart',
+  postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
@@ -535,7 +550,7 @@ export function routeSshTab(i: RouteInput): Route {
   const r = routeOf({ ...i, bundledSha256 })
   // 2.1.3-beta.32 (lane L15): a tab the helper takes on a
   // machine with another helper file waits for its update (index.ts).
-  if (r.via !== 'helper' || r.machine.helper.sha256 === bundledSha256(r.machine)) return r
+  if (r.via !== 'helper' || r.container || r.machine.helper.sha256 === bundledSha256(r.machine)) return r
   return { ...r, otherHelper: true }
 }
 
@@ -586,27 +601,19 @@ function routeOf(i: RouteInput): Route {
         : standing?.configUnderTmux ? 'configUnderTmux' : null
     if (reason) tmux = { reason, why: ROUTE_WHY[reason] }
   }
-  // 2.1.3-beta.26: a Terminal only tab enters its container
-  // through the helper, as a step in its login shell (index.ts
-  // plainTerminalOf); a CLI tab's CLI would run inside the container, where
-  // the session helper is not, so it keeps the usual path.
-  // A Runtime the app does not compose keeps the usual path, which refuses
-  // every launch of it and says why, for any tab: the helper would start it
-  // on the machine itself, outside the container it names.
-  // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine
-  // (sshConfig.containerRef). A name that reads is a container the helper does not enter yet, for a
-  // CLI tab and a Terminal only tab alike (the caller starts nothing on the usual path for it:
-  // CONTAINER_REF_WHY); one that does not read is a Runtime that does not read.
-  if (ssh.containerRef !== undefined) return today(readContainerRef(ssh.containerRef) !== null ? 'container' : 'containerUnread')
-  if (!composesEntry(ssh)) return today('containerUnread')
-  const container = isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
-  if (container && !i.shellOnly) return today('container')
-  // A post-connect command runs in the tab's login shell through the helper:
-  // a Terminal only tab's (ADR-030 D20), and a CLI tab's before its CLI (D8);
-  // so does a Terminal only tab's container entry, and
-  // a saved sudo password answers its sudo through the helper
-  // (session.ts SUDO_STEP), where the usual path types it at sudo's prompt.
-  const postCommand = (!!ssh.postCommand && ssh.postCommand.trim() !== '') || container
+  // 2.1.3-beta.39 (containers under machines): a config that runs in a container (its machine's entry
+  // by name, its Runtime read through the field map, or a docker exec line) goes through the session
+  // helper placed in that container, a CLI tab and a Terminal only tab alike (container-target.ts). A
+  // name or Runtime the app does not read starts nothing (Runtime not valid), and a name its machine
+  // keeps no entry for starts nothing (Not found, Edit config). The rules below that read the machine
+  // (its check, its helper) still apply: the entries and the ssh to the container are the machine's.
+  const target = containerTargetOf(ssh, i.machine)
+  if (target.kind === 'unread') return today('containerUnread')
+  if (target.kind === 'notFound') return today('containerNotFound')
+  const container = target.kind === 'entry' ? target : undefined
+  // The command a tab's login shell runs first: the config's own, never a docker line a container entry consumed.
+  const own = container ? container.postCommand ?? '' : ssh.postCommand ?? ''
+  const postCommand = own.trim() !== ''
   // 2.1.3-beta.26: a saved password signs in through the
   // app's askpass, where the app can run it now. 2.1.3-beta.38 (the remote
   // cutover): where the app's own askpass cannot run (`password`, a standing
@@ -656,9 +663,16 @@ function routeOf(i: RouteInput): Route {
   // that enters one on a Windows machine keeps the usual path too. Lane L6's
   // fix round: each Windows case with words of its own, so a POSIX machine's
   // are as before.
-  const runsIn = postConnectShell(i.machine)
+  // A container's login shell is the container's, read when the tab starts (sh family; the start refuses another).
+  const runsIn = container ? 'sh' as const : postConnectShell(i.machine)
   const windows = hostFlavour(i.machine) === 'windows'
   if (container && windows) return today('windowsContainer')
+  // Owner question 4: a container config's own command ran on the machine, then the container step, in 2.1.2. A tab through the
+  // session helper placed in the container has no machine session to run it in, so a config that reads its container from its
+  // Runtime and carries a command keeps the usual path, which does both, until a step of its own runs it on the machine first
+  // (the machine's text outside the closed list of fixed scripts, and a two-phase tab: its lift names them). A container named by a
+  // containerRef (nothing writes one yet) has no usual-path reading, so its command runs in the container's login shell.
+  if (container?.from === 'runtime' && postCommand) return today('containerPostCommand')
   if (postCommand && runsIn === undefined) return today(windows ? 'windowsPostCommandShell' : 'postCommandShell')
   // Lane L6's second fix round (review MAJOR F5(b)): Git Bash runs a
   // Terminal only tab's command; a CLI tab's keeps the usual path, since the
@@ -681,7 +695,6 @@ function routeOf(i: RouteInput): Route {
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.
   // 2.1.3-beta.30 (plan step L6.5): read as the shell that runs it reads it.
-  const own = ssh.postCommand ?? ''
   if (postCommand && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
   // 2.1.3-beta.30 (plan step L6.5): cmd.exe runs a CLI tab's command and the
   // CLI's start on one line (session.ts windowsCmdCliLine), and a command
@@ -707,6 +720,16 @@ function routeOf(i: RouteInput): Route {
   // past a logout; a marked one is held there already, and its holder
   // answers for itself. A record no Check of this build wrote says nothing
   // either way: press Check.
+  // 2.1.3-beta.39: a container tab's holder is the container engine's, which no logout of the machine's
+  // user ends: it never waits on what logind read, is never anchored, and is never kept across the app's
+  // quit (the container holds nothing between sessions): the away clock, and for an SSH Persistent tab "no
+  // re-attach" (its next start carries on its conversation). It comes before the tmux rules below: a tab
+  // attached on the machine to a session left under tmux, and starting again where none runs, would start
+  // its CLI on the machine itself, outside the container its config names.
+  if (container) {
+    const { kind: _kind, ...run } = container
+    return { via: 'helper', machine: i.machine, kind: 'away', ...(persistent ? { noReattach: true as const } : {}), container: run }
+  }
   // 2.1.3-beta.39: not for a tab under tmux, whose attach asks nothing of logind.
   if (persistent && !marked && !tmux && cleanUp === 'unknown') return today('cleanUpUnknown')
   // 2.1.3-beta.39: a tab under tmux: the away clock, not kept (tmux keeps its session), its holder anchored where logind reads `on`.
@@ -730,51 +753,21 @@ function routeOf(i: RouteInput): Route {
   return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away' }
 }
 
-/**
- * The one line a Terminal only tab shows when
- * its container entry returns, before its login shell on the machine takes
- * the tab (the plain wrapper's exec), so leaving the container is not
- * silent. Neutral: it holds whether the container's shell ended, the entry
- * failed (the engine said why above it), or the command before it failed
- * and the entry never ran. Fixed text with no quote, percent sign or
- * backslash but printf's two line ends; printf is in every sh-family shell.
- */
+/** A config that names a container under its machine cannot start on the usual SSH path (which would run it
+ *  on the machine itself, outside the container it names): given where the container's route is the usual
+ *  path's (a Windows machine's), until a later lane lifts it. */
 export const CONTAINER_REF_WHY = 'its config names a container on its machine, which the usual SSH path cannot enter'
 
-export const CONTAINER_LEFT = "printf '\\n[Back on the machine, outside the container.]\\n'"
-
 /**
- * 2.1.3-beta.26: the text a tab's login shell runs through
- * the helper before its shell or its CLI (the post-connect wrappers'
- * AICC_POST_CONNECT): its config's own post-connect command and, when
- * `entersContainer` (a Terminal only tab, never a partner terminal or a CLI
- * tab), its container's entry after it, joined by `&&`, as the usual path
- * types the two (pty-manager.ts: the command, then the container's entry).
- * The entry is composeRuntimeCommand's, which throws for container settings
- * it does not accept (the route keeps such a tab on the usual path, which
- * says so). Undefined when there is none (a command of spaces only is none).
- * A legacy docker post-connect command is the command, as it is written.
- * After an entry, CONTAINER_LEFT, whatever
- * the two before it did.
+ * 2.1.3-beta.26: the text a tab's login shell runs through the helper before its shell or its CLI (the
+ * post-connect wrappers' AICC_POST_CONNECT): its config's own post-connect command. Undefined when there
+ * is none (a command of spaces only is none).
+ *
+ * 2.1.3-beta.39 (containers under machines, one way in): the container's entry that followed it, and the
+ * line that said the tab was back on the machine, are gone. A container tab runs through a session helper
+ * placed in the container (container.ts), so its shell is the container's own, and when that shell ends the
+ * tab ends, as any tab's does.
  */
-export function helperPostConnect(ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>, entersContainer: boolean): string | undefined {
-  const own = ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
-  const entry = entersContainer ? composeRuntimeCommand(ssh.runtime) : undefined
-  const parts = [own, entry].filter((c): c is string => c !== undefined)
-  if (parts.length === 0) return undefined
-  const text = parts.join(' && ')
-  return entry !== undefined ? `${text}; ${CONTAINER_LEFT}` : text
-}
-
-/** 2.1.3-beta.26: whether a config's container settings
- *  compose into an entry (composeRuntimeCommand, which throws for a
- *  container name or folder it refuses, or a Runtime of a kind it does not
- *  know). A legacy docker post-connect command has none to compose. */
-function composesEntry(ssh: Pick<SSHOptions, 'runtime'>): boolean {
-  try {
-    composeRuntimeCommand(ssh.runtime)
-    return true
-  } catch {
-    return false
-  }
+export function helperPostConnect(ssh: Pick<SSHOptions, 'postCommand'>): string | undefined {
+  return ssh.postCommand !== undefined && ssh.postCommand.trim() !== '' ? ssh.postCommand : undefined
 }

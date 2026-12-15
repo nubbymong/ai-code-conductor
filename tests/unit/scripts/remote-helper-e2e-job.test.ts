@@ -44,7 +44,7 @@ const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: 
 const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
 /** The live files the Linux legs run, each on its leg's row (plan section 5.8): the seven checks and, from step L5.5, the no-CLI check. */
-const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
+const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-container', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
 
 // The helper's `run` request refuses an environment that names one variable
 // twice with the case ignored (helper/src/run.rs parse_request: "an environment
@@ -868,11 +868,128 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
     const live = read('tests/live/remote-sudo.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_SUDO_FILE', 'REMOTE_SUDO_CONTAINER']) expect(live).toContain(v)
-    // The app's own way of making a Terminal only tab: its container's entry, its sudo answer, its launch.
-    // By the app's own function (the one plainTerminalPty starts it with), never a copy of it.
+    // The app's own way of making a Terminal only tab: its sudo answer, its launch; and (2.1.3-beta.39) of opening a container for a tab.
+    // By the app's own functions (the ones plainTerminalPty and its container start use), never a copy of them.
     expect(live).toContain('plainTerminalLaunchOf(id, ')
+    expect(live).toContain('openContainer(')
     expect(live).not.toMatch(/\bplainTerminalOf\(|\bremotePlainLaunchSpec\(/)
-    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, sshHere, m, /)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function containerStartOf\([\s\S]*?openContainer\(cd, host, run\.entry, password\)/)
+  })
+
+  // 2.1.3-beta.39, PR 2's second round: the runner's account is in the docker group, so the first container row
+  // ran the engine by the account itself and the saved-password way never ran on a real sudo (sudo-readings.json
+  // said "the engine run by its user"). The second row takes the account's reach to the engine's socket away
+  // (its own rule lets it change the mode), runs the way, and puts the mode back in a finally, with a fallback
+  // in afterAll for a step that died between.
+  it('has a container row with the account kept from the engine, the engine run under sudo with the saved password read through, the socket\'s mode put back in a finally', () => {
+    const live = read('tests/live/remote-sudo.live.ts')
+    const row = live.slice(live.indexOf("it('a Terminal only tab in the container with the account kept from the engine"), live.indexOf("it('a wrong saved password"))
+    expect(row.length).toBeGreaterThan(500)
+    // The reach is taken away by the account's own NOPASSWD rule, and read back as gone.
+    expect(row).toContain('sudo -n chmod 0600 ${SOCKET}')
+    expect(row).toContain('not.toContain(\'OWN-REACH:0\')')
+    // The way that ran is the saved password's: the record says stdin, and the app's own line says so.
+    expect(row).toContain("expect(opened.machine.container?.sudo).toBe('stdin')")
+    expect(row).toContain("l.endsWith('with sudo and the config\\'s saved password')")
+    // The tab reads its marker and the helper's folder goes.
+    expect(row).toContain("'cat /aicc-e2e-mark\\r'")
+    expect(row).toContain('NO-AICC-FOLDER')
+    // The mode is put back in the row's finally and, for a row that died, in afterAll.
+    const fin = row.slice(row.indexOf('} finally {'))
+    expect(fin).toContain('sudo -n chmod ${was} ${SOCKET}')
+    expect(live.slice(live.indexOf('afterAll(() => {'), live.indexOf('afterEach(async'))).toContain('sudo -n chmod ${socketMode} ${SOCKET}')
+  })
+
+  // 2.1.3-beta.39, PR 2's second round: the head the app sends (host-scripts.ts SUDO_STDIN_HEAD, imported, never copied) is
+  // run on this runner's real sudo and the login shell ssh runs it under, and so is the same script with its sudo -n last;
+  // both are read into sudo-readings.json (the second is read, not asserted: a real sudo decides for itself whether a ticket
+  // made for one parent is found from another).
+  it('has a row that runs the exec head the app sends on the real sudo, and reads the same script with its sudo -n last into the readings', () => {
+    const live = read('tests/live/remote-sudo.live.ts')
+    expect(live).toContain("import { SUDO_STDIN_HEAD } from '../../src/main/remote-helper/host-scripts'")
+    const row = live.slice(live.indexOf("it('the exec head on the real sudo"), live.indexOf("it('a wrong saved password"))
+    expect(row.length).toBeGreaterThan(400)
+    // The head as sent is asserted under /bin/sh and under bash; the last-sudo-n variants are readings only.
+    expect(row).toContain("['head-as-sent', SUDO_STDIN_HEAD, true]")
+    expect(row).toContain("['head-as-sent-under-bash', withBash(SUDO_STDIN_HEAD), true]")
+    expect(row).toContain("['head-with-last-sudo-n', lastSudoN(SUDO_STDIN_HEAD), false]")
+    expect(row).toContain("['head-with-last-sudo-n-under-bash', withBash(lastSudoN(SUDO_STDIN_HEAD)), false]")
+    expect(row).toContain("expect(got.out, name).toContain('HEAD-STATUS:0')")
+    expect(row).toContain("lastSudoN = (head: string): string => head.replace('; exit $?', '')")
+    expect(read('src/main/remote-helper/host-scripts.ts')).toContain('; exit $?')
+  })
+
+  // 2.1.3-beta.39, PR 2's second round (the independent review: the machine-side script's own file had never run, because
+  // the `test` job does not start on a dispatch, and the head's `sudo -n` ran in place of its shell on dash and on bash 5.1
+  // and later): the container script's real-shell file and the sudo head's, on every Linux entry, right after the container
+  // check's verdict and before the logind check, then their verdict, and their row in the leg's summary. Each registers
+  // a row for each shell that is there, so a run counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
+  it('then runs the container scripts\' real-shell rows on every Linux entry, right after the container check\'s verdict, retries off, with a report of its own, then its verdict, and its row is in the summary', () => {
+    const steps = job.steps
+    const ids = steps.map(stepId)
+    const at = ids.indexOf('Fail the container check when no test ran, or one did not pass') + 1
+    expect(at).toBeGreaterThan(0)
+    expect(ids[at]).toBe("Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)")
+    expect(ids[at + 1]).toBe('Fail the container real-shell rows when no test ran, or one did not pass')
+    expect(String(steps[at + 2].name)).toMatch(/^Provision a logind that ends/)
+    const [runStep, verdict] = [steps[at], steps[at + 1]]
+    for (const s of [runStep, verdict]) {
+      expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+      for (const m of [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+    }
+    const cmd = String(runStep.run).trim()
+    expect(cmd).toBe('npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"')
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-container-real-shell.json' })
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'container script and sudo head real-shell rows (sh family)' vitest-container-real-shell.json")
+    // Both files are host quarantine ones (CI only), and neither skips a row on a POSIX system.
+    for (const file of ['tests/unit/remote-helper/container-script-sh.test.ts', 'tests/unit/remote-helper/container-exec-head-sh.test.ts']) {
+      const text = read(file)
+      expect(text.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `), file).toBe(true)
+      expect(text, file).not.toMatch(/\bit\.skipIf|\.skip\(|\.todo\(/)
+    }
+  })
+
+  // 2.1.3-beta.39 (containers under machines, PR 2): the probes of the session
+  // helper inside a container, after the sudo check and its verdict, before the
+  // logind check and the upload.
+  it('then runs the container check: a running container and a stopped one of its own, its own live file, retries off, its own report that must show a pass', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const prov = step('Provision a running container and a stopped one for the container check')
+    const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
+    expect(prov.if).toBe('${{ !cancelled() }}')
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain("docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 7200'")
+    // The second one is made and never started: the check starts it itself.
+    expect(lines).toContain("docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 7200'")
+    const run = step('Run the container check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-container.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-container.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(run.env?.REMOTE_CONTAINER_RUNNING).toBe('aicc-e2e-probe')
+    expect(run.env?.REMOTE_CONTAINER_STOPPED).toBe('aicc-e2e-cold')
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_CONTAINER_RUNNING', 'REMOTE_CONTAINER_STOPPED', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT'])
+    const check = step('Fail the container check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-container.json')
+    expect(at('Provision a running container and a stopped one')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
+    expect(at('Run the container check on the machine')).toBeGreaterThan(at('Provision a running container and a stopped one'))
+    expect(at('Fail the container check when no test ran')).toBeGreaterThan(at('Run the container check on the machine'))
+    expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the container check when no test ran'))
+    const live = read('tests/live/remote-container.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_CONTAINER_RUNNING', 'REMOTE_CONTAINER_STOPPED']) expect(live).toContain(v)
+    // The summary lists it beside the others.
+    expect(String(step('List the checks the leg ran in its summary').run)).toContain("row 'container check' vitest-container.json")
   })
 
   // ADR-030 P3 on a clean-up host, its fallback: a machine
@@ -2719,7 +2836,12 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macRun.env?.REMOTE_APP_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
     expect(macRun.env?.REMOTE_APP_PASSWORD_USER).toBe('aiccpw')
     expect(macRun.env?.REMOTE_APP_KEYCHAIN).toBe(`${String(macStep('Make a keychain of the run\'s').env?.K)}/app.keychain-db`)
-    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'XDG_RUNTIME_DIR'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'])
+    // 2.1.3-beta.39: the upgrade spec's container config starts in the container check's own container (still running).
+    expect(linuxRun.env?.REMOTE_UPGRADE_CONTAINER).toBe('aicc-e2e-probe')
+    const order = names()
+    expect(order.findIndex((n) => n.startsWith('Run the app machine check, the real app on this runner (linux-x64'))).toBeGreaterThan(order.findIndex((n) => n.startsWith('Run the container check on the machine')))
+    expect(read('tests/e2e/upgrade-migration.spec.ts')).toContain('REMOTE_UPGRADE_CONTAINER')
     // The keyring and the D-Bus session in a runtime folder of the run's, made by the password step (0700 under its umask):
     // the logind check took /run/user/<uid> away, and a keyring there made no control socket (second dispatch: basic_text).
     expect(linuxRun.env?.XDG_RUNTIME_DIR).toBe('${{ runner.temp }}/app-e2e/xdg')
@@ -2900,7 +3022,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
-      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
+      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
     }
     expect(spec).toContain('safeStorage.getSelectedStorageBackend()')
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")

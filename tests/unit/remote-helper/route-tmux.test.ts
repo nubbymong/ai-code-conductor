@@ -104,7 +104,7 @@ describe('every other rule still comes first', () => {
   })
 
   it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
-    expect(route({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'box' } } as SSHOptions })).toMatchObject({ via: 'today', reason: 'container' })
+    expect(route({ ssh: { ...PERSISTENT, postCommand: 'cd work', runtime: { type: 'container', container: 'box' } } as SSHOptions })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
     expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
     expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
@@ -112,6 +112,17 @@ describe('every other rule still comes first', () => {
 
   it('a saved password the app cannot use: nothing starts', () => {
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: null, savedPassword: 'none saved here' })).toMatchObject({ via: 'nothing', reason: 'passwordSaved' })
+  })
+
+  // 2.1.3-beta.39 (containers PR 2 merged with this lane): a config that runs in a container goes to the container's route, never to an attach on the machine: where the session under tmux is gone, an attach would start the CLI on the machine itself, outside the container the config names.
+  it('a container config under any standing goes to its container route, with no tmux field', () => {
+    const inBox = { ...PERSISTENT, runtime: { type: 'container', container: 'box' } } as SSHOptions
+    for (const standing of [OWN, RESTORED, CONFIG]) {
+      const r = route({ ssh: inBox, standing })
+      expect(r).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, container: { from: 'runtime', entry: { name: 'box' } } })
+      expect(r).not.toHaveProperty('tmux')
+    }
+    expect(route({ ssh: inBox, standing: OWN, machine: ON })).not.toHaveProperty('anchored')
   })
 })
 

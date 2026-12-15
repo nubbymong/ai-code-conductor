@@ -24,6 +24,7 @@ import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scr
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner, SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { SUDO_STDIN_HEAD } from '../../../src/main/remote-helper/host-scripts'
 
 export interface ExecCall {
   script: ScriptName
@@ -32,6 +33,10 @@ export interface ExecCall {
   stdin: Buffer
   /** The environment ssh was started with (2.1.3-beta.26: the askpass variables). */
   env?: Record<string, string>
+  /** 2.1.3-beta.39 (containers under machines): the exec ran inside a container, through the engine's own exec: which engine, which id and how the machine runs it. Absent: on the machine itself. */
+  container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin' }
+  /** The whole command line ssh was given (a container exec's words included). */
+  command?: string
 }
 
 /** What one exec prints and how it exits. */
@@ -41,15 +46,21 @@ export interface FakeAnswer {
   code?: number
 }
 
-const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'memory']
+const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'memory', 'container']
 
 /** Which script and values a command line runs. */
-export function parseCommand(command: string): { script: ScriptName; values: string[] } {
-  const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
+export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin' } } {
+  // 2.1.3-beta.39: a container exec wraps the same command (host-scripts.ts containerExecCommand): [sudo ]<engine> exec -i <id> <command>.
+  // The password read by the machine's own shell, then `sudo -n` (host-scripts.ts SUDO_STDIN_HEAD), is the third way.
+  const stdinWay = command.startsWith(SUDO_STDIN_HEAD)
+  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? command.slice(SUDO_STDIN_HEAD.length) : command)
+  const inner = w ? w[4] : command
+  const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(inner)
   if (!m) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
   const script = NAMES.find((n) => scriptText(n) === m[1])
   if (!script) throw new Error('an unknown script text')
-  return { script, values: m[2].split(' ') }
+  const sudo = w ? (stdinWay ? 'stdin' : w[1] === undefined ? 'plain' : 'n') as 'plain' | 'n' | 'stdin' : undefined
+  return { script, values: m[2].split(' '), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo } } : {}) }
 }
 
 export class FakeChild extends EventEmitter {
@@ -134,8 +145,9 @@ export class FakeSsh implements SshRunner {
   spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess => {
     const child = new FakeChild(this.nextPid++)
     this.children.push(child)
-    const { script, values } = parseCommand(args[args.length - 1])
-    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), ...(opts?.env ? { env: { ...opts.env } } : {}) }
+    const parsed = parseCommand(args[args.length - 1])
+    const { script, values } = parsed
+    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), command: args[args.length - 1], ...(parsed.container ? { container: parsed.container } : {}), ...(opts?.env ? { env: { ...opts.env } } : {}) }
     this.calls.push(call)
     if (script === 'bridge') {
       const nonce = values[0]
@@ -156,8 +168,19 @@ export class FakeSsh implements SshRunner {
         end.on('data', (b: Buffer) => child.stdout.write(b))
         end.on('end', () => child.finish(0))
         end.on('close', () => child.finish(0))
-        // A dead ssh carries nothing more to the host.
-        child.stdin.on('data', (b: Buffer) => { if (child.exitCode === null && child.signalCode === null) end.write(b) })
+        // A dead ssh carries nothing more to the host. 2.1.3-beta.39: behind the engine's `sudo -S` the first line is sudo's own (its password), never the program's.
+        let sudoLine = call.container?.sudo === 'stdin'
+        child.stdin.on('data', (chunk: Buffer) => {
+          let b = chunk
+          if (sudoLine) {
+            const nl = b.indexOf(10)
+            if (nl < 0) return
+            sudoLine = false
+            b = b.subarray(nl + 1)
+            if (b.length === 0) return
+          }
+          if (child.exitCode === null && child.signalCode === null) end.write(b)
+        })
         child.stdin.on('end', () => end.end())
         // ssh gone: the bridge's socket closes, so the holder sees its connection end.
         child.on('close', () => end.end())

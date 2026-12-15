@@ -312,11 +312,13 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     }
   })
 
-  it('a Terminal only tab\'s container entry is sh text: it keeps the usual path on a Windows machine, with words of its own', () => {
+  // 2.1.3-beta.39: a container on a POSIX machine is the helper's, in the container; on a Windows machine
+  // (Docker Desktop, Windows containers) it stays on the usual path until PR 4 of the lane.
+  it('a container on a Windows machine keeps the usual path, with words of its own; on a POSIX machine it goes through the helper in the container', () => {
     for (const machine of [WINDOWS, WINDOWS_PS, { ...WINDOWS, outerShell: 'pwsh' as const }]) {
       expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'windowsContainer', why: ROUTE_WHY.windowsContainer })
     }
-    expect(route({ shellOnly: true, machine: POSIX, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual(helper(POSIX))
+    expect(route({ shellOnly: true, machine: POSIX, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ ...helper(POSIX), container: expect.objectContaining({ entry: expect.objectContaining({ name: 'dev' }) }) })
   })
 
   // Lane L6's fix round (review MINOR): the POSIX words are as before the
@@ -324,8 +326,9 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   it('a POSIX machine outside the sh family keeps its words; the two Windows reasons are pinned, plain ASCII, each with its step', () => {
     const FISH = { ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }
     expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
-    expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
-    expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview')
+    // A container's login shell is the container's: a machine whose own is not of the sh family still takes the tab there.
+    expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ ...helper(FISH), container: expect.objectContaining({ entry: expect.objectContaining({ name: 'dev' }) }) })
+    expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview')
     expect(ROUTE_WHY.windowsPostCommandShell).toBe('its Windows machine\'s record does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that shell')
     expect(HELPER_ONLY_STEP.windowsPostCommandShell).toBe('press Check on the Machines page, then Restart')
     expect(ROUTE_WHY.windowsContainer).toBe('it enters a container, and the session helper enters none on a Windows machine in this preview')
