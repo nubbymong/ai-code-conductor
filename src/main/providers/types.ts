@@ -780,7 +780,13 @@ export interface LocalLaunchCore extends LifecycleCore {
  *  the tab's run and ended with it, by the tab's restart, its close and its
  *  end. The tab's checklist items (tab, restartClose) are the harness's to do
  *  with it; the app only ends what the launch started. A harness whose program
- *  needs none has none. */
+ *  needs none has none.
+ *
+ *  NOT WIRED YET. This is the definition: the app's release table has no row
+ *  that calls `stop`, and only a local launch can declare one (a held launch
+ *  and a machine's launch have no member for it). A harness that sets it today
+ *  would leak what it started. Both come with the first harness that owns a
+ *  side process. */
 export interface LaunchSideProcess {
   /** Ends the process and what it holds (its credential, its port). Idempotent
    *  and never throws; ends only what this launch started. */
@@ -790,7 +796,7 @@ export interface LaunchSideProcess {
 /** What a local launch started: the session's terminal, and when (taken
  *  right before the spawn: the moment the session became not indexed, when
  *  it launched so). `sideProcess`: the one side process the launch owns, if
- *  any (LaunchSideProcess). */
+ *  any (LaunchSideProcess; not wired yet: nothing stops it). */
 export interface LocalLaunchStarted {
   readonly ptyProcess: IPty
   readonly launchedAt: number
@@ -1060,7 +1066,13 @@ export interface StatusStreamSink {
  *  streams its sessions' events). The package subscribes per session and says
  *  what it reads in the three states the app shows; a harness with hooks, or
  *  none, has no stream, and the screen stays the fallback of the status item.
- *  Never a way to read the program's content: states only. */
+ *  Never a way to read the program's content: states only.
+ *
+ *  NOT WIRED YET. This is the definition: nothing in the app subscribes to a
+ *  stream or turns what it reports into a session's attention, so a harness
+ *  that sets one today is read by nobody. Hooks and the screen are the only
+ *  sources the app reads. The subscription, and its read again at every
+ *  reconnect, come with the first harness that has a stream. */
 export interface ProviderStatusStream {
   /** Subscribe to the program's event stream for `sessionId`. Returns the way to
    *  stop: after `stop`, the sink is called no more. Never throws; a stream that
@@ -1087,8 +1099,8 @@ export interface SessionProvider {
 
   /** Optional: the program's own event stream as the source of a session's
    *  status and events, for a harness that reports them itself and not through
-   *  hooks (ProviderStatusStream). Neither shipped harness has one: their
-   *  hooks do. */
+   *  hooks (ProviderStatusStream; not wired yet: nothing subscribes). Neither
+   *  shipped harness has one: their hooks do. */
   readonly statusStream?: ProviderStatusStream
 
   /** Optional -- Claude only; Codex has no statusline shim. */

@@ -12,10 +12,10 @@
 import type { ProviderId } from '../../../shared/providers'
 import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
-  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm,
+  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
-import type { HarnessClaim } from '../../../shared/providers/harness'
+import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
 import type { LaunchLeaseKind } from './consumer-leases'
@@ -575,15 +575,21 @@ export interface ProviderInsightsOperations {
 /** An account's allowance as a package reports it: provider-neutral buckets
  *  (the package keys and labels them), when they were reported, the plan's
  *  display name, and, when the provider reports them, the account's credits
- *  (a count, not money; ADR-023). No path or file name. */
-export interface UsageReading {
+ *  (a count, not money; ADR-023). No path or file name. A reading is windows
+ *  (no kind: every reading today) or, for a harness whose allowance is a money
+ *  budget or a monthly allowance, a budget with its `budget` (the weeklyUsage
+ *  item of the harness checklist; ProviderUsageAllowance). A harness with no
+ *  allowance gives a reading with no window, and a key paid per use is the
+ *  accounts view's per-token status, not a reading. The app does not read the
+ *  kind yet. */
+export type UsageReading = {
   buckets: UsageBucket[]
   /** Epoch ms of the report; null when unknown. */
   readingAt: number | null
   planLabel: string | null
   /** Omitted (no key) when the reading carries none. */
   credits?: AllowanceCredits
-}
+} & ProviderUsageAllowance
 
 /** A usage port's answer: `ok: false` when the realm is refused before
  *  anything is read (it cannot be located, or it fails the launch's own
@@ -684,6 +690,13 @@ export interface ProviderPricingOperations {
   serialize(map: ReadonlyMap<string, ModelPrice>): unknown
   /** Replace the live list (null clears it). */
   setLive(map: ReadonlyMap<string, ModelPrice> | null): void
+  /** What a model's price is, when it is not per token: a plan's allowance, or
+   *  none at all (a local model), which are declared, so Tokenomics shows the
+   *  token counts with no price and never a price of zero (the tokenomics item
+   *  of the harness checklist; HarnessPriceBasis). Absent, or `perToken`: a
+   *  price per million tokens, and a model with none known is unknown. The app
+   *  does not read it yet: both shipped harnesses price every model per token. */
+  basis?(model: string): HarnessPriceBasis
 }
 
 /** Managed-launch hardening a provider supplies for launches the APP owns.

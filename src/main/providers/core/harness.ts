@@ -152,15 +152,17 @@ function cellProblems(pkg: HarnessJudged, firstParty: boolean, where: string, ce
  * the claim, which the conformance test pins, not a test of the package's id),
  * or one that names no source file and export; a gap with no name. `descriptor`: the harness's window descriptor,
  * handed by the caller (the test, which has the registered one): a member that names the window's part is
- * read on it, and a descriptor of another id is a problem, once, before any cell.
+ * read on it, and a descriptor of another id, or one that names no id, is a problem, once, before any cell.
  */
 export function harnessProblems(pkg: HarnessJudged, descriptor?: unknown): string[] {
   const claim = pkg.harness
   if (!isRecord(claim)) return [`${pkg.id}: no harness claim`]
   const level = levelIndex(claim.level)
   const problems: string[] = []
-  if (isRecord(descriptor) && typeof descriptor.id === 'string' && descriptor.id !== pkg.id) {
-    problems.push(`the window descriptor handed is for ${JSON.stringify(descriptor.id)}, not ${JSON.stringify(pkg.id)}`)
+  if (descriptor !== undefined && descriptor !== null) {
+    // Handed, so it must say whose it is: one that names no id is never taken as the package's own.
+    if (!isRecord(descriptor) || typeof descriptor.id !== 'string' || descriptor.id === '') problems.push('the window descriptor handed names no id')
+    else if (descriptor.id !== pkg.id) problems.push(`the window descriptor handed is for ${JSON.stringify(descriptor.id)}, not ${JSON.stringify(pkg.id)}`)
   }
   if (level < 0) problems.push(`level ${JSON.stringify(claim.level)} is not a harness level`)
   if (Object.hasOwn(claim, 'firstParty') && claim.firstParty !== true) problems.push('firstParty is true, or not in the claim')

@@ -65,13 +65,16 @@ export const HARNESS_ITEMS = [
   { id: 'accountIsolation', level: 'full', places: true },
   /** Add an account, read whether it is signed in, sign it out. */
   { id: 'signIn', level: 'full', places: true },
-  /** An account's allowance in windows, or a money budget or monthly allowance,
-   *  or none at all (a key paid per use, a local model): ProviderUsageKind. A
-   *  kind a view does not know is never drawn as zero. */
+  /** An account's allowance in windows, or a money budget or monthly allowance
+   *  (ProviderUsageKind, on the package's usage reading), or none at all: a key
+   *  paid per use is the per-token status the accounts view has, and a harness
+   *  with no allowance (a local model) gives a reading with no window. A kind a
+   *  view does not know is never drawn as zero. */
   { id: 'weeklyUsage', level: 'full', places: true },
   /** Token counts per turn, read from the harness's own record, and each
    *  model's price, or a declared basis with no price (a plan's allowance, a
-   *  local model): never a made-up zero. This computer's record, so no places. */
+   *  local model: HarnessPriceBasis, from the package's pricing operations):
+   *  never a made-up zero. This computer's record, so no places. */
   { id: 'tokenomics', level: 'full', places: false },
   /** Switch account, with the conversation carried. */
   { id: 'switchCarry', level: 'full', places: true },
@@ -122,10 +125,23 @@ export interface HarnessClaim {
   readonly items: Readonly<Partial<Record<HarnessItemId, HarnessCell | HarnessPlacedCells>>>
 }
 
-/** What a session reads as, from any source: the three states the app shows.
- *  The same three whether a harness's hooks, its own event stream or its screen
- *  say it. */
-export type HarnessStatus = 'working' | 'needsYou' | 'done'
+/** What a session reads as, from any source: the three states the app shows,
+ *  spelled as the app's own vocabulary spells them (shared/ask-app-state.ts:
+ *  working, needs-you). The same three whether a harness's hooks, its own event
+ *  stream or its screen say it. */
+export const HARNESS_STATUSES = ['working', 'needs-you', 'done'] as const
+export type HarnessStatus = (typeof HARNESS_STATUSES)[number]
+
+/** What a model's price is, when a harness says so (the tokenomics item):
+ *  - `perToken`: a price per million tokens, as every model is today. A model
+ *    with no basis declared is this one, and no price known is unknown.
+ *  - `allowance`: the model is paid for by a plan's allowance, so it has no
+ *    price per token.
+ *  - `none`: the model has no price (a local model).
+ *  The last two are declared: Tokenomics shows the token counts and no price,
+ *  never a price of zero. The app does not read a basis yet. */
+export const HARNESS_PRICE_BASES = ['perToken', 'allowance', 'none'] as const
+export type HarnessPriceBasis = (typeof HARNESS_PRICE_BASES)[number]
 
 /** A harness's mark as data: a viewBox and a list of SVG paths, drawn in the
  *  current colour as strokes. The window draws every harness mark (the harness
