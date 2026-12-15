@@ -121,16 +121,21 @@ function useSignInRun(opts: {
   const mountedRef = useRef(false)
 
   // Sign-in output for this account only: the output is for whoever
-  // started the sign-in, and nobody else shows it.
+  // started the sign-in, and nobody else shows it. The listener belongs to the
+  // sign-in, not to the screen: it is let go when the dialog really goes, not at
+  // a hide of its page (PageHost), or the address and the device code printed
+  // while the user looked at a session would never be drawn.
+  const offOutput = useRef<(() => void) | null>(null)
   useEffect(() => {
-    const off = window.electronAPI.providerAccounts.onSignInOutput((ev) => {
+    if (offOutput.current) return
+    offOutput.current = window.electronAPI.providerAccounts.onSignInOutput((ev) => {
       if (ev.accountId !== accountIdRef.current) return
       if (ev.phase === 'carrying-history') setPhase(ev.phase)
       if (typeof ev.text !== 'string' || !ev.text) return
       setLines((prev) => [...prev, ...ev.text.split(/\r?\n/).filter((l) => l.trim() !== '')].slice(-MAX_LINES))
     })
-    return () => { off() }
   }, [])
+  usePageCloseEffect(() => { offOutput.current?.(); offOutput.current = null })
 
   // Leaving, or no longer mounted (the page went away without Cancel; the
   // deferred cleanup below has not run yet): either way, stop.
