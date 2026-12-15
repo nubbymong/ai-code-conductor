@@ -144,7 +144,7 @@ async function listed(client: Client): Promise<string[]> {
 
 /** The arguments each called tool takes here (its handler answers at once). */
 function argsFor(name: string): Record<string, unknown> {
-  if (AGENT_TOOL_ROWS.review.includes(name)) return { mode: 'working' }
+  if (AGENT_TOOL_ROWS[REVIEW_FIRST].includes(name) || AGENT_TOOL_ROWS[REVIEW_SECOND].includes(name)) return { mode: 'working' }
   if (name === 'fetch_host_screenshot') return { filename: 'not-there.png' }
   if (name === 'open_in_app_browser') return { url: 'https://example.invalid/' }
   return {}

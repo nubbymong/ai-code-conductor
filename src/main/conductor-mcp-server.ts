@@ -291,7 +291,7 @@ export function noteAgentToolCall(sessionId: string | null, toolName: string, la
  *  channel (ipc/agent-tools-handlers.ts): row keys and session ids, nothing
  *  else of the record. */
 export function agentToolSessionsInUse(): Record<AgentToolRow, string[]> {
-  const out: Record<AgentToolRow, string[]> = { vision: [], canvas: [], review: [] }
+  const out: Record<AgentToolRow, string[]> = { vision: [], canvas: [], codexReview: [], claudeReview: [] }
   for (const [sessionId, record] of sessionRecords) {
     for (const row of record.toolRows ?? []) out[row].push(sessionId)
   }

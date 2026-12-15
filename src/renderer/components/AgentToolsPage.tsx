@@ -36,19 +36,23 @@ import { machineLabel, sessionMachine, sshTarget } from '../utils/hostAccounts'
 import { thisComputerKind, type MachineKind, type ThisComputerSystem } from '../../shared/machine-kinds'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import type { SshConfig } from '../../shared/types'
-import { AGENT_TOOL_ROW_KEYS, type AgentToolRow, type AgentToolsInUse } from '../../shared/agent-tools'
+import { AGENT_REVIEW_ROW_KEYS, type AgentToolsInUse } from '../../shared/agent-tools'
 
 /** How often the page reads the channel while it is the page shown. */
 export const AGENT_TOOLS_READ_MS = 10_000
 
-const ROWS: readonly AgentToolRow[] = AGENT_TOOL_ROW_KEYS
-const NAMES: Readonly<Record<AgentToolRow, string>> = { vision: 'Vision', canvas: 'Agent Canvas', review: 'Code review' }
+/** The page's rows. Until the page is redrawn with a row for each review
+ *  tool, its one Code review row reads the sessions of both review rows of the
+ *  channel (2.1.3-beta.39). */
+type PageRow = 'vision' | 'canvas' | 'review'
+const ROWS: readonly PageRow[] = ['vision', 'canvas', 'review']
+const NAMES: Readonly<Record<PageRow, string>> = { vision: 'Vision', canvas: 'Agent Canvas', review: 'Code review' }
 const HOST_SCREENSHOTS = 'Host screenshots'
 
 const icon = (children: React.ReactNode) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="block" style={{ color: 'var(--text-muted)' }}>{children}</svg>
 )
-const ICONS: Readonly<Record<AgentToolRow, React.ReactNode>> = {
+const ICONS: Readonly<Record<PageRow, React.ReactNode>> = {
   vision: icon(<><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></>),
   canvas: icon(<><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M7 8h6" /><path d="M7 11.5h9" /><path d="M9 21l3-4 3 4" /></>),
   review: icon(<><path d="M9 18l-6-6 6-6" /><path d="M15 6l6 6-6 6" /></>),
@@ -160,8 +164,11 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
   }, [active, machinesLoaded])
 
   const using = useMemo(() => {
-    const out = {} as Record<AgentToolRow, AgentToolMachine[]>
-    for (const row of ROWS) out[row] = machinesUsing(inUse?.[row] ?? [], sessions, machines, thisKind)
+    const out = {} as Record<PageRow, AgentToolMachine[]>
+    for (const row of ROWS) {
+      const ids = row === 'review' ? AGENT_REVIEW_ROW_KEYS.flatMap((key) => inUse?.[key] ?? []) : inUse?.[row] ?? []
+      out[row] = machinesUsing(ids, sessions, machines, thisKind)
+    }
     return out
   }, [inUse, sessions, machines, thisKind])
 

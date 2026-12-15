@@ -1,11 +1,20 @@
 // The Agent tools page (2.1.3-beta.38): its rows, and what its one channel
 // (agentTools:inUse) answers. One definition for main (conductor-tools-groups.ts
 // and ipc/agent-tools-handlers.ts), the preload bridge and the page.
+import { PROVIDER_IDS, type ProviderId } from './providers/ids'
 
-/** The page's rows, in its order, each a switch of Settings, General,
- *  Built-in Tools. */
-export const AGENT_TOOL_ROW_KEYS = ['vision', 'canvas', 'review'] as const
-export type AgentToolRow = typeof AGENT_TOOL_ROW_KEYS[number]
+/** A review row's key: the name of the saved switch its tool is offered under
+ *  (settings conductorTools `<provider>Review`; 2.1.3-beta.39). Built from the
+ *  provider list, as those saved keys are named, so this file names no
+ *  provider. */
+export type AgentReviewRow = `${ProviderId}Review`
+export const AGENT_REVIEW_ROW_KEYS: readonly AgentReviewRow[] = PROVIDER_IDS.map((id): AgentReviewRow => `${id}Review`)
+
+/** The rows, Vision and Agent Canvas, then one for each review tool (2.1.3-beta.39:
+ *  the in-use read is per review tool, not one row for both). Each is the
+ *  name of a saved switch, except Agent Canvas, which has none. */
+export type AgentToolRow = 'vision' | 'canvas' | AgentReviewRow
+export const AGENT_TOOL_ROW_KEYS: readonly AgentToolRow[] = ['vision', 'canvas', ...AGENT_REVIEW_ROW_KEYS]
 
 /** The channel's answer: for each row, the ids of the sessions using it now.
  *  Row keys and session ids, nothing else. */
