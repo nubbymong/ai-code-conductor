@@ -128,6 +128,9 @@ describe('handledBy: a finding of a change the app is proven to handle', () => {
     ['its first sentence alone', 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys.'],
     ['its first sentence with the list mark of the line', '- Deprecated `-c` and `--config` and restricted them to legacy configuration keys.'],
     ['its second sentence with the list mark of the line', '* Use dedicated flags or `config.toml` for other settings. (#65357)'],
+    // The quote check's own list-mark rule serves both (sentinel-quote.ts, withoutListMark): every mark it knows.
+    ['its first sentence with a plus mark', '+ Deprecated `-c` and `--config` and restricted them to legacy configuration keys.'],
+    ['its first sentence under a heading mark', '## Deprecated `-c` and `--config` and restricted them to legacy configuration keys.'],
     ['with the backticks dropped', HIGHLIGHT.replace(/`/g, '')],
     ['with typographic quotes around it', `${String.fromCharCode(0x201c)}${HIGHLIGHT}${String.fromCharCode(0x201d)}`],
     ['the change-list line with its list mark and the author\'s mention', `- ${CHANGE_LINE} ${MENTION}`],
