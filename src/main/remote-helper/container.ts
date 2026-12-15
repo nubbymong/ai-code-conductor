@@ -92,7 +92,8 @@ export function sudoPolicyOf(entry: Pick<ContainerEntry, 'sudo'>, password: stri
 export interface ContainerFacts {
   id: string
   state: string
-  platform: 'linux' | 'windows'
+  /** The system its container reports (the script's `platform` word). */
+  system: 'linux' | 'windows'
   sudo: 'plain' | 'n' | 'stdin'
 }
 
@@ -105,10 +106,10 @@ export function readContainerFacts(stdout: string, nonce: string): { ok: true; f
   if (!res.ok) return { ok: false, word: res.refused }
   const id = res.values.get('id') ?? ''
   const state = res.values.get('state') ?? ''
-  const platform = res.values.get('platform')
+  const system = res.values.get('platform')
   const sudo = res.values.get('sudo')
-  if (!HEX64.test(id) || !/^[a-z]{1,32}$/.test(state) || (platform !== 'linux' && platform !== 'windows') || (sudo !== 'plain' && sudo !== 'n' && sudo !== 'stdin')) return { ok: false, word: null }
-  return { ok: true, facts: { id, state, platform, sudo } }
+  if (!HEX64.test(id) || !/^[a-z]{1,32}$/.test(state) || (system !== 'linux' && system !== 'windows') || (sudo !== 'plain' && sudo !== 'n' && sudo !== 'stdin')) return { ok: false, word: null }
+  return { ok: true, facts: { id, state, system, sudo } }
 }
 
 /** What each container's open tabs hold: its device folder is removed when the last one lets go. */
@@ -280,7 +281,7 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
     const asked = sudoPolicyOf(entry, password)
     let facts = await factsOf(d, target, entry, 'inspect', asked, password, hostDid)
     if (!facts.ok) return refusedFacts(facts)
-    if (facts.facts.platform !== 'linux') return { ok: false, reason: 'containerNotSupported', why: 'its container runs Windows, and the session helper runs in a Linux container' } as const
+    if (facts.facts.system !== 'linux') return { ok: false, reason: 'containerNotSupported', why: 'its container runs Windows, and the session helper runs in a Linux container' } as const
     if (facts.facts.state !== 'running') {
       // A container the entry only joins is not started for a tab; one it starts is, and read again.
       if (entry.mode !== 'start') return { ok: false, reason: 'containerStopped', why: `its container is ${facts.facts.state}, and its entry joins a running container` } as const
@@ -334,7 +335,7 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
     open.set(key, (open.get(key) ?? 0) + 1)
     d.log(`[remote-helper] ${host.host}: a tab opens container ${entry.name} (${how.id.slice(0, 12)}), the engine run ${how.sudo === 'plain' ? 'by its user' : how.sudo === 'n' ? 'with sudo -n' : 'with sudo and the config\'s saved password'}`)
     let released = false
-    return { ok: true, machine, release: () => { if (released) return; released = true; void closeTab(d, host, entry, machine, helper).catch((e: unknown) => d.log(`[remote-helper] ${host.host}: the end of a container tab stopped (${(e as Error).message})`)) } } as const
+    return { ok: true, machine, release: () => { if (released) return; released = true; void tabEnded(d, host, entry, machine, helper).catch((e: unknown) => d.log(`[remote-helper] ${host.host}: the end of a container tab stopped (${(e as Error).message})`)) } } as const
   })
 }
 
@@ -350,7 +351,7 @@ function refusedFacts(f: { ok: false; word: string | null; ssh?: string }): Cont
 }
 
 /** One tab's session in a container is over: when it was the last, wait for its holder to go, then remove the helper's folder. */
-async function closeTab(d: ContainerDeps, host: RemoteMachineRecord, entry: ContainerEntry, machine: RemoteMachineRecord, helper: BundledHostHelper): Promise<void> {
+async function tabEnded(d: ContainerDeps, host: RemoteMachineRecord, entry: ContainerEntry, machine: RemoteMachineRecord, helper: BundledHostHelper): Promise<void> {
   const key = keyOf(host.did, entry.name)
   const sleep = d.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)))
   const target: SshTarget = { host: host.host, port: host.port, user: host.user }
@@ -418,7 +419,7 @@ export async function sweepContainers(d: ContainerDeps, host: RemoteMachineRecor
       await inLock(key, async () => {
         if ((open.get(key) ?? 0) > 0) { out.kept++; return }
         const f = await factsOf(d, target, entry, 'inspect', entry.sudo ? 'n' : 'plain', undefined, host.did)
-        if (!f.ok || f.facts.state !== 'running' || f.facts.platform !== 'linux') { out.unread++; return }
+        if (!f.ok || f.facts.state !== 'running' || f.facts.system !== 'linux') { out.unread++; return }
         const container: ScriptContainer = { engine: entry.engine, id: f.facts.id, sudo: f.facts.sudo }
         const did = containerDidOf(host.did, entry.name)
         const box = new Box(d, target, { flavour: 'posix', container }, did, d.installId())

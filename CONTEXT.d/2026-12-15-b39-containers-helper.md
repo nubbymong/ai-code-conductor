@@ -72,7 +72,7 @@ alpine container and a stopped one made for it). Run 49504329451 at
   `index.ts` `containerStartOf` :1335; the Terminal-only path is in
   `plainTerminalPty` :1423. Container tabs skip the host's account choice,
   review-on-machine, journal carry and the sweep of earlier helpers.
-- Removal: `closeTab` (`container.ts` :353). When the last tab ends: `list`
+- Removal: `tabEnded` (`container.ts` :353). When the last tab ends: `list`
   until none (1 s polls, 20 s at most), then `remove`. A container stopped or
   silent then is named as left (`leftoverContainers` :133, in memory), and
   `sweepContainers` :411 runs at a machine's Check and Remove
