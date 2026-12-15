@@ -12,6 +12,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { redactFailure, redactHead } from '../providers/review-support'
 import { ANALYSIS_UNREACHABLE_WORDS } from '../../shared/sentinel-analysis-contract'
 import { evidenceIsQuoted, normaliseQuoteText, quoteKey, dropTokenRuns } from './sentinel-quote'
+import { handledBy } from './sentinel-handled'
 
 export { evidenceIsQuoted } from './sentinel-quote'
 
@@ -336,8 +337,26 @@ export function parseAnalysisOutput(stdout: string, from: string, to: string, su
 
 /** As parseAnalysisOutput, and (round 3) how many of the reply's findings
  *  could not be matched to the notes and were dropped: the analysis did not
- *  finish its work when that is not 0. */
-export function parseAnalysisReply(stdout: string, from: string, to: string, subject: SentinelProvider = 'claude', notes?: string): { findings: SentinelFinding[]; unverified: number } | null {
+ *  finish its work when that is not 0. 2.1.3-beta.39 (SENT39): a finding of a
+ *  change the app is proven to handle (sentinel-handled.ts) is not raised;
+ *  `handled` is the entry id of each one dropped. It was matched to the
+ *  notes, so it is not unverified. */
+export function parseAnalysisReply(stdout: string, from: string, to: string, subject: SentinelProvider = 'claude', notes?: string): { findings: SentinelFinding[]; unverified: number; handled: string[] } | null {
+  const reply = quotedFindings(stdout, from, to, subject, notes)
+  if (!reply) return null
+  const handled: string[] = []
+  const findings: SentinelFinding[] = []
+  for (const f of reply.findings) {
+    const entry = handledBy(f)
+    if (entry) handled.push(entry.id)
+    else findings.push(f)
+  }
+  return { findings, unverified: reply.unverified, handled }
+}
+
+/** Every finding of a reply that quotes the notes, handled or not, and how
+ *  many did not quote them. */
+function quotedFindings(stdout: string, from: string, to: string, subject: SentinelProvider, notes?: string): { findings: SentinelFinding[]; unverified: number } | null {
   try {
     const all = OutputSchema.parse(JSON.parse(unwrapPayload(stdout))).breakingChanges
     const quoted = typeof notes === 'string' ? all.filter((b) => evidenceIsQuoted(b.evidence, notes)) : all
@@ -626,7 +645,7 @@ export async function runAnalysis(opts: {
   subject?: SentinelProvider
   /** Where fence markers come from (the test; default analysisNonce). */
   nonce?: () => string
-}): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number } | { ok: false; error: string; code: SentinelFailCode }> {
+}): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number; handled: string[] } | { ok: false; error: string; code: SentinelFailCode }> {
   const subject = opts.subject ?? 'claude'
   const prompt = buildAnalysisPrompt(opts.changelog, subject, opts.nonce ?? analysisNonce)
   if (prompt === null) return { ok: false, error: ANALYSIS_UNFENCED, code: 'notes' }
@@ -638,7 +657,7 @@ export async function runAnalysis(opts: {
     lastStderr = res.stderr
     if (res.code === 0) {
       const reply = parseAnalysisReply(res.stdout, opts.from, opts.to, subject, opts.changelog)
-      if (reply) return { ok: true, findings: reply.findings, unverified: reply.unverified }
+      if (reply) return { ok: true, findings: reply.findings, unverified: reply.unverified, handled: reply.handled }
       lastEnvErr = null                              // ran, but output unparseable: not an API error
     } else {
       lastEnvErr = envelopeError(res.stdout)

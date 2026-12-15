@@ -27,6 +27,7 @@ import { parseClaudeVersion, minVersionFindings, staleMinVersionFindingIds, type
 import { fetchChangelog, sliceChangelog } from './sentinel-changelog'
 import { fetchCodexReleaseNotes } from './sentinel-codex-changelog'
 import { runAnalysis, CLAUDE_ANALYSIS_ENV, createClaudeRetryWatch, claudeAnalysisOutcome, claudeSettingsTransportEnv, type HeadlessRunner } from './sentinel-analysis'
+import { handledLogLine } from './sentinel-handled'
 import { claudeAnalysisAccountLabel, codexAnalysisAccountLabel } from './sentinel-account'
 import { validateProposal } from './sentinel-apply'
 import {
@@ -868,7 +869,7 @@ const SUBJECTS: Record<SentinelProvider, UpdateSubject> = { claude: CLAUDE_UPDAT
  *  unreadable, its runner unable to start for a reason other than the launch
  *  rule, or the run failed); a provider that is off is a refusal. */
 type AnalyzeOutcome =
-  | { ok: true; findings: SentinelFinding[]; unverified: number; note: string | null; account: SentinelHarnessRecord['account'] }
+  | { ok: true; findings: SentinelFinding[]; unverified: number; handled: string[]; note: string | null; account: SentinelHarnessRecord['account'] }
   | { ok: false; error: string; failed: boolean; note?: string | null; code: SentinelFailCode | null; account: SentinelHarnessRecord['account'] }
 
 async function analyzeOne(u: Update, signal: AbortSignal): Promise<AnalyzeOutcome> {
@@ -1013,6 +1014,8 @@ async function analyzeUpdates(updates: Update[], carried: string[] = [], opts: {
     if (r.note) notes.push(r.note)
     if (r.ok) {
       for (const f of r.findings) state.upsertFinding(f)
+      // 2.1.3-beta.39 (SENT39): findings of a change the app is proven to handle were not raised.
+      if (r.handled.length > 0) logInfo(handledLogLine('not raised', r.handled))
       // Round 3: findings that could not be matched to the notes are not
       // shown, so the update is not checked yet: it is analysed again at the
       // next check, and the panel says why (never "no breaking changes").
