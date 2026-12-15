@@ -4850,6 +4850,8 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
   it('the tools card names the page, its rows and its switches, and where Host screenshots\' switch is', () => {
     const t = body('tools')
     expect(t).toContain('The Agent tools page (the spanner on the rail) has one row each for Vision, the Agent Canvas and Code review')
+    // 2.1.3-beta.39: the Agent Canvas is always on while Agent tools are on, so its row has no switch.
+    expect(t).toContain('then its switch, except the Agent Canvas, which is always on while Agent tools are on and has none;')
     expect(t).toContain('The switch in its header turns all of them on or off.')
     expect(t).toContain('The Vision row also has the Host screenshots switch, for the host screenshot tool; it is on this page only.')
     expect(t).not.toContain('Host screenshots has no switch')
@@ -4891,9 +4893,20 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(asPage, 'Conductor MCP used as a page name').toEqual([])
   })
 
+  // 2.1.3-beta.39: Vision's switch governs its browser (on runs it, off stops
+  // it), and the guide the app answers from says so, in the services card (the
+  // browser's own rules) and the tools card (the switch's).
+  it('Vision on runs its browser and off stops it; Start browser says which switch is off', () => {
+    const s = body('services')
+    expect(s).toContain('(while Vision and Agent tools are on, the app starts it when it starts, and again when it stops, up to four times in a row)')
+    expect(s).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off')
+    expect(s).not.toContain('(the app starts it when it starts')
+    expect(body('tools')).toContain('Vision on runs its browser, and Vision off stops it (so does turning Agent tools off)')
+  })
+
   it('the rail pages list names Agent tools and what it shows', () => {
     const p = body('pages')
-    expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch.')
+    expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch (the Agent Canvas is always on and has none).')
     expect(p).not.toContain('browser connection')
   })
 })

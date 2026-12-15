@@ -592,6 +592,51 @@ describe('contrast: the strong keyboard focus ring (switches, Settings selects)'
   })
 })
 
+describe('contrast: the off switch\'s ring (ToggleSwitch, 2.1.3-beta.39)', () => {
+  // The off track (--color-surface1) is 1.25:1 against the tray it sits on, so
+  // it read only by its knob. Its 1px ring is non-text UI: 3:1 against the
+  // surfaces a switch is drawn on (the tray is --surface-panel, a card or a
+  // nested panel --surface-raised, a menu --surface-overlay, and a tray row
+  // while it is hovered or holds focus, which is the moment a user is about to
+  // press it), in both themes. One token, a box-shadow (the focus ring is an
+  // outline, so the two do not meet).
+  const PARTS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/machines/parts.tsx'), 'utf8')
+  /** The share of --text-primary a tray row takes over --surface-overlay on hover and on focus-within (TrayRow, parts.tsx). */
+  const rowWash = (state: 'hover' | 'focus-within') => Number(PARTS.match(new RegExp(`${state}:bg-\\[color-mix\\(in_srgb,var\\(--text-primary\\)_(\\d+)%,var\\(--surface-overlay\\)\\)\\]`))?.[1])
+  const hoveredRow = (mode: number) => wash(token('text-primary', mode), rowWash('hover') / 100, token('surface-overlay', mode))
+  const ringTokenOf = () => prop(ruleOf(CSS, '.switch-off-ring'), 'box-shadow')?.match(/^inset 0 0 0 1px var\(--([a-z0-9-]+)\)$/)?.[1]
+
+  it('is a 1px inset box-shadow in a token', () => {
+    expect(ringTokenOf(), '.switch-off-ring draws an inset 1px ring in one token').toBe('switch-off-ring')
+  })
+
+  it('clears 3:1 against --surface-panel and --surface-raised, both themes', () => {
+    const ringToken = ringTokenOf()
+    expect(ringToken).toBeTruthy()
+    for (const [name, mode] of BOTH) {
+      const ring = token(ringToken!, mode)
+      for (const bg of ['surface-panel', 'surface-raised', 'surface-overlay']) {
+        const r = contrast(ring, token(bg, mode))
+        expect(r, `${name}: --${ringToken} (${ring}) against --${bg} (${token(bg, mode)}) = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  it('clears 3:1 against a tray row while it is hovered or holds focus, both themes', () => {
+    // Guards the guard: the recipe is read out of TrayRow, and hover and focus-within are one recipe.
+    expect(rowWash('hover'), 'TrayRow hover recipe is found').toBeGreaterThan(0)
+    expect(rowWash('focus-within')).toBe(rowWash('hover'))
+    const ringToken = ringTokenOf()
+    expect(ringToken).toBeTruthy()
+    for (const [name, mode] of BOTH) {
+      const ring = token(ringToken!, mode)
+      const row = hoveredRow(mode)
+      const r = contrast(ring, row)
+      expect(r, `${name}: --${ringToken} (${ring}) against the hovered tray row (${row}) = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
+    }
+  })
+})
+
 // O5 (2.1.1-beta.3): the .cx-link it also measured ("Check this computer's
 // sign-in again") went with the Set up Codex page's offer of that sign-in.
 describe('contrast: Set up Codex, the caution badge', () => {

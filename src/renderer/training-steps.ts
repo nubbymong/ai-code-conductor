@@ -399,7 +399,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch. Vision works over SSH too via automatic reverse tunnels.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch (the Agent Canvas has none: it is always on while Agent tools are on). Vision on runs its browser and off stops it. Vision works over SSH too via automatic reverse tunnels.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
@@ -416,7 +416,7 @@ export const trainingSteps: TrainingStep[] = [
       'Ask your agent "open the dev server in the browser and click around to verify the layout" -- it\'ll drive vision tools to do exactly that and report back.',
     bullets: [
       '**Browser automation** via a global MCP server -- all sessions share one browser',
-      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
+      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
       '18 vision tools for Claude and Codex sessions: **screenshot, navigate, click, type** and more',
       'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
     ],
@@ -425,7 +425,7 @@ export const trainingSteps: TrainingStep[] = [
     // lines go.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch (the Agent Canvas has none: it is always on while Agent tools are on). Vision on runs its browser and off stops it.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
@@ -434,7 +434,7 @@ export const trainingSteps: TrainingStep[] = [
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
-        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
+        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
         '18 vision tools for Codex sessions: **screenshot, navigate, click, type** and more',
       ],
     },

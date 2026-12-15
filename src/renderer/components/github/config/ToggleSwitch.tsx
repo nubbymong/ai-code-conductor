@@ -1,6 +1,8 @@
 // src/renderer/components/github/config/ToggleSwitch.tsx
 // Tri-state switch for the per-account feature model: masters show 'mixed'
 // when accounts disagree (knob centred, mauve). Animated per app convention.
+// The off track draws a 1px ring (.switch-off-ring, styles.css; 2.1.3-beta.39):
+// on its own it is 1.25:1 against the surface under it and read only by its knob.
 import React from 'react'
 
 export type ToggleSwitchState = 'on' | 'off' | 'mixed'
@@ -17,7 +19,7 @@ interface Props {
 
 export default function ToggleSwitch({ state, onToggle, label, disabled, title, describedBy }: Props) {
   const track =
-    state === 'on' ? 'bg-blue' : state === 'mixed' ? 'bg-mauve' : 'bg-surface1'
+    state === 'on' ? 'bg-blue' : state === 'mixed' ? 'bg-mauve' : 'bg-surface1 switch-off-ring'
   const knob =
     state === 'on'
       ? 'translate-x-[15px] bg-crust'
@@ -34,7 +36,7 @@ export default function ToggleSwitch({ state, onToggle, label, disabled, title, 
       title={title}
       disabled={disabled}
       onClick={() => { if (!disabled) onToggle() }}
-      className={`relative w-[34px] h-[19px] rounded-full shrink-0 transition-colors duration-200 focus-ring-strong ${track} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+      className={`relative w-[34px] h-[19px] rounded-full shrink-0 transition-[background-color,box-shadow] duration-200 focus-ring-strong ${track} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
       <span
         className={`absolute top-[2px] left-[2px] w-[15px] h-[15px] rounded-full transition-transform duration-200 ${knob}`}

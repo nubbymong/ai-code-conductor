@@ -39,7 +39,8 @@ import type { VisionCommand, VisionResult } from './vision-manager'
 // mocks vision-manager still gets the real class to test against.
 import { VisionPortHeldError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
-import { readConductorToolSettings } from './conductor-tools-switch'
+import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
+import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
 import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
 import { dispatchSSHStatuslineUpdate } from './statusline-watcher'
 import { getInstallSecret } from './install-secret'
@@ -291,7 +292,9 @@ export function noteAgentToolCall(sessionId: string | null, toolName: string, la
  *  channel (ipc/agent-tools-handlers.ts): row keys and session ids, nothing
  *  else of the record. */
 export function agentToolSessionsInUse(): Record<AgentToolRow, string[]> {
-  const out: Record<AgentToolRow, string[]> = { vision: [], canvas: [], review: [] }
+  // One empty list for each row key (shared/agent-tools.ts), so the answer has
+  // exactly the rows the page draws, and a provider added later adds its own.
+  const out = Object.fromEntries(AGENT_TOOL_ROW_KEYS.map((key) => [key, [] as string[]])) as Record<AgentToolRow, string[]>
   for (const [sessionId, record] of sessionRecords) {
     for (const row of record.toolRows ?? []) out[row].push(sessionId)
   }
@@ -862,9 +865,15 @@ function resultToMcpContent(result: VisionResult) {
   }
 }
 
-function visionUnavailable() {
+/** What a vision tool answers while the browser is not there (exported for
+ *  its test). 2.1.3-beta.39: when a switch is the cause (a session started
+ *  while Vision was on keeps its tools after Vision goes off) it says which and
+ *  where to turn it on, and Start browser, which is refused while it is off, is
+ *  named only when it is not. The settings are read now, on this failure path
+ *  alone. */
+export function visionUnavailable() {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: 'Vision not connected. Open Settings > Vision and launch a browser to enable browser automation tools.' }) }],
+    content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: visionUnavailableWords(visionBrowserOffReasonOf(readConductorToolSwitches())) }) }],
     isError: true
   }
 }
@@ -1118,7 +1127,7 @@ export async function startMcpServer(
     // master off, so this connection is registered no tool at all.
     const { tools: toolSwitches, settings: savedSettings } = readConductorToolSettings()
     const toolsMaster = toolSwitches.master
-    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer' | 'canvas') =>
+    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer') =>
       toolsMaster && toolSwitches.switches !== null && toolSwitches.switches[k] !== false
 
     // Diagnostics (opt-in, verbose-gated): wrap server.tool ONCE so every tool
@@ -1449,7 +1458,13 @@ export async function startMcpServer(
     // authedSession` on the /mcp route), and the serving rule is keyed on that
     // session id and checks no provider (canvas-store, ADR-016, ADR-017), so a
     // Codex session's canvas is its own exactly as a Claude session's is.
-    if (toolOn('canvas')) {
+    // 2.1.3-beta.39: no switch of its own; registered under the master alone
+    // (toolsMaster is off while the saved settings cannot be read, so none is
+    // registered then either). A canvas switch saved by an earlier build is read
+    // by nobody: it guards nothing private, charges no account and starts no
+    // process, and a session handed the canvas skill with the master on must
+    // have the tools the skill names.
+    if (toolsMaster) {
       registerCanvasTools(server, z, () => boundSessionId, {
         getCanvasState: (sessionId: string) => getCanvasStateForSession(sessionId),
         // canvas_snapshot only: follows the agent's drafting canvas while a
@@ -2230,13 +2245,14 @@ export function resetConductorMcpPort(): void {
 }
 
 /**
- * P7.3: Launch the browser-vision sub-tool at CCC boot.
+ * P7.3: Start the browser-vision sub-tool: the one start the boot and a Vision
+ * switch turned on both call (vision-switch.ts).
  *
- * Previously gated on visionConfig.enabled; now unconditional. The
- * MCP server itself has always been unconditional. Eliminates the
- * spawn-vs-launch race where Claude Code cached "vision tools
- * advertised but unavailable" at session start because the user
- * hadn't clicked Launch Chrome yet.
+ * Not gated on visionConfig.enabled (the legacy value saved with the
+ * browser's own settings is ignored). The MCP server itself has always been
+ * unconditional. Starting it at boot eliminates the spawn-vs-launch race
+ * where Claude Code cached "vision tools advertised but unavailable" at
+ * session start because the user hadn't clicked Launch Chrome yet.
  *
  * P7.7.1: Actually spawn Chrome (headless). Previously this only
  * initialized the CDP heartbeat without launching the browser, so
@@ -2244,8 +2260,11 @@ export function resetConductorMcpPort(): void {
  * Chrome via launchBrowser BEFORE startGlobalVision so the
  * VisionManager's heartbeat attaches to a real debug server.
  *
- * Users who want vision off can click Stop in the Vision sub-tool
- * card; restart of CCC re-enables it.
+ * 2.1.3-beta.39: WHETHER to start is the Vision switch's rule, decided by the
+ * caller (vision-switch.ts visionBrowserWanted): the browser is started while
+ * the master and Vision are on, and stopped when either is turned off (Stop
+ * browser in Services ends it too, until the switch changes or the next
+ * launch).
  */
 export async function startBrowserAtBoot(
   getWindow: () => import('electron').BrowserWindow | null,

@@ -114,7 +114,8 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
  *  filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
  *  hostTransfer (Host screenshots) has its switch on the Agent tools page's
  *  Vision row alone, no longer in Settings or onboarding; main reads it, so an
- *  off saved there before is kept. */
+ *  off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
+ *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
@@ -124,7 +125,6 @@ export interface ConductorToolsSettings {
   /** Sessions may fetch an image from this computer's screenshots folder
    *  (fetch_host_screenshot). */
   hostTransfer: boolean
-  canvas: boolean
 }
 
 export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
@@ -132,7 +132,6 @@ export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   codexReview: true,
   claudeReview: true,
   hostTransfer: true,
-  canvas: true,
 }
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -635,6 +634,19 @@ export function migrateAgentHelperDefaultOn(settings: AppSettings): { settings: 
   return { settings: { ...settings, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, changed: true }
 }
 
+// 2.1.3-beta.39 (Agent tools): Agent Canvas is always on while the master is
+// on, so its saved switch is deleted, whatever its value, once. An absent key
+// is its own guard, so no flag is added and a second start changes nothing.
+// Main never reads the key (the canvas tools follow the master alone), so the
+// first start after the update is already on before this save lands (the
+// pattern migrateAgentHelperDefaultOn records).
+export function migrateCanvasAlwaysOn(settings: AppSettings): { settings: AppSettings; changed: boolean } {
+  const tools = settings.conductorTools as Record<string, unknown> | undefined
+  if (!tools || !Object.hasOwn(tools, 'canvas')) return { settings, changed: false }
+  const { canvas: _dropped, ...rest } = tools
+  return { settings: { ...settings, conductorTools: rest as unknown as ConductorToolsSettings }, changed: true }
+}
+
 // Owner decision 2026-09-26: every user who updates chooses again whether they
 // use Codex; nothing carries over from the earlier Codex setting. A saved
 // `codexEnabled` without `codexAnswered` was written by a build before that
@@ -754,8 +766,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const footer = migrateFooterHiddenBuckets(codex.settings)
     const views = migrateAccountViews(footer.settings)
     const agents = migrateAgentHelperDefaultOn(views.settings)
-    const migrated = agents.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed) {
+    const canvas = migrateCanvasAlwaysOn(agents.settings)
+    const migrated = canvas.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }
@@ -776,7 +789,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
 /** One built-in tool's switch, written over the defaults from the store's
  *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
  *  Settings, General, Built-in Tools and the Agent tools page write each of
- *  the five keys through this one call. */
+ *  the four keys through this one call (Agent Canvas has none, 2.1.3-beta.39). */
 export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
   const s = useSettingsStore.getState()
   return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })

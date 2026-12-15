@@ -43,6 +43,7 @@ vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn:
 const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexToolApprovalArg, codexPresetApprovedTools, CODEX_PREALLOWED_TOOLS, CMD_EXE_LINE_MAX } = await import('../../../../src/main/providers/codex/spawn')
 const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 const { CODEX_CONDUCTOR_TOOLS, VISION_TOOL_NAMES } = await import('../../../../src/main/providers/codex/conductor-tools')
+const { AGENT_TOOL_ROWS } = await import('../../../../src/main/conductor-tools-groups')
 const { codexHookConfigArgs } = await import('../../../../src/main/providers/codex/hooks')
 const { EXTRA_ARGS_MAX, codexExtraArgsProblem } = await import('../../../../src/shared/extra-args')
 
@@ -134,10 +135,48 @@ describe('approvals (PB2), by parity per preset', () => {
     }
   })
 
+  // 2.1.3-beta.39 (Agent tools): the canvas has no switch, so the tools a
+  // launch is offered and the ones its preset approves follow the master
+  // alone, whatever an earlier build saved for the canvas key.
+  describe('the canvas tools follow the master alone', () => {
+    const CANVAS = AGENT_TOOL_ROWS.canvas
+    const offeredCanvas = (s: Record<string, unknown>) => CODEX_CONDUCTOR_TOOLS.filter((t) => CANVAS.includes(t.name) && t.offered(s as never)).map((t) => t.name).sort()
+
+    it('offered: all nine with a saved canvas off and the master on, none with the master off', () => {
+      expect(CANVAS).toHaveLength(9)
+      expect(offeredCanvas({ conductorTools: { canvas: false } })).toEqual([...CANVAS].sort())
+      expect(offeredCanvas({ conductorTools: { canvas: true } })).toEqual([...CANVAS].sort())
+      expect(offeredCanvas({ conductorToolsEnabled: false, conductorTools: { canvas: true } })).toEqual([])
+    })
+
+    it.each([
+      ['nothing saved', {}],
+      ['a canvas off saved by an earlier build', { conductorTools: { canvas: false } }],
+    ])('Unrestricted approves the canvas tools no launch pre-allows: %s', (_name, switches) => {
+      const approved = codexPresetApprovedTools('unrestricted', switches as never)
+      const further = CANVAS.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
+      expect(further.length).toBeGreaterThan(0)
+      for (const name of further) expect(approved).toContain(name)
+      for (const name of CODEX_PREALLOWED_TOOLS) expect(approved).not.toContain(name)
+    })
+
+    it('a launch under Unrestricted with a saved canvas off carries the key of each canvas tool', () => {
+      ;(globalThis as any).__mockSettings = { conductorTools: { canvas: false } }
+      const keys = keysOf(buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'unrestricted' } }).args)
+      for (const name of CANVAS) expect(keys).toContain(codexToolApprovalArg(name))
+    })
+
+    it('the master off approves nothing, and a preset that asks first approves no canvas tool', () => {
+      expect(codexPresetApprovedTools('unrestricted', { conductorToolsEnabled: false, conductorTools: { canvas: true } } as never)).toEqual([])
+      expect(codexPresetApprovedTools('standard', { conductorTools: { canvas: false } } as never)).toEqual([])
+    })
+  })
+
   it('a switched-off group gets no key under Unrestricted', () => {
     expect(codexPresetApprovedTools('unrestricted', { conductorTools: { vision: false } }).some((t) => t.startsWith('vision_'))).toBe(false)
     expect(codexPresetApprovedTools('unrestricted', { conductorTools: { vision: false } })).toContain('open_in_app_browser')
-    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { canvas: false } }).some((t) => t.startsWith('canvas_'))).toBe(false)
+    // 2.1.3-beta.39: the canvas has no switch; a canvas off saved before is read by nobody.
+    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { canvas: false } } as never).some((t) => t.startsWith('canvas_'))).toBe(true)
     expect(codexPresetApprovedTools('unrestricted', { conductorToolsEnabled: false })).toEqual([])
   })
 

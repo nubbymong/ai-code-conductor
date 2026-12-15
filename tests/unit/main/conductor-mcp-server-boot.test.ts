@@ -1,12 +1,16 @@
 /**
- * P7.3 regression: browser auto-starts at CCC boot regardless of any
- * saved GlobalVisionConfig.enabled value. The MCP server itself
- * already auto-started; this pins that the browser-launch path
- * fires unconditionally.
+ * The browser start itself (startBrowserAtBoot), which the boot and a later
+ * Vision switch turned on both call (vision-switch.ts). P7.3: it ignores the
+ * legacy GlobalVisionConfig.enabled value saved with the browser's own
+ * settings, so a stale `enabled: false` there never keeps the browser down.
  *
- * The test verifies the BOOT call site in index.ts -- it does NOT
- * spin up a real browser. It mocks startGlobalVision and confirms
- * it's invoked even when visionConfig.enabled is false (or absent).
+ * 2.1.3-beta.39: WHETHER the browser is wanted is the Vision switch's rule,
+ * decided by the caller (tests/unit/main/vision-follows-switch.test.ts); given
+ * that it is wanted, this start launches the browser on the resolved port and
+ * then starts Vision, whatever the legacy value says.
+ *
+ * The test does NOT spin up a real browser. It mocks startGlobalVision and
+ * confirms it is invoked even when visionConfig.enabled is false (or absent).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -46,26 +50,26 @@ vi.mock('../../../src/main/update-watcher', () => ({
 // swapped dynamic imports for static).
 const { startBrowserAtBoot } = await import('../../../src/main/conductor-mcp-server')
 
-describe('conductor-mcp-server browser auto-start (P7.3)', () => {
+describe('conductor-mcp-server browser start, given the Vision switch wants it (P7.3)', () => {
   beforeEach(() => {
     startGlobalVisionMock.mockClear()
     launchBrowserMock.mockClear()
     readConfigMock.mockReset()
   })
 
-  it('launches browser at boot when enabled=false in saved config', async () => {
+  it('launches the browser, given it is wanted, when the legacy enabled=false is in the saved browser config', async () => {
     readConfigMock.mockReturnValue({ enabled: false, browser: 'chrome', debugPort: 9222 })
     await startBrowserAtBoot(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
   })
 
-  it('launches browser at boot when saved config is missing entirely', async () => {
+  it('launches the browser, given it is wanted, when the saved browser config is missing entirely', async () => {
     readConfigMock.mockReturnValue(undefined)
     await startBrowserAtBoot(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
   })
 
-  it('launches browser at boot when enabled=true (status-quo path)', async () => {
+  it('launches the browser, given it is wanted, when enabled=true (status-quo path)', async () => {
     readConfigMock.mockReturnValue({ enabled: true, browser: 'chrome', debugPort: 9222 })
     await startBrowserAtBoot(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)

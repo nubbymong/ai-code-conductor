@@ -58,9 +58,12 @@ const SESSIONS = [
   { id: 'far-1', name: 'infra', remoteDid: 'did-build', sshConfig: { host: 'build-box.invalid', port: 22, username: 'dev' } },
 ]
 const MACHINES = [{ did: 'did-build', name: 'build-box', target: 'dev@build-box.invalid:22', label: 'build-box', kind: 'rocky' }]
-const ANSWER = { vision: ['loc-1', 'loc-2', 'far-1', 'gone-1'], canvas: ['loc-1'], review: [] as string[] }
+// 2.1.3-beta.39: one in-use row for each review tool, named by its switch.
+const REVIEW_FIRST = `${DEFAULT_PROVIDER_ID}Review`
+const REVIEW_SECOND = `${SECOND}Review`
+const ANSWER: Record<string, string[]> = { vision: ['loc-1', 'loc-2', 'far-1', 'gone-1'], canvas: ['loc-1'], [REVIEW_FIRST]: [], [REVIEW_SECOND]: [] }
 
-const inUse = vi.fn(async () => ANSWER as { vision: string[]; canvas: string[]; review: string[] } | null)
+const inUse = vi.fn(async () => ANSWER as Record<string, string[]> | null)
 const updateSettings = vi.fn(() => Promise.resolve())
 
 let container: HTMLDivElement
@@ -192,15 +195,23 @@ describe('the tools', () => {
   it('a tool nobody uses shows no chips', async () => {
     await render()
     expect(chips('review')).toEqual([])
-    inUse.mockImplementation(async () => ({ vision: [], canvas: [], review: [] }))
+    inUse.mockImplementation(async () => ({ vision: [], canvas: [], [REVIEW_FIRST]: [], [REVIEW_SECOND]: [] }))
     act(() => { root.unmount() })
     root = createRoot(container)
     await render()
     for (const key of ['vision', 'canvas', 'review']) expect(chips(key), key).toEqual([])
   })
 
+  // 2.1.3-beta.39: the channel answers a row for each review tool; until the
+  // page has a row for each, its one Code review row draws both.
+  it('the one Code review row draws the sessions of both review rows, a session in both once', async () => {
+    inUse.mockImplementation(async () => ({ vision: [], canvas: [], [REVIEW_FIRST]: ['loc-1', 'far-1'], [REVIEW_SECOND]: ['loc-1', 'loc-2'] }))
+    await render()
+    expect(chips('review').map((c) => c.title)).toEqual(['This computer, 2 sessions', 'build-box, 1 session'])
+  })
+
   it('a session the window holds no tab for is left out', async () => {
-    inUse.mockImplementation(async () => ({ vision: ['gone-1', 'gone-2'], canvas: [], review: ['gone-3'] }))
+    inUse.mockImplementation(async () => ({ vision: ['gone-1', 'gone-2'], canvas: [], [REVIEW_FIRST]: ['gone-3'], [REVIEW_SECOND]: [] }))
     await render()
     expect(chips('vision')).toEqual([])
     expect(chips('review')).toEqual([])
@@ -226,8 +237,6 @@ describe('the switches', () => {
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorToolsEnabled: false })
     act(() => { (row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } })
-    act(() => { (row('canvas').querySelector('[role="switch"]') as HTMLButtonElement).click() })
-    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, canvas: false } })
     act(() => { (row('review').querySelector('[role="switch"][aria-label="Claude review"]') as HTMLButtonElement).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
   })
@@ -243,11 +252,41 @@ describe('the switches', () => {
     useSettingsStore.setState({ updateSettings: applying } as never)
     await render()
     const vision = row('vision').querySelector('[role="switch"][aria-label="Vision"]') as HTMLButtonElement
-    const canvas = row('canvas').querySelector('[role="switch"]') as HTMLButtonElement
+    const host = q('[data-testid="host-screenshots-switch"] [role="switch"]') as HTMLButtonElement
     const claude = row('review').querySelector('[role="switch"][aria-label="Claude review"]') as HTMLButtonElement
-    act(() => { vision.click(); canvas.click(); claude.click() })
+    act(() => { vision.click(); host.click(); claude.click() })
     expect(applying).toHaveBeenCalledTimes(3)
-    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, canvas: false, claudeReview: false })
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, hostTransfer: false, claudeReview: false })
+  })
+
+  // 2.1.3-beta.39: Agent Canvas is on whenever the master is, so its row has
+  // no switch and says so; it reads Off with the master, and writes nothing.
+  it('the Agent Canvas row has no switch: Always on, and Off while the master is off', async () => {
+    await render()
+    expect(row('canvas').querySelector('[role="switch"]')).toBeNull()
+    expect(q('[data-testid="agent-tool-canvas-state"]')!.textContent).toBe('Always on')
+    expect(Object.hasOwn(DEFAULT_CONDUCTOR_TOOLS, 'canvas')).toBe(false)
+    setup({ conductorToolsEnabled: false })
+    await render()
+    expect(row('canvas').querySelector('[role="switch"]')).toBeNull()
+    expect(q('[data-testid="agent-tool-canvas-state"]')!.textContent).toBe('Off')
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  // The state word is the one the Accounts providers draw beside a switch
+  // (ProvidersCard): 12 px, regular weight, --text-secondary, --text-muted
+  // for Off. Not a heavier weight in a brighter grey, which made the row's
+  // only word look like a heading.
+  it('the Agent Canvas state word is the app\'s state word: 12 px, regular, secondary; muted for Off', async () => {
+    await render()
+    const word = () => q('[data-testid="agent-tool-canvas-state"]') as HTMLElement
+    expect(word().className).toMatch(/\btext-xs\b/)
+    expect(word().className).not.toMatch(/font-(medium|semibold|bold)/)
+    expect(word().style.color).toBe('var(--text-secondary)')
+    setup({ conductorToolsEnabled: false })
+    await render()
+    expect(word().className).not.toMatch(/font-(medium|semibold|bold)/)
+    expect(word().style.color).toBe('var(--text-muted)')
   })
 
   it('Code review ends in two switches, each led by its harness mark, the Claude one second', async () => {
@@ -344,7 +383,7 @@ describe('the switches', () => {
 })
 
 describe('no sentences', () => {
-  const WORDS = new Set(['Agent tools', 'Bundled', '3', 'Vision', 'Agent Canvas', 'Code review', 'This computer', 'build-box', '2', '1'])
+  const WORDS = new Set(['Agent tools', 'Bundled', '3', 'Vision', 'Agent Canvas', 'Always on', 'Off', 'Code review', 'This computer', 'build-box', '2', '1'])
   const leafTexts = (el: Element): string[] => {
     const out: string[] = []
     const walk = (n: Node) => {

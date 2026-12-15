@@ -1,6 +1,8 @@
 /**
  * The Agent tools page's one new reading (2.1.3-beta.38): for each of its
- * three rows (Vision, Agent Canvas, Code review), the sessions using it now.
+ * rows (Vision, Agent Canvas, and, from 2.1.3-beta.39, one row for each
+ * review tool, named by the saved switch it is offered under), the sessions
+ * using it now.
  *
  *  - Where it lives: one field on the record the tool server already keeps
  *    per session launch, written at the wrapper every tool call passes, and
@@ -84,6 +86,11 @@ const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/
 /** The provider whose sessions are offered the other review (its sessions
  *  reach the server on the /mcp route). */
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+/** The review rows, named by the saved switch their tool is offered under: the
+ *  second provider's review is offered to the first provider's sessions, and
+ *  the first provider's review to the second's. */
+const REVIEW_SECOND = `${SECOND}Review`
+const REVIEW_FIRST = `${DEFAULT_PROVIDER_ID}Review`
 /** The second provider is on, and the user said so: its review is offered to
  *  the first provider's sessions. */
 const SECOND_ON = { [`${SECOND}Enabled`]: true, [`${SECOND}Answered`]: true }
@@ -137,7 +144,7 @@ async function listed(client: Client): Promise<string[]> {
 
 /** The arguments each called tool takes here (its handler answers at once). */
 function argsFor(name: string): Record<string, unknown> {
-  if (AGENT_TOOL_ROWS.review.includes(name)) return { mode: 'working' }
+  if (AGENT_TOOL_ROWS[REVIEW_FIRST].includes(name) || AGENT_TOOL_ROWS[REVIEW_SECOND].includes(name)) return { mode: 'working' }
   if (name === 'fetch_host_screenshot') return { filename: 'not-there.png' }
   if (name === 'open_in_app_browser') return { url: 'https://example.invalid/' }
   return {}
@@ -165,7 +172,8 @@ describe('a tool call notes its row on the session\'s record', () => {
       let now = await inUse()
       expect(now.vision).toContain('at-rows-1')
       expect(now.canvas).not.toContain('at-rows-1')
-      expect(now.review).not.toContain('at-rows-1')
+      expect(now[REVIEW_FIRST]).not.toContain('at-rows-1')
+      expect(now[REVIEW_SECOND]).not.toContain('at-rows-1')
       await call(s, 'canvas_inbox')
       now = await inUse()
       expect(now.canvas).toContain('at-rows-1')
@@ -178,17 +186,23 @@ describe('a tool call notes its row on the session\'s record', () => {
     }
   })
 
-  it('each review tool notes Code review, on the session of the provider it is offered to', async () => {
+  it('each review tool notes its own row, on the session of the provider it is offered to', async () => {
     const first = await firstSession('at-review-first')
     const second = await secondSession('at-review-second')
+    const reviewTools = [...AGENT_TOOL_ROWS[REVIEW_FIRST], ...AGENT_TOOL_ROWS[REVIEW_SECOND]]
     try {
-      const offered = [...await listed(first.client), ...await listed(second.client)].filter((n) => AGENT_TOOL_ROWS.review.includes(n))
+      const offered = [...await listed(first.client), ...await listed(second.client)].filter((n) => reviewTools.includes(n))
       // Both review tools are offered here, one to each provider's session.
-      expect(offered.sort()).toEqual([...AGENT_TOOL_ROWS.review].sort())
-      for (const name of await listed(first.client)) if (AGENT_TOOL_ROWS.review.includes(name)) await call(first, name)
-      for (const name of await listed(second.client)) if (AGENT_TOOL_ROWS.review.includes(name)) await call(second, name)
+      expect(offered.sort()).toEqual([...reviewTools].sort())
+      for (const name of await listed(first.client)) if (reviewTools.includes(name)) await call(first, name)
+      for (const name of await listed(second.client)) if (reviewTools.includes(name)) await call(second, name)
       const now = await inUse()
-      expect(now.review).toEqual(expect.arrayContaining(['at-review-first', 'at-review-second']))
+      // The first provider's session asked for the second provider's review,
+      // and the second's for the first's: each row has its own session.
+      expect(now[REVIEW_SECOND]).toContain('at-review-first')
+      expect(now[REVIEW_SECOND]).not.toContain('at-review-second')
+      expect(now[REVIEW_FIRST]).toContain('at-review-second')
+      expect(now[REVIEW_FIRST]).not.toContain('at-review-first')
       expect(now.vision).not.toContain('at-review-first')
       expect(now.canvas).not.toContain('at-review-second')
     } finally {
@@ -225,7 +239,7 @@ describe('a tool call notes its row on the session\'s record', () => {
         await call(s, name)
       }
       const now = await inUse()
-      for (const row of ['vision', 'canvas', 'review'] as const) expect(now[row], row).not.toContain('at-none-ask')
+      for (const row of ['vision', 'canvas', REVIEW_FIRST, REVIEW_SECOND]) expect(now[row], row).not.toContain('at-none-ask')
     } finally {
       await s.client.close()
       server.releaseMcpSessionProvider('at-none-ask')
@@ -252,7 +266,7 @@ describe('the note lives and ends with the launch\'s record', () => {
     try {
       expect(server.mcpSessionStoresForTest('at-launch-1').sessionRecords).toBe(true)
       const now = await inUse()
-      for (const row of ['vision', 'canvas', 'review'] as const) expect(now[row], row).not.toContain('at-launch-1')
+      for (const row of ['vision', 'canvas', REVIEW_FIRST, REVIEW_SECOND]) expect(now[row], row).not.toContain('at-launch-1')
     } finally {
       await s.client.close()
       server.releaseMcpSessionProvider('at-launch-1')
@@ -314,7 +328,7 @@ describe('the table of tool names is closed against what the server registers', 
     // One place each.
     expect(new Set(rowNames).size).toBe(rowNames.length)
     expect(rowNames.filter((n) => TOOLS_IN_NO_ROW.includes(n))).toEqual([])
-    expect(Object.keys(AGENT_TOOL_ROWS).sort()).toEqual(['canvas', 'review', 'vision'])
+    expect(Object.keys(AGENT_TOOL_ROWS).sort()).toEqual(['canvas', REVIEW_FIRST, REVIEW_SECOND, 'vision'].sort())
     for (const n of TOOLS_IN_NO_ROW) expect(agentToolRowOf(n), n).toBeNull()
   })
 
@@ -323,13 +337,24 @@ describe('the table of tool names is closed against what the server registers', 
     let names = await registeredNames()
     expect(AGENT_TOOL_ROWS.vision.filter((n) => names.has(n))).toEqual([])
     expect(AGENT_TOOL_ROWS.canvas.every((n) => names.has(n))).toBe(true)
+    // 2.1.3-beta.39: Agent Canvas has no switch of its own, its tools follow
+    // the master: a canvas off saved by an earlier build changes nothing.
     h.settings.value = { ...SECOND_ON, conductorTools: { canvas: false } }
     names = await registeredNames()
-    expect(AGENT_TOOL_ROWS.canvas.filter((n) => names.has(n))).toEqual([])
+    expect(AGENT_TOOL_ROWS.canvas.every((n) => names.has(n))).toBe(true)
     expect(AGENT_TOOL_ROWS.vision.every((n) => names.has(n))).toBe(true)
-    h.settings.value = { ...SECOND_ON, conductorTools: { [`${SECOND}Review`]: false, [`${DEFAULT_PROVIDER_ID}Review`]: false } }
+    // Each review row is registered under its own switch.
+    h.settings.value = { ...SECOND_ON, conductorTools: { [REVIEW_SECOND]: false } }
     names = await registeredNames()
-    expect(AGENT_TOOL_ROWS.review.filter((n) => names.has(n))).toEqual([])
+    expect(AGENT_TOOL_ROWS[REVIEW_SECOND].filter((n) => names.has(n))).toEqual([])
+    expect(AGENT_TOOL_ROWS[REVIEW_FIRST].every((n) => names.has(n))).toBe(true)
+    h.settings.value = { ...SECOND_ON, conductorTools: { [REVIEW_FIRST]: false } }
+    names = await registeredNames()
+    expect(AGENT_TOOL_ROWS[REVIEW_FIRST].filter((n) => names.has(n))).toEqual([])
+    expect(AGENT_TOOL_ROWS[REVIEW_SECOND].every((n) => names.has(n))).toBe(true)
+    h.settings.value = { ...SECOND_ON, conductorTools: { [REVIEW_SECOND]: false, [REVIEW_FIRST]: false } }
+    names = await registeredNames()
+    expect([...AGENT_TOOL_ROWS[REVIEW_FIRST], ...AGENT_TOOL_ROWS[REVIEW_SECOND]].filter((n) => names.has(n))).toEqual([])
     expect(AGENT_TOOL_ROWS.vision.every((n) => names.has(n))).toBe(true)
   })
 })
@@ -340,19 +365,20 @@ describe('the page\'s channel', () => {
     expect(typeof h.handlers.get(IPC.AGENT_TOOLS_IN_USE)).toBe('function')
   })
 
-  it('answers the three row keys and session ids, and nothing else', async () => {
+  it('answers the four row keys and session ids, and nothing else', async () => {
     const s = await firstSession('at-answer-1')
     try {
       await call(s, 'vision_status')
       const answer = await inUse()
-      expect(Object.keys(answer).sort()).toEqual(['canvas', 'review', 'vision'])
+      expect(Object.keys(answer).sort()).toEqual(['canvas', REVIEW_FIRST, REVIEW_SECOND, 'vision'].sort())
       for (const ids of Object.values(answer)) {
         expect(Array.isArray(ids)).toBe(true)
         for (const id of ids) expect(typeof id).toBe('string')
       }
       expect(answer.vision).toContain('at-answer-1')
-      const text = JSON.stringify(answer)
-      // No folder, no credential, no provider.
+      // The values are session ids: no folder, no credential, no provider (a
+      // review row's key names its switch, as the saved key does).
+      const text = JSON.stringify(Object.values(answer))
       expect(text).not.toContain(h.dir)
       expect(text).not.toContain(process.cwd().replace(/\\/g, '\\\\'))
       expect(text).not.toContain(s.token)

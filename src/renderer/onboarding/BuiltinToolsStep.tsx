@@ -5,7 +5,6 @@ const GEAR = String.fromCodePoint(0x2699)
 const CHECK = String.fromCodePoint(0x2713)
 const GLOBE = String.fromCodePoint(0x1f310)
 const MAG = String.fromCodePoint(0x1f50d)
-const FRAME = String.fromCodePoint(0x1f5bc)
 
 type ToolKey = keyof ConductorToolsSettings
 
@@ -36,12 +35,6 @@ const TOOLS: { k: ToolKey; icon: string; title: string; desc: string; tag?: stri
     title: 'Claude review',
     tag: 'for Codex sessions',
     desc: 'Codex sessions can ask Claude to review: an independent look at your working changes before you commit.',
-  },
-  {
-    k: 'canvas',
-    icon: FRAME,
-    title: 'Agent Canvas: read the rendered page',
-    desc: 'When a page is open in the Canvas pane, your agent can read what it actually looks like once laid out: element names, sizes, form state, and measured problems such as clipped text, targets too small to hit, and unreadable contrast. It can also render files from the project folders you open sessions in — nothing outside those folders. To check its own work it may lay a page out off-screen even when the Canvas pane is closed, but only ever from those same folders.',
   },
 ]
 

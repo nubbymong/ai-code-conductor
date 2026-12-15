@@ -158,8 +158,9 @@ import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
+import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
 import { exitOnSigterm } from './hard-exit'
-import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
+import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
@@ -959,6 +960,10 @@ if (!gotTheLock) {
         // 2.1.3-beta.6 and beta.7: both session helper switches (plain
         // terminals, and agent sessions) apply to the next terminal at once.
         try { applySessionHelperSettings() } catch (err) { logError('[main] session helper settings apply failed:', err) }
+        // 2.1.3-beta.39: the Vision switch (or the master) turned off stops
+        // Vision's browser, turned on starts it; a save that changes neither
+        // does nothing (vision-switch.ts).
+        try { void applyVisionSwitch(getWindow) } catch (err) { logError('[main] vision switch apply failed:', err) }
       },
       // P3.12 round 1 (V1): a config's own logging switch turned off stops
       // indexing its running session.
@@ -1527,7 +1532,9 @@ if (!gotTheLock) {
     // push that fails there is caught and logged).
     void mcpKeeper.start()
 
-    // P7.3: Browser-vision sub-tool auto-starts at boot (MCP server is always up).
+    // P7.3: Browser-vision sub-tool starts at boot (MCP server is always up),
+    // when the Vision switch wants it (2.1.3-beta.39: the master on and Vision
+    // not saved off; vision-switch.ts, which also follows later saves).
     //
     // DEFERRED (boot resilience): launching headless Chrome is heavy and, on a
     // busy machine, competing with the renderer's initial load could starve the
@@ -1539,9 +1546,7 @@ if (!gotTheLock) {
       const startVisionOnce = () => {
         if (visionStarted) return
         visionStarted = true
-        startBrowserAtBoot(getWindow).catch(err => {
-          logError(`[main] Vision auto-start failed: ${err?.message}`)
-        })
+        void startVisionAtBoot(getWindow)
       }
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.once('did-finish-load', () => setTimeout(startVisionOnce, 1500))

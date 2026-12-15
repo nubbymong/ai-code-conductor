@@ -253,9 +253,9 @@ describe('managed or not follows the account\'s realm (A-2)', () => {
 
 describe('the realm skills follow the master switch only, as Claude\'s --plugin-dir (review RA-1)', () => {
   it.each([
-    ['the Canvas switch off', { conductorTools: { canvas: false } }],
+    ['a Canvas off saved by an earlier build', { conductorTools: { canvas: false } }],
     ['the Vision switch off', { conductorTools: { vision: false } }],
-    ['both tool groups off', { conductorTools: { canvas: false, vision: false } }],
+    ['a Canvas off saved by an earlier build, and Vision off', { conductorTools: { canvas: false, vision: false } }],
   ])('[host] %s, the built-in tools on: all three skills are staged and kept', (_name, settings) => {
     stageAll()
     h.settings = settings

@@ -130,7 +130,10 @@ describe('Transparency recap', () => {
     return c?.querySelector('.gh-d')?.textContent ?? ''
   }
 
-  it('discloses Claude review among the tools that are on', () => {
+  // The Agent Canvas has no switch (2.1.3-beta.39) but its tools reach every
+  // session while the master is on, so the recap names it as always on: a
+  // user with every switch off still reads that one tool can reach a session.
+  it('discloses Claude review among the tools that are on, and the Agent Canvas, which is always on', () => {
     setSettings({ codexEnabled: true })
     renderStep()
     expect(toolsValue()).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
@@ -145,6 +148,12 @@ describe('Transparency recap', () => {
     setSettings({ codexEnabled: false })
     renderStep()
     expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
+  })
+
+  it('with every switch off the Agent Canvas is still named: it has none', () => {
+    setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false, codexReview: false, claudeReview: false } })
+    renderStep()
+    expect(toolsValue()).toBe('On: 1 of 4 tools (Agent Canvas)')
   })
 
   // The recap's own Codex row: onboarding-transparency-recap.test.tsx.
@@ -162,7 +171,6 @@ describe('no Host screenshots in onboarding', () => {
   it('the tools step has no screenshots card', () => {
     setSettings({ codexEnabled: true })
     act(() => { root.render(React.createElement(BuiltinToolsStep, { onNext: () => {}, onBack: () => {} })) })
-    expect(container.textContent).toContain('Agent Canvas')
     expect(container.textContent).not.toMatch(/screenshots, even over SSH/)
   })
 

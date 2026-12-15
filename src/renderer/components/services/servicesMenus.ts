@@ -14,12 +14,14 @@ export function servicesHeadMenu(act: { copyReport: () => void; openLogs: () => 
 
 /** A service's menu: Restart is refused, with its reason, while it cannot run.
  *  The MCP server's (2.1.3-beta.38) also has Vision's browser, Start browser
- *  and Stop browser (`browser`): the Agent tools page has neither. */
-export function serviceRowMenu(restart: { enabled: boolean; why?: string | null }, act: { restart: () => void; showLog: () => void; copyReport: () => void; browser?: { start: () => void; stop: () => void } }): MenuEntry[] {
+ *  and Stop browser (`browser`): the Agent tools page has neither. 2.1.3-beta.39:
+ *  Start browser is refused, with its reason (`startWhy`, Restart's shape),
+ *  while Vision is off. */
+export function serviceRowMenu(restart: { enabled: boolean; why?: string | null }, act: { restart: () => void; showLog: () => void; copyReport: () => void; browser?: { start: () => void; stop: () => void; startWhy?: string | null } }): MenuEntry[] {
   return [
     restart.enabled ? { id: 'restart', label: 'Restart', run: act.restart } : { id: 'restart', label: 'Restart', why: restart.why ?? 'Not now' },
     ...(act.browser ? [
-      { id: 'browser-start', label: 'Start browser', run: act.browser.start },
+      act.browser.startWhy ? { id: 'browser-start', label: 'Start browser', why: act.browser.startWhy } : { id: 'browser-start', label: 'Start browser', run: act.browser.start },
       { id: 'browser-stop', label: 'Stop browser', run: act.browser.stop, red: true },
     ] : []),
     { id: 'log', label: MENU_WORDS.showLog, run: act.showLog },
