@@ -15,18 +15,29 @@ import { SENTINEL_PROVIDERS, type SentinelFinding } from '../../../src/shared/se
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 
-// A file of the tree, read from the repository root (this suite starts no process, so it is safe to run anywhere).
-const tracked = (rel: string): boolean => fs.statSync(path.join(ROOT, rel), { throwIfNoEntry: false })?.isFile() === true
+// A file of the tree, read from the repository root. CI checks out the tracked files alone, so a file
+// that is there is a tracked one (this suite starts no process, so it is safe to run anywhere).
+const exists = (rel: string): boolean => fs.statSync(path.join(ROOT, rel), { throwIfNoEntry: false })?.isFile() === true
+
+/** True when `source` holds a case whose title starts with `title`: an `it(` or `test(` at the start of a
+ *  line whose first argument is a string that begins with it. The words in a comment, a skipped or pending
+ *  case (it.skip, it.todo, test.skip), a commented-out case and a case table are not a case: the proof of a
+ *  handled change must be a case that runs. A title with a quote or a backslash in its first words cannot be
+ *  named here: name the start of it that has none. */
+function caseIsTitled(source: string, title: string): boolean {
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`^[ \\t]*(?:it|test)\\(\\s*['"\`]${escaped}`, 'm').test(source)
+}
 
 /** What is wrong with one entry's proof, in words; none when it holds. The
  *  guard below applies it to the real list and, to prove it can fail, to
  *  entries made wrong on purpose. */
 function proofProblems(e: HandledUpstream): string[] {
   const out: string[] = []
-  if (!tracked(e.proof.test)) out.push(`the test file ${e.proof.test} is not tracked`)
-  else if (!fs.readFileSync(path.join(ROOT, e.proof.test), 'utf8').includes(e.proof.case)) out.push(`the case "${e.proof.case}" is not in ${e.proof.test}`)
-  if (e.proof.record !== undefined && !tracked(e.proof.record)) out.push(`the record ${e.proof.record} is not tracked`)
-  if (!tracked(e.proof.adr)) out.push(`the ADR ${e.proof.adr} is not tracked`)
+  if (!exists(e.proof.test)) out.push(`the test file ${e.proof.test} is not in the tree`)
+  else if (!caseIsTitled(fs.readFileSync(path.join(ROOT, e.proof.test), 'utf8'), e.proof.case)) out.push(`no case titled "${e.proof.case}" is in ${e.proof.test}`)
+  if (e.proof.record !== undefined && !exists(e.proof.record)) out.push(`the record ${e.proof.record} is not in the tree`)
+  if (!exists(e.proof.adr)) out.push(`the ADR ${e.proof.adr} is not in the tree`)
   if (e.proof.ci.trim().length === 0) out.push('no CI run is named')
   return out
 }
@@ -69,6 +80,34 @@ describe('HANDLED_UPSTREAM: the guard', () => {
 
   it('each entry\'s proof is there: a tracked test holding its case, a tracked record and ADR, a CI run named', () => {
     for (const e of HANDLED_UPSTREAM) expect(proofProblems(e), e.id).toEqual([])
+  })
+
+  it('a case is a running case with the title: the words in a comment, a skipped, pending or commented-out case are not one', () => {
+    const title = 'every key the app keeps on -c loads'
+    const only = (line: string) => `describe('x', () => {\n${line}\n})`
+    for (const line of [
+      `  it('${title}: \`a command\` exits 0', async () => {})`,
+      `  it("${title} on each launch", async () => {})`,
+      '  it(`' + title + '`, async () => {})',
+      `  test('${title}', () => {})`,
+      `\tit(\n    '${title}',\n    async () => {},\n  )`,
+    ]) expect(caseIsTitled(only(line), title), line).toBe(true)
+    for (const line of [
+      `  // ${title}: the case that proves it`,
+      `  /* ${title} */`,
+      `  // it('${title}', async () => {})`,
+      `  it.skip('${title}', async () => {})`,
+      `  it.todo('${title}')`,
+      `  test.skip('${title}', () => {})`,
+      `  it('another case', async () => { /* ${title} */ })`,
+      `  const CASES = ['${title}']`,
+      `  it('${title.slice(0, 9)}', () => {})`,
+    ]) expect(caseIsTitled(only(line), title), line).toBe(false)
+    // The comment above a deleted case is not the case: the words are there twice, in a comment and in a title that is gone.
+    expect(caseIsTitled(`  // 2.1.3: ${title}\n  it('a case that took its place', () => {})`, title)).toBe(false)
+    // A title with a regular expression's own characters is read as written.
+    expect(caseIsTitled("  it('keeps (a) or [b] on -c? loads', () => {})", 'keeps (a) or [b] on -c? loads')).toBe(true)
+    expect(caseIsTitled("  it('keeps a or b on -c loads', () => {})", 'keeps (a) or [b] on -c? loads')).toBe(false)
   })
 
   it('the guard can fail: a missing case title, test file, record or ADR and an empty CI run are each found', () => {
