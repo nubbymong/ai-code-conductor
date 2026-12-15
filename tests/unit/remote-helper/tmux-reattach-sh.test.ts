@@ -152,11 +152,9 @@ if (POSIX) describe('the tmux re-attach step on real shells (2.1.3-beta.39)', ()
   }
 })
 
-/** A short private folder for a real tmux's socket: the socket is <folder>/tmux-<uid>/default, and a unix socket path is limited (104 characters on macOS, where the real temp folder is about 60 of them), so the folder keeps a short prefix and its length is checked. */
+/** A short private folder for a real tmux's socket: the socket is <folder>/tmux-<uid>/default, and a unix socket's path is limited (104 characters on macOS, where the worker's own temp folder is already 93), so it is under /tmp (the temp-folder guard lists this file for that, with its reason). Each row removes it. */
 function tmuxHome(): string {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tx-')))
-  if (dir.length > 80) throw new Error(`the temp folder's path is too long for a tmux socket: ${dir}`)
-  return dir
+  return fs.realpathSync(fs.mkdtempSync('/tmp/aicc-tmx-'))
 }
 
 /** The step's launch for tab id `id` run under `sh` against the REAL tmux of `tmpdir`'s own server. */
@@ -171,10 +169,38 @@ function realEnv(tmpdir: string): Record<string, string> {
   return { HOME: tmpdir, PATH: process.env.PATH ?? '/usr/bin:/bin', TMUX_TMPDIR: tmpdir, TERM: 'xterm-256color' }
 }
 
+/** One tmux call against the private server: whether it exited 0, what it printed, and what it said on stderr. */
+function tmuxRun(tmpdir: string, ...args: string[]): { ok: boolean; out: string; err: string } {
+  const r = spawnSync('tmux', args, { cwd: tmpdir, env: realEnv(tmpdir), encoding: 'utf8', timeout: 20_000 })
+  return { ok: r.status === 0, out: r.stdout ?? '', err: `${r.stderr ?? ''}${r.error ? String(r.error) : ''}`.trim() }
+}
+
 /** One tmux call against the private server; null where it did not exit 0. */
 function tmuxOf(tmpdir: string, ...args: string[]): string | null {
-  const r = spawnSync('tmux', args, { cwd: tmpdir, env: realEnv(tmpdir), encoding: 'utf8', timeout: 20_000 })
-  return r.status === 0 ? (r.stdout ?? '') : null
+  const r = tmuxRun(tmpdir, ...args)
+  return r.ok ? r.out : null
+}
+
+/** What this runner's tmux is, for a row's failure message. */
+function tmuxVersion(tmpdir: string): string {
+  return tmuxRun(tmpdir, '-V').out.trim()
+}
+
+/**
+ * One session option of session `name`, read back through the exact-match target
+ * (the `=` prefix), in the forms tmux takes for it: with the trailing colon (the
+ * window form: the session's current window) first, bare second. A reading that
+ * no form gives is a string that says what each form was told, so a row that
+ * fails on it names why.
+ */
+function optionOf(tmpdir: string, name: string, option: string): string {
+  const said: string[] = []
+  for (const target of [`=ccc-${name}:`, `=ccc-${name}`]) {
+    const r = tmuxRun(tmpdir, 'show-options', '-t', target, '-v', option)
+    if (r.ok) return r.out.trim()
+    said.push(`-t ${target}: ${r.err || 'no message'}`)
+  }
+  return `unreadable (${said.join('; ')})`
 }
 
 if (REAL_TMUX || E2E_LEG) describe('the tmux re-attach step against a real tmux (2.1.3-beta.39)', () => {
@@ -201,11 +227,13 @@ if (REAL_TMUX || E2E_LEG) describe('the tmux re-attach step against a real tmux 
         expect(r.out.endsWith(TMUX_NONE_OSC)).toBe(true)
         expect(r.out.split(TMUX_ATTACHED_OSC).join('').split(TMUX_NONE_OSC).join('')).toBe('')
         // The options landed on that session (read back through the exact target; each is one the default does not have), and the wheel keys on the root table.
-        expect(tmuxOf(tmpdir, 'show-options', '-t', `=ccc-${name}`, '-v', 'status')?.trim()).toBe('off')
-        expect(tmuxOf(tmpdir, 'show-options', '-t', `=ccc-${name}`, '-v', 'status-interval')?.trim()).toBe('0')
-        expect(tmuxOf(tmpdir, 'list-keys', '-T', 'root') ?? '').toContain('C-M-F12')
+        const on = tmuxVersion(tmpdir)
+        expect.soft(optionOf(tmpdir, name, 'status'), `status, on ${on}`).toBe('off')
+        expect.soft(optionOf(tmpdir, name, 'status-interval'), `status-interval, on ${on}`).toBe('0')
+        expect.soft(tmuxOf(tmpdir, 'list-keys', '-T', 'root') ?? '', `the root table's keys, on ${on}`).toContain('C-M-F12')
         // It ended nothing: the session runs.
-        expect(tmuxOf(tmpdir, 'has-session', '-t', `=ccc-${name}`)).not.toBeNull()
+        const alive = tmuxRun(tmpdir, 'has-session', '-t', `=ccc-${name}`)
+        expect.soft(alive.ok, `the session still runs, on ${on}: ${alive.err}`).toBe(true)
       })
 
       it('a session of another name is none: the exact target does not match by prefix, and the launch ends with the none mark alone', () => {
@@ -215,7 +243,7 @@ if (REAL_TMUX || E2E_LEG) describe('the tmux re-attach step against a real tmux 
         expect(r.code).toBe(0)
         expect(r.out).toBe(TMUX_NONE_OSC)
         // Nothing of the other session was touched: it keeps the default status bar.
-        expect(tmuxOf(tmpdir, 'show-options', '-t', `=ccc-${other}`, '-v', 'status') ?? '').not.toContain('off')
+        expect(optionOf(tmpdir, other, 'status'), `its status, on ${tmuxVersion(tmpdir)}`).toBe('on')
       })
 
       it('no tmux server at all is none, too', () => {
