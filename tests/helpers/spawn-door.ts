@@ -7,12 +7,12 @@ import { composeProviders } from '../../src/main/providers/compose'
 import { requestPartProblems, tryGetProvider, windowPartOf, _resetProviderRegistryForTest } from '../../src/main/providers/core'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../src/shared/providers/ids'
 
-let composed = false
+/** The real packages, registered. Asked on every call, so a test file that stood the registry in with its own providers
+ *  afterwards still gets a door that checks each harness's fields, never one with no package behind it. */
 function registered(): void {
-  if (composed) return
+  if (PROVIDER_IDS.every((id) => tryGetProvider(id)?.spawnPart)) return
   _resetProviderRegistryForTest()
   composeProviders()
-  composed = true
 }
 
 /** The request as the door took it, the harness fields each package checked included; throws as the door does. */

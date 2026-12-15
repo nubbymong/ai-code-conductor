@@ -53,6 +53,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
+const { doorSafeParse } = await import('../../helpers/spawn-door')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
@@ -115,5 +116,26 @@ describe('the handler holds each harness\'s own fields to that harness\'s own sc
     await spawn({}, SID, { cwd: 'C:/w', disableAutoMemory: true, agentsConfig: [{ name: 'a', description: 'b', prompt: 'c' }] })
     expect(spawnPty).toHaveBeenCalledTimes(1)
     expect(spawnPty.mock.calls[0][2]).toMatchObject({ cwd: 'C:/w', disableAutoMemory: true, agentsConfig: [{ name: 'a', description: 'b', prompt: 'c' }] })
+  })
+})
+
+// The helper the other tests parse a request with (tests/helpers/spawn-door.ts)
+// stands for the door's two steps. A test file that stood the registry in with
+// providers of its own, or reset it, would otherwise be handed a door with no
+// package behind it, which takes any harness field.
+describe('the helper that stands for the door checks each harness even after the registry was reset', () => {
+  const BAD = { cwd: 'C:/w', legacyVersion: { enabled: true, version: 'not-semver' } }
+
+  it('refuses a bad harness field, and still does after a test reset the registry', () => {
+    expect(doorSafeParse(BAD).success).toBe(false)
+    _resetProviderRegistryForTest()
+    try {
+      const again = doorSafeParse(BAD)
+      expect(again.success).toBe(false)
+      if (!again.success) expect(again.error.message).toContain('legacyVersion')
+    } finally {
+      _resetProviderRegistryForTest()
+      composeProviders()
+    }
   })
 })
