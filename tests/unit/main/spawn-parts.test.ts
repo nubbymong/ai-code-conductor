@@ -23,6 +23,18 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+// The host's platform, for the one case that needs a POSIX host (an elevated shell
+// there starts through sudo); every other case reads this computer's own.
+const host = vi.hoisted(() => ({ platform: process.platform }))
+vi.mock('os', async (importOriginal) => {
+  const real = await importOriginal<typeof import('os')>()
+  return { ...real, platform: () => host.platform, default: { ...real, platform: () => host.platform } }
+})
+vi.mock('fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs')>()
+  return { ...real, existsSync: (p: string) => (String(p).startsWith('/bin/') ? p === '/bin/bash' : real.existsSync(p)) }
+})
+
 // The second provider's spawn module reads the live MCP port and the resources
 // directory at call time; keep both inert.
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '', getDataDirectory: () => '' }))
@@ -105,9 +117,24 @@ describe('each harness\'s own part', () => {
     }
   })
 
+  it('takes the strict check whenever the origin is not the app\'s own: none given, or a word it does not know, is the window\'s', () => {
+    // The type asks for an origin. A caller that leaves it out (or sends a wrong one) must never get
+    // the permissive branch, which takes every key of the part and checks no value.
+    const c = contractOf(FIRST)
+    const parse = c.parse as (raw: unknown, origin?: unknown) => ReturnType<SpawnPartContract['parse']>
+    for (const origin of [undefined, null, '', 'Main', 'app']) {
+      const appOwn = parse({ [FIRST_APP[0]]: true }, origin)
+      expect(appOwn.ok, `a key the app builds, origin ${String(origin)}`).toBe(false)
+      if (!appOwn.ok) expect(appOwn.refused).toEqual([FIRST_APP[0]])
+      expect(parse({ [FIRST_WINDOW[2]]: 'yes' }, origin).ok, `a value of the wrong type, origin ${String(origin)}`).toBe(false)
+      expect(parse({ [FIRST_WINDOW[2]]: true }, origin), `a key the window may send, origin ${String(origin)}`).toEqual({ ok: true, part: { [FIRST_WINDOW[2]]: true } })
+    }
+    expect(parse({ [FIRST_APP[0]]: true }, 'main')).toEqual({ ok: true, part: { [FIRST_APP[0]]: true } })
+  })
+
   it('takes nothing and an empty part as an empty part', () => {
     for (const id of PROVIDER_IDS) {
-      expect(contractOf(id).parse(undefined)).toEqual({ ok: true, part: {} })
+      expect(contractOf(id).parse(undefined, 'main')).toEqual({ ok: true, part: {} })
       expect(contractOf(id).parse({}, 'window')).toEqual({ ok: true, part: {} })
     }
   })
@@ -142,7 +169,7 @@ describe('a field of the other harness is refused by the package\'s parse, by na
   })
 
   it('refuses a part that is not an object', () => {
-    for (const bad of ['x', 7, ['a'], true]) expect(contractOf(FIRST).parse(bad).ok, JSON.stringify(bad)).toBe(false)
+    for (const bad of ['x', 7, ['a'], true]) expect(contractOf(FIRST).parse(bad, 'main').ok, JSON.stringify(bad)).toBe(false)
   })
 })
 
@@ -266,12 +293,18 @@ describe('the variables a terminal tab carries', () => {
     const carried = { A_TAB_VARIABLE: 'yes' }
     const tab = claude.buildSpawnCommand({ sessionId: 'tab-1', shellOnly: true }, carried)
     expect(tab.env.A_TAB_VARIABLE).toBe('yes')
-    // Nothing of the harness's own is stamped on a shell by its builder: the tab carries what it was handed
-    // (the app's own environment, which a session may already hold these in, is cleared for the look).
+    // A shell the caller handed nothing for fails closed: the builder gives it the harness's protective
+    // defaults, as before this split (the app's own environment, which a session may already hold these in,
+    // is cleared for the look). Only a caller that says what the tab carries, an empty answer included
+    // (the user opted out of every one), is taken at its word.
     for (const v of FIRST_VARS) vi.stubEnv(v, undefined as unknown as string)
     try {
       const bare = claude.buildSpawnCommand({ sessionId: 'tab-2', shellOnly: true })
-      for (const v of FIRST_VARS) expect(bare.env[v], v).toBeUndefined()
+      for (const v of FIRST_VARS) expect(bare.env[v], `${v} with nothing handed`).toBe('1')
+      const optedOut = claude.buildSpawnCommand({ sessionId: 'tab-2b', shellOnly: true }, {})
+      for (const v of FIRST_VARS) expect(optedOut.env[v], `${v} with an empty answer`).toBeUndefined()
+      const signInTab = claude.buildSpawnCommand({ sessionId: 'tab-2c', shellOnly: true, signIn: true })
+      for (const v of FIRST_VARS) expect(signInTab.env[v], `${v} on a sign-in tab with nothing handed`).toBe('1')
     } finally {
       vi.unstubAllEnvs()
     }
@@ -280,12 +313,20 @@ describe('the variables a terminal tab carries', () => {
     expect(Object.keys(foldFlatSpawn(contractOf(FIRST), { sessionId: 'tab-4', shellOnly: true }))).not.toContain(FIRST_APP[0])
   })
 
-  it('reach an elevated shell\'s kept variables as before', () => {
+  it('reach an elevated shell\'s kept variables as before, on a POSIX host', () => {
+    // An elevated Windows shell is gsudo's, found by its folder (launch-lookups-off-main-thread.test.ts), so
+    // this case runs as a Linux host on every platform it is run on, and never skips.
     const claude = tryGetProvider(FIRST as never) as SessionProvider
-    if (process.platform === 'win32') return // an elevated Windows shell is gsudo's, found by its folder (launch-lookups-off-main-thread.test.ts)
-    const tab = claude.buildSpawnCommand({ sessionId: 'tab-5', shellOnly: true, elevated: true }, terminalTabEnvOf(null))
-    expect(tab.cmd).toBe('sudo')
-    for (const v of FIRST_VARS) expect(tab.args).toContain(`${v}=1`)
+    host.platform = 'linux'
+    vi.stubEnv('SHELL', '/bin/bash')
+    try {
+      const tab = claude.buildSpawnCommand({ sessionId: 'tab-5', shellOnly: true, elevated: true }, terminalTabEnvOf(null))
+      expect(tab.cmd).toBe('sudo')
+      for (const v of FIRST_VARS) expect(tab.args).toContain(`${v}=1`)
+    } finally {
+      host.platform = process.platform
+      vi.unstubAllEnvs()
+    }
   })
 })
 
