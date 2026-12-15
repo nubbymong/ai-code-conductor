@@ -21,7 +21,7 @@ const exists = (rel: string): boolean => fs.statSync(path.join(ROOT, rel), { thr
 
 /** True when `source` holds a case whose title starts with `title`: an `it(` or `test(` at the start of a
  *  line whose first argument is a string that begins with it. The words in a comment, a skipped or pending
- *  case (it.skip, it.todo, test.skip), a commented-out case and a case table are not a case: the proof of a
+ *  case (it.skip, it.todo, test.skip), a commented-out case and a case table are not a case, and a case inside a block comment is one commented out: the proof of a
  *  handled change must be a case that runs. A title with a quote or a backslash in its first words cannot be
  *  named here: name the start of it that has none. */
 function caseIsTitled(source: string, title: string): boolean {
@@ -91,6 +91,8 @@ describe('HANDLED_UPSTREAM: the guard', () => {
       '  it(`' + title + '`, async () => {})',
       `  test('${title}', () => {})`,
       `\tit(\n    '${title}',\n    async () => {},\n  )`,
+      // A block comment that ended before the case is no comment on it.
+      `  /* the proof of #65357 */\n  it('${title}', () => {})`,
     ]) expect(caseIsTitled(only(line), title), line).toBe(true)
     for (const line of [
       `  // ${title}: the case that proves it`,
@@ -102,6 +104,10 @@ describe('HANDLED_UPSTREAM: the guard', () => {
       `  it('another case', async () => { /* ${title} */ })`,
       `  const CASES = ['${title}']`,
       `  it('${title.slice(0, 9)}', () => {})`,
+      // A case inside a block comment, the comment opening at the start of a line, is commented out too.
+      `  /*\n  it('${title}', async () => {})\n  */`,
+      `/* it('${title}', async () => {}) */`,
+      `  /**\n   * it('${title}', () => {})\n   */`,
     ]) expect(caseIsTitled(only(line), title), line).toBe(false)
     // The comment above a deleted case is not the case: the words are there twice, in a comment and in a title that is gone.
     expect(caseIsTitled(`  // 2.1.3: ${title}\n  it('a case that took its place', () => {})`, title)).toBe(false)

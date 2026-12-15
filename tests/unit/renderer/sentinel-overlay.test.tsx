@@ -273,21 +273,37 @@ describe('the findings', () => {
     expect(fr.getAttribute('aria-label')).toBe('Statusline field h1 renamed')
   })
 
-  it('Dismiss moves the focus on before its row goes: the next finding\'s Dismiss, else the previous one\'s, else the assistant\'s row', async () => {
+  // main's snapshot that leaves the dismissed finding out, as it comes after a real Dismiss (the mocked setStatus leaves the
+  // rows in place): the rows are keyed by the finding's id, so the focus moved on to the neighbour stays on it through the re-render.
+  const pushFindings = async (ids: Array<[string, SentinelFinding['severity']]>) => {
+    act(() => useSentinelStore.setState({ snap: snapOf({ findings: ids.map(([id, sev]) => finding(id, sev)) }) }))
+    await tick()
+  }
+
+  it('Dismiss moves the focus on before its row goes, and the focus stays there when the snapshot without it comes: the next finding\'s Dismiss, else the previous one\'s, else the assistant\'s row', async () => {
     await show(snapOf({ findings: [finding('h1', 'high'), finding('w1', 'warn'), finding('i1', 'info')] }))
     press(toggle(A))
     dismissOf('h1').focus()
     press(dismissOf('h1'))
     await tick()
     expect(document.activeElement).toBe(dismissOf('w1'))
-    dismissOf('w1').focus()
+    await pushFindings([['w1', 'warn'], ['i1', 'info']])
+    expect(q('[data-find="h1"]')).toBeNull()
+    expect(document.activeElement).toBe(dismissOf('w1'))
     press(dismissOf('w1'))
     await tick()
     expect(document.activeElement).toBe(dismissOf('i1'))
+    await pushFindings([['i1', 'info']])
+    expect(q('[data-find="w1"]')).toBeNull()
+    expect(document.activeElement).toBe(dismissOf('i1'))
     // The last one: the one before it.
+    await show(snapOf({ findings: [finding('w1', 'warn'), finding('i1', 'info')] }))
     dismissOf('i1').focus()
     press(dismissOf('i1'))
     await tick()
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    await pushFindings([['w1', 'warn']])
+    expect(q('[data-find="i1"]')).toBeNull()
     expect(document.activeElement).toBe(dismissOf('w1'))
     // The only one: the assistant's own row.
     await show(snapOf({ findings: [finding('w1', 'warn')] }))
@@ -295,6 +311,9 @@ describe('the findings', () => {
     dismissOf('w1').focus()
     press(dismissOf('w1'))
     await tick()
+    expect(document.activeElement).toBe(toggle(A))
+    await pushFindings([])
+    expect(q('[data-find="w1"]')).toBeNull()
     expect(document.activeElement).toBe(toggle(A))
   })
 
@@ -319,6 +338,53 @@ describe('the findings', () => {
     press(dismissOf('w1'))
     await tick()
     expect(noteText()).toBe('Not dismissed')
+  })
+
+  it('a Dismiss main refuses puts the focus back on that finding\'s own Dismiss, not the neighbour\'s it moved to: a press of Enter again must not dismiss another', async () => {
+    await show(snapOf({ findings: [finding('h1', 'high'), finding('w1', 'warn'), finding('i1', 'info')] }))
+    press(toggle(A))
+    ;(window.electronAPI.sentinel.setStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'))
+    dismissOf('w1').focus()
+    press(dismissOf('w1'))
+    await tick()
+    expect(noteText()).toBe('Not dismissed')
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    // The press that was taken: the focus stays on the neighbour, as there is nothing to put back.
+    dismissOf('w1').focus()
+    press(dismissOf('w1'))
+    await tick()
+    expect(noteText()).toBe('Dismissed')
+    expect(document.activeElement).toBe(dismissOf('i1'))
+    // A press that did not come from the focused Dismiss, refused, takes no focus.
+    ;(window.electronAPI.sentinel.setStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'))
+    const rerun = q('[data-testid="sentinel-rerun"]')!
+    rerun.focus()
+    press(dismissOf('h1'))
+    await tick()
+    expect(noteText()).toBe('Not dismissed')
+    expect(document.activeElement).toBe(rerun)
+  })
+
+  it('when its assistant starts checking, a finding control that holds the focus hands it to the assistant\'s row first (the group goes inert); a focus elsewhere stays', async () => {
+    await show(snapOf({ findings: [finding('w1', 'warn')] }))
+    press(toggle(A))
+    const checking = (running: boolean) => snapOf({ findings: [finding('w1', 'warn')], harnesses: { [A]: rec({ running }), [B]: rec() } })
+    const group = () => q(`[data-testid="sentinel-row-${A}-findings"]`)!
+    for (const sel of ['[data-testid="sentinel-finding-dismiss"]', '[data-testid="sentinel-finding-mute"]', '[data-testid="sentinel-finding-open"]']) {
+      await show(checking(false))
+      expect(group().hasAttribute('inert')).toBe(false)
+      q(`[data-find="w1"] ${sel}`)!.focus()
+      expect(document.activeElement).toBe(q(`[data-find="w1"] ${sel}`))
+      await show(checking(true))
+      expect(group().hasAttribute('inert'), sel).toBe(true)
+      expect(document.activeElement, sel).toBe(toggle(A))
+    }
+    // The head's Re-run keeps the focus it has when the check starts.
+    await show(checking(false))
+    const rerun = q('[data-testid="sentinel-rerun"]')!
+    rerun.focus()
+    await show(checking(true))
+    expect(document.activeElement).toBe(rerun)
   })
 
   it('the finding\'s name is read whole while its details are open, and a press on the name opens them too; a press that ends a text selection does not', async () => {

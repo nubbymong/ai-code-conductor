@@ -4547,6 +4547,12 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
     expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
   })
+
+  it('the Sentinel count tip says amber is for warnings and names no one cause: the model checks raise amber too (SENT39)', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel-mark')!.variants.primary
+    expect(tip.body).toContain('**red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings.')
+    expect(tip.body).not.toContain('what the analysis of a new version finds')
+  })
 })
 
 // Command buttons v1 (2.1.3-beta.36, ADR-040): a session on another machine has a
