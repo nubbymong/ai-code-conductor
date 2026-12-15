@@ -83,5 +83,21 @@ files are left for the next shots run.
 
 ### Not changed
 
-The guided tour's steps (its rail step already names Agent tools). No
-beta.38 headline line was added to the update screen.
+The guided tour's steps (its rail step already names Agent tools). The
+update screen got its beta.38 lines only after the sweep's review (see
+"Review fixes" below).
+
+### Review fixes
+
+The sweep's review found six things; each is fixed on the aggregate.
+
+- Changelog warning: the migration that turns on Claude Code and Codex
+  sessions through the session helper also turns on an off a user chose
+  in an earlier build, once. A beta.38 warning says so, and how to turn it
+  off again (it then stays off). The Command-button highlight now names
+  both buttons, as its change line does.
+- Update screen: five lines tagged 2.1.3-beta.38, upgrade only, none needing
+  Claude Code: Agent tools and One menu (Across the app), Codex credits
+  (Accounts & usage), Sessions through the helper and Model and Effort menus
+  (Sessions). The frozen tag table and the order pins take them. The other
+  beta.38 headlines stay in the release notes, the guide and the tips.

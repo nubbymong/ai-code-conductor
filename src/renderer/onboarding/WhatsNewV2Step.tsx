@@ -250,6 +250,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.37 (the release sweep before the cut): the session
       // helper's icon in the notification area, worded from the changelog.
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'With the session helper on, an icon by the clock says what became of your sessions if the app closes.' },
+      // 2.1.3-beta.38 (the release sweep before the cut): Agent tools and the
+      // one menu, worded from the changelog highlights.
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner on the rail, with one switch for each tool.' },
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'One menu.', desc: 'Every right-click and ... menu is one menu, with the same keys and words.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -263,6 +267,9 @@ const SECTIONS_213: WhatsNewSection[] = [
       // link in a private window.
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'No reading since reset.', desc: 'An account past its reset with no newer reading says so, with the reading\'s age, never 0%; Refresh reads it.' },
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'Sign-in in a private window.', desc: 'Most sign-in links the app opens go to a private window of your default browser.' },
+      // 2.1.3-beta.38: a Codex account's credits. It names no Claude Code
+      // setting, so it shows with Claude Code off (no needsClaude).
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Codex credits.', desc: 'A Codex session\'s status bar shows the account\'s credits after its 5-hour and weekly meters.' },
     ],
   },
   {
@@ -286,6 +293,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.37: the group drag and the command bar's Compact view.
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'Drag a whole group.', desc: 'In the sidebar, drag a group by its header to move it with its sessions; the tab bar follows.' },
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A compact command bar.', desc: 'Right-click the command bar for Compact view: each command button as its symbol alone, so more fit on the row.' },
+      // 2.1.3-beta.38: sessions on by default in the helper, and the Model and
+      // Effort menus on every session's status bar. Neither needs Claude Code.
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Sessions through the helper.', desc: 'Claude Code and Codex sessions start through the session helper; on Windows they outlive a crash.' },
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Model and Effort menus.', desc: 'Every session\'s status bar has a Model menu and an Effort menu, with only the levels the model runs.' },
     ],
   },
 ]
