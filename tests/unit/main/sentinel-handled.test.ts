@@ -10,15 +10,13 @@
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
-import { execFileSync } from 'child_process'
 import { HANDLED_UPSTREAM, handledBy, type HandledUpstream } from '../../../src/main/sentinel/sentinel-handled'
 import { SENTINEL_PROVIDERS, type SentinelFinding } from '../../../src/shared/sentinel-types'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 
-const tracked = (rel: string): boolean => {
-  try { return execFileSync('git', ['ls-files', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim() === rel } catch { return false }
-}
+// A file of the tree, read from the repository root (this suite starts no process, so it is safe to run anywhere).
+const tracked = (rel: string): boolean => fs.statSync(path.join(ROOT, rel), { throwIfNoEntry: false })?.isFile() === true
 
 /** What is wrong with one entry's proof, in words; none when it holds. The
  *  guard below applies it to the real list and, to prove it can fail, to
