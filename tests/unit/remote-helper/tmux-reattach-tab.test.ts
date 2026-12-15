@@ -561,7 +561,8 @@ describe('a tab whose session is gone starts again, kept, with no step (the none
 //
 // Mutants this must catch: the container return placed before the tmux return (the launch is a container's); the config's
 // command or the sudo answer carried into the step's launch; a start after the none mark that attaches again or runs on the
-// machine.
+// machine; the step's launch started in the config's folder on the machine (which may exist only in the container, so the holder
+// fails to spawn before the step runs), or a plain tmux tab moved off its own folder.
 describe('a container config whose session an earlier build left under tmux', () => {
   const SECRET = 'correct horse battery'
   /** A 2.1.2 docker exec line beside a saved sudo password: the one shape whose command the machine's launch would carry, and whose password the machine's session would be answered with. */
@@ -619,6 +620,70 @@ describe('a container config whose session an earlier build left under tmux', ()
       reattach.pty.kill()
       forgetRemoteHelperTab(again)
     }
+  })
+
+  // The config's folder (remotePath) may exist only inside the container (the 2.1.2 path made it with a `cd` after the container
+  // hop), so the machine has none of it. The step ends the launch before any wrapper's `cd`, so this launch needs no folder: it
+  // starts in the machine's home, and the holder is not asked to spawn into a folder that is missing there.
+  describe('its launch starts in the machine\'s home folder, never the config\'s folder', () => {
+    const ENTRY = { name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 5 } as const
+    const IN_CONTAINER = '/workspace'
+    // The three ways a config names its container (container-target.ts), each with a folder that exists only in the container.
+    const SHAPES: ReadonlyArray<readonly [string, SSHOptions]> = [
+      ['a docker exec line in its command', { ...BOX, remotePath: IN_CONTAINER }],
+      ['a Runtime of type container', { ...PERSISTENT, remotePath: IN_CONTAINER, runtime: { type: 'container', container: 'box' } } as SSHOptions],
+      ['a containerRef', { ...PERSISTENT, remotePath: IN_CONTAINER, containerRef: 'maps-dev' } as SSHOptions],
+    ]
+    // The three standings: restored with no mark, its own session in the left-running registry, a Re-attach.
+    const STANDINGS: ReadonlyArray<readonly [string, (id: string) => void, Record<string, unknown>]> = [
+      ['restored with no mark', (id) => noteRestoredRemoteTabs([{ id }]), {}],
+      ['its own session in the left-running registry', (id) => { registry = [left(id)] }, {}],
+      ['a Re-attach', () => {}, { reconnect: true }],
+    ]
+    let n = 0
+    for (const [shape, config] of SHAPES) {
+      for (const [standing, arrange, over] of STANDINGS) {
+        it(`${shape}, ${standing}: cwd is the machine's home, and the config's folder is in no part of the launch`, async () => {
+          const id = `tab-cwd-${++n}`
+          machine = { ...LINUX, containers: [ENTRY] }
+          arrange(id)
+          const tab = await started(id, { ...config, ...over } as SSHOptions)
+          try {
+            const launch = tab.holder.launch as { argv: string[]; cwd: string; env: Record<string, string> }
+            // It is the step's launch (the machine's tmux), and no folder of the container's is in it.
+            expect(launch.argv.slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+            expect(launch.cwd).toBe(LINUX.home)
+            expect(JSON.stringify(launch)).not.toContain(IN_CONTAINER)
+          } finally {
+            tab.pty.kill()
+            forgetRemoteHelperTab(id)
+          }
+        })
+      }
+    }
+
+    it('a tab that is not a container config keeps its own folder as the cwd of the step\'s launch', async () => {
+      const id = 'tab-cwd-plain'
+      noteRestoredRemoteTabs([{ id }])
+      const tab = await started(id, { ...PERSISTENT, remotePath: '/srv/app' })
+      try {
+        const launch = tab.holder.launch as { argv: string[]; cwd: string }
+        expect(launch.argv.slice(0, 4)).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`])
+        expect(launch.cwd).toBe('/srv/app')
+      } finally {
+        tab.pty.kill()
+        forgetRemoteHelperTab(id)
+      }
+      const home = 'tab-cwd-plain-home'
+      noteRestoredRemoteTabs([{ id: home }])
+      const rel = await started(home, PERSISTENT)
+      try {
+        expect((rel.holder.launch as { cwd: string }).cwd).toBe('/home/dev/work')
+      } finally {
+        rel.pty.kill()
+        forgetRemoteHelperTab(home)
+      }
+    })
   })
 
   it('the mark says Under tmux with End, as any tab\'s: its session is ended through the ender', async () => {
