@@ -76,10 +76,16 @@ describe('the Feature Guide', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     const at = known.indexOf('Containers through the session helper (preview)')
     expect(at).toBeGreaterThan(-1)
-    const issue = known.slice(at, at + 1200)
+    const issue = known.slice(at, at + 2000)
     expect(issue).toContain('Linux machine with Docker')
     expect(issue).toContain('Mac with Docker Desktop')
     expect(issue).toContain('podman')
+    // The likely cause of No engine on a Mac, and the stand-in that follows from it: the engine is looked up on the PATH of the
+    // machine's non-login shell, where Docker Desktop's folders are usually missing (the Mac and Windows container step lifts it).
+    expect(issue).toContain('non-login shell')
+    expect(issue).toContain('/usr/local/bin')
+    expect(issue).toContain('.docker/bin')
+    expect(issue).toContain('put the engine on that shell\'s PATH, or wait for the Mac and Windows container step')
     // The sudo way is named by what a test shows, and a missing or refused password is Needs sudo password, not No engine.
     expect(issue).toContain('Needs sudo password, with Edit config')
     expect(issue).toContain('Workaround:')
