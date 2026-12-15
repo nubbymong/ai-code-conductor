@@ -21,7 +21,7 @@ import { describe, it, expect, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { EXPECTED } from './library-model-expected'
-import { allNumbers, type StoreEntry } from './library-model-numbers'
+import { allNumbers, askingOfNewest, privacyNumbers, type StoreEntry } from './library-model-numbers'
 import { expandStore, readFixture } from '../../fixtures/canvas-library/expand-store'
 import { positiveCheck } from '../../../scripts/canvas-store-tools.mjs'
 
@@ -133,13 +133,38 @@ describe('the committed fixture, read back through the real stores', () => {
 
   it('every canvas comes back, whole: the store dropped nothing', () => {
     expect(loaded.filter((e) => e.canvas === undefined).map((e) => e.id)).toEqual([])
+    let stamped = 0
     for (const [i, e] of fixture.canvases.entries()) {
-      const back = loaded[i].canvas as Record<string, unknown>
+      const back = loaded[i].canvas as Record<string, any>
       for (const [key, value] of Object.entries(e.canvas)) {
-        if (key === 'mac') continue
-        expect(back[key], `${e.id}.${key}`).toEqual(value)
+        // The state the Library reads leaves out the store's own version counter.
+        if (key === 'nextVersion') continue
+        if (key !== 'versions') {
+          expect(back[key], `${e.id}.${key}`).toEqual(value)
+          continue
+        }
+        // The store's loader settles a version a later one replaced without a
+        // verdict: it stamps it superseded, by the system, as it reads it. That
+        // is the one thing it adds; everything else comes back as it went in.
+        const want = value as Array<Record<string, any>>
+        expect(back.versions, `${e.id}.versions`).toHaveLength(want.length)
+        for (const [k, v] of want.entries()) {
+          const got = back.versions[k]
+          if (!v.verdict && got.verdict) {
+            expect(got.verdict, `${e.id}.${v.id}.verdict`).toMatchObject({ state: 'superseded', by: 'system' })
+            const { verdict: _added, ...rest } = got
+            expect(rest, `${e.id}.${v.id}`).toEqual(v)
+            stamped++
+          } else {
+            expect(got, `${e.id}.${v.id}`).toEqual(v)
+          }
+        }
       }
     }
+    // How many versions the loader settled that the file leaves open: a number
+    // to state, not one to tune. The model's numbers are the same either way
+    // (the two tests below).
+    expect(stamped).toBe(11)
   })
 
   it('every round and note comes back, whole', () => {
@@ -163,6 +188,14 @@ describe('the Library model on the committed fixture: the numbers of the real st
     expect(n.store).toEqual(EXPECTED.store)
     expect(n.viewA).toEqual(EXPECTED.viewA)
     expect(n.viewB).toEqual(EXPECTED.viewB)
+  })
+
+  it('another session running keeps its unfinished work off the page, and the count is right', () => {
+    const raw = fixture.canvases as unknown as StoreEntry[]
+    const p = privacyNumbers(raw, askingOfNewest(raw), Date.parse(fixture.asOf))
+    expect(p.sessions).toBeGreaterThan(0)
+    expect(p.leaked).toBe(0)
+    expect(p.withheldRight).toBe(p.sessions)
   })
 
   it('as the real stores read them back', () => {
