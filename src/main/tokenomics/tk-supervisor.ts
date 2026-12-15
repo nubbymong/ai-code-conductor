@@ -106,12 +106,10 @@ export class TokenomicsSupervisor {
   private lastAccountReread: TkAccountReread | null = null
   /** MP10: each Claude session's latest attribution, sent whole on each
    *  ready: to a worker that was not listening when it was made, and again
-   *  to a restarted worker (one that died before storing it). */
-  private sessionAccounts = new Map<string, TkAccountKey>()
-  /** TK1: the transcript each session reported with its latest attribution,
-   *  for the worker's read before an account switch. Kept and dropped with
-   *  `sessionAccounts` (same bound); a session that reported none has none. */
-  private sessionPaths = new Map<string, string>()
+   *  to a restarted worker (one that died before storing it). TK1: with the
+   *  transcript the session reported, for the worker's read before an
+   *  account switch (none when it reported none). */
+  private sessionAccounts = new Map<string, { accountKey: TkAccountKey; transcriptPath?: string }>()
   /** TK1: the worker is to watch (it was opened so, or told to). Kept for a
    *  restarted worker's `open`. */
   private watching: boolean
@@ -217,8 +215,7 @@ export class TokenomicsSupervisor {
         for (const msg of buf) this.worker?.transport.post(msg)
         // MP10: every attribution kept, once (the index ignores one it
         // already has): the latest per session, within the bound.
-        for (const [sessionId, accountKey] of this.sessionAccounts) {
-          const transcriptPath = this.sessionPaths.get(sessionId)
+        for (const [sessionId, { accountKey, transcriptPath }] of this.sessionAccounts) {
           this.worker?.transport.post({ type: 'set-session-account', sessionId, accountKey, ...(transcriptPath !== undefined ? { transcriptPath } : {}) })
         }
         const waiting = [...this.readyWaiters]
@@ -379,7 +376,7 @@ export class TokenomicsSupervisor {
   setSessionAccount(sessionId: string, accountKey: TkAccountKey, transcriptPath?: string): void {
     if (this.sup.isShuttingDown() || !this.keepSessionAccount(sessionId, accountKey, transcriptPath)) return
     if (this.listening && this.worker) {
-      const path = this.sessionPaths.get(sessionId)
+      const path = this.sessionAccounts.get(sessionId)?.transcriptPath
       this.worker.transport.post({ type: 'set-session-account', sessionId, accountKey, ...(path !== undefined ? { transcriptPath: path } : {}) })
     }
   }
@@ -388,23 +385,21 @@ export class TokenomicsSupervisor {
    *  formed or is the one already kept. */
   private keepSessionAccount(sessionId: string, accountKey: TkAccountKey, transcriptPath?: string): boolean {
     if (!tkSessionUuidOk(sessionId) || !tkClaudeAccountKeyOk(accountKey)) return false
-    if (this.sessionAccounts.get(sessionId) === accountKey) return false
+    if (this.sessionAccounts.get(sessionId)?.accountKey === accountKey) return false
     this.sessionAccounts.delete(sessionId)
-    this.sessionAccounts.set(sessionId, accountKey)
-    this.sessionPaths.delete(sessionId)
-    if (typeof transcriptPath === 'string' && transcriptPath.length > 0) this.sessionPaths.set(sessionId, transcriptPath)
+    this.sessionAccounts.set(sessionId, typeof transcriptPath === 'string' && transcriptPath.length > 0 ? { accountKey, transcriptPath } : { accountKey })
     if (this.sessionAccounts.size > TK_SESSION_ACCOUNTS_KEPT) {
       const oldest = this.sessionAccounts.keys().next()
-      if (!oldest.done) { this.sessionAccounts.delete(oldest.value); this.sessionPaths.delete(oldest.value) }
+      if (!oldest.done) this.sessionAccounts.delete(oldest.value)
     }
     return true
   }
   /** The attributions kept, oldest first: handed to the next supervisor when
    *  Tokenomics sleeps or is switched off and on again, so one made while no
    *  worker was listening is not lost with this one. */
-  keptSessionAccounts(): Array<[string, TkAccountKey]> { return [...this.sessionAccounts] }
+  keptSessionAccounts(): Array<[string, TkAccountKey]> { return [...this.sessionAccounts].map(([id, k]) => [id, k.accountKey]) }
   /** The transcript a kept session reported with its attribution, if any. */
-  keptSessionPath(sessionId: string): string | undefined { return this.sessionPaths.get(sessionId) }
+  keptSessionPath(sessionId: string): string | undefined { return this.sessionAccounts.get(sessionId)?.transcriptPath }
 
   /** TK1: the worker is to watch from now on: one pass from each file's
    *  saved place, then the folder watchers and the 5 s check. Sent to a
