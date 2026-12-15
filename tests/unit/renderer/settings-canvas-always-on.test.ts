@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const saved = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(async (_key: string, value: Record<string, unknown>) => { saved.push(value); return true }) }))
 
+import { PROVIDER_IDS } from '../../../src/shared/providers'
 import {
   DEFAULT_CONDUCTOR_TOOLS,
   DEFAULT_SETTINGS,
@@ -39,7 +40,8 @@ beforeEach(() => {
 
 describe('the Agent Canvas switch is gone from the saved switches', () => {
   it('the defaults have no canvas key', () => {
-    expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual(['claudeReview', 'codexReview', 'hostTransfer', 'vision'])
+    // The two review switches are named by their provider, as the saved keys are.
+    expect(Object.keys(DEFAULT_CONDUCTOR_TOOLS).sort()).toEqual([...PROVIDER_IDS.map((p) => `${p}Review`), 'hostTransfer', 'vision'].sort())
     expect(Object.hasOwn(DEFAULT_SETTINGS.conductorTools ?? {}, 'canvas')).toBe(false)
   })
 

@@ -86,7 +86,7 @@ describe('the rule: the master on and Vision not saved off', () => {
   it.each([
     ['a fresh install (no file)', { master: true, switches: {} }, true],
     ['the master on, Vision saved on', { master: true, switches: { vision: true } }, true],
-    ['Vision not saved at all, others off', { master: true, switches: { codexReview: false, hostTransfer: false } }, true],
+    ['Vision not saved at all, others off', { master: true, switches: { claudeReview: false, hostTransfer: false } }, true],
     ['Vision saved off', { master: true, switches: { vision: false } }, false],
     ['the master off', { master: false, switches: { vision: true } }, false],
     ['the master off and Vision off', { master: false, switches: { vision: false } }, false],

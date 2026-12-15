@@ -5,11 +5,12 @@
  *  - the tool server registers the nine canvas tools for a connection of
  *    either provider whenever the master is on, whatever an earlier build
  *    saved for the canvas key, and none while the master is off;
- *  - the tools a Codex session is offered (CODEX_CONDUCTOR_TOOLS) and the ones
- *    its preset approves without asking (codexPresetApprovedTools) follow the
- *    master alone for the canvas;
  *  - a source guard: no file under src reads the canvas switch but the
  *    hydrate migration that deletes it.
+ *
+ * The second provider's launch (the tools it is offered and the ones its
+ * preset approves) is pinned beside the launch's other cases, in its
+ * spawn-canvas test.
  *
  * A real listen on an ephemeral port, driven by the MCP SDK's own clients, as
  * agent-tools-in-use.test.ts does.
@@ -58,8 +59,6 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 
 const server = await import('../../../src/main/conductor-mcp-server')
 const { AGENT_TOOL_ROWS } = await import('../../../src/main/conductor-tools-groups')
-const { CODEX_CONDUCTOR_TOOLS, CANVAS_TOOL_NAMES } = await import('../../../src/main/providers/codex/conductor-tools')
-const { codexPresetApprovedTools, CODEX_PREALLOWED_TOOLS } = await import('../../../src/main/providers/codex/session-flags')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -135,41 +134,6 @@ describe('the tool server offers the nine canvas tools under the master alone', 
   })
 })
 
-describe('the tools a Codex session is offered follow the master for the canvas', () => {
-  const offeredCanvas = (s: Parameters<(typeof CODEX_CONDUCTOR_TOOLS)[number]['offered']>[0]) =>
-    CODEX_CONDUCTOR_TOOLS.filter((t) => CANVAS_TOOL_NAMES.includes(t.name) && t.offered(s)).map((t) => t.name).sort()
-
-  it('with a saved canvas off and the master on, all nine are offered', () => {
-    expect(offeredCanvas({ conductorTools: { canvas: false } } as never)).toEqual([...CANVAS].sort())
-  })
-
-  it('with the master off, none is', () => {
-    expect(offeredCanvas({ conductorToolsEnabled: false, conductorTools: { canvas: true } } as never)).toEqual([])
-  })
-})
-
-describe('the tools a Codex preset approves include the canvas whatever was saved for it', () => {
-  it.each([
-    ['nothing saved', {}],
-    ['a canvas off saved by an earlier build', { conductorTools: { canvas: false } }],
-  ])('Unrestricted approves the canvas tools no launch pre-allows: %s', (_name, switches) => {
-    const approved = codexPresetApprovedTools('unrestricted', switches as never)
-    const further = CANVAS.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
-    expect(further.length).toBeGreaterThan(0)
-    for (const name of further) expect(approved).toContain(name)
-    // The ones every launch pre-allows are never listed twice.
-    for (const name of CODEX_PREALLOWED_TOOLS) expect(approved).not.toContain(name)
-  })
-
-  it('the master off approves nothing', () => {
-    expect(codexPresetApprovedTools('unrestricted', { conductorToolsEnabled: false, conductorTools: { canvas: true } } as never)).toEqual([])
-  })
-
-  it('a preset that asks first approves no canvas tool', () => {
-    expect(codexPresetApprovedTools('standard', { conductorTools: { canvas: false } } as never)).toEqual([])
-  })
-})
-
 describe('source guard: no reader of the canvas switch is left', () => {
   const SRC = path.resolve(__dirname, '../../../src')
   const STORE = path.join(SRC, 'renderer', 'stores', 'settingsStore.ts')
@@ -200,7 +164,7 @@ describe('source guard: no reader of the canvas switch is left', () => {
     ['a member compare', /\.canvas\s*[!=]==?\s*(?:false|true)\b/],
     ['a bracket read', /\bconductorTools\??\.?\[\s*['"]canvas['"]\s*\]/],
     ['the server gate', /\btoolOn\(\s*['"]canvas['"]\s*\)/],
-    ['a Codex switch read', /\bswitchOn\([^)]*['"]canvas['"]/],
+    ['a second-provider switch read', /\bswitchOn\([^)]*['"]canvas['"]/],
     ['a declared switch', /(?:^\s*|;\s*)canvas\??\s*:\s*boolean\b/m],
     ['a defaulted switch', /^\s*canvas\s*:\s*true\s*,?\s*$/m],
     ['a key list entry', /['"]hostTransfer['"]\s*\|\s*['"]canvas['"]/],
