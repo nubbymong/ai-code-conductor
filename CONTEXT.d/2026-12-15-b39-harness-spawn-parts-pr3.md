@@ -10,7 +10,7 @@ ten PRs, with no screen change and no user-visible change. Branch
 ### What the split says
 
 - Shared part, exactly these 18 keys (`SPAWN_SHARED_KEYS`,
-  `src/main/providers/spawn-part.ts:25`): sessionId, provider, cwd, cols, rows,
+  `src/main/providers/spawn-part.ts:26`): sessionId, provider, cwd, cols, rows,
   ssh, shellOnly, elevated, fullyQualifiedLookup, signIn, terminalSecret,
   commandSecrets, configLabel, useResumePicker, model, effortLevel,
   hostColorScheme, askPrompt. A compile-time check fails if `SpawnShared` gains
@@ -21,7 +21,7 @@ ten PRs, with no screen change and no user-visible change. Branch
   refuses a field that is not its own, by name, and from the window also a field
   the app builds itself ("is set by the app, never by the window"). A harness
   gives only its zod schema and its two key lists to `defineSpawnPart`
-  (`providers/spawn-part.ts:56`); nothing in it names a harness.
+  (`providers/spawn-part.ts:57`); nothing in it names a harness.
 - Claude Code's part, 6 fields (`claude/spawn.ts:24`, contract `:84`): the
   window sends legacyVersion, agentsConfig, disableAutoMemory; main builds
   classicTerminalCopyPaste, clickableQuestions, disableBackgroundTasks.
@@ -38,7 +38,7 @@ ten PRs, with no screen change and no user-visible change. Branch
   `pty-handlers.ts`; the four harness-owned fields (legacyVersion, agentsConfig,
   disableAutoMemory, codexOptions) and the rule "codexOptions required when
   provider is codex" left it. `requestPartProblems`
-  (`providers/core/spawn-part.ts:13`, called at `pty-handlers.ts:1239`) asks
+  (`providers/core/spawn-part.ts:21`, called at `pty-handlers.ts:1239`) asks
   each registered harness to parse the fields it owns, and asks the session's own
   harness for the ones it cannot start without. Messages keep their old form
   (`<field>: <reason>`, `<field> required when provider is "<id>"`). The
@@ -49,13 +49,13 @@ ten PRs, with no screen change and no user-visible change. Branch
   alternate-screen, mouse-click and background flags, stamped on a shell tab and
   a sign-in tab too) come from each registered package:
   `SessionProvider.terminalTabEnv` (`types.ts:1077`, optional, Claude Code's at
-  `claude/index.ts:127`) and `terminalTabEnvOf` (`core/spawn-part.ts:31`) merge
+  `claude/index.ts:127`) and `terminalTabEnvOf` (`core/spawn-part.ts:39`) merge
   them in the registry's order. The shared part names none. The second harness
   offers none, because a tab of it carries none today. `buildSpawnCommand` takes
   them as its second argument so an elevated shell's kept variables still see
   them before the elevated branches run.
 - One adapter folds today's flat fields: `foldFlatSpawn`
-  (`providers/spawn-part.ts:98`), called at the one flat build site, the local
+  (`providers/spawn-part.ts:91`), called at the one flat build site, the local
   Claude Code launch in `pty-manager.ts:5605`. SSH and the remote helper keep
   their own flat options and are untouched.
 
@@ -152,12 +152,38 @@ or README change, and no new IPC channel. `pty-manager.ts` is 9 lines shorter
 
 ### Checks run, and what was not
 
-Typecheck clean; green on this PC: the builder suites (31 files), the 279 files
+Typecheck clean. Green on this PC: the builder suites (31 files), the 279 files
 that import the spawn door or the registry, the provider, architecture and wp1
-files, and the CI guard set (447 files) with the touched tests. One guard test fails on
-this PC and not for this change: `installer-branding-guard` pins app-builder-lib
-26.18.0 and the shared node_modules here holds 26.15.3. The legacy gate is
-green. Host-quarantined files that stand in a provider (`claude-characterization`,
-`pty-shell-only-profile-hold`, `spawn-resume`) were edited and syntax-checked
-only; CI runs them. Not needed for this PR: the SSH matrix (no SSH file
-changed), the helper, installer and paste end-to-end jobs.
+files, and the CI guard set (447 files) with the touched tests, the whole lot
+again with this session's own four terminal-tab variables removed from the
+environment (see below). The legacy gate is green. One guard test fails on this
+PC and not for this change: `installer-branding-guard` pins app-builder-lib
+26.18.0 and the shared node_modules here holds 26.15.3.
+
+CI (`ci.yml`, windows_tests, snap_e2e, remote_helper_e2e on): the first run, on
+the fragment commit, found three things, all fixed in new commits.
+
+- The login shell fallback test expects an elevated terminal tab to carry the
+  mouse and background variables. This session's own environment sets the same
+  four variables, so the test read them from the process and passed here. A tab
+  gets them from the caller now. The test builds through the fold, and every
+  affected suite was run again with those four removed (so the local result no
+  longer depends on the shell the tests are started from).
+- The host-quarantined characterisation suite holds provider core to imports of
+  core, shared code and Node built-ins. `core/spawn-part.ts` imported the neutral
+  part module for `windowPartOf`; the function now lives in core.
+- The shell-only profile hold test's fake takes the real package's part from the
+  layered helper already; the empty one added in the first pass threw ("only a
+  getter") and was removed.
+
+The second run, on `8e0439a3c`, is green: 24 jobs success, 22 skipped (the
+legs these inputs do not turn on: helper, windows_installer, paste_e2e and the
+rest), Test parts 1 to 4 on windows-2025 and windows-11-arm, Snap e2e and Remote
+helper e2e on all six legs. The first run's Snap e2e also failed once, in
+`hang-record.spec.ts` ("a quit with a drive that does not answer"), a freeze
+timing case this PR does not touch; it passed on the second run.
+
+Host-quarantined files edited here and never run on this PC:
+`claude-characterization` (its fake gets the real package's part) and
+`spawn-resume` (builds through the fold). CI ran both. Not needed for this PR: the SSH matrix
+(no SSH file changed), and the helper, installer and paste end-to-end jobs.
