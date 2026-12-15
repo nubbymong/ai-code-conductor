@@ -89,8 +89,8 @@ The orchestrator accepts them or has the last group split out:
   so a holder of a different build with the same version string has its
   folder removal tried while it runs: the lock on its running exe stops it,
   and a file in that folder it is not using can go first. Seen on the VM
-  (beta.7 and N both report helper 0.1.0). Older code, not changed here; an
-  a ticket is owed (filed by the orchestrator).
+  (beta.7 and N both report helper 0.1.0). Older code, not changed here; a
+  ticket is owed (filed by the orchestrator).
 
 **Not changed.** The installer, its arguments and the electron-builder
 config; the away clock; pty-manager.ts; any IPC channel or preload API. The

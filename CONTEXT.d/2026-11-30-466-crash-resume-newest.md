@@ -46,8 +46,8 @@ unclean stop, is out of scope).**
 **Decision: a tab bound to a transcript not written yet is saved with that
 conversation's id.** Claude Code writes a new transcript at its first message
 (after a `/clear`, and in a new tab), so the bind right after it usually names
-a file that is not there yet. The tab is then saved with no resume target (the
-rule) and, new, `pendingResumeUuid`: the conversation its
+a file that is not there yet. The tab is then saved with no resume target, as
+before, and, new, `pendingResumeUuid`: the conversation its
 bind names (session-resume-enrich.ts). Only main sets it. The renderer never
 sets or reads it, but while the resume prompt is unanswered every save of the
 tab list hands back, untouched, the saved set the prompt offers, mark included,

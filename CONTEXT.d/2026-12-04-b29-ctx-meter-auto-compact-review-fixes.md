@@ -56,7 +56,7 @@ whole. With the context bar turned off the figure keeps its window in its own te
 track to give way first.
 
 Measured with the same headless probe (1024 px strip, helper tab, 212.9 px controls), before
-619eb1dbd: at round 1 (0f655c4f2) and now:
+the auto-compact level (619eb1dbd), at round 1 (0f655c4f2) and now:
 
 - Fresh tab, "500 / 1.0m": 0 px (the track 44.3 px); 4 px; 0 px (the track 44.3 px).
 - Fable 5.2 tab, "258k / 400k (1.0m)": no level figure before; 61 px; 0 px (the window dropped,
