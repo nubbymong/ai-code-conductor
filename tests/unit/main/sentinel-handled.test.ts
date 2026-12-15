@@ -1,0 +1,145 @@
+/**
+ * 2.1.3-beta.39 (SENT39): the list of upstream changes the app is proven to
+ * handle (sentinel-handled.ts). Two things are held here:
+ *  - the guard: every entry names a proof (a test, the case in it, a record,
+ *    the ADR, a CI run) that still exists, so the list cannot rot silently;
+ *  - the matcher: a Sentinel finding is of a handled change only when it is
+ *    an analysis finding of the entry's assistant whose EVIDENCE is a passage
+ *    of one of the entry's lines. The title is never read.
+ */
+import { describe, it, expect } from 'vitest'
+import * as fs from 'fs'
+import * as path from 'path'
+import { execFileSync } from 'child_process'
+import { HANDLED_UPSTREAM, handledBy, type HandledUpstream } from '../../../src/main/sentinel/sentinel-handled'
+import { SENTINEL_PROVIDERS, type SentinelFinding } from '../../../src/shared/sentinel-types'
+
+const ROOT = path.resolve(__dirname, '..', '..', '..')
+
+const tracked = (rel: string): boolean => {
+  try { return execFileSync('git', ['ls-files', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim() === rel } catch { return false }
+}
+
+/** What is wrong with one entry's proof, in words; none when it holds. The
+ *  guard below applies it to the real list and, to prove it can fail, to
+ *  entries made wrong on purpose. */
+function proofProblems(e: HandledUpstream): string[] {
+  const out: string[] = []
+  if (!tracked(e.proof.test)) out.push(`the test file ${e.proof.test} is not tracked`)
+  else if (!fs.readFileSync(path.join(ROOT, e.proof.test), 'utf8').includes(e.proof.case)) out.push(`the case "${e.proof.case}" is not in ${e.proof.test}`)
+  if (e.proof.record !== undefined && !tracked(e.proof.record)) out.push(`the record ${e.proof.record} is not tracked`)
+  if (!tracked(e.proof.adr)) out.push(`the ADR ${e.proof.adr} is not tracked`)
+  if (e.proof.ci.trim().length === 0) out.push('no CI run is named')
+  return out
+}
+
+// The upstream lines as Codex's 0.175.0 release notes print them (change
+// #65357), and the change-list line with a made-up author's mention.
+const HIGHLIGHT = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+const CHANGE_LINE = '#65357 Deprecate `--config` and limit it to legacy keys'
+const MENTION = '@example-dev'
+const ENTRY_ID = 'config-overrides-legacy-keys'
+
+const analysis = (evidence: string, over: Partial<SentinelFinding> = {}): SentinelFinding => ({
+  id: 'codex-update:0.177.4:0123456789ab', kind: 'compat', severity: 'warn', title: 'CLI configuration overrides restrict the keys', evidence,
+  badgeText: 'Launch flags stop working.', surface: 1, provider: 'codex', status: 'open', createdAt: 1, ccVersionFrom: '0.177.1', ccVersionTo: '0.177.4', ...over,
+})
+
+describe('HANDLED_UPSTREAM: the guard', () => {
+  it('the list is frozen and holds the -c entry', () => {
+    expect(Object.isFrozen(HANDLED_UPSTREAM)).toBe(true)
+    expect(HANDLED_UPSTREAM.map((e) => e.id)).toContain(ENTRY_ID)
+  })
+
+  it('each entry has a unique id that names no assistant, an assistant the app has, and lines as the release notes print them', () => {
+    const ids = HANDLED_UPSTREAM.map((e) => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const e of HANDLED_UPSTREAM) {
+      expect(e.id, e.id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+      for (const h of SENTINEL_PROVIDERS) expect(e.id.toLowerCase(), e.id).not.toContain(h)
+      expect(SENTINEL_PROVIDERS as readonly string[], e.id).toContain(e.harness)
+      expect(e.upstream.trim().length, e.id).toBeGreaterThan(0)
+      expect(e.lines.length, e.id).toBeGreaterThan(0)
+      for (const line of e.lines) {
+        expect(line.trim().length, e.id).toBeGreaterThan(0)
+        expect([...line].every((c) => c.charCodeAt(0) < 128), `${e.id}: ASCII`).toBe(true)
+        expect(line, `${e.id}: no list mark`).not.toMatch(/^\s*(?:[-*+]|#{1,6})\s/)
+        expect(line, `${e.id}: no trailing mention`).not.toMatch(/\s@[\w-]+\s*$/)
+      }
+    }
+  })
+
+  it('each entry\'s proof is there: a tracked test holding its case, a tracked record and ADR, a CI run named', () => {
+    for (const e of HANDLED_UPSTREAM) expect(proofProblems(e), e.id).toEqual([])
+  })
+
+  it('the guard can fail: a missing case title, test file, record or ADR and an empty CI run are each found', () => {
+    const real = HANDLED_UPSTREAM[0]
+    expect(proofProblems({ ...real, proof: { ...real.proof, case: 'a case that is not in the file at all' } })).toHaveLength(1)
+    expect(proofProblems({ ...real, proof: { ...real.proof, test: 'tests/integration/no-such-test.test.ts' } })).toHaveLength(1)
+    expect(proofProblems({ ...real, proof: { ...real.proof, record: 'tests/fixtures/no-such-record.json' } })).toHaveLength(1)
+    expect(proofProblems({ ...real, proof: { ...real.proof, adr: 'architecture/decisions/no-such-adr.md' } })).toHaveLength(1)
+    expect(proofProblems({ ...real, proof: { ...real.proof, ci: '  ' } })).toHaveLength(1)
+  })
+})
+
+describe('handledBy: a finding of a change the app is proven to handle', () => {
+  it.each([
+    ['the highlight line, whole, with its list mark', `- ${HIGHLIGHT}`],
+    ['the highlight line without its list mark', HIGHLIGHT],
+    ['the same without the change number', HIGHLIGHT.replace(' (#65357)', '')],
+    ['its first sentence alone', 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys.'],
+    ['with the backticks dropped', HIGHLIGHT.replace(/`/g, '')],
+    ['with typographic quotes around it', `${String.fromCharCode(0x201c)}${HIGHLIGHT}${String.fromCharCode(0x201d)}`],
+    ['the change-list line with its list mark and the author\'s mention', `- ${CHANGE_LINE} ${MENTION}`],
+    ['the change-list line alone', CHANGE_LINE],
+    ['a line stored as the analysis stores it (whitespace collapsed)', `-   ${HIGHLIGHT.replace(/ /g, '  ')}`],
+  ])('matches %s', (_why, evidence) => {
+    expect(handledBy(analysis(evidence))?.id).toBe(ENTRY_ID)
+  })
+
+  it('reads the evidence, never the title: an unrelated title with the quote matches', () => {
+    expect(handledBy(analysis(HIGHLIGHT, { title: 'The resume flag was renamed' }))?.id).toBe(ENTRY_ID)
+  })
+
+  it('a muted or dismissed finding of the same change is matched too (the caller decides what to do with it)', () => {
+    expect(handledBy(analysis(HIGHLIGHT, { status: 'muted' }))?.id).toBe(ENTRY_ID)
+    expect(handledBy(analysis(HIGHLIGHT, { status: 'dismissed' }))?.id).toBe(ENTRY_ID)
+  })
+
+  it.each([
+    ['the highlight line plus the next line of the notes', `- ${HIGHLIGHT}\n- ${CHANGE_LINE} ${MENTION}`],
+    ['the highlight line plus words that are not in it', `${HIGHLIGHT} It also removes the --sandbox flag.`],
+    ['another -c line', '- Removed `windows.sandbox` from the legacy configuration keys.'],
+    ['a line of another change', '- Added a /plan command to the composer.'],
+    ['a short passage that is no whole line', 'legacy keys'],
+    ['empty evidence', '   '],
+  ])('does not match %s', (_why, evidence) => {
+    expect(handledBy(analysis(evidence))).toBeNull()
+  })
+
+  it('a matching title with unrelated evidence does not match', () => {
+    expect(handledBy(analysis('- Removed `windows.sandbox` from the legacy configuration keys.', { title: 'Deprecated -c and --config and restricted them to legacy configuration keys' }))).toBeNull()
+  })
+
+  it('is the entry\'s assistant\'s only: the same text on a Claude Code analysis finding is not matched', () => {
+    const claude: SentinelFinding = { ...analysis(HIGHLIGHT), id: 'cc:2.1.251:0123456789ab', provider: undefined, ccVersionTo: '2.1.251' }
+    expect(handledBy(claude)).toBeNull()
+  })
+
+  it('is for analysis findings only: a check\'s own finding with the same text is not matched', () => {
+    expect(handledBy(analysis(HIGHLIGHT, { id: 'codex-version:too-old:0.150.0', severity: 'high' }))).toBeNull()
+    expect(handledBy(analysis(HIGHLIGHT, { id: 'minver:tool-floor', provider: undefined }))).toBeNull()
+    expect(handledBy(analysis(HIGHLIGHT, { id: 'obs:model:x-1', kind: 'registry-proposal' }))).toBeNull()
+  })
+
+  it('a finding with no usable evidence or id is not matched and never throws', () => {
+    expect(handledBy({ ...analysis(HIGHLIGHT), evidence: undefined as unknown as string })).toBeNull()
+    expect(handledBy({ ...analysis(HIGHLIGHT), id: undefined as unknown as string })).toBeNull()
+  })
+
+  it('the trailing mention is set aside only at the very end: a mention in the middle of the quote is not', () => {
+    expect(handledBy(analysis(`- ${CHANGE_LINE} ${MENTION} and more`))).toBeNull()
+    expect(handledBy(analysis(`- ${CHANGE_LINE}${MENTION}`))).toBeNull()
+  })
+})

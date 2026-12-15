@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildAnalysisPrompt, parseAnalysisOutput, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT } from '../../src/main/sentinel/sentinel-analysis'
+import { buildAnalysisPrompt, parseAnalysisOutput, parseAnalysisReply, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT } from '../../src/main/sentinel/sentinel-analysis'
 import { QUOTE_MIN_CHARS, normaliseQuoteText, dropTokenRuns, analysisFindingKey } from '../../src/main/sentinel/sentinel-quote'
 import { plainErrorReason } from '../../src/main/sentinel/sentinel-analysis'
 import { assertSafeArgv, assertHeadlessOptions } from '../../src/main/claude-headless'
@@ -836,5 +836,62 @@ describe('the stream of a Claude Code analysis: unanswered retries end it early 
     const done = claudeAnalysisOutcome({ code: 0, stdout: INIT + ASSISTANT + RESULT, stderr: '' }, false)
     expect(done).toEqual({ code: 0, stdout: RESULT.trim(), stderr: '' })
     expect(parseAnalysisOutput(done.stdout, '1', '2')).toEqual([])
+  })
+})
+
+// 2.1.3-beta.39 (SENT39): a change the app is proven to handle raises no
+// finding. The reply is read as before (the quote check against the notes
+// sent comes first); a finding whose evidence is a passage of a line of the
+// list in sentinel-handled.ts is not raised, and the entries it matched are
+// returned as `handled`. A finding of another change, or of another
+// assistant, is raised as before.
+describe('a change the app is proven to handle raises no finding (SENT39)', () => {
+  const HIGHLIGHT = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+  const REAL = '- Renamed the `/plan` command to `/plan-mode`.'
+  const NOTES = ['## 0.177.4', '- Fixed a crash when a rollout file is empty.', `- ${HIGHLIGHT}`, REAL].join('\n')
+  const item = (evidence: string, title = 'CLI configuration overrides restrict the keys', surface = 1) => ({ title, evidence, surface, whatBreaks: 'Launches stop applying the Conductor settings.' })
+  const reply = (...items: Array<ReturnType<typeof item>>) => JSON.stringify({ breakingChanges: items })
+
+  it('a Codex reply whose one finding quotes the highlight line gives no finding, none unverified, and names the entry', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`)), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings).toHaveLength(0)
+    expect(r.unverified).toBe(0)
+    expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('that finding beside an unrelated real one gives the real one alone', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`), item(REAL, 'The plan command was renamed', 2)), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings.map((f) => f.title)).toEqual(['The plan command was renamed'])
+    expect(r.unverified).toBe(0)
+    expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('a handled finding was matched to the notes: it is not unverified, and a finding the notes never said still is', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`), item('Something the notes never said at all.')), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings).toHaveLength(0)
+    expect(r.unverified).toBe(1)
+    expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('a reply with nothing handled returns an empty handled list', () => {
+    const r = parseAnalysisReply(reply(item(REAL, 'The plan command was renamed', 2)), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings).toHaveLength(1)
+    expect(r.handled).toEqual([])
+  })
+
+  it('runAnalysis passes handled on: an update whose only finding is handled comes back ok with none', async () => {
+    const r = await runAnalysis({ runner: async () => ({ code: 0, stdout: reply(item(`- ${HIGHLIGHT}`)), stderr: '' }), changelog: NOTES, from: '0.177.1', to: '0.177.4', subject: 'codex' })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.findings).toHaveLength(0)
+      expect(r.unverified).toBe(0)
+      expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+    }
+  })
+
+  it('a Claude Code reply quoting the same text keeps its finding (control: the list is the other assistant\'s)', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`)), '2.1.250', '2.1.251', 'claude', NOTES)!
+    expect(r.findings).toHaveLength(1)
+    expect(r.findings[0].id).toMatch(/^cc:2\.1\.251:[0-9a-f]{12}$/)
   })
 })
