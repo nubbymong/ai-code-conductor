@@ -276,6 +276,7 @@ function engineFile(file: string, id: string): void {
 function runWithFolders(home: string, path: string, kernel: string | null = 'Darwin'): Map<string, string> {
   const sys = join(dir, 'sys')
   mkdirSync(sys, { recursive: true })
+  rmSync(join(sys, 'uname'), { force: true })
   if (kernel !== null) {
     writeFileSync(join(sys, 'uname'), `#!/bin/sh\necho ${kernel}\n`)
     chmodSync(join(sys, 'uname'), 0o755)
