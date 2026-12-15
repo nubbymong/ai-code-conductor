@@ -17,7 +17,7 @@ import { act } from 'react'
 import { MachinesMoveStep } from '../../../src/renderer/onboarding/MachinesMoveStep'
 import { useUpgradeMoveStore, upgradeMoveDue } from '../../../src/renderer/stores/upgradeMoveStore'
 import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
-import { initialLeft, initialRows, installAllTargets, isActionWords, isStateWords, leftWords, notReachedTargets, rowWords } from '../../../src/renderer/onboarding/machines-move'
+import { containerLines, initialLeft, initialRows, installAllTargets, isActionWords, isStateWords, leftWords, notReachedTargets, rowWords } from '../../../src/renderer/onboarding/machines-move'
 import { MOVE_ACTION_WORDS, MOVE_LEFT_STATES, MOVE_PAGE_WORDS, MOVE_ROW_STATES, refusedState } from '../../../src/shared/upgrade-move-words'
 import { MACHINE_REASON_CODES } from '../../../src/shared/machine-reason-words'
 import RemoteSignInDialog from '../../../src/renderer/components/RemoteSignInDialog'
@@ -279,5 +279,45 @@ describe('the sign-in dialog over the onboarding pages', () => {
     expect(Number.isFinite(dialogZ) && Number.isFinite(pagesZ)).toBe(true)
     expect(dialogZ).toBeGreaterThan(pagesZ)
     expect(overlay.closest('[inert]')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.39 (containers under machines): a row lists the containers its configs name, one line each
+// under the configs line, as "<row name> > <container>" (the approved row's parts: no new control, no
+// sentence). Nothing else on the page changes; a row with none shows no line.
+describe('a row lists its containers', () => {
+  const WITH: UpgradeMovePlan = {
+    due: true,
+    rows: [
+      { ...PLAN.rows[0], containers: ['ccc-test', 'web'] },
+      { ...PLAN.rows[2], containers: ['maps-dev'] },
+      PLAN.rows[1],
+    ],
+    left: [],
+  }
+
+  it('one line per container under its machine\'s row, each as the machine and the container with the one separator', () => {
+    mount(WITH)
+    const lines = (target: string) => [...row(target).querySelectorAll('[data-testid="machines-move-container"]')].map((e) => e.textContent)
+    expect(lines('dev@linux1.example:22')).toEqual([`dev@linux1.example ${String.fromCharCode(0x203a)} ccc-test`, `dev@linux1.example ${String.fromCharCode(0x203a)} web`])
+    expect(lines('dev@mac1.example:22')).toEqual([`dev@mac1.example ${String.fromCharCode(0x203a)} maps-dev`])
+  })
+
+  it('a row with none shows no line, and the lines are data (copied as they are)', () => {
+    mount(WITH)
+    expect(row('dev@win2.example:22').querySelectorAll('[data-testid="machines-move-container"]')).toHaveLength(0)
+    for (const e of all('[data-testid="machines-move-container"]')) expect(e.getAttribute('data-copy')).toBe('data')
+  })
+
+  it('the row\'s state and actions are what they were: a container line adds no word and no control', () => {
+    mount(WITH)
+    const r = row('dev@linux1.example:22')
+    expect(r.querySelector('[data-testid="machines-move-state"]')!.textContent).toBe(MOVE_ROW_STATES.needsHelper.state)
+    expect(r.querySelectorAll('button')).toHaveLength(MOVE_ROW_STATES.needsHelper.actions.length)
+  })
+
+  it('the pure part: the lines of a row, none where it has none', () => {
+    expect(containerLines({ ...PLAN.rows[0], containers: ['a', 'b'] })).toEqual([`dev@linux1.example ${String.fromCharCode(0x203a)} a`, `dev@linux1.example ${String.fromCharCode(0x203a)} b`])
+    expect(containerLines(PLAN.rows[0])).toEqual([])
   })
 })
