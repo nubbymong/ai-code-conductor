@@ -125,10 +125,12 @@ export interface HarnessClaim {
   readonly items: Readonly<Partial<Record<HarnessItemId, HarnessCell | HarnessPlacedCells>>>
 }
 
-/** What a session reads as, from any source: the three states the app shows,
- *  spelled as the app's own vocabulary spells them (shared/ask-app-state.ts:
- *  working, needs-you). The same three whether a harness's hooks, its own event
- *  stream or its screen say it. */
+/** What a session reads as, from any source: the three states the app shows.
+ *  Two are the app's own words (AskSessionState in shared/ask-app-state.ts:
+ *  working, needs-you). The finished state is spelled `done`, the word of the
+ *  attention list the harness definition names (Working, Needs you, Done); the
+ *  app's ask state calls the same state `idle`. The same three whether a
+ *  harness's hooks, its own event stream or its screen say it. */
 export const HARNESS_STATUSES = ['working', 'needs-you', 'done'] as const
 export type HarnessStatus = (typeof HARNESS_STATUSES)[number]
 

@@ -29,7 +29,9 @@ public hygiene PR 2).
   the program's own event stream, read again at every connect
   (`ProviderStatusStream`, `StatusStreamSink`, an optional `statusStream` on the
   session contract; the three states are `HARNESS_STATUSES`: working,
-  needs-you, done, spelled as the app's own vocabulary); a usage reading that is
+  needs-you, done; the first two are the app's own words, and `done` is the
+  attention list's word for the finished state, which the app's ask state
+  calls `idle`); a usage reading that is
   a budget (`PROVIDER_USAGE_KINDS`: windows, budget; `ProviderUsageBudget`;
   `ProviderUsageAllowance`, a pair that cannot be wrong, on the package's own
   `UsageReading` and on the account usage view; a kind a view does not know is
@@ -148,10 +150,14 @@ The review round is two more red and green pairs. A test commit with four red
 cases (a descriptor with no id; the usage kinds; the statuses; the price bases)
 and its fix; a test commit with three red cases (the two image paste gap rows;
 the stale rule reading window members) and its fix. The pair of types
-(`ProviderUsageAllowance`) has no runtime to turn red, so it is held by the
-typecheck: four `@ts-expect-error` lines (a budget with no budget, a budget
-beside the windows kind, a budget with no kind, a third kind) are satisfied by
-the pair and unused by the first cut's two loose fields.
+(`ProviderUsageAllowance`) has no runtime to turn red. It was proved once, by
+hand, against a scratch file outside the repository: four expect-error lines (a
+budget with no budget, a budget beside the windows kind, a budget with no kind,
+a third kind) were clean on the pair and unused on the first cut's two loose
+fields. Nothing in the repository holds the pair: the typecheck covers `src`
+only and the tests are not typechecked, so loosening it back to two optional
+fields would pass every gate. No type-assertion file was added under `src` for
+this.
 
 ### The owner questions: the defaults taken
 

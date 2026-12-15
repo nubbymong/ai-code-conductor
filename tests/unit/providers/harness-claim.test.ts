@@ -102,7 +102,7 @@ describe('the checklist', () => {
     expect([...PROVIDER_USAGE_KINDS]).toEqual(['windows', 'budget'])
   })
 
-  it('the three states a status stream may report are the three the app shows, spelled as the app\'s own vocabulary spells them', () => {
+  it('the three states a status stream may report are the three the app shows: working and needs-you as the app spells them, and done as the definition\'s attention list spells the finished state (the app\'s ask state says idle)', () => {
     expect([...HARNESS_STATUSES]).toEqual(['working', 'needs-you', 'done'])
   })
 
