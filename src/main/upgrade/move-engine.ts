@@ -82,6 +82,11 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
    * an id) when it wrote any; the map's own lines once a run.
    */
   type Machines = NonNullable<ReturnType<MoveEngineDeps['machines']>>
+  /** Whether the machine at `target` is on the list now. */
+  const addedOn = (machines: Machines) => (target: string): boolean => {
+    const t = targetOf(target)
+    return t !== null && machines.findByTarget(t) !== undefined
+  }
   const containersPass = (old: OldData, machines: Machines): void => {
     const map = containerMap(old.configs, deps.now())
     if (!mapLogged) { mapLogged = true; for (const line of map.log) deps.log(line) }
@@ -125,8 +130,8 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
         logged = true
         deps.log(plan ? moveCountsLine(plan.counts, start) : '[upgrade] old configs: not read; nothing done')
       }
-      if (start === 'mark' && plan) {
-        if (!deps.mark.write(moveRecordText(moveRecordOf(plan, () => false, [], deps.version(), deps.now(), false)))) deps.log('[upgrade] the mark could not be written; asked again at the next start')
+      if (start === 'mark' && plan && machines) {
+        if (!deps.mark.write(moveRecordText(moveRecordOf(plan, addedOn(machines), [], deps.version(), deps.now(), false)))) deps.log('[upgrade] the mark could not be written; asked again at the next start')
         return NOT_DUE
       }
       return start === 'ask' && plan ? { due: true, rows: plan.rows, left: plan.left } : NOT_DUE
@@ -135,9 +140,8 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
       if (deps.mark.present()) return true
       const { plan, files, old, machines } = read()
       if (!plan || !old || !files.read || !machines) return false
-      const added = (target: string) => { const t = targetOf(target); return t !== null && machines.findByTarget(t) !== undefined }
       containersPass(old, machines)
-      const ok = deps.mark.write(moveRecordText(moveRecordOf(plan, added, notReached, deps.version(), deps.now(), true)))
+      const ok = deps.mark.write(moveRecordText(moveRecordOf(plan, addedOn(machines), notReached, deps.version(), deps.now(), true)))
       if (!ok) deps.log('[upgrade] the mark could not be written; asked again at the next start')
       return ok
     },
