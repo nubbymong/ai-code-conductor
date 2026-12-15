@@ -415,11 +415,16 @@ export class TokenomicsSupervisor {
   /** TK1: resolves when a worker is listening (at once when one is), and
    *  rejects when it reports a fault first (a database that did not open),
    *  runs out of restarts, or the supervisor is shut down; and after the
-   *  query timeout when none of these comes. A read that wakes the service
-   *  waits here before it asks. */
+   *  query timeout when none of these comes. A worker that has already
+   *  faulted before it was ready, or whose restarts are already used up, is
+   *  refused at once, as a fault that comes meanwhile is: a read made in the
+   *  worker's grace is not made to wait for what will not come. A read that
+   *  wakes the service waits here before it asks. */
   whenReady(): Promise<void> {
     if (this.sup.isShuttingDown()) return Promise.reject(new Error('tokenomics supervisor shutting down'))
     if (this.listening && this.worker) return Promise.resolve()
+    if (this.degraded) return Promise.reject(new Error('tokenomics worker out of restarts'))
+    if (this.worker && this.lastError) return Promise.reject(new Error(this.lastError.message))
     return new Promise<void>((resolve, reject) => {
       const timeoutMs = this.opts.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS
       const waiter = {
