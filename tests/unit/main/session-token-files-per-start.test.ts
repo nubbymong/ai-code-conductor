@@ -132,9 +132,9 @@ describe('the token files one local Claude Code start writes', () => {
     expect(sitesOf('writeLocalSessionStatusUrl')).toEqual(STATUS_URL.map(([s]) => s).sort())
     // The writers' own callers: one spawn each, and the helper's two
     // switches (session-helper/app-wiring.ts, at a holder's launch).
-    expect(sitesOf('writeLocalSessionSettings').map((s) => s.split(' :: ')[0])).toEqual(['pty-manager.ts'])
-    expect(sitesOf('injectHooks').map((s) => s.split(' :: ')[0])).toEqual(['pty-manager.ts'])
-    expect(sitesOf('writeLocalSessionMcpConfig').map((s) => s.split(' :: ')[0])).toEqual(['pty-manager.ts'])
+    expect(sitesOf('writeLocalSessionSettings').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/local-launch.ts'])
+    expect(sitesOf('injectHooks').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/local-launch.ts'])
+    expect(sitesOf('writeLocalSessionMcpConfig').map((s) => s.split(' :: ')[0])).toEqual(['providers/claude/local-launch.ts'])
     expect(sitesOf('switchHooksToHelper').map((s) => s.split(' :: ')[0])).toEqual(['session-helper/app-wiring.ts'])
     expect(sitesOf('switchMcpConfigToHelper').map((s) => s.split(' :: ')[0])).toEqual(['session-helper/app-wiring.ts'])
   })
