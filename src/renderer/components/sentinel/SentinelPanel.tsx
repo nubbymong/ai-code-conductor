@@ -376,19 +376,22 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
   )
 }
 
-/** A finding: its severity, its name, Mute, and Open for what was found. */
+/** A finding: its severity, its name, Mute, Dismiss, and the chevron for what was found. */
 function Finding({ f, h, evOpen, onEvidence, onCopy }: { f: SentinelFinding; h: SentinelProvider; evOpen: boolean; onEvidence: () => void; onCopy: () => void }) {
   const muted = f.status === 'muted'
   const at = surfaceLabel(f.surface, h)
   const ev = `sen-ev-${f.id}`
   const mute = () => { void Promise.resolve().then(() => window.electronAPI.sentinel.setStatus(f.id, muted ? 'open' : 'muted')).catch(() => {}) }
+  // Dismissed: gone from the list and the count, kept in the file so the same quote never comes back.
+  const dismiss = () => { void Promise.resolve().then(() => window.electronAPI.sentinel.setStatus(f.id, 'dismissed')).catch(() => {}) }
   return (
     <div className="sen-find" data-sev={f.severity} data-muted={muted ? '' : undefined} data-find={f.id} data-testid="sentinel-finding">
       <div className="sen-find-line">
         <span className="sen-sev" role="img" aria-label={SEVERITY_WORD[f.severity]} title={SEVERITY_WORD[f.severity]} />
         <span className="sen-find-n" title={f.title}>{f.title}</span>
         <button type="button" className="sen-quiet" onClick={mute} data-testid="sentinel-finding-mute">{muted ? 'Unmute' : 'Mute'}</button>
-        <button type="button" className="svc-act" aria-expanded={evOpen} aria-controls={ev} onClick={onEvidence} data-testid="sentinel-finding-open">{evOpen ? 'Close' : 'Open'}</button>
+        <button type="button" className="sen-quiet" onClick={dismiss} data-testid="sentinel-finding-dismiss">Dismiss</button>
+        <button type="button" className="svc-exp" aria-label="Details" title="Details" aria-expanded={evOpen} aria-controls={ev} onClick={onEvidence} data-testid="sentinel-finding-open"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></button>
       </div>
       <div className="svc-fold" data-open={evOpen ? 'true' : 'false'} id={ev}>
         <div inert={!evOpen}>
