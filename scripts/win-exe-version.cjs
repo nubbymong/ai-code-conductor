@@ -1,5 +1,5 @@
 'use strict'
-// The Windows app exe's ProductVersion string (aicc_planning#457).
+// The Windows app exe's ProductVersion string.
 //
 // electron-builder writes the app exe's version resource itself, just before
 // it signs the exe: app-builder-lib's WinPackager.signAndEditResources calls

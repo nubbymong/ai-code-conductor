@@ -1,5 +1,5 @@
 /**
- * Announce a published release on Discord (aicc_planning#575).
+ * Announce a published release on Discord.
  *
  * The last step of release.yml's `release` job runs this once the release is
  * verified (the manifest gate) and published (`publish_final`). It posts one

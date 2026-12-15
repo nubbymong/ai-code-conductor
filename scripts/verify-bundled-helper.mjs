@@ -42,8 +42,8 @@
 // The host helpers cannot run here, so their version is the manifest's,
 // checked against helper/Cargo.toml.
 //
-// From 2.1.3-beta.30 (plan steps L3.1 and L3.3, planning #491, #492 and
-// #530) every package carries the host files and a manifest, the macOS and
+// From 2.1.3-beta.30 (plan steps L3.1 and L3.3)
+// every package carries the host files and a manifest, the macOS and
 // Linux packages too, so a Mac or Linux app can add a machine. Two Windows
 // rows join the table, windows-x64 and windows-arm64, three files each:
 // aicc-helper.exe, conpty/conpty.dll and conpty/OpenConsole.exe, every one a
@@ -101,7 +101,7 @@ export const DARWIN_ARM64_HELPER_SOURCE = 'helper/target/helper-darwin-arm64/aic
 export const DARWIN_X64_HELPER_SOURCE = 'helper/target/helper-darwin-x64/aicc-helper'
 /** The x64 Windows host helper, relative to resources/helper/ (2.1.3-beta.30, plan step L3.1). */
 export const WINDOWS_X64_HELPER = 'windows-x64/aicc-helper.exe'
-/** The arm64 Windows host helper, relative to resources/helper/ (2.1.3-beta.30, planning #530). */
+/** The arm64 Windows host helper, relative to resources/helper/ (2.1.3-beta.30). */
 export const WINDOWS_ARM64_HELPER = 'windows-arm64/aicc-helper.exe'
 /** Where build-windows puts the signed x64 Windows host helper before packaging (2.1.3-beta.30). */
 export const WINDOWS_X64_HELPER_SOURCE = 'helper/target/helper-windows-x64/aicc-helper.exe'

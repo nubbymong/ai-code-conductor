@@ -113,7 +113,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   (trust on first use, as a plain SSH tab does); later execs take only that
   key, from the user's own known_hosts (the app's own pin store, section 3.8,
   is not built yet). An adversarial pass of step 1 is owed to the security
-  round before 2.1 stable (aicc_planning #320).
+  round before 2.1 stable.
 - **Mac hosts (2.1.3-beta.29; design notes).** The Windows installer also
   carries two macOS helpers, `darwin-arm64/aicc-helper` (Apple silicon) and
   `darwin-x64/aicc-helper` (Intel), and the manifest lists them after the
@@ -374,13 +374,13 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   config under tmux), because its session is held already
   (remote-helper/route.ts); every other check of the route still applies to it.
   The start-up list removes no session folder and no helper copy (from
-  2.1.3-beta.25, aicc_planning#475; until then it deleted private session
+  2.1.3-beta.25; until then it deleted private session
   folders whose holder had no record, on a connection the user did not start
   for a clean-up). The helper's list mode it runs still drops the store's
   records of holders that have ended, with their socket files, and the
   store's old temporary files: the helper's own run state. A start uses a holder record only of the kind it
   asked for, and attaches only to a launched until-ended holder. The Check's
-  sweep (from 2.1.3-beta.24, aicc_planning#442) deletes only
+  sweep (from 2.1.3-beta.24) deletes only
   `~/.aicc/<did>/helper/<name>` folders, and only when `helper/` itself is a
   private real folder of the user's (as the install requires); each one's name
   must pass the helper folder pattern (`grep -E -x`, the twin of
@@ -397,7 +397,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   not read), shows the user only a count and a total size, logs the names, and
   uses nothing read on the machine again. The same sweep then deletes only
   `~/.aicc/<did>/sessions/<sid>` folders (from 2.1.3-beta.25,
-  aicc_planning#475, each named): only when `sessions/` and the folder are
+  each named): only when `sessions/` and the folder are
   private real folders of the user's (`pv`, so not a link), its name is a
   session id's (SID_RE's shape, checked in the script with its characters
   written out, so a host's locale cannot widen it), and the store holds no
@@ -446,8 +446,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   helper on another machine reaches the Conductor's tools through its holder
   (the relay, `mcp` frames). It is served as the tab's session with no
   credential, and it gets the tool set an SSH tab has today. The remote
-  allow-list above lands with the security round before any default
-  (aicc_planning #320).
+  allow-list above lands with the security round before any default.
 - **As built in 2.1.3-beta.38 (ADR-046, the remote cutover): the list, and a
   name gate.** Every remote tab now goes through the session helper (no
   switch; a NOT-YET shape still takes the usual SSH path), so this list is no
@@ -491,7 +490,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
 | Reading the app's screenshot or other local folders; script evaluation in a browser; local accounts, other sessions, local files or settings | not allowed (remote images arrive by `file.put` on the session's own connection, protocol section 15, ADR-032; the R2 and R7 uploads were not built) |
 | Opening, reading or driving a page (every navigate or open tool, the in-app browser's included) | from R8 only, in that session's own browser context, through the filtering proxy below. After URL normalisation the scheme is `http` or `https` only; any other (`file`, `chrome`, `view-source`, `data`, `javascript`, `blob`, `filesystem`, `about` other than `about:blank`) is refused before the browser sees it, and page-initiated navigations to them are refused in the remote context |
 | Showing on the canvas; its review notes | inline content only: no local path, no local URL, no local render root; served only under the egress-confined design policy (connections only to the app, WebRTC blocked, DNS prefetch off, resource hints stripped, including ones a script adds); review notes on that session's own canvas only |
-| `codex_review` from a Claude Code helper tab whose machine record names Codex (from 2.1.3-beta.21, aicc_planning#446) | runs on the host, never on this computer: one exec of the helper's one-shot run mode (protocol section 4) in the tab's working folder there, on that machine's own Codex sign-in. The change it reviews is read on the host by a fixed script and passes through main as capped data, never written to disk here and never opened as a path; no local path reaches it. The model and the effort pass ADR-031's allow-lists, against the host's own Codex list, before any exec; a working folder that is the host home or above is refused, as locally. On a machine whose architecture this build has not proven (probes PV1 and PV2, `helper/probes/README.md` "Results": Linux x86-64 from 2.1.3-beta.21, arm64 not yet), it is refused with the reason before anything is read or run there, and nothing runs on this computer instead. It joins with a fixture row and argument rules, as any new tool |
+| `codex_review` from a Claude Code helper tab whose machine record names Codex (from 2.1.3-beta.21) | runs on the host, never on this computer: one exec of the helper's one-shot run mode (protocol section 4) in the tab's working folder there, on that machine's own Codex sign-in. The change it reviews is read on the host by a fixed script and passes through main as capped data, never written to disk here and never opened as a path; no local path reaches it. The model and the effort pass ADR-031's allow-lists, against the host's own Codex list, before any exec; a working folder that is the host home or above is refused, as locally. On a machine whose architecture this build has not proven (probes PV1 and PV2, `helper/probes/README.md` "Results": Linux x86-64 from 2.1.3-beta.21, arm64 not yet), it is refused with the reason before anything is read or run there, and nothing runs on this computer instead. It joins with a fixture row and argument rules, as any new tool |
 
 - **The browser.** All of a remote session's browser traffic goes through an
   app-run filtering proxy that resolves each name itself, connects to the
@@ -797,7 +796,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `with_no_stream_to_have_the_relay_exits_1_at_once_and_prints_nothing` (an
   app connection that did not ack `mcp` is passed nothing) and
   `a_holder_from_before_tool_streams_is_sent_nothing`. An adversarial pass of
-  it is owed to the security round before 2.1 stable (aicc_planning #320).
+  it is owed to the security round before 2.1 stable.
 - **A held session's Conductor tools through its holder (from 2.1.3-beta.11,
   behind the agent sessions' setting, off by default).** With the setting on,
   a held Claude Code session's per-session MCP config file, and the launch of
@@ -854,7 +853,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   `a_kept_stream_ends_with_its_session_when_the_away_clock_runs_out` and
   `a_relay_acks_away_only_when_its_holder_offers_it`, and the bounds by the
   unit tests in `helper/src/relay.rs`. An adversarial pass of it is owed to
-  the security round before 2.1 stable (aicc_planning #320): a CLI that makes
+  the security round before 2.1 stable: a CLI that makes
   the relay hold without bound, an answer made for another call's id, a held
   call that reaches a connection that should not get it, and a relay kept
   alive after its session.
@@ -891,7 +890,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   relay, changes no offset, attach or size, and is one message of at most
   1 MiB. Tested in `helper/tests/screen.rs` and the unit tests of
   `src/screen.rs`, `src/holder.rs` and `src/serve.rs`. An adversarial pass of
-  it is owed to the security round before 2.1 stable (aicc_planning #320):
+  it is owed to the security round before 2.1 stable:
   output made to stall or crash the parser, memory growth past the bound, a
   read that reaches another session's screen, a read used to change state,
   reads made back to back to hold the screen's lock against the output
@@ -940,8 +939,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   from its check to its end. It ends nothing while that pid still has that
   creation time. It gives the app no new power: the app can already end any
   process of its user. What it rests on is the identity of the run before, and
-  two limits of it are owed to the security round before 2.1 stable
-  (aicc_planning #320): only the process that has the pid now bounds what
+  two limits of it are owed to the security round before 2.1 stable:
+  only the process that has the pid now bounds what
   counts, so a process that took the pid and has exited too is not seen; and
   the record is a file any program of the same user can write, as that program
   could end the user's processes itself. The first, as a case: the run before
@@ -1015,7 +1014,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the bounds and that rule (`keeps_host`) by the unit tests in
   `helper/src/consoles.rs`, and the app's side in
   `tests/unit/main/console-host-end.test.ts`. Its adversarial pass is owed to
-  the security round before 2.1 stable (aicc_planning #320).
+  the security round before 2.1 stable.
 - **A record names the program the next start ends (from 2.1.3-beta.9,
   Windows).** The app writes the pid and creation time `start` printed to
   `vision-started.json` in its user data folder (a dev or test run's own data
@@ -1051,7 +1050,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   and the unit tests of `helper/src/capture.rs`; probe P21 measures it on the
   test machine and, for the console half, on the GitHub Windows runner. An
   adversarial pass of it, and of the app's run of it, is owed to the security
-  round before 2.1 stable (aicc_planning #320).
+  round before 2.1 stable.
 - **The app runs the capture mode for Snap (from 2.1.3-beta.16, Windows).**
   Main starts the helper beside the app by its full path, with `capture --out`
   and a new folder of its own under the user data folder
@@ -1073,22 +1072,21 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   rectangle to its display, and closes every overlay window on Escape, a
   failed load, a gone renderer, a destroyed window or a page not ready in 5
   seconds. Tested in `tests/unit/main/snap-overlay.test.ts`. An adversarial
-  pass of it is owed to the security round before 2.1 stable
-  (aicc_planning #320).
+  pass of it is owed to the security round before 2.1 stable.
 - **Hooks gateway token of a Codex session served while its tab is not shown
   (B1e, from 2.1.3-beta.17, Windows).** Kept through the kill before its
   take-over and replaced by the take-over's token in the same synchronous
   spawn; dropped at every other end, before any launch of the tab mints its
   own. An adversarial pass of it is owed to the security round before 2.1
-  stable (aicc_planning #320).
+  stable.
 - **The Codex hook forwarder runs the session helper its session names (from
   2.1.3-beta.18, Windows, section 5).** For a held Codex session, the
   forwarder runs the helper named by `AICC_HELPER_PATH` in its environment
   to hand an event to the session's holder, in place of posting it to the
   hooks gateway. An adversarial pass of it is owed to the security round
-  before 2.1 stable (aicc_planning #320).
+  before 2.1 stable.
 - **The app's own process keeps a clock holder (capability `app`, from
-  2.1.3-beta.24, aicc_planning#473).** A `term.launch` or a `term.attach` may
+  2.1.3-beta.24).** A `term.launch` or a `term.attach` may
   name a process id (`appPid`, protocol 15), and while that process runs a
   clock holder does not end by its away clock. Who can send it: only a
   connection that read the holder's hello with the record's nonce and
@@ -1113,8 +1111,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   keeps nothing. Nothing the holder reads about that process is sent
   anywhere or written down. Tested by the unit tests of `pids.rs`, `serve.rs`
   and `request.rs` and by `helper/tests/app_process.rs`. An adversarial pass
-  of it is owed to the security round before 2.1 stable (aicc_planning
-  #320): a process named so that a holder outlives the app on purpose, a look
+  of it is owed to the security round before 2.1 stable:
+  a process named so that a holder outlives the app on purpose, a look
   that reads as running when it should not, and a look that blocks the
   holder's clock.
 

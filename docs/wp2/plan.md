@@ -22,7 +22,7 @@ carry over unchanged.
 Excluded: Fleet, Supervisor, Proxy, tokenomics parity, unrelated Claude hardening.
 One bounded ADR-009 review before each production commit, a confirmation after
 fixes, no repeated rounds without a real blocker. Non-blocking discoveries go to
-aicc_planning. TDD, Opus 5.5.
+the private planning repository. TDD, Opus 5.5.
 
 ## Flow
 
@@ -440,7 +440,7 @@ obligations fall on later slices:
   whose SERVER follows links presents such a link as a plain folder, which
   the removal cannot tell apart (same user or server administrator: outside
   the threat model). Windows ACL hardening of the managed folders is
-  deferred with the registry's (aicc_planning #103); on POSIX owner-only is
+  deferred with the registry's; on POSIX owner-only is
   enforced, so a disk that ignores permissions refuses managed folders. The
   CLI's helper folders under `CODEX_HOME/tmp` may keep links after a killed
   run; if the pinned CLI does that, such a folder refuses `all` removal and
