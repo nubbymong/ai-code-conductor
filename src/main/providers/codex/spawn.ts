@@ -767,7 +767,10 @@ export interface CodexSpawnPart {
    *  target of a restored tab, or the tab's kept conversation on a Restart.
    *  The builder resumes it only when its rollout is in `realmLaunch`'s own
    *  sessions folder, and checks the id again before it reaches argv. Set by
-   *  main only. */
+   *  main only: the window's request has a `resume` of the same name (a restored
+   *  tab's target), which the shared request schema holds to a UUID; this one is
+   *  what main worked out from it (and from the kept conversation) for this
+   *  launch, so the part's own `resume` is never read from the request. */
   resume?: { uuid: string; cwd: string }
   /** Codex (P3.10): the session's hook file (its gateway port and token),
    *  when the Hooks gateway is on and listening. The builder gives the launch

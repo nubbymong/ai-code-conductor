@@ -16,8 +16,10 @@ export { providerMembers } from './core'
 // What a registered provider declares it can do, for a launch path that asks
 // before it starts one (a local session: `session.launch`).
 export { providerCapability } from './core'
-// A launch's harness part: the door's check of a request's own fields, the
-// variables a terminal tab carries, and the one adapter from today's flat fields.
+// A launch's harness part: the door's check of a request's own fields and the
+// variables a terminal tab carries. (The one adapter from today's flat fields,
+// foldFlatSpawn, is ./spawn-part: it reads no registry, so its callers import it
+// directly.)
 export { requestPartProblems, terminalTabEnvOf } from './core'
 export {
   realmEnvForProvider, ambientAuthVariablesForProvider,

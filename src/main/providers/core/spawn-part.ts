@@ -15,7 +15,9 @@ export function windowPartOf(contract: SpawnPartContract, flat: Readonly<Record<
 
 /** The door's check of a request's harness part: for each registered harness,
  *  the fields it owns are picked from the flat request and parsed by that
- *  harness (a harness that is not registered owns none). The session's own
+ *  harness (a harness that is not registered owns none). The harnesses are
+ *  walked in the registry's own order (PROVIDER_IDS, as providerMembers walks
+ *  them), so opening the id changes the two together. The session's own
  *  harness is also asked for the fields it cannot start without. Empty when the
  *  request is fine. */
 export function requestPartProblems(request: unknown, sessionProvider: ProviderId): string[] {
