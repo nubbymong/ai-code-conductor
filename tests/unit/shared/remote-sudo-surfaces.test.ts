@@ -10,8 +10,9 @@
 //   - a tab in a container goes through the helper placed in the container
 //     (2.1.3-beta.39), and ends when the container's shell ends; the saved
 //     sudo password is the engine's alone;
-//   - only a config in a container on a Windows machine is not through the
-//     helper (Claude Code keeps the usual path, Codex starts nothing).
+//   - a container on a Windows machine goes through the helper too
+//     (2.1.3-beta.39, PR 4), with no sudo; only a config with a command of its
+//     own beside its Runtime keeps the usual path (Codex starts nothing).
 // Before the review the Settings switch text and How remote tabs work still
 // said a saved sudo password kept every tab on the usual path, and listed
 // containers as a whole as not through the helper.
@@ -30,7 +31,7 @@ const machines = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.b
 const EM_DASH = String.fromCharCode(0x2014)
 // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
 // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too.
-const NOT_YET = 'Not through the helper yet: a config in a container on a Windows machine (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one ('
+const NOT_YET = 'Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one ('
 
 // 2.1.3-beta.38 (the remote cutover, ADR-046): the Settings switch text, and
 // this file's four cases of it, went with the switch.
@@ -47,10 +48,11 @@ describe('How remote tabs work (the sudo review)', () => {
     expect(p).not.toContain('when its config saves a sudo password for it or')
   })
 
-  it('the not-yet point names a config in a container on a Windows machine, not containers as a whole', () => {
+  it('the not-yet point names no config in a container on a Windows machine (PR 4), and not containers as a whole', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     expect(notYet.startsWith(NOT_YET)).toBe(true)
     expect(notYet).not.toContain('Not through the helper yet: containers')
+    expect(notYet).not.toContain('a config in a container on a Windows machine')
   })
 
   it('no em dash and no "Codex tab" in either', () => {
@@ -78,7 +80,8 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
     expect(machines).toContain('A sudo that asks after that answer (a wrong saved password, or a second sudo on a machine set to ask for every one) asks in the terminal, where you type the password as on the usual SSH path.')
     expect(machines).toContain("A config that saves a sudo password while its command calls no sudo by that name (its sudo is inside a script the command runs, or called by its full path (/usr/bin/sudo)) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: its tab says Sudo asks in terminal (see Known issues).")
     expect(machines).toContain('when the container\'s shell ends the tab ends, with no line about the machine.')
-    expect(machines).toContain('Not through the helper yet is a config in a container on a Windows machine')
+    expect(machines).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
+    expect(machines).toContain('there is no sudo there, so a saved sudo password is never read for a container on a Windows machine')
   })
 
   it('the known issue is narrowed to what still asks in the terminal, with its workaround', () => {
@@ -90,10 +93,11 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
     expect(ALL_KNOWLEDGE).not.toContain(EM_DASH)
   })
 
-  it('the tip: a container config goes through the helper on a Linux machine or a Mac; a sudo not by name goes through the helper all the same', () => {
+  it('the tip: a container config goes through the helper on a Linux machine, a Mac or a Windows machine; a sudo not by name goes through the helper all the same', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!
     const body = flat(tip.variants.primary.body)
-    expect(body).toContain('A config in a container on a Windows machine keeps the usual SSH path for now, and says **Usual SSH path** on its tab; a Codex config there does not start.')
+    expect(body).toContain('A container on a Windows machine has no sudo: its engine runs as the account runs it, and a Windows container says **Not supported**.')
+    expect(body).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
     expect(body).toContain('A config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) goes through the helper all the same, and that sudo asks in the terminal: the tab says **Sudo asks in terminal**.')
     expect(body).toContain('When the container\'s shell ends, the tab ends.')
     expect(body).not.toContain('a line says you are back on the machine')
@@ -103,7 +107,7 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
 
   it('the user guide says the same', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
-    expect(guide).toContain('A config in a container on a Windows machine keeps the usual SSH path, and a Codex config there does not start.')
+    expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never read for it.')
     expect(guide).toContain('A Terminal only tab is the container\'s login shell, and it ends when that shell ends.')
     expect(guide).not.toContain('a line says you are back on the machine')
     expect(guide).toContain('called as `/usr/bin/sudo`) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: the tab says *Sudo asks in terminal*.')

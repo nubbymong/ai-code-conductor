@@ -8,7 +8,10 @@
 //   - the Feature Guide and the Runtime tip no longer describe the way in the one-way-in removed (the entry composed
 //     and run after the command, in the machine's login shell).
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { changelog } from '../../../src/renderer/changelog'
 
@@ -46,6 +49,52 @@ describe('What\'s New (2.1.3-beta.39)', () => {
     const all = [flat(entry.highlights ?? ''), ...changes].join(' ')
     expect(all).toContain('Linux machine with Docker')
     expect(all).toMatch(/Mac with Docker Desktop[^.]*podman[^.]*not (?:been )?tried|podman[^.]*Mac with Docker Desktop[^.]*not (?:been )?tried/)
+    // PR 4: a Windows machine with Docker Desktop is said in the same sentence, as not tried on a real engine.
+    expect(all).toMatch(/Mac with Docker Desktop, a Windows machine with Docker Desktop and podman are built the same way and have not been tried on a real engine/)
+  })
+})
+
+// 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the helper, and a Mac's engine is looked for
+// in its usual install folders. What the entry says is what the build shows: stand-ins only for the engine on Windows and on a Mac.
+describe('What\'s New (2.1.3-beta.39, PR 4)', () => {
+  it('says a tab in a container goes through the helper on a Windows machine too, in the highlights and in the feature', () => {
+    expect(flat(entry.highlights ?? '')).toContain('On a Linux machine, a Mac or a Windows machine, a tab in a Linux container now starts through the session helper')
+    const feature = changes.find((x) => x.startsWith('A tab in a container runs through the session helper.'))!
+    expect(feature).toContain('on a Linux machine, a Mac or a Windows machine with a Linux container')
+    expect(feature).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
+    expect(feature).not.toContain('a Linux machine or a Mac with a Linux container')
+  })
+
+  it('says what a Windows machine does: Docker Desktop\'s Linux containers, no sudo, a Windows container refused, and no real engine shown', () => {
+    const c = changes.find((x) => x.startsWith('A tab in a container runs through the session helper on a Windows machine too'))
+    expect(c, 'a change on a Windows machine').toBeDefined()
+    expect(c).toContain('Docker Desktop set to Linux containers')
+    expect(c).toContain('has no sudo')
+    expect(c).toContain('a saved sudo password is never read for it')
+    expect(c).toContain('A Windows container says Not supported')
+    expect(c).toContain('against a stand-in for the engine')
+    expect(c).toContain('a real engine on Windows is not shown yet')
+    expect(c).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('warns that a config in a container on a Windows machine no longer takes the usual SSH path', () => {
+    const w = warnings.find((x) => x.startsWith('A tab whose config runs in a container on a Windows machine now goes through the session helper'))
+    expect(w, 'a warning on a Windows machine').toBeDefined()
+    expect(w).toContain('no longer takes the usual SSH path')
+    expect(w).toContain('it ends when the container\'s shell ends')
+    expect(w).toContain('a Windows container says Not supported')
+  })
+
+  it('names the Mac\'s engine lookup without any absolute path, and says what it does not find', () => {
+    const c = changes.find((x) => x.startsWith('On a Mac, the container\'s engine is looked for in the usual install folders'))
+    expect(c, 'a change on a Mac').toBeDefined()
+    expect(c).toContain('Docker Desktop, Homebrew and podman')
+    expect(c).toContain('.docker/bin in your home folder')
+    expect(c).toContain('non-login shell')
+    expect(c).toContain('said No engine')
+    expect(c).toContain('An engine installed in another folder is still not found')
+    expect(c).not.toMatch(/\/(?:usr|opt|Applications)\//)
+    expect(c).not.toContain(String.fromCharCode(0x2014))
   })
 })
 
@@ -72,24 +121,82 @@ describe('the Feature Guide', () => {
     expect(issue).not.toContain(String.fromCharCode(0x2014))
   })
 
-  it('has a known issue for what the app\'s own tests do not show: a Mac with Docker Desktop and podman', () => {
+  it('has a known issue for what the app\'s own tests do not show: a Mac with Docker Desktop, a Windows machine with Docker Desktop and podman', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     const at = known.indexOf('Containers through the session helper (preview)')
     expect(at).toBeGreaterThan(-1)
-    const issue = known.slice(at, at + 2000)
+    const issue = known.slice(at, at + 3200)
     expect(issue).toContain('Linux machine with Docker')
     expect(issue).toContain('Mac with Docker Desktop')
     expect(issue).toContain('podman')
-    // The likely cause of No engine on a Mac, and the stand-in that follows from it: the engine is looked up on the PATH of the
-    // machine's non-login shell, where Docker Desktop's folders are usually missing (the Mac and Windows container step lifts it).
+    // PR 4: the scope matrix says what is shown and what is not: a Windows machine with Docker Desktop is built, and not tried on a real engine.
+    expect(issue).toContain('a Windows machine with Docker Desktop (set to Linux containers) and podman are built the same way and have not been tried on a real engine')
+    expect(issue).toContain('a stand-in for the engine stands in for it')
+    // The lookup on a Mac: the engine is looked for in the usual install folders after the machine's non-login shell's own PATH (no absolute path in the text).
     expect(issue).toContain('non-login shell')
-    expect(issue).toContain('/usr/local/bin')
-    expect(issue).toContain('.docker/bin')
-    expect(issue).toContain('put the engine on that shell\'s PATH, or wait for the Mac and Windows container step')
+    expect(issue).toContain('the usual install folders of Docker Desktop, Homebrew and podman, and in .docker/bin in your home folder')
+    expect(issue).not.toMatch(/\/(?:usr|opt|Applications)\//)
+    expect(issue).not.toContain('wait for the Mac and Windows container step')
+    // A Windows machine has no sudo, runs the engine as the account does, and refuses a Windows container.
+    expect(issue).toContain('A Windows machine has no sudo')
+    expect(issue).toContain('a saved sudo password is never read for it')
+    expect(issue).toContain('a Windows container (Docker Desktop set to Windows containers) says Not supported')
+    expect(issue).toContain('put the engine (or a link to it) in one of those folders, or on the account\'s Path on Windows')
     // The sudo way is named by what a test shows, and a missing or refused password is Needs sudo password, not No engine.
     expect(issue).toContain('Needs sudo password, with Edit config')
     expect(issue).toContain('Workaround:')
     expect(issue).not.toContain(String.fromCharCode(0x2014))
+  })
+})
+
+// 2.1.3-beta.39 (PR 4): a container on a Windows machine is not on the usual SSH path any more, anywhere a reader finds it.
+describe('the Feature Guide, the route points and the guides after PR 4', () => {
+  it('says a container goes through the helper on a Linux machine, a Mac or a Windows machine, and what a Windows machine does', () => {
+    expect(ALL).toContain('runs through the helper too, on a Linux machine, a Mac or a Windows machine, with a Linux container:')
+    expect(ALL).toContain('On a Linux machine, a Mac or a Windows machine with a Linux container, from 2.1.3-beta.39 Claude, Codex or a plain terminal then runs inside the container')
+    expect(ALL).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path and in Docker Desktop\'s own and run as the account runs it: there is no sudo there, so a saved sudo password is never read for a container on a Windows machine, and a Windows container says Not supported.')
+    expect(ALL).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
+    expect(ALL).not.toContain('on a Linux machine or a Mac with a Linux container')
+  })
+
+  it('has no known issue that sends a container on a Windows machine to the usual SSH path', () => {
+    const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
+    expect(known).not.toContain('does not run in a container on a Windows machine yet')
+    expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.38)')
+    expect(ALL).not.toContain('which a container config takes only on a Windows machine')
+    expect(known.split('which a container config takes only with a command of its own from 2.1.3-beta.39').length - 1).toBe(3)
+  })
+
+  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a container config with a command of its own beside its Runtime', () => {
+    const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
+    const at = known.indexOf('on a Windows machine you added, a few tabs keep the usual SSH path')
+    expect(at).toBeGreaterThan(-1)
+    const issue = known.slice(at, at + 2400)
+    expect(issue).toContain('a config in a container with a command of its own beside its Runtime; a Claude Code tab or a Codex session with a post-connect command when')
+    expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runtime to On the host;')
+    expect(issue).not.toContain('a config in a container; a Claude Code tab')
+    expect(ALL).toContain('These keep the usual SSH path and say why (a Codex session starts nothing): a container config with a command of its own beside its Runtime; a Claude Code tab')
+    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a container beside a post-connect command of its own,')
+  })
+
+  it('the route points: a container on a Windows machine is off the not-yet list, and on the list of what goes through the helper', () => {
+    expect(REMOTE_ROUTE_POINTS[0]).toContain('runs through the session helper the app places in the container, on a Linux machine, a Mac or a Windows machine with a Linux container')
+    expect(REMOTE_ROUTE_POINTS[0]).not.toContain('on a Linux machine or a Mac with a Linux container')
+    const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
+    expect(notYet.startsWith('Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
+    expect(notYet).not.toContain('a config in a container on a Windows machine')
+  })
+
+  it('the user guide and README: no container on a Windows machine on the usual SSH path', () => {
+    const guide = flat(readFileSync(resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8'))
+    const readme = flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8'))
+    expect(guide).toContain('goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app')
+    expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never read for it.')
+    expect(guide).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
+    expect(guide).not.toContain('so does a config whose Runtime is a container on a Windows machine')
+    expect(guide).not.toContain('A few saved shapes the helper cannot run yet (a config in a container on a Windows machine,')
+    expect(guide).not.toContain('helper cannot run there (a container, a cmd.exe command')
+    expect(readme).not.toContain('(a container, or a cmd.exe command that holds %, among them)')
   })
 })
 
@@ -102,5 +209,14 @@ describe('the Runtime tip', () => {
     // The command: a config with one beside a container keeps the usual SSH path for now; it does not run in the container's shell.
     expect(body).toContain('keeps the usual SSH path for now')
     expect(body).not.toContain('runs in the container\'s login shell, before the program')
+    // PR 4: a Windows machine is named with the Linux machine and the Mac.
+    expect(body).toContain('On a Linux machine, a Mac or a Windows machine, the session helper is placed in the container for the session')
+  })
+
+  it('the sudo and containers tip: a Windows machine goes through the helper, has no sudo, and refuses a Windows container', () => {
+    const body = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!.variants.primary.body)
+    expect(body).toContain('goes through the helper too, on a Linux machine, a Mac or a Windows machine:')
+    expect(body).toContain('A container on a Windows machine has no sudo: its engine runs as the account runs it, and a Windows container says **Not supported**.')
+    expect(body).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
   })
 })
