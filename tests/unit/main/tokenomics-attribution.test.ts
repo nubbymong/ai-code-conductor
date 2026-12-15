@@ -669,7 +669,7 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // or, while Tokenomics is switched off, keeps it for when it is on again
     // (tests/unit/tokenomics/tokenomics-optional-service.test.ts).
     expect(code).toMatch(/import \{[^}]*\bnoteTokenomicsSessionAccount\b[^}]*\} from '\.\/tokenomics\/tokenomics-service'/)
-    expect(code).toMatch(/record: \(sessionId, accountKey\) => noteTokenomicsSessionAccount\(sessionId, accountKey\),/)
+    expect(code).toMatch(/record: \(sessionId, accountKey, transcriptPath\) => noteTokenomicsSessionAccount\(sessionId, accountKey, transcriptPath\),/)
     // P3.2: the live usage recorder gets the same folder rule on the same folders.
     expect(code).toMatch(/setLiveUsageTranscriptProfile\(\(path\) => profileOfTranscript\(profileFolders, path\)\)/)
     expect(code).toMatch(/launchProfile: \(sessionId\) => getClaudeProfileId\(sessionId\),\s*\.\.\.profileFolders,/)

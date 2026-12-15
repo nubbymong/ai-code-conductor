@@ -172,9 +172,12 @@ describe('tokenomics follows the accounts (tokenomics-service)', () => {
   const R2: Root = { dir: 'C:\\res\\codex-realms\\r2\\sessions', accountId: 'acct-2', external: false }
 
   it('hands the supervisor the folders at start and each CHANGED set after, and stops following on shutdown', async () => {
-    const { initTokenomics, shutdownTokenomics } = await import('../../src/main/tokenomics/tokenomics-service')
+    const { initTokenomics, shutdownTokenomics, holdTokenomics } = await import('../../src/main/tokenomics/tokenomics-service')
     tk.current = [R1]
     initTokenomics({ emit: () => {} })
+    // The service is asleep until the page holds it (2.1.3-beta.39).
+    expect(tk.dirs).toEqual([])
+    holdTokenomics()
     await vi.waitFor(() => expect(tk.dirs).toEqual([[{ dir: R1.dir, accountKey: 'codex:acct-1' }]]))
     // A change the index does not care about (a lease) sends nothing new.
     tk.listeners.forEach((l) => l())
@@ -190,9 +193,10 @@ describe('tokenomics follows the accounts (tokenomics-service)', () => {
   // MP9 round 1 (Q-4): the index is always told the folders once, so it can
   // settle its one-off attribution: none when there is nothing to ask.
   it('names nothing while the registry is not read yet, then names the folders once it is', async () => {
-    const { initTokenomics, shutdownTokenomics } = await import('../../src/main/tokenomics/tokenomics-service')
+    const { initTokenomics, shutdownTokenomics, holdTokenomics } = await import('../../src/main/tokenomics/tokenomics-service')
     tk.sessionsRoots.mockImplementationOnce(async () => null as never)
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     await new Promise((r) => setTimeout(r, 10))
     expect(tk.dirs).toEqual([])
     tk.current = [R1]
@@ -202,15 +206,17 @@ describe('tokenomics follows the accounts (tokenomics-service)', () => {
   })
 
   it('names no folders when there is no accounts service, and none for now when the first look fails', async () => {
-    const { initTokenomics, shutdownTokenomics } = await import('../../src/main/tokenomics/tokenomics-service')
+    const { initTokenomics, shutdownTokenomics, holdTokenomics } = await import('../../src/main/tokenomics/tokenomics-service')
     tk.noService = true
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     expect(tk.dirs).toEqual([[]])
     shutdownTokenomics()
     tk.dirs = []
     tk.noService = false
     tk.sessionsRoots.mockImplementationOnce(async () => { throw new Error('registry busy') })
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     await vi.waitFor(() => expect(tk.dirs).toEqual([[]]))
     // A later look names them; a later failure does not take them away.
     tk.current = [R1]

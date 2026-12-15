@@ -1066,9 +1066,10 @@ describe('usage index: watching on demand (TK1)', () => {
     expect(h.kids[0].got.filter((m) => m.type === 'set-session-account').at(-1)).toEqual({ type: 'set-session-account', sessionId: A, accountKey: 'claude:acct-b', transcriptPath: '/q/a.jsonl' })
     // And again to a restarted one: the latest per session, its path with it.
     h.last().exit(); vi.advanceTimersByTime(300)
+    h.ready()
     expect(h.kids[1].got.filter((m) => m.type === 'set-session-account')).toEqual([
-      { type: 'set-session-account', sessionId: A, accountKey: 'claude:acct-b', transcriptPath: '/q/a.jsonl' },
       { type: 'set-session-account', sessionId: B, accountKey: 'claude:acct-a' },
+      { type: 'set-session-account', sessionId: A, accountKey: 'claude:acct-b', transcriptPath: '/q/a.jsonl' },
     ])
   })
 

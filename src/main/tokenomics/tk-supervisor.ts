@@ -31,9 +31,13 @@ export interface TokenomicsSupervisorOptions {
    *  each with the account's key (usage track MP9). */
   codexRealmSessionsDirs?: TkSessionsRoot[]
   /** Session attributions a supervisor stopped before this one still held
-   *  (Tokenomics switched off and on again): kept here as its own, and sent
-   *  to the worker when it is ready. */
-  sessionAccounts?: Iterable<readonly [string, TkAccountKey]>
+   *  (Tokenomics asleep or switched off, and awake again): kept here as its
+   *  own, and sent to the worker when it is ready. Each with the transcript
+   *  the session reported for it, when there is one (TK1). */
+  sessionAccounts?: Iterable<readonly [string, TkAccountKey, string?]>
+  /** TK1: whether the worker is opened watching (a page is open) or not (a
+   *  short wake: a read or an attribution). Default: not. */
+  watching?: boolean
   emit: (channel: string, payload: unknown) => void
   /** 2.1.3-beta.4: the app's process figures (Electron's
    *  app.getAppMetrics()), for the worker's CPU share on its Services row.
@@ -104,6 +108,15 @@ export class TokenomicsSupervisor {
    *  ready: to a worker that was not listening when it was made, and again
    *  to a restarted worker (one that died before storing it). */
   private sessionAccounts = new Map<string, TkAccountKey>()
+  /** TK1: the transcript each session reported with its latest attribution,
+   *  for the worker's read before an account switch. Kept and dropped with
+   *  `sessionAccounts` (same bound); a session that reported none has none. */
+  private sessionPaths = new Map<string, string>()
+  /** TK1: the worker is to watch (it was opened so, or told to). Kept for a
+   *  restarted worker's `open`. */
+  private watching: boolean
+  /** TK1: callers waiting for a worker that is ready (whenReady). */
+  private readyWaiters = new Set<{ resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>()
   /** MP9 round 1 (Q-4): the Codex account folders have been named (given at
    *  construction, or set since); a restarted worker is told so. */
   private realmDirsKnown: boolean
@@ -128,7 +141,8 @@ export class TokenomicsSupervisor {
 
   constructor(private opts: TokenomicsSupervisorOptions) {
     this.realmDirsKnown = Array.isArray(opts.codexRealmSessionsDirs)
-    for (const [sessionId, accountKey] of opts.sessionAccounts ?? []) this.keepSessionAccount(sessionId, accountKey)
+    this.watching = opts.watching === true
+    for (const [sessionId, accountKey, transcriptPath] of opts.sessionAccounts ?? []) this.keepSessionAccount(sessionId, accountKey, transcriptPath)
     this.sup = new Supervisor<ForkedTkWorker>({
       forkChild: () => this.opts.forkChild(),
       maxRestarts: opts.maxRestarts,
@@ -140,7 +154,7 @@ export class TokenomicsSupervisor {
       // Out of budget: there is no fallback, so the index is degraded (queries
       // reject with degraded=true) until a restart is asked for from the
       // Services panel (manualRestart).
-      onExhausted: () => { this.pushHealth() },
+      onExhausted: () => { this.rejectReadyWaiters('tokenomics worker out of restarts'); this.pushHealth() },
       onBudgetRestored: () => {
         logInfo('[tokenomics] worker stable; restart budget restored')
         this.pushHealth()
@@ -178,6 +192,7 @@ export class TokenomicsSupervisor {
       claudeProjectsDir: this.opts.claudeProjectsDir, codexSessionsDir: this.opts.codexSessionsDir,
       codexRealmSessionsDirs: this.opts.codexRealmSessionsDirs ?? [],
       codexRealmDirsKnown: this.realmDirsKnown,
+      watch: this.watching,
     })
     this.pushHealth()
   }
@@ -202,7 +217,13 @@ export class TokenomicsSupervisor {
         for (const msg of buf) this.worker?.transport.post(msg)
         // MP10: every attribution kept, once (the index ignores one it
         // already has): the latest per session, within the bound.
-        for (const [sessionId, accountKey] of this.sessionAccounts) this.worker?.transport.post({ type: 'set-session-account', sessionId, accountKey })
+        for (const [sessionId, accountKey] of this.sessionAccounts) {
+          const transcriptPath = this.sessionPaths.get(sessionId)
+          this.worker?.transport.post({ type: 'set-session-account', sessionId, accountKey, ...(transcriptPath !== undefined ? { transcriptPath } : {}) })
+        }
+        const waiting = [...this.readyWaiters]
+        this.readyWaiters.clear()
+        for (const w of waiting) { clearTimeout(w.timer); w.resolve() }
         this.pushHealth()
         // 2.1.3-beta.4: what the index knows as its worker comes up, so a
         // page open while Tokenomics is switched on shows what was recorded
@@ -274,6 +295,9 @@ export class TokenomicsSupervisor {
         // is not the new worker's, so nothing is recorded against that one.
         if (this.worker !== null && from !== this.worker) return
         this.lastError = { message: m.message, ts: this.now() }
+        // Alive but never ready (its database did not open): whoever waits
+        // for it is told now, not after the timeout.
+        this.rejectReadyWaiters(m.message)
         const status = this.getIndexStatus()
         for (const cb of this.errorSubs) { try { cb(status) } catch { /* ignore */ } }
         this.pushHealth()
@@ -349,28 +373,76 @@ export class TokenomicsSupervisor {
    *  now. The same again sends nothing; another account applies from then
    *  on (MP10 round 1); anything not well formed is dropped. Sent at once to
    *  a worker that listens; otherwise only kept (the latest per session,
-   *  within the bound) for the next ready to send. */
-  setSessionAccount(sessionId: string, accountKey: TkAccountKey): void {
-    if (this.sup.isShuttingDown() || !this.keepSessionAccount(sessionId, accountKey)) return
-    if (this.listening && this.worker) this.worker.transport.post({ type: 'set-session-account', sessionId, accountKey })
+   *  within the bound) for the next ready to send. `transcriptPath` (TK1) is
+   *  the transcript the session reported: the worker reads what is written
+   *  to it under the old account before the new one applies. */
+  setSessionAccount(sessionId: string, accountKey: TkAccountKey, transcriptPath?: string): void {
+    if (this.sup.isShuttingDown() || !this.keepSessionAccount(sessionId, accountKey, transcriptPath)) return
+    if (this.listening && this.worker) {
+      const path = this.sessionPaths.get(sessionId)
+      this.worker.transport.post({ type: 'set-session-account', sessionId, accountKey, ...(path !== undefined ? { transcriptPath: path } : {}) })
+    }
   }
   /** Keep a session's attribution as the latest (the oldest dropped past the
-   *  bound). False when it is not well formed or is the one already kept. */
-  private keepSessionAccount(sessionId: string, accountKey: TkAccountKey): boolean {
+   *  bound), with the transcript it reported. False when it is not well
+   *  formed or is the one already kept. */
+  private keepSessionAccount(sessionId: string, accountKey: TkAccountKey, transcriptPath?: string): boolean {
     if (!tkSessionUuidOk(sessionId) || !tkClaudeAccountKeyOk(accountKey)) return false
     if (this.sessionAccounts.get(sessionId) === accountKey) return false
     this.sessionAccounts.delete(sessionId)
     this.sessionAccounts.set(sessionId, accountKey)
+    this.sessionPaths.delete(sessionId)
+    if (typeof transcriptPath === 'string' && transcriptPath.length > 0) this.sessionPaths.set(sessionId, transcriptPath)
     if (this.sessionAccounts.size > TK_SESSION_ACCOUNTS_KEPT) {
       const oldest = this.sessionAccounts.keys().next()
-      if (!oldest.done) this.sessionAccounts.delete(oldest.value)
+      if (!oldest.done) { this.sessionAccounts.delete(oldest.value); this.sessionPaths.delete(oldest.value) }
     }
     return true
   }
   /** The attributions kept, oldest first: handed to the next supervisor when
-   *  Tokenomics is switched off and on again, so one made while no worker
-   *  was listening is not lost with this one. */
+   *  Tokenomics sleeps or is switched off and on again, so one made while no
+   *  worker was listening is not lost with this one. */
   keptSessionAccounts(): Array<[string, TkAccountKey]> { return [...this.sessionAccounts] }
+  /** The transcript a kept session reported with its attribution, if any. */
+  keptSessionPath(sessionId: string): string | undefined { return this.sessionPaths.get(sessionId) }
+
+  /** TK1: the worker is to watch from now on: one pass from each file's
+   *  saved place, then the folder watchers and the 5 s check. Sent to a
+   *  worker that listens, held for one that is not ready yet, and kept for a
+   *  restarted worker's `open`. Asked again, it changes nothing. */
+  setWatching(): void {
+    if (this.watching || this.sup.isShuttingDown()) return
+    this.watching = true
+    this.sendOrBuffer({ type: 'watch' })
+  }
+  isWatching(): boolean { return this.watching }
+
+  /** TK1: resolves when a worker is listening (at once when one is), and
+   *  rejects when it reports a fault first (a database that did not open),
+   *  runs out of restarts, or the supervisor is shut down; and after the
+   *  query timeout when none of these comes. A read that wakes the service
+   *  waits here before it asks. */
+  whenReady(): Promise<void> {
+    if (this.sup.isShuttingDown()) return Promise.reject(new Error('tokenomics supervisor shutting down'))
+    if (this.listening && this.worker) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      const timeoutMs = this.opts.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS
+      const waiter = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          if (this.readyWaiters.delete(waiter)) reject(new Error(`tokenomics worker not ready after ${timeoutMs}ms`))
+        }, timeoutMs),
+      }
+      ;(waiter.timer as unknown as { unref?: () => void }).unref?.()
+      this.readyWaiters.add(waiter)
+    })
+  }
+  private rejectReadyWaiters(reason: string): void {
+    const waiting = [...this.readyWaiters]
+    this.readyWaiters.clear()
+    for (const w of waiting) { clearTimeout(w.timer); w.reject(new Error(reason)) }
+  }
 
   onIndexProgress(cb: (p: TkIndexProgress) => void): () => void { this.progressSubs.add(cb); return () => { this.progressSubs.delete(cb) } }
   onIndexComplete(cb: (c: TkIndexCompleteEvent) => void): () => void { this.completeSubs.add(cb); return () => { this.completeSubs.delete(cb) } }
@@ -404,6 +476,9 @@ export class TokenomicsSupervisor {
   getDiagnosticsSnapshot(): DiagnosticsSnapshot {
     const row = createInitialHealth(SERVICE_ID.tokenomics, SERVICE_LABEL.tokenomics, 'utility-process')
     row.state = this.rowState()
+    // TK1: this service wakes when something asks, so its row is never an
+    // alarm for being stopped, or for coming up.
+    row.onDemand = true
     row.startedAt = this.readyAt
     // Queries sent to the worker and not answered yet.
     row.inFlight = this.pending.size
@@ -533,6 +608,7 @@ export class TokenomicsSupervisor {
   shutdown(): void {
     this.sup.shutdown()
     this.rejectPending('tokenomics supervisor shut down')
+    this.rejectReadyWaiters('tokenomics supervisor shut down')
     try { this.worker?.transport.post({ type: 'shutdown' }) } catch { /* ignore */ }
     try { this.worker?.kill() } catch { /* ignore */ }
     this.worker = null

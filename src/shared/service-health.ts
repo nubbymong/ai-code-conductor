@@ -68,6 +68,10 @@ export interface ServiceHealth {
   measured?: ServiceMeasured
   /** The session helper's row only: the terminals it holds now. */
   heldSessions?: number
+  /** A service that wakes when something asks (the Tokenomics row): not
+   *  running is its normal state, so a stopped or starting row is no alarm
+   *  and its pill reads asleep, never stopped. */
+  onDemand?: boolean
 }
 
 /** The Services event log keeps the newest this many lines: a supervised
