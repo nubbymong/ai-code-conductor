@@ -28,23 +28,37 @@ public hygiene PR 2).
 - The widened rules, as types with no user: a status or events source that is
   the program's own event stream, read again at every connect
   (`ProviderStatusStream`, `StatusStreamSink`, an optional `statusStream` on the
-  session contract); a usage that is a budget or none
-  (`PROVIDER_USAGE_KINDS`, `ProviderUsageBudget`, optional `kind` and `budget`
-  on the account usage view; a kind a view does not know is never drawn as
-  zero, ADR-042); a launch that owns one side process (`LaunchSideProcess`,
-  optional on `LocalLaunchStarted`); the icon as data (`HarnessIcon`, optional
-  `icon` on the window descriptor). Neither shipped harness uses any of them.
+  session contract; the three states are `HARNESS_STATUSES`: working,
+  needs-you, done, spelled as the app's own vocabulary); a usage reading that is
+  a budget (`PROVIDER_USAGE_KINDS`: windows, budget; `ProviderUsageBudget`;
+  `ProviderUsageAllowance`, a pair that cannot be wrong, on the package's own
+  `UsageReading` and on the account usage view; a kind a view does not know is
+  never drawn as zero, ADR-042); a price with a declared basis
+  (`HARNESS_PRICE_BASES`: perToken, allowance, none; an optional `basis` on the
+  package's pricing operations); a launch that owns one side process
+  (`LaunchSideProcess`, optional on `LocalLaunchStarted`); the icon as data
+  (`HarnessIcon`, optional `icon` on the window descriptor). Neither shipped
+  harness uses any of them, and the app reads none of them yet (see "What this
+  PR leaves").
+- No allowance is not a third usage kind. Two ways to say it exist already, and
+  the definition keeps one way for each: an account whose key is paid per use is
+  the `per-token` status the accounts view sets from the account's own sign-in
+  method (nothing is read), and a harness with no allowance at all (a local
+  model) gives a reading with no window, which the view words as no limits. The
+  kind `none` of the first cut is dropped. The other design, dropping
+  `per-token` in favour of a kind, was not taken: it touches the page's words.
 
 ### The cells (the table the conformance test prints)
 
 Each harness has 47 cells: 5 items with none, 14 items at 3 places.
 
-- Claude Code: 25 members, 17 built-in rows, 4 seam gaps, 1 parity gap.
-- Codex: 37 members, 1 built-in row (its icon), 1 seam gap, 8 parity gaps.
+- Claude Code: 24 members, 17 built-in rows, 4 seam gaps, 2 parity gaps.
+- Codex: 36 members, 1 built-in row (its icon), 1 seam gap, 9 parity gaps.
 
 The six new items, per harness: modelEffort is `descriptor.modelControl` at
 all three places (ADR-053 says a run on another machine answers the harness's
-own picker); imagePaste is `session.clipboardPaste` at all three; signIn is
+own picker); imagePaste is `session.clipboardPaste` at local and helperHere and
+a named gap at helperThere (below); signIn is
 `auth` and `descriptor.authMethods` at the first two places (Claude Code adds
 `session.localSignInTab`) and `session.remoteLaunch.accounts` on a machine;
 agentTools is `session.remoteLaunch.launch` on a machine for both, Codex's
@@ -70,17 +84,34 @@ and `session.ingestSessionTelemetry`.
   two cells name `session.configureMcpServer` and the ceiling is 3: one line
   each.
 
-### Parity gaps: none added
+### Parity gaps: two added (11 rows; Claude Code 2, Codex 9)
 
-The pinned list stays at 9 rows (Claude Code 1, Codex 8). For each of the six
-new items at each place a member was found, so no row was added. One candidate
-is not pinned, because proving it needs a macOS host and none may be used
-here: image paste into a tab on a machine whose system is macOS, for both
-harnesses. `remote-helper/session.ts` serves the picture through the helper's
-clipboard stand-in only on a Linux host (`clipStandInFolder`, `:265-266`) and
-through the host's own clipboard only on a Windows one (`hostClipboardPaste`,
-`:247-248`); a macOS host has neither. It would be one parity gap per harness
-at helperThere, named for what is missing.
+Image paste into a tab on a machine, both harnesses, at helperThere: the gap
+`pictureOnMacMachine`. The first cut named `session.clipboardPaste` there, and
+that member is never read for a tab on a machine, so the cell claimed work it
+does not do. The code is the evidence, no macOS host is needed:
+
+- `paste/index.ts` (`pasteImageKey`, `pasteSnapPicture`) sends a tab on a
+  machine (`where` is `helper`) to the remote route and returns before it reads
+  the provider's clipboard rule. The key and the stand-in come from the remote
+  launch (`clipStandIn` and `imagePasteKey` of the first harness's, `wayland`
+  and `imagePasteKey` of the second's).
+- The route serves a picture only when the tab has a stand-in
+  (`paste/helper-route.ts`, `if (!tab.standIn) return notAvailable(tab)`, for a
+  press and for Snap). `remote-helper/session.ts` gives it for a Linux host
+  through the helper's clipboard stand-in (`clipStandInFolder`, `m.os !==
+  'Linux'` gives none, about :265-266) or, for the second harness, its
+  data-control socket (`asksWayland`, a Linux host only, about :1933), and for a
+  Windows host through the host's own clipboard (`hostClipboardPaste`, about
+  :247-248). A macOS host has none of the three, so its tab answers "not
+  available".
+
+Why a gap and not `session.remoteLaunch.launch`: the member that does the work
+on a machine is the remote launch together with the route and the session
+helper, and the route does not serve every machine. A cell is members or a gap,
+never both, and the rule of the status line on a machine (a gap on a cell whose
+members exist) is the precedent. Closing it is parity work (a macOS machine's
+paste route), outside this lane.
 
 ### R8: harness code outside its package (the new guard)
 
@@ -100,9 +131,10 @@ entry fails and so does a stale one). Seeded on the base:
 
 The provider-name ratchet is the same (248 comparisons, 83 defaulted ids, 20
 lookups, 2 launch-style tests, 0 remote-CLI terms; main 30 files 69/31/20/2,
-window 61 files 169/49, shared 3 files 10/3). BUILT_IN stays 18. KNOWN_GAPS stays
-9. The legacy Codex ledger and manifest are untouched, and no file gained the
-word (the new text names no harness by its word).
+window 61 files 169/49, shared 3 files 10/3). BUILT_IN stays 18. KNOWN_GAPS went
+from 9 rows to 11 (the two image paste rows above). The legacy Codex ledger and
+manifest are untouched, and no file the legacy gate scans gained the word (this
+fragment is outside the gate's scope).
 
 ### Red and green
 
@@ -111,6 +143,32 @@ fourth): the checklist test (25 of 26 cases red), the conformance block (7 red),
 and R8 with empty lists (the live case red; the synthetic cases green). The
 fourth seeds R8 and is green for it; the fifth adds the six items, the judge's
 descriptor root and both claims, and turns the first two green.
+
+The review round is two more red and green pairs. A test commit with four red
+cases (a descriptor with no id; the usage kinds; the statuses; the price bases)
+and its fix; a test commit with three red cases (the two image paste gap rows;
+the stale rule reading window members) and its fix. The pair of types
+(`ProviderUsageAllowance`) has no runtime to turn red, so it is held by the
+typecheck: four `@ts-expect-error` lines (a budget with no budget, a budget
+beside the windows kind, a budget with no kind, a third kind) are satisfied by
+the pair and unused by the first cut's two loose fields.
+
+### The owner questions: the defaults taken
+
+None of the three was answered when this PR was built, so each default stands:
+
+- Where a harness's own config rows live: CFG39 builds as planned, and this
+  lane's PR 6 moves each harness's rows out of the editor's table into its own
+  window descriptor (`options`), with the same rows, ux ids and order, so
+  nothing on screen changes. The other reading (this PR lands the options shape
+  first and CFG39 reads from it) is not taken.
+- When the harness id opens: in beta.39, in PR 10, with the built-in rule and
+  the decision record. The other reading (with the plugin interface, after
+  simplification) is not taken.
+- A harness whose allowance is a budget or none: beta.39 adds the kind to the
+  data and the definition only. No view draws a budget, and a kind a view does
+  not know is shown as nothing, never as 0. The other reading (rename the item
+  to usage now, and design the drawing with this lane) is not taken.
 
 ### What this PR leaves for the later PRs
 
@@ -122,6 +180,35 @@ code into its package and R8's lists to zero (PR 7 and PR 8), main's name checks
 seam list falls as they land and reaches 0 by PR 6. Drawing a budget kind of
 usage waits for a mockup: the question's default is taken (the data and the
 definition only; every view draws only what it draws today).
+
+The widened types describe behaviour that nothing in the app does yet, and the
+type docs say so. Who wires each:
+
+- A budget reading to the view, and the guard. The accounts service builds the
+  view from the package's reading (`usageView` in `accounts-service.ts`) and
+  copies no kind or budget. It is to carry the pair in PR 2, where usage moves
+  into the package and that function is edited, and in the same PR the usage
+  cell must draw nothing for a kind it does not know. Until then a budget
+  reading with status ok and no windows would be worded as no limits
+  (`UsageCell.tsx`, `FIGURE_NO_LIMITS`), which is not the "nothing" the default
+  promises; no harness gives one, so no view meets it. The test that pins the
+  guard (a mutant that draws an unknown kind as zero turns it red) is written
+  with the guard. The orchestrator adds this to PR 2's brief.
+- The remote path's own usage read (`RemoteAccountUsage.usage`, the strip of a
+  tab on a machine) returns the older windows-only shape and is not widened: a
+  budget on a machine tab draws nothing, which waits with the drawing (the
+  mockup).
+- A side process: the release table has no row that stops one, and only a local
+  launch can declare it (`LocalLaunchStarted.sideProcess`). A held launch and a
+  machine's launch have no member for one. Both come with the first harness that
+  owns a side process (plugin work, outside this lane); a harness that sets it
+  before then would leak what it started.
+- A status stream: nothing subscribes, and nothing turns what it reports into a
+  session's attention. The subscription, and its read again at every reconnect,
+  come with the first harness that has a stream (plugin work, outside this lane).
+- A price basis: nothing reads `basis`. The tokenomics views read it in PR 6
+  (scope item 9, "the price basis"); until then both shipped harnesses price
+  every model per token.
 
 ### ADR-009 note (betas skip the pass; for the pre-stable round)
 
