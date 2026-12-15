@@ -40,7 +40,7 @@ import type { ContainerEntry } from '../../shared/container-entries'
 import { afterHashLine, newNonce, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type SshRunner, type SshTarget } from './ssh-exec'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import { hostHelperRow, type BundledHostHelper } from './manifest'
-import { hostPath, hostText, type BundledHelpers, type RemoteMachineRecord } from './machines'
+import { assistantPathsOf, hostPath, hostText, placeholderAssistants, type BundledHelpers, type RemoteMachineRecord } from './machines'
 import { parseSelfTestResult, parseVersionLine, sudoSecretFits } from '../session-helper/protocol'
 import { DID_RE } from './scripts'
 import type { RemoteRouteReason } from '../../shared/remote-machines'
@@ -318,21 +318,17 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
     const isSh = (s: string): boolean => /\/(bash|zsh|sh|dash|ksh|mksh|ash|yash)$/.test(s)
     // The entry says the shell the tab lands in: sh is the sh every container has; bash is the container user's login shell when it is of the sh family.
     const shell = entry.shell === 'sh' || !isSh(execShell) ? '/bin/sh' : execShell
-    const ilClaude = hostPath(values.get('il-claude'), 4096)
-    const claudePath = ilClaude ?? hostPath(values.get('claude'), 4096)
-    const ilCodex = hostPath(values.get('il-codex'), 4096)
-    const codexPath = ilCodex ?? hostPath(values.get('codex'), 4096)
+    const assistants = assistantPathsOf(values)
     const lang = values.get('lang')
     const ilPath = hostText(values.get('il-path'), 32767)
     const execPath = hostText(values.get('path'), 32767) ?? '/usr/local/bin:/usr/bin:/bin'
     const at = (d.now ?? Date.now)()
     const machine: RemoteMachineRecord = {
       did, host: host.host, port: host.port, user: host.user, label: host.label, addedAt: host.addedAt,
-      os: 'Linux', arch: hostText(values.get('arch'), 64) ?? 'unknown', home, shell, shellIsSh: isSh(shell), claudePath,
+      os: 'Linux', arch: hostText(values.get('arch'), 64) ?? 'unknown', home, shell, shellIsSh: isSh(shell), ...assistants,
       path: isSh(shell) && ilPath ? ilPath : execPath, lang: lang && /^[A-Za-z0-9_.@-]{1,64}$/.test(lang) ? lang : null,
       helper: { path: helper.path, version: helper.version, sha256: helper.sha256, folder: helper.folder },
       check: { at, ok: true },
-      ...(codexPath ? { codex: { path: codexPath, version: null } } : {}),
       container,
     }
     open.set(key, (open.get(key) ?? 0) + 1)
@@ -455,5 +451,5 @@ export async function sweepContainers(d: ContainerDeps, host: RemoteMachineRecor
  */
 export function provisionalRecord(host: RemoteMachineRecord): RemoteMachineRecord {
   const { containers: _containers, container: _container, ...rest } = host
-  return { ...rest, os: 'Linux', home: '/', shell: '/bin/sh', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/local/bin:/usr/bin:/bin', lang: null, codex: { path: '/usr/bin/codex', version: null } }
+  return { ...rest, os: 'Linux', home: '/', shell: '/bin/sh', shellIsSh: true, ...placeholderAssistants(), path: '/usr/local/bin:/usr/bin:/bin', lang: null }
 }

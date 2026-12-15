@@ -510,6 +510,23 @@ export function hostPath(v: unknown, max = 1024, flavour: HostFlavour = 'posix')
 }
 const LANG_RE = /^[A-Za-z0-9_.@-]{1,64}$/
 
+/**
+ * 2.1.3-beta.39 (containers under machines): the assistants' paths a container's own probe reads, for the
+ * record its tab runs from: each from the login shell's lookup first, else the plain PATH's, as the
+ * machine's own probe reads them. No version is read there (a tab in a container takes the paths).
+ */
+export function assistantPathsOf(values: ReadonlyMap<string, string>): Pick<RemoteMachineRecord, 'claudePath' | 'codex'> {
+  const claudePath = hostPath(values.get('il-claude'), 4096) ?? hostPath(values.get('claude'), 4096)
+  const codexPath = hostPath(values.get('il-codex'), 4096) ?? hostPath(values.get('codex'), 4096)
+  return { claudePath, ...(codexPath ? { codex: { path: codexPath, version: null } } : {}) }
+}
+
+/** The paths a record has before its container was read (container.ts provisionalRecord): an absolute one that always holds, no assistant's own. */
+export function placeholderAssistants(): Pick<RemoteMachineRecord, 'claudePath' | 'codex'> {
+  const any = '/usr/bin/env'
+  return { claudePath: any, codex: { path: any, version: null } }
+}
+
 /** The most bytes of a machine's own name the app reads (the probes print
  *  at most 256, HOST_NAME_READS). */
 export const HOST_NAME_READ_MAX = 256
