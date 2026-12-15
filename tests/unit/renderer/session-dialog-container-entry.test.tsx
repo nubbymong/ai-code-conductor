@@ -297,4 +297,43 @@ describe('SessionDialog\'s Runtime section with an entry under the machine', () 
     expect(save).not.toHaveBeenCalled()
     expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toBeUndefined()
   })
+
+  // A 2.1.2 docker line: its own runtime is what the line says, and Convert must not swap it for the entry's.
+  const lineConfig = (postCommand: string) => ({
+    id: 'cfgL', provider: 'claude' as const, sessionType: 'ssh' as const, label: 'review box', workingDirectory: '~',
+    sshConfig: { host: '10.0.0.5', port: 22, username: 'root', remotePath: '~', postCommand },
+  })
+
+  it('Convert keeps the line\'s own runtime where the machine\'s entry differs: no sudo, join and bash stay as the line had them, and nothing is sent to the machine', async () => {
+    // the entry (ENTRY) is docker, sudo true, start, sh; the line is docker exec, no sudo, bash
+    const onConfirm = render(lineConfig('docker exec -it review bash'))
+    act(() => { container.querySelector<HTMLButtonElement>('[data-testid="runtime-convert-offer"] button')!.click() })
+    await submit()
+    expect(save).not.toHaveBeenCalled()
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    const sent = onConfirm.mock.calls[0][0].sshConfig
+    expect(sent.runtime).toEqual({ type: 'container', engine: 'docker', container: 'review', mode: 'exec' })
+    expect(sent.runtime).not.toHaveProperty('sudo')
+    expect(sent.runtime).not.toHaveProperty('shell')
+    expect(sent.postCommand).toBeUndefined()
+  })
+
+  it('Convert keeps the line\'s sudo, folder and shell where the entry has none of them', async () => {
+    useHostAccountsStore.getState().setMachines({ available: true, machines: [machine({ containers: [{ ...ENTRY, sudo: false, mode: 'join', shell: 'bash' }] })] } as any)
+    const onConfirm = render(lineConfig('sudo docker exec -it -w /work review sh'))
+    act(() => { container.querySelector<HTMLButtonElement>('[data-testid="runtime-convert-offer"] button')!.click() })
+    await submit()
+    expect(save).not.toHaveBeenCalled()
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual({ type: 'container', engine: 'docker', container: 'review', mode: 'exec', sudo: true, containerDir: '/work', shell: 'sh' })
+  })
+
+  it('after Convert, a setting the user changes reaches both the entry and the runtime, and the ones left alone stay as the line had them', async () => {
+    const onConfirm = render(lineConfig('docker exec -it review bash'))
+    act(() => { container.querySelector<HTMLButtonElement>('[data-testid="runtime-convert-offer"] button')!.click() })
+    choose(q('runtime-engine'), 'podman')
+    await submit()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith({ did: DID, name: 'review', engine: 'podman', mode: 'start', sudo: true, shell: 'sh' })
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual({ type: 'container', engine: 'podman', container: 'review', mode: 'exec' })
+  })
 })

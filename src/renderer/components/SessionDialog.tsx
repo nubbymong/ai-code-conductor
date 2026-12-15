@@ -17,6 +17,7 @@ import { secretValueProblem, secretPlacementProblem } from '../../shared/command
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
 import { claudeExtraArgsMarks, claudeLaunchHostOf } from '../../shared/extra-args-marks'
 import { parseDockerPostCommand } from '../../shared/container-command'
+import type { SshRuntime } from '../../shared/types'
 import { configFolderRefusal, machineSystemsOfCards } from '../../shared/remote-os'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useConfigAccountsStore, forgetConfigAccount } from '../stores/configAccountsStore'
@@ -214,6 +215,10 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // bash unless the config (or a converted legacy `... sh` line) says sh --
   // rc.15 review R1: a sh-only container must keep its shell.
   const [rtShell, setRtShell] = useState<'bash' | 'sh'>(initialRuntime?.shell === 'sh' ? 'sh' : 'bash')
+  // 2.1.3-beta.39: the runtime a Convert read from the config's own docker line. From then on it is the
+  // config's runtime, so a setting the user leaves alone stays as the line had it, whatever the entry
+  // its machine keeps for the container says (the entry's values fill the form, not the config).
+  const [convertedRuntime, setConvertedRuntime] = useState<SshRuntime | null>(null)
 
   // ── Session startup (Claude Code)
   // Edit must not rewrite what's stored: a config saved with no model override
@@ -705,8 +710,9 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     // 2.1.3-beta.39: a config whose own runtime keeps its copy keeps the sudo password that copy needs,
     // whatever the entry says (nothing is lost to it).
     // What the user changed reaches it too (the launch still reads it); what they did not touch stays.
-    const keptRuntime = entryFound && initialRuntime?.type === 'container' && initialRuntime.container === rtContainer.trim()
-      ? mirrorRuntime({ ...initialRuntime, containerDir: rtDir.trim() || undefined }, entryFound, form)
+    const ownRuntime = convertedRuntime ?? initialRuntime
+    const keptRuntime = entryFound && ownRuntime?.type === 'container' && ownRuntime.container === rtContainer.trim()
+      ? mirrorRuntime({ ...ownRuntime, containerDir: rtDir.trim() || undefined }, entryFound, form)
       : null
     const sudoWarranted = (runtimeType === 'container' && (rtSudo || keptRuntime?.sudo === true)) || postCommand.trim().length > 0
     const sudoSaved = isSsh && sudoWarranted && saveSudo && (sudoPassword.length > 0 || keepStoredSudo)
@@ -1318,6 +1324,17 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                         variant="secondary"
                         onClick={() => {
                           const parsed = parseDockerPostCommand(postCommand)!
+                          // The line is the config's own runtime from here: held as it reads, so a save keeps
+                          // what the user leaves alone (the entry's values fill the form below, not the config).
+                          setConvertedRuntime({
+                            type: 'container',
+                            engine: parsed.engine ?? 'docker',
+                            container: parsed.container ?? '',
+                            mode: parsed.mode ?? 'exec',
+                            ...(parsed.sudo ? { sudo: true } : {}),
+                            ...(parsed.containerDir ? { containerDir: parsed.containerDir } : {}),
+                            ...(parsed.shell === 'sh' ? { shell: 'sh' as const } : {}),
+                          })
                           setRuntimeType('container')
                           setRtEngine(parsed.engine ?? 'docker')
                           setRtContainer(parsed.container ?? '')
