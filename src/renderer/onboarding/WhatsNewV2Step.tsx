@@ -103,7 +103,7 @@ const SECTIONS_20: WhatsNewSection[] = [
   {
     heading: 'Tools',
     items: [
-      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review, host screenshots and the Agent Canvas each get a real switch.' },
+      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.' },
       { since: '2.0.0', title: 'Codex support.', desc: "Run OpenAI's Codex CLI beside Claude, with a switch of its own." },
     ],
   },
@@ -252,7 +252,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'With the session helper on, an icon by the clock says what became of your sessions if the app closes.' },
       // 2.1.3-beta.38 (the release sweep before the cut): Agent tools and the
       // one menu, worded from the changelog highlights.
-      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner on the rail, with one switch for each tool.' },
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner on the rail, with a switch for each tool but the Agent Canvas, which is always on.' },
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'One menu.', desc: 'Every right-click and ... menu is one menu, with the same keys and words.' },
     ],
   },
