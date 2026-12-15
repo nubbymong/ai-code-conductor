@@ -1559,11 +1559,26 @@ is the next-to-last two.
   script is one text for every POSIX machine, and a Linux machine's execs carry
   no folders, so a Linux machine's facts must not find an engine its execs
   could not run). The container exec of a Mac says the same list before the
-  engine's, as `env "PATH=$PATH:..."`: `env` is a program, so the account's login
-  shell takes it, csh, tcsh and an older fish included, where a leading
-  `PATH=... docker` is sh's own form. No text of a config, an entry or the
-  machine goes into either. A sudo that resets `PATH` may hide the engine from
-  `sudo -n`; that is named, not shown.
+  engine's, as a head (`ENGINE_PATH_HEAD`): `/bin/sh -c 'PATH="$PATH:...";
+  export PATH; exec "$@"' aicc `, placed before the sudo words and the engine.
+  The account's login shell reads the exec line (ssh runs `$SHELL -c <line>`),
+  and a single-quoted word is literal in the sh family, csh, tcsh and fish, so
+  the line leaves the login shell only plain words. Two forms were tried and are
+  not used: a leading `PATH=... docker` is sh's own form (csh, tcsh and fish
+  before 3.1 take no `NAME=value command`), and `env "PATH=$PATH:..."` is
+  expanded by the login shell before `env` runs, which the sh family and fish
+  3.0 or later take, while csh and tcsh read `$PATH:` followed by `/` as a
+  variable with a modifier and stop (Bad : modifier in $), and PowerShell and nu
+  read `$PATH` as their own variable. Shown by: a text pin that the line leaves a
+  login shell only plain words (for every engine and way, on any system), and
+  (CI, the Linux legs of the e2e job) the line run whole under each login shell
+  the runner has: sh, dash, bash, ksh, zsh, fish and tcsh, and csh where its
+  package gives one. Not shown: the csh and tcsh of macOS itself, and a real
+  Mac. No text of a config, an entry or the machine goes into either. A sudo
+  that resets `PATH` may hide the engine from `sudo -n`; that is named, not
+  shown. The facts script reads Mac from the live `uname -s` and the exec from
+  the machine record's saved system, so they agree while that record is current
+  (named in the PR 4 fragment, with its owner).
 - **Not built.** The shared-mount inspection (the mount list of the entry's
   container, and threat model 3.4's shared list applied to it), the
   container's own consent, and probe P5 (the removal run in every configured

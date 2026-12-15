@@ -248,9 +248,18 @@ Decisions:
    the machine's own PATH. No text of a config, an entry or the machine is in
    the line. The `container` script is one text for every POSIX machine, so
    the facts script adds the folders only where uname says Darwin (a test in
-   the script), and the exec carries them as `env "PATH=..."` on a Mac alone,
-   a program any login shell takes: a Linux machine's facts and execs are both
-   what they were, and cannot disagree. The list also feeds sudo's own lookup
+   the script), and the exec carries them on a Mac alone as a head,
+   `/bin/sh -c 'PATH="$PATH:..."; export PATH; exec "$@"'`, one single-quoted
+   word that the account's login shell passes through unchanged (ssh runs the
+   line as `$SHELL -c <line>`; `env "PATH=$PATH:..."` was tried and is not used:
+   csh and tcsh read `$PATH:/` as a variable with a modifier and stop, and
+   PowerShell and nu read `$PATH` as their own). A Linux machine's facts and
+   execs are both what they were, and they agree while the machine record's
+   saved system is current: both say Mac only for Darwin, the facts from the live
+   `uname -s` and the exec from the record's `os`. If that record is stale (the
+   machine at the address is now a Mac and the record says another system) the
+   facts find the engine in the Mac's folders and the exec carries none, and the
+   old 127 shows up again: a known gap, owner CON39 PR 3. The list also feeds sudo's own lookup
    of the engine on a machine whose sudo keeps the caller's PATH (named in the
    threat model, 3.4, for the pre-stable round).
 6. **Scope as shown.** A Linux machine with Docker is run in CI on a real

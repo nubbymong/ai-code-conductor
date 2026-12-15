@@ -468,8 +468,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   attacker controls but the account does not have on its `Path` is not run;
   one on the account's own `Path` is the engine, as it is for the account's
   own shell. On a Mac, the fixed folder list put after the machine's `PATH`
-  (by the facts script only where `uname -s` says Darwin, and by the exec as
-  `env "PATH=..."` on a Mac alone) is a lookup only: a program of the engine's
+  (by the facts script only where `uname -s` says Darwin, and by the exec as a
+  single-quoted `/bin/sh` head, `ENGINE_PATH_HEAD`, on a Mac alone) is a lookup only: a program of the engine's
   name in a folder the account can write is run as the account would run it by
   hand, no wider than the account's own `PATH`, and a folder earlier on the
   machine's own `PATH` still wins. The same folder list also feeds sudo's own
