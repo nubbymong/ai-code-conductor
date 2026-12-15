@@ -57,7 +57,7 @@
  *
  * Pure but for the default file steps (nodeCarryFs): the tests run it on a
  * temporary tree. This computer's tabs reach it through
- * local-journal-carries.ts, which gives it the main log; this module imports
+ * providers/claude/journal-carries.ts, which gives it the main log; this module imports
  * no logger, so the script tables that read its patterns and bounds
  * (remote-helper/scripts.ts, scripts-windows.ts) load nothing more.
  */

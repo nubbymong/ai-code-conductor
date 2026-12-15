@@ -447,8 +447,8 @@ describe('the harness contract: each registered package claims a level, and is h
     ['claude', 'accountIsolation', 'helperHere', 'src/main/account-profiles.ts', 'withProfileHome'],
     ['claude', 'weeklyUsage', 'local', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
     ['claude', 'weeklyUsage', 'helperHere', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
-    ['claude', 'switchCarry', 'local', 'src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries'],
-    ['claude', 'switchCarry', 'helperHere', 'src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries'],
+    ['claude', 'switchCarry', 'local', 'src/main/providers/claude/journal-carries.ts', 'makeLocalJournalCarries'],
+    ['claude', 'switchCarry', 'helperHere', 'src/main/providers/claude/journal-carries.ts', 'makeLocalJournalCarries'],
     ['claude', 'sentinel', 'local', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
     ['claude', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
   ]

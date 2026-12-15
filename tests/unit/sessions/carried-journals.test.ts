@@ -5,7 +5,7 @@
  * workflow resume looks only under `<new id>/subagents/workflows/`, so the
  * old companion folder's `subagents/` is copied there once the new id is
  * reported (src/main/sessions/carried-journals.ts; this computer's doors and
- * their log: src/main/sessions/local-journal-carries.ts).
+ * their log: src/main/providers/claude/journal-carries.ts).
  *
  * Every case runs on a temporary projects tree (os.tmpdir() is the test
  * worker's own root, tests/helpers/test-tmp.ts), never a real profile. None
@@ -32,7 +32,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { carrySubagents, JournalCarries, transcriptNamed, nodeCarryFs, CARRY_CHECKS, CONVERSATION_ID_RE, PROJECT_FOLDER_RE, type CarryFs, type CarryOutcome } from '../../../src/main/sessions/carried-journals'
-import { makeLocalJournalCarries, noteLocalClaudeLaunch, noteLocalClaudeTranscript, noteLocalClaudePrompt, forgetLocalClaudeCarry, startLocalJournalCarries, _setLocalJournalCarriesForTest } from '../../../src/main/sessions/local-journal-carries'
+import { makeLocalJournalCarries, noteLocalClaudeLaunch, noteLocalClaudeTranscript, noteLocalClaudePrompt, forgetLocalClaudeCarry, startLocalJournalCarries, _setLocalJournalCarriesForTest } from '../../../src/main/providers/claude/journal-carries'
 import { hookEvent } from '../../../src/main/session-signals/hooks'
 
 /** What this computer's carries wrote to the main log (debug-logger's logInfo; vi.mock is hoisted above the imports). */
@@ -499,9 +499,9 @@ describe('the wiring on this computer', () => {
   })
   it('the doors\' carries are built with the main log (makeLocalJournalCarries, tested above), on the shared projects folder; the rules\' module imports no logger', () => {
     expect(src('src/main/sessions/carried-journals.ts')).not.toMatch(/from '\.\.\/debug-logger'|logInfo/)
-    const code = src('src/main/sessions/local-journal-carries.ts')
+    const code = src('src/main/providers/claude/journal-carries.ts')
     expect(code).toContain('local ??= makeLocalJournalCarries()')
     expect(code).toMatch(/export function makeLocalJournalCarries\(projectsRoot: \(\) => string = \(\) => path\.join\(os\.homedir\(\), '\.claude', 'projects'\)\): JournalCarries \{\s*return new JournalCarries\(\{ projectsRoot, log: \(m\) => logInfo\(m\) \}\)/)
-    expect(code).toContain("import { logInfo } from '../debug-logger'")
+    expect(code).toContain("import { logInfo } from '../../debug-logger'")
   })
 })

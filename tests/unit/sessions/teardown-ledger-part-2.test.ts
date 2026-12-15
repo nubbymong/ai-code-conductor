@@ -289,7 +289,7 @@ const { bufferSshLine, _getSetupLineBufferLenForTest } = await import('../../../
 const { entrySentinel } = await import('../../../src/shared/container-command')
 const { startDecisionInbox, attachInboxHolder, decisionInboxStoresForTest, _resetDecisionInboxForTest } = await import('../../../src/main/canvas/decision-inbox')
 const { resumeStoresForTest: resumeKept } = await import('../../../src/main/restart-resume-target')
-const { makeLocalJournalCarries, _setLocalJournalCarriesForTest, noteLocalClaudeLaunch, noteLocalClaudeTranscript } = await import('../../../src/main/sessions/local-journal-carries')
+const { makeLocalJournalCarries, _setLocalJournalCarriesForTest, noteLocalClaudeLaunch, noteLocalClaudeTranscript } = await import('../../../src/main/providers/claude/journal-carries')
 const { queueClaudeMarkerLine } = await import('../../../src/main/canvas/claude-marker-typing')
 const { designateCanvasWorktreeRoot } = await import('../../../src/main/canvas/canvas-store')
 const mcp = await import('../../../src/main/conductor-mcp-server') as unknown as Record<string, (...a: unknown[]) => unknown>
@@ -421,7 +421,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
   // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
   'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
-  'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, local-journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
+  'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, providers/claude/journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },

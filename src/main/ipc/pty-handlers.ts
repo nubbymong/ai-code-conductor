@@ -72,7 +72,7 @@ import {
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
-import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
+import { forgetLocalClaudeCarry } from '../providers/claude/journal-carries'
 import { noteConfigLaunch } from '../config-accounts'
 
 /** SSH options as received from the renderer (no passwords — only configId) */

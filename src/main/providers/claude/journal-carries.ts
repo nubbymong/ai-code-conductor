@@ -18,9 +18,9 @@
  */
 import * as os from 'os'
 import * as path from 'path'
-import { logInfo } from '../debug-logger'
-import { onHookEvent } from '../session-signals/hooks'
-import { JournalCarries, type CarryLaunch } from './carried-journals'
+import { logInfo } from '../../debug-logger'
+import { onHookEvent } from '../../session-signals/hooks'
+import { JournalCarries, type CarryLaunch } from '../../sessions/carried-journals'
 
 /** This computer's carries: the shared projects folder every account's
  *  folder links to, and the main log (every arm and answer is in it). */
