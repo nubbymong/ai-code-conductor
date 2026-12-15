@@ -4147,7 +4147,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
     "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
     'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
-    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Starting model, Starting effort, Permission mode, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
+    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
   ]
 
   it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
@@ -4183,9 +4183,9 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
   it('each app control the Sessions section says a refusal names is one a refusal does name', () => {
     const s = sessions()
     for (const [control, refused] of [
-      ['Starting model', '--model=x'],
-      ['Starting effort', '--effort=high'],
-      ['Permission mode', '--permission-mode=plan'],
+      ['Model', '--model=x'],
+      ['Effort', '--effort=high'],
+      ['Permissions', '--permission-mode=plan'],
       ['Working directory (Remote directory over SSH)', '--worktree'],
       ['the resume list a session opens with', '--resume'],
       ['Restart', '--continue'],
@@ -4276,8 +4276,8 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
   it('each option it names as refused is refused, with the reason it gives', () => {
     const s = body('sessions')
     for (const [v, control] of [
-      ['--model=x', 'Starting model'], ['--effort=high', 'Starting effort'], ['--permission-mode=plan', 'Permission mode'],
-      ['--dangerously-skip-permissions', 'Permission mode'], ['--resume', 'the resume list a session opens with, and with Restart'],
+      ['--model=x', 'Model'], ['--effort=high', 'Effort'], ['--permission-mode=plan', 'Permissions'],
+      ['--dangerously-skip-permissions', 'Permissions'], ['--resume', 'the resume list a session opens with, and with Restart'],
       ['--continue', 'the resume list a session opens with, and with Restart'],
     ] as const) {
       expect(s, v).toContain(v.split('=')[0])
@@ -4352,7 +4352,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     ])
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('For Claude Code, that start says so in its tab\'s toast, CLI arguments left out (point at it for the reason), and the tab and its row in the sidebar wear a slashed circle that says why.')
-    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Starting model$/)
+    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Model$/)
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('On Claude Code it goes in only while Claude Code\'s prompt box is on the screen, ready or working on a turn (Claude Code queues a prompt sent while it works); while Claude Code shows a question of its own in its place, such as folder trust, an approval, or the warning it shows before it loads a development channel, a toast out of the tab\'s status line says so in a few words and nothing is typed. The same goes for Type it only and for Announce.')
     expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start (see Known issues and workarounds).')
