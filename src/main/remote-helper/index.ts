@@ -1191,6 +1191,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   const containerTmux = route.tmux?.containerConfig === true
   const apart = run !== undefined || containerTmux
   const sshHere: SSHOptions = run ? { ...ssh, remotePath: run.folder ?? '~', postCommand: run.postCommand, sudoPassword: undefined } : containerTmux ? { ...ssh, postCommand: undefined, sudoPassword: undefined } : ssh
+  // The config's folder may exist only inside the container (the 2.1.2 path made it with a `cd` after the container hop), so the
+  // machine may have none of it, and a holder asked to spawn into a missing folder fails before the step runs: no attach, no none
+  // mark, and the user's Restart then takes the container route beside the old CLI still under tmux. The step ends the launch before
+  // any wrapper's `cd`, so a container config's tmux launch needs no folder: it starts in the machine's home. Only that launch: the
+  // conversation bookkeeping below (`sameFolder`, `keepingConversation`) keeps reading the config's folder, as the container route
+  // after the none mark does, and a tab that is not a container config keeps its own folder as the launch's cwd.
+  const launchSsh: SSHOptions = containerTmux ? { ...sshHere, remotePath: undefined } : sshHere
   // 2.1.3-beta.26: a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
@@ -1246,7 +1253,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
     const sudo = apart ? undefined : sudoAnswerOf(ssh, ssh.postCommand)
     const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: sshHere } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
+      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
