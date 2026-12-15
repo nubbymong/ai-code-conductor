@@ -138,7 +138,7 @@ export function isLiveOrUnknown(sessionId: string, isSessionLive: (sid: string) 
  *      a review store that exists but cannot be read is debt (resumable), an
  *      absent one is none. Read through the query's oracle, which the
  *      session link builds from the review store this module may not import.
- * An archived run OWES nothing -- the user tucked it away (Codex re-review,
+ * An archived run OWES nothing -- the user tucked it away (a second reviewer,
  * condition 3) -- but an approved run that was archived is still a decision.
  * Drafts never count (#366).
  *
@@ -172,7 +172,7 @@ export function isSettled(
     // A rejection still here was judged reworked above (rejectedRunAnchorsOf);
     // the rework's decision is the one that counts.
     if (state === 'rejected') continue
-    if (run[0]?.archived) continue // an archived run owes nothing (Codex re-review, condition 3)
+    if (run[0]?.archived) continue // an archived run owes nothing (a second reviewer, condition 3)
     return false // 'superseded' at the anchor, or anything else: not decided
   }
   if (!decided) return false // drafts only, or nothing: nothing has been decided
