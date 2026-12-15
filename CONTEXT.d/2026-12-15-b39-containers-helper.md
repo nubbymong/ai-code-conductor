@@ -171,9 +171,13 @@ route tests is now a command that opens a shell (`su -`).
   helper runs in the container with no machine session of its own, so the
   tab has to be two-phase (a short machine session for the command, then the
   container's), which is a change to the tab's start and its end; both belong in
-  a later PR with that review. The NOT-YET pin rises from 11 to 12 as a
-  consequence (`container` left the list and `containerPostCommand` entered
-  it); the lift line names the later step. A container named by `containerRef`
+  a later PR with that review. The NOT-YET list keeps its length as a
+  consequence (`container` left it and `containerPostCommand` entered it): 12
+  on this lane's own tree, 9 on the beta.39 aggregate, where the tmux lane had
+  taken it from 12 to 9, and the pin there says 9. The lift line names
+  containers PR 3 (the Add container page lands the machine-first post-command
+  step for a container config), so the old path's deletion, which waits for the
+  list to be empty, has an owner for this key. A container named by `containerRef`
   (nothing writes one yet; PR 3 does) has no usual-path reading, so its command
   runs in the container's login shell, before the program, with no sudo answer:
   named here for the config editor's lane and for the owner. For the owner:
@@ -224,9 +228,34 @@ route tests is now a command that opens a shell (`su -`).
 - PR 3: the Add container page (machine > container picker, the entries' own
   state, the leftover note on the machine row), the config editor's picker,
   and writing `containerRef` from a saved config.
+- PR 3 also lifts `containerPostCommand`: the machine-first step that runs a
+  container config's own post-connect command on the machine before the
+  container step (the two-phase tab, with its own adversarial review). The old
+  path's deletion (the last PR of the old session paths lane) waits for the
+  NOT-YET list to be empty, so while this key stays on it that deletion waits
+  too; containers PR 3 owns it.
+- The config editor's lane (CFG39) and PR 3: a `containerRef` config runs its
+  own post-connect command in the container's login shell today (nothing writes
+  one yet). The editor must not save a config that has its own command as a
+  `containerRef` before the machine-first step exists, or a `containerRef`
+  config with a command must be held as `containerPostCommand` the same way;
+  otherwise the command moves from the machine into the container with no
+  word, the change the hold exists to prevent. Nothing enforces it until then.
 - PR 4: a container on a Windows machine, Docker Desktop (the `windowsContainer`
   NOT-YET lift, the Windows script table's `container` entry), Mac and Windows
   legs in CI for it.
+- PR 4's matrix also carries the engine's lookup. The machine's `container`
+  script and every container exec (`containerExecCommand`) find docker or
+  podman on the PATH of the ssh exec's non-login `/bin/sh -c`, where a machine
+  Check reads the CLI's path through the login shell. On a Mac, sshd's command
+  PATH is /usr/bin:/bin:/usr/sbin:/sbin and Docker Desktop's `docker` lives in
+  /usr/local/bin or ~/.docker/bin, so a Mac machine will most likely say No
+  engine. The What's New says "a Mac with a Linux container" and the Mac leg has
+  no engine, so nothing shows it. The fix is to find the engine through the
+  login shell at Check or at start and use its absolute path in the script
+  values and the exec (or add the known folders on a Darwin machine), with a
+  Mac row that puts a stand-in `docker` in /usr/local/bin. Until it is built,
+  the Feature Guide's known issues should carry the cause.
 
 ### Proof
 
@@ -247,7 +276,8 @@ route tests is now a command that opens a shell (`su -`).
   saved-shape-map).
 - Flips by hand: `config-types.test.ts` rows, `saved-shape-map.test.ts`
   (`container` leaves `NOT_YET_BY_HAND` and `REMOTE_NOT_YET`; the second round
-  adds `containerPostCommand`, so the pin stays at 12, not lower), the upgrade
+  adds `containerPostCommand`, so the pin stays where it was: 12 on this lane's
+  own tree, 9 on the aggregate), the upgrade
   spec's BOXED config starts through the helper in
   the leg's own container (linux-x64: `REMOTE_UPGRADE_CONTAINER`; the Mac entry
   says its engine is not there; the Windows entry stays on the usual path), and
@@ -400,6 +430,21 @@ sudo rows failed on their words; both Linux legs red on those two files):
   model's 3.4, code comments and test titles say only how the password is read
   through now.
 
+### The merge into the beta.39 aggregate
+
+- The route puts the container's return before the tmux rules (`route.ts`
+  `routeOf`): a config that runs in a container goes to its container route
+  under any tmux standing, with no `tmux` field. An attach on the machine that
+  found no session would start the CLI on the machine itself, outside the
+  container the config names. The cost: a container tab whose session an
+  earlier build left under tmux (a beta.38 SSH Persistent container tab) starts
+  a new session in the container, and the old one stays on the machine until it
+  is ended there. Recorded, not built;
+  `route-tmux.test.ts` pins the order.
+- The NOT-YET list is 9 keys on the merged tree: the tmux lane's 9 with
+  `container` out and `containerPostCommand` in; the pin in
+  `saved-shape-map.test.ts` says 9.
+
 ### Open points
 
 - Both reviews (spec compliance, code quality) are owed to separate reviewers,
@@ -416,6 +461,11 @@ sudo rows failed on their words; both Linux legs red on those two files):
   (`timestamp_timeout=0`) says No engine, with its own words.
 - The quarantined real-sh files (the container script's and the head's) were
   not run on the PC that wrote them: they run on the Linux legs of the e2e
-  job, and in the pull request's ubuntu and macOS unit jobs.
+  job (16 and 16 tests in the green run, red before the fix), and have never
+  run on macOS, where /bin/sh is bash 3.2 and the head's file also registers
+  zsh and ksh rows. A dispatch does not start the macOS unit job: the
+  aggregate pull request to beta is gated on its ubuntu-latest and macOS unit
+  jobs being green with both files in them, and a shell-specific fault found
+  there is fixed in that pull request.
 - Not built, by decision: the entry's shell `bash` honoured as bash (PR 3's
   detection); mirror removal waits for PR 4.
