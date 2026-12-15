@@ -1130,6 +1130,45 @@ describe('usage index: watching on demand (TK1)', () => {
       await failed
     })
 
+    /** What a call to whenReady has come to after the microtasks ran and no
+     *  timer was moved: still 'waiting', or the reason it was refused. */
+    const outcomeNow = async (sup: TokenomicsSupervisor): Promise<string> => {
+      let outcome = 'waiting'
+      void sup.whenReady().then(() => { outcome = 'ready' }, (e: Error) => { outcome = e.message })
+      await Promise.resolve()
+      return outcome
+    }
+
+    it('rejects at once, not after the timeout, when the restarts were already used up', async () => {
+      h = harness({ maxRestarts: 1, autoReady: false, queryTimeoutMs: 5000 })
+      h.last().exit(); vi.advanceTimersByTime(300)    // the one restart
+      h.last().exit(); vi.advanceTimersByTime(60_000)
+      expect(rowOf(h.sup).state).toBe('degraded')
+      expect(await outcomeNow(h.sup)).toBe('tokenomics worker out of restarts')
+    })
+
+    it('rejects at once, not after the timeout, when the worker reported a fault before the call and never became ready', async () => {
+      h = harness({ autoReady: false, queryTimeoutMs: 5000 })
+      h.last().t.emitToMain({ type: 'error', message: 'open failed: disk I/O error' })
+      expect(await outcomeNow(h.sup)).toBe('open failed: disk I/O error')
+    })
+
+    it('a worker that exited and is to be forked again is still waited for', async () => {
+      h = harness({ autoReady: false, queryTimeoutMs: 5000 })
+      h.last().exit()                                  // exited; the next one is forked after the backoff
+      expect(await outcomeNow(h.sup)).toBe('waiting')
+      vi.advanceTimersByTime(300)
+      h.ready()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await outcomeNow(h.sup)).toBe('ready')
+    })
+
+    it('a worker that is ready and then reports an error is still ready', async () => {
+      h = harness()
+      h.last().t.emitToMain({ type: 'error', message: 'worker handling failed: x' })
+      expect(await outcomeNow(h.sup)).toBe('ready')
+    })
+
     it('rejects when the supervisor is shut down meanwhile, and at once after', async () => {
       h = harness({ autoReady: false })
       const w = h.sup.whenReady()
