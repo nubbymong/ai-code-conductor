@@ -461,9 +461,20 @@ describe('the harness contract: each registered package claims a level, and is h
    *  fails; a listed one that is closed fails until it is taken out. S2.11
    *  starts here: first it extends this list by surface, then it empties it.
    *  A gap may sit on a cell where the package HAS the members the other Full
-   *  harness names (Codex's status line at helperThere): see SAME_MEMBER_GAPS. */
+   *  harness names (Codex's status line at helperThere): see SAME_MEMBER_GAPS.
+   *  Image paste on a machine (both harnesses, the harness definition's first
+   *  PR): a tab on a machine pastes a picture through the app's remote route,
+   *  which serves a Linux host (the helper's clipboard stand-in, or Codex's
+   *  data-control socket) and a Windows host (its own clipboard), and no
+   *  other: a macOS machine's tab answers "not available". The member of the
+   *  cell is not read there (the paste module hands a machine's tab to the
+   *  route before it reads the provider's clipboard rule), so the cell is the
+   *  gap, not session.clipboardPaste. Evidence: the harness definition's
+   *  fragment (2026-12-15-b39-harness-definition-pr1.md). */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
+    ['claude', 'imagePaste', 'helperThere', 'pictureOnMacMachine'],
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
+    ['codex', 'imagePaste', 'helperThere', 'pictureOnMacMachine'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
@@ -617,6 +628,18 @@ describe('the harness contract: each registered package claims a level, and is h
       const own = registered().find((p) => p.id === id)!
       expect(staleGaps(own).some((g) => g.item === item && g.place === place), `${id} ${item} ${place}: the stale rule does not call it stale, so it needs no exemption`).toBe(true)
     }
+  })
+
+  it('the stale rule reads the window\'s members too: a gap on a cell the other harness does with members of its window, which this harness\'s window has as well, is stale', () => {
+    const own = registered().find((p) => p.id === FIRST_PARTY[0])!
+    const items = (claimOf(own) as { items: Record<string, unknown> }).items
+    const gap = { gap: 'syntheticGap' }
+    // This harness with its model and effort cell lowered to a gap: the other harness does that item with
+    // descriptor.modelControl, and this harness's window has it too.
+    const lowered = { ...own, harness: { ...(claimOf(own) as object), items: { ...items, modelEffort: { local: gap, helperHere: gap, helperThere: gap } } } } as unknown as ProviderPackage
+    expect(staleGaps(lowered).filter((g) => g.item === 'modelEffort').map((g) => `${g.item} ${g.place}`)).toEqual(['modelEffort local', 'modelEffort helperHere', 'modelEffort helperThere'])
+    // The same package with no window registered under its id has no window member to compare: nothing is called stale.
+    expect(staleGaps({ ...lowered, id: 'nowindow' } as unknown as ProviderPackage).filter((g) => g.item === 'modelEffort')).toEqual([])
   })
 
   it('the closed built-in list holds exactly the rows the claims use (it only shrinks)', () => {
