@@ -2,8 +2,16 @@
 // part itself, its parse and the adapter are ../spawn-part.ts).
 import type { ProviderId } from '../../../shared/providers'
 import { PROVIDER_IDS } from '../../../shared/providers'
-import { windowPartOf } from '../spawn-part'
+import type { SpawnPartContract } from '../types'
 import { providerMembers, tryGetProvider } from './registry'
+
+/** The fields of a flat request that a harness's window may send (the window's
+ *  part of the request, as the harness names it). */
+export function windowPartOf(contract: SpawnPartContract, flat: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of contract.windowKeys) if (flat[k] !== undefined) out[k] = flat[k]
+  return out
+}
 
 /** The door's check of a request's harness part: for each registered harness,
  *  the fields it owns are picked from the flat request and parsed by that

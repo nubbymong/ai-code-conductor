@@ -14,8 +14,9 @@
 // The window still sends today's flat request (PR 3 changes neither the window
 // nor the saved data). foldFlatSpawn is the one adapter that turns flat fields
 // into a launch (the shared fields and the part), and requestPartProblems is
-// the door's check of the part (core/spawn-part.ts): each registered harness's
-// own fields, picked from the flat request, parsed by that harness.
+// the door's check of the part (core/spawn-part.ts, with windowPartOf): each
+// registered harness's own fields, picked from the flat request, parsed by that
+// harness.
 import { z } from 'zod'
 import type { SpawnOptions, SpawnPartContract, SpawnPartOrigin, SpawnPartParsed, SpawnShared } from './types'
 
@@ -81,14 +82,6 @@ export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): Spa
       return { ok: true, part: Object.fromEntries(given) as P }
     },
   }
-}
-
-/** The fields of a flat request that a harness's window may send (the window's
- *  part of the request, as the harness names it). */
-export function windowPartOf(contract: SpawnPartContract, flat: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const k of contract.windowKeys) if (flat[k] !== undefined) out[k] = flat[k]
-  return out
 }
 
 /** The one adapter for today's flat fields: the shared keys of `flat` stay where

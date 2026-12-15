@@ -19,7 +19,7 @@ export {
 } from './registry'
 
 // The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.
-export { requestPartProblems, terminalTabEnvOf } from './spawn-part'
+export { requestPartProblems, terminalTabEnvOf, windowPartOf } from './spawn-part'
 
 // S2.7.3, the harness contract: the one judge of a package's harness claim (only the tests call it in 2.1.3).
 export { harnessProblems, claimCells, memberProblem } from './harness'

@@ -29,8 +29,8 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, mcpSessionToken: () => 'tok', issueMcpSessionToken: () => 'tok' }))
 
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
-import { SPAWN_SHARED_KEYS, foldFlatSpawn, windowPartOf } from '../../../src/main/providers/spawn-part'
-import { requestPartProblems, terminalTabEnvOf, tryGetProvider, registerProvider, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
+import { SPAWN_SHARED_KEYS, foldFlatSpawn } from '../../../src/main/providers/spawn-part'
+import { requestPartProblems, terminalTabEnvOf, windowPartOf, tryGetProvider, registerProvider, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
 import { composeProviders } from '../../../src/main/providers/compose'
 import type { SessionProvider, SpawnPartContract } from '../../../src/main/providers/types'
 

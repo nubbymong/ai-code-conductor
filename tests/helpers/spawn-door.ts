@@ -4,8 +4,7 @@
 // one harness owns goes through here, whichever harness it is; it names none.
 import { spawnOptionsSchema } from '../../src/main/ipc/pty-handlers'
 import { composeProviders } from '../../src/main/providers/compose'
-import { requestPartProblems, tryGetProvider, _resetProviderRegistryForTest } from '../../src/main/providers/core'
-import { windowPartOf } from '../../src/main/providers/spawn-part'
+import { requestPartProblems, tryGetProvider, windowPartOf, _resetProviderRegistryForTest } from '../../src/main/providers/core'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../src/shared/providers/ids'
 
 let composed = false
