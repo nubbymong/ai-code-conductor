@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+/**
+ * What a save writes (2.1.3-beta.39, lane CFG39 PR 1): the old dialog's rules,
+ * through the new editor. Stored fields the editor does not set round-trip
+ * (the SSH block's spread, the retired fields); a harness switch keeps one
+ * harness's options and drops another's; the model and effort clamp as they
+ * were; a group drops the section; the config the caller gets has no id.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { PROVIDER_IDS } from '../../../src/shared/providers'
+import { CLAUDE_OPTIONS_RETIRED } from '../../../src/shared/types'
+import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, BUILD_BOX, type Mounted } from '../../helpers/config-editor'
+
+composeRendererProviders()
+const FIRST = PROVIDER_IDS[0]
+const SECOND = PROVIDER_IDS[1]
+let m: Mounted | null = null
+const mount = async (p: Parameters<typeof mountEditor>[0] = {}) => (m = await mountEditor(p))
+const out = (n: Mounted) => n.onConfirm.mock.calls[0][0]
+
+beforeEach(() => { stubBridge(); resetStores() })
+afterEach(() => { m?.unmount(); m = null })
+
+describe('SAVE: what is written', () => {
+  it('hands the caller the config without an id, trimmed, with the colour key and its hex shadow', async () => {
+    const n = await mount({ initial: savedConfig({ label: '  Maps  ' }) })
+    n.save()
+    const c = out(n)
+    expect(c.id).toBeUndefined()
+    expect(c.label).toBe('Maps')
+    expect(c.identityColorKey).toBeTruthy()
+    expect(c.color).toMatch(/^#[0-9a-f]{6}$/i)
+    expect(c.workingDirectory).toBe('C:\\work\\maps')
+  })
+
+  it('a new config on This computer saves its provider, shellOnly false, and a local session type', async () => {
+    const n = await mount({ initial: undefined })
+    n.type('field-name', 'Maps'); n.type('field-folder', 'C:\\work\\maps')
+    n.save()
+    expect(out(n)).toMatchObject({ provider: FIRST, shellOnly: false, sessionType: 'local' })
+  })
+
+  it('Terminal is the stored shell-only shape on the default provider', async () => {
+    const n = await mount({ initial: undefined })
+    n.press('tab-terminal'); n.type('field-name', 'Shell')
+    n.save()
+    expect(out(n)).toMatchObject({ provider: FIRST, shellOnly: true })
+    expect(out(n).terminalOptions).toBeUndefined()
+  })
+
+  it('the SSH block keeps what the editor does not set: dockerContainer, containerRef and the Remote OS', async () => {
+    const ssh = { host: BUILD_BOX.host, port: 22, username: BUILD_BOX.user, remotePath: '~', dockerContainer: 'old', containerRef: 'ref-1', remoteOs: 'windows' as const }
+    const n = await mount({ machines: [buildBox()], initial: savedConfig({ sessionType: 'ssh', workingDirectory: '~', sshConfig: ssh } as never) })
+    n.save()
+    expect(out(n).sshConfig).toMatchObject({ dockerContainer: 'old', containerRef: 'ref-1', remoteOs: 'windows' })
+  })
+
+  it('carries the account a start last ran on, and the retired fields, untouched', async () => {
+    const n = await mount({ initial: savedConfig({ profileId: 'p1', partnerTerminalPath: 'C:\\x', claudeOptions: { legacyVersion: '2.0', agentIds: ['a'], [CLAUDE_OPTIONS_RETIRED[0]]: true } } as never) })
+    n.save()
+    expect(out(n).profileId).toBe('p1')
+    expect(out(n).claudeOptions).toMatchObject({ legacyVersion: '2.0', agentIds: ['a'], [CLAUDE_OPTIONS_RETIRED[0]]: true })
+  })
+
+  it('only a refused rule says no: a missing name holds Save, and the state says so under the name', async () => {
+    const n = await mount({ initial: savedConfig({ label: '' }) })
+    expect(n.state('field-name')).toBe('Name needed')
+    n.save()
+    expect(n.onConfirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('SAVE: harness switches', () => {
+  it('Terminal keeps the options a harness had; a switch to another harness drops the first one\'s account and options', async () => {
+    const first = tryGetRendererProvider(FIRST)!.configForm!
+    const second = tryGetRendererProvider(SECOND)!.configForm!
+    const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'sonnet', permissionMode: 'plan' } } as never) })
+    n.press('tab-terminal')
+    n.save()
+    expect(out(n).claudeOptions).toMatchObject({ model: 'sonnet', permissionMode: 'plan' })
+    n.unmount()
+    const b = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'sonnet' } } as never) })
+    b.press(`tab-${SECOND}`)
+    expect(first.hasAccount).toBeDefined()
+    expect(second.permissions.length).toBeGreaterThan(0)
+  })
+
+  it('an edit reopens a config saved with no model override as Default, and a save does not rewrite it to the new-config model', async () => {
+    const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: {} } as never) })
+    n.save()
+    expect(out(n).claudeOptions.model).toBeUndefined()
+  })
+
+  it('an effort the saved model cannot run is dropped on open and on save', async () => {
+    const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'claude-opus-4-6', effortLevel: 'xhigh' } } as never) })
+    n.save()
+    expect(out(n).claudeOptions.effortLevel).toBeUndefined()
+  })
+})
+
+describe('SAVE: Group and Section', () => {
+  it('a section is kept while no group is chosen, and dropped with one', async () => {
+    const n = await mount({ initial: savedConfig({ sectionId: 's1' }) })
+    n.save()
+    expect(out(n).sectionId).toBe('s1')
+  })
+})

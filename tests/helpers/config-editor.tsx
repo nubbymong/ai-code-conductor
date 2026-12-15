@@ -70,6 +70,10 @@ export interface Mounted {
   /** Every ux id on the editor, in order. */
   uxIds: () => string[]
   press: (id: string) => void
+  /** The editor's own submit: Save. */
+  save: () => void
+  /** The state words under a row (its `state-<row>` pill). */
+  state: (row: string) => string | null
   type: (id: string, value: string) => void
   unmount: () => void
 }
@@ -87,11 +91,20 @@ export async function mountEditor(props: { initial?: Partial<TerminalConfig>; li
       initial: props.initial, liveSessionCount: props.liveSessionCount, initialProvider: props.initialProvider, onConfirm, onCancel, onDuplicate, onDelete,
     }))
   })
-  const ux = (id: string) => el.querySelector<HTMLElement>(`[data-ux-id="${id}"]`)
+  // A control by its ux id, else by its test id (the parts of a row that have no ux id of their own).
+  const ux = (id: string) => el.querySelector<HTMLElement>(`[data-ux-id="${id}"]`) ?? el.querySelector<HTMLElement>(`[data-testid="${id}"]`)
   return {
     el, onConfirm, onCancel, onDuplicate, onDelete, ux,
     uxIds: () => [...el.querySelectorAll('[data-ux-id]')].map((n) => n.getAttribute('data-ux-id') ?? ''),
-    press: (id) => { const n = ux(id); if (!n) throw new Error(`no ${id}`); act(() => { n.click() }) },
+    press: (id) => {
+      const n = ux(id)
+      if (!n) throw new Error(`no ${id}`)
+      // A row holds its control: press the control, never the row.
+      const t = n.matches('button,input,[role=radio],[role=switch]') ? n : (n.querySelector('button,input,[role=radio],[role=switch]') as HTMLElement | null) ?? n
+      act(() => { t.click() })
+    },
+    save: () => { act(() => { el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }) },
+    state: (row) => ux(`state-${row}`)?.textContent ?? null,
     type: (id, value) => {
       const n = ux(id)
       const input = (n?.matches('input,textarea,select') ? n : n?.querySelector('input,textarea,select')) as HTMLInputElement | null

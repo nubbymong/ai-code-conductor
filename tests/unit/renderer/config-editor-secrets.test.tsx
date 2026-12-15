@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+/**
+ * The Secrets group (2.1.3-beta.39, lane CFG39 PR 1): the Terminal secret
+ * argument (Saved, Next start, Change, Remove), the SSH password while one is
+ * stored, the sudo password while a container or a prep command needs it, and
+ * a muted "Machine secrets" line with a button, named for the machine, that
+ * opens its secrets on the Machines page. "Save password" folds into the row.
+ * Every value rule (refused characters, a {secret} written where no reference
+ * form is safe) and every safety behaviour of the old dialog holds: a changed
+ * host, port or user drops the stored passwords; leaving a local terminal, or
+ * This computer, deletes the matching entries; sudo is kept only while it is
+ * warranted. The values are handed to the caller and never put in the config.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { OPEN_MACHINES_EVENT } from '../../../src/renderer/components/machines/useMachineFocus'
+import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, makeMachine, BUILD_BOX, type Mounted, type Bridge } from '../../helpers/config-editor'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+
+composeRendererProviders()
+let m: Mounted | null = null
+let bridge: Bridge
+const mount = async (p: Parameters<typeof mountEditor>[0] = {}) => (m = await mountEditor(p))
+const term = (over: Record<string, unknown> = {}) => savedConfig({ shellOnly: true, terminalOptions: { command: 'deploy {secret}', ...over } } as never)
+const remote = (ssh: Record<string, unknown> = {}) => savedConfig({
+  sessionType: 'ssh', workingDirectory: '~', machineName: 'Build box',
+  sshConfig: { host: BUILD_BOX.host, port: 22, username: BUILD_BOX.user, remotePath: '~', ...ssh },
+} as never)
+
+beforeEach(() => { bridge = stubBridge(); resetStores() })
+afterEach(() => { m?.unmount(); m = null })
+
+describe('SECRETS: the Terminal secret argument', () => {
+  it('Add takes a value, says Next start, and hands it to the caller with the flag set and the value nowhere in the config', async () => {
+    const n = await mount({ initial: term() })
+    n.press('secret-arg-add')
+    n.type('secret-arg-input', 'hunter2')
+    expect(n.ux('secret-arg')!.textContent).toContain('Next start')
+    n.save()
+    const [config, , , argSecret] = n.onConfirm.mock.calls[0]
+    expect(argSecret).toBe('hunter2')
+    expect(config.terminalOptions.hasSecretArg).toBe(true)
+    expect(JSON.stringify(config)).not.toContain('hunter2')
+  })
+
+  it('a stored one says Saved, offers Change and Remove; Remove clears the flag and deletes the entry on save', async () => {
+    const n = await mount({ initial: term({ hasSecretArg: true }) })
+    expect(n.ux('secret-arg')!.textContent).toContain('Saved')
+    expect(n.ux('secret-arg-change')).not.toBeNull()
+    n.press('secret-arg-remove')
+    n.save()
+    expect(n.onConfirm.mock.calls[0][0].terminalOptions.hasSecretArg).toBeUndefined()
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_argsecret')
+  })
+
+  it('a stored one untouched is kept: no value is handed over and nothing is deleted', async () => {
+    const n = await mount({ initial: term({ hasSecretArg: true }) })
+    n.save()
+    expect(n.onConfirm.mock.calls[0][3]).toBeUndefined()
+    expect(n.onConfirm.mock.calls[0][0].terminalOptions.hasSecretArg).toBe(true)
+    expect(bridge.credentialsDelete).not.toHaveBeenCalledWith('cfg-1_argsecret')
+  })
+
+  it('refuses a value the shell cannot carry intact (a line break), under the row, and holds Save', async () => {
+    const n = await mount({ initial: term() })
+    n.press('secret-arg-add')
+    n.type('secret-arg-input', 'a\nb')
+    expect(n.state('secret-arg')).toBe('Secret refused')
+    n.save()
+    expect(n.onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('refuses {secret} written where no reference form is safe (as the command itself)', async () => {
+    const n = await mount({ initial: term({ command: '{secret}' }) })
+    expect(n.state('startup-command')).toBe('Secret misplaced')
+  })
+
+  it('is a row of Terminal on this computer only: a machine has none, and leaving it deletes the stored entry', async () => {
+    const n = await mount({ machines: [buildBox()], initial: term({ hasSecretArg: true }) })
+    n.press(`machine-${BUILD_BOX.did}`)
+    expect(n.ux('secret-arg')).toBeNull()
+    n.save()
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_argsecret')
+  })
+})
+
+describe('SECRETS: SSH and sudo passwords', () => {
+  it('the SSH password row is there only while one is stored; Remove deletes it on save', async () => {
+    const none = await mount({ machines: [buildBox()], initial: remote() })
+    expect(none.ux('secret-ssh')).toBeNull()
+    none.unmount()
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasPassword: true }) })
+    expect(n.ux('secret-ssh')!.textContent).toContain('Saved')
+    n.press('secret-ssh-remove')
+    n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasPassword).toBe(false)
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1')
+  })
+
+  it('Change takes a new password and Save password is part of the row: unticked, nothing is stored', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasPassword: true }) })
+    n.press('secret-ssh-change')
+    n.type('secret-ssh-input', 'newpw')
+    n.save()
+    expect(n.onConfirm.mock.calls[0][1]).toBe('newpw')
+    n.unmount()
+    const b = await mount({ machines: [buildBox()], initial: remote({ hasPassword: true }) })
+    b.press('secret-ssh-change'); b.type('secret-ssh-input', 'newpw'); b.press('secret-ssh-keep')
+    b.save()
+    expect(b.onConfirm.mock.calls[0][1]).toBeUndefined()
+    expect(b.onConfirm.mock.calls[0][0].sshConfig.hasPassword).toBe(false)
+  })
+
+  it('a changed host drops the stored passwords: a password belongs to the machine it was given for', async () => {
+    const n = await mount({ machines: [buildBox(), makeMachine({ did: 'dev-lab', target: 'ops@lab:2200', label: 'Lab' })], initial: remote({ hasPassword: true, hasSudoPassword: true, postCommand: 'sudo -v' }) })
+    n.press('machine-dev-lab')
+    n.save()
+    const ssh = n.onConfirm.mock.calls[0][0].sshConfig
+    expect(ssh.hasPassword).toBe(false)
+    expect(ssh.hasSudoPassword).toBe(false)
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1')
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_sudo')
+  })
+
+  it('the sudo password row is there while a container needs sudo or a prep command exists, and nowhere else', async () => {
+    const none = await mount({ machines: [buildBox()], initial: remote() })
+    expect(none.ux('secret-sudo')).toBeNull()
+    none.unmount()
+    const prep = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v' }) })
+    expect(prep.ux('secret-sudo')).not.toBeNull()
+    prep.unmount()
+    const box = await mount({ machines: [buildBox()], initial: remote({ runtime: { type: 'container', engine: 'docker', container: 'dev', mode: 'exec', sudo: true } }) })
+    expect(box.ux('secret-sudo')).not.toBeNull()
+  })
+
+  it('a sudo password is handed over, flagged, while warranted; clearing the command strands none', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v' }) })
+    n.press('secret-sudo-add'); n.type('secret-sudo-input', 'rootpw')
+    n.save()
+    expect(n.onConfirm.mock.calls[0][2]).toBe('rootpw')
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(true)
+    n.unmount()
+    const b = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v', hasSudoPassword: true }) })
+    b.type('startup-after-connecting', '')
+    b.save()
+    expect(b.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(false)
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_sudo')
+  })
+
+  it('switching to This computer deletes the SSH and sudo entries', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasPassword: true, hasSudoPassword: true, postCommand: 'sudo -v' }) })
+    n.press('machine-this'); n.type('field-folder', 'C:\\work\\maps')
+    n.save()
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1')
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_sudo')
+  })
+})
+
+describe('SECRETS: machine secrets', () => {
+  it('a muted line and a button named for the machine; with nothing changed it closes the editor and opens the Machines page', async () => {
+    const opened = vi.fn()
+    window.addEventListener(OPEN_MACHINES_EVENT, opened)
+    const n = await mount({ machines: [buildBox()], initial: remote() })
+    expect(n.ux('secret-machine')).not.toBeNull()
+    const open = n.ux('secret-machine-open')!
+    expect(open.textContent).toBe('Build box')
+    n.press('secret-machine-open')
+    expect(n.onCancel).toHaveBeenCalledOnce()
+    expect(opened).toHaveBeenCalledOnce()
+    window.removeEventListener(OPEN_MACHINES_EVENT, opened)
+  })
+
+  it('with a change made the button is held, Save first on its hover', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote() })
+    n.type('field-name', 'Renamed')
+    const b = n.ux('secret-machine-open') as HTMLButtonElement
+    expect(b.disabled).toBe(true)
+    expect(b.title).toBe('Save first')
+  })
+})
