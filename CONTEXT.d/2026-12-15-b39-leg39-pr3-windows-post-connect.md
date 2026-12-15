@@ -29,6 +29,22 @@ The fix round (this commit series, on top of the build) took the review's findin
 one round. The run that proves it, with its head, its jobs and the macOS leg, is
 recorded in the PR (its head is the series' last commit, so this fragment cannot hold it).
 
+The fix round's first run (CI run 49660967020, tip 1e7e5ae48) was green on the lift itself: cmd.exe E5 and
+E13 and Git Bash E13 passed on windows-x64 and windows-arm64, and the macOS saved-password e2e that failed
+in the build's run passed (a flake, as read). It was red on two things the lift does not own, each fixed by
+a test-only commit:
+
+- `session-folder-real-shell.test.ts` (2 failures on both Windows unit legs): the cases that start no CLI
+  (`exit 3`, a failing command) read the report the first case wrote, in the folder they share. The report
+  is removed where each case writes its stand-in CLI.
+- The live E5 round under Windows PowerShell on windows-arm64 (`no answer: a shell after Ctrl-C`): a Ctrl-C
+  pressed just as a command's program starts can be missed (the Feature Guide's known issue for the helper's
+  tabs: press Ctrl-C again). That shell's launch is not touched by this lift (its session.ts diff holds
+  comments only), and the round passed in the build's first run on both legs and in this one on
+  windows-x64. The round now presses Ctrl-C again every 10 s while no shell has answered, as a user does;
+  the mutant that sends none still sends none. Not shown red locally (a live round, CI only): the failed
+  run is its red.
+
 ### Deviation from the plan: the one-line cmd.exe form is kept where it ran before
 
 The plan said one mechanism, the file step, "in place of" the one-line form
