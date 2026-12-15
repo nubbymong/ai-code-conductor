@@ -164,12 +164,13 @@ keychain or a hash read). The fix round edits comments in
 
 - The renderer-to-main trust boundary: the IPC handlers (`src/main/ipc/`, 20
   files), `src/preload/index.ts`, and `src/shared/ipc-channels.ts` (6
-  trailing comments on code lines, the code on each line unchanged).
+  trailing comments on code lines, the code on each line unchanged), among the
+  files in the diff.
 - The Conductor MCP server, the browser vision and the hooks gateway:
   `src/main/conductor-mcp-server.ts`, `src/main/vision-manager.ts`,
   `src/main/canvas-mcp-tool.ts`, `src/main/codex-review-mcp-tool.ts`,
   `src/main/hooks/hooks-gateway.ts`, `src/main/services/hooks-gateway-proxy.ts`
-  and `src/main/services/hooks-host-core.ts`.
+  and `src/main/services/hooks-host-core.ts`, among the files in the diff.
 - PTY and remote argument building: `src/main/pty-manager.ts` (2 trailing
   comments on code lines), `src/main/claude-direct-launch.ts`,
   `src/main/spawn-claude-command.ts`, `src/main/spawn-folders-ahead.ts`,
@@ -177,10 +178,11 @@ keychain or a hash read). The fix round edits comments in
   `src/main/login-env.ts`, `src/main/providers/claude/spawn.ts`,
   `src/main/providers/codex/local-launch.ts`, the two `remote-launch.ts` files,
   `src/main/sessions/launch-bindings.ts`, `src/main/sessions/kept-launches.ts`,
+  `src/main/hooks/helper-hook-commands.ts`,
   `src/shared/container-command.ts`, `src/shared/extra-args.ts`, the 7 files
   under `src/main/session-helper/`, 23 files under `src/main/remote-helper/`,
   and the session helper itself (`helper/src/`, 20 files, its tests and
-  probes).
+  probes), among the files in the diff.
 - Credential, token and account-profile code: `src/main/credential-store.ts`,
   `src/main/remote-helper/askpass.ts`, `src/shared/command-secret.ts`,
   `helper/src/askpass.rs`, `src/main/account-profiles.ts`,
@@ -191,23 +193,27 @@ keychain or a hash read). The fix round edits comments in
   `src/main/session-accounts.ts`, `src/main/local-sign-in-tab.ts`,
   `src/main/hooks/session-token-files.ts`,
   `src/main/providers/core/accounts-service.ts`,
+  `src/main/usage/account-usage.ts`,
+  `src/main/providers/claude/statusline-gather.ts`,
   `src/main/github/github-config-store.ts`, `src/main/canvas/canvas-store.ts`,
   `src/shared/account-auth.ts`, `src/shared/account-web-session.ts`,
-  `src/shared/remote-sign-in.ts` and `src/shared/host-accounts.ts`.
+  `src/shared/remote-sign-in.ts` and `src/shared/host-accounts.ts`, among the
+  files in the diff.
 - The updater and the checksum reads: `src/main/github-update.ts`,
   `src/main/update-handover.ts`, `src/main/ipc/update-handlers.ts`,
   `src/main/remote-helper/manifest.ts`, `scripts/verify-bundled-helper.mjs`,
   `scripts/fetch-locked-arch-packages.mjs`,
-  `scripts/ci/windows-install-check.mjs` and `scripts/release-gate.mjs`.
+  `scripts/ci/windows-install-check.mjs` and `scripts/release-gate.mjs`, among
+  the files in the diff.
 - Path resolution under the user-selected resources folder:
   `src/main/data-paths.ts`, `src/main/dev-data-root.ts`,
   `src/main/config-manager.ts`, `src/main/config-dir-follow.ts`,
   `src/main/script-folders.ts`, `src/main/picture-save.ts` and
-  `src/main/pictures-sweep.ts`, among the other files in the diff that read or
-  write under it.
+  `src/main/pictures-sweep.ts`, among the files in the diff (other files in it
+  read or write under the folder too).
 - The main window's setup and the files that name `webPreferences` or a
   navigation handler: `src/main/index.ts`, `src/main/account-web/sign-in-link.ts`
-  and `src/main/ipc/github-handlers.ts`.
+  and `src/main/ipc/github-handlers.ts`, among the files in the diff.
 
 No file under `.github/workflows/` (the release signing steps) and no
 `package.json` (the dependency table) is in the lane's diff.
