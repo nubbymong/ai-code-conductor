@@ -5,10 +5,14 @@
  *
  * Where the config's machine keeps an entry for the container named, the
  * section shows the entry's engine, mode, sudo and shell, and a save writes
- * the four to the entry (the one save door), leaving the config's own runtime
- * as it was (its name, its folder and what an older build saved there are
- * never lost). Where the machine has no such entry, the config's runtime is
- * saved as it always was and nothing is sent to a machine.
+ * what changed to the entry (the one save door) AND to the config's own
+ * runtime, which the tab still starts from until it runs through the helper:
+ * a setting the user changed is never one the dialog keeps and the launch
+ * ignores. What the user did not touch stays as the config had it (its name,
+ * its folder and what an older build saved there are never lost). Where the
+ * machine is added and keeps no entry for the container named, the save makes
+ * the entry too (the door makes an absent one). Where the machine is not on
+ * the list, the config's runtime is saved as it always was and nothing is sent.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -36,7 +40,7 @@ if (typeof window !== 'undefined') {
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
-import { entryChange, entryMode, entryOnMachine, formOfEntry } from '../../../src/renderer/components/SessionDialog/container-entry'
+import { entryChange, entryMake, entryMode, entryOnMachine, formOfEntry, machineAt, mirrorRuntime } from '../../../src/renderer/components/SessionDialog/container-entry'
 
 const DID = 'a'.repeat(32)
 const ENTRY = { name: 'review', engine: 'docker', sudo: true, mode: 'start', shell: 'sh' }
@@ -78,6 +82,38 @@ describe('the editor\'s pure parts', () => {
     const req = entryChange(found, { engine: 'podman', mode: 'exec', sudo: false, shell: 'bash' })
     expect(req).toEqual({ did: DID, name: 'review', engine: 'podman', mode: 'join', sudo: false, shell: 'bash' })
     expect(Object.keys(req!).sort()).toEqual(['did', 'engine', 'mode', 'name', 'shell', 'sudo'])
+  })
+})
+
+describe('the editor\'s pure parts, for the config\'s own runtime and an entry the machine lacks', () => {
+  const machines = [machine(), machine({ did: 'b'.repeat(32), target: 'root@10.0.0.6:22', containers: undefined })] as any[]
+  const found = { did: DID, entry: { name: 'review', engine: 'docker', sudo: false, mode: 'join', shell: 'bash' } as any }
+
+  it('finds the machine at the config\'s address, with or without an entry for the name', () => {
+    expect(machineAt(machines, '10.0.0.5', 22, 'root')).toBe(DID)
+    expect(machineAt(machines, '10.0.0.6', 22, 'root')).toBe('b'.repeat(32))
+    expect(machineAt(machines, '10.0.0.7', 22, 'root')).toBeNull()
+    expect(machineAt(machines, '10.0.0.5', 2222, 'root')).toBeNull()
+    expect(machineAt(machines, '10.0.0.5', 22, 'dev')).toBeNull()
+  })
+
+  it('makes an entry from the form as exactly the six fields of the save request', () => {
+    const req = entryMake(DID, 'fresh', { engine: 'podman', mode: 'start', sudo: true, shell: 'sh' })
+    expect(req).toEqual({ did: DID, name: 'fresh', engine: 'podman', mode: 'start', sudo: true, shell: 'sh' })
+    expect(Object.keys(req).sort()).toEqual(['did', 'engine', 'mode', 'name', 'shell', 'sudo'])
+    expect(entryMake(DID, 'fresh', { engine: 'docker', mode: 'exec', sudo: false, shell: 'bash' }).mode).toBe('join')
+  })
+
+  it('the config\'s runtime takes what the form changed of the entry\'s four, and keeps the rest as it was', () => {
+    const kept = { type: 'container', engine: 'podman', container: 'review', mode: 'exec', sudo: true, containerDir: '/w' } as any
+    const shown = { engine: 'docker', mode: 'exec', sudo: false, shell: 'bash' } as const
+    expect(mirrorRuntime(kept, found, shown)).toEqual(kept)
+    expect(mirrorRuntime(kept, found, { ...shown, engine: 'podman' })).toEqual(kept)
+    expect(mirrorRuntime(kept, found, { ...shown, mode: 'start' })).toEqual({ ...kept, mode: 'start' })
+    expect(mirrorRuntime({ ...kept, sudo: undefined }, found, { ...shown, sudo: true })).toMatchObject({ sudo: true })
+    expect(mirrorRuntime(kept, { did: DID, entry: { ...found.entry, sudo: true } }, { ...shown, sudo: false })).not.toHaveProperty('sudo')
+    expect(mirrorRuntime(kept, found, { ...shown, shell: 'sh' })).toMatchObject({ shell: 'sh' })
+    expect(mirrorRuntime({ ...kept, shell: 'sh' }, { did: DID, entry: { ...found.entry, shell: 'sh' } }, { ...shown, shell: 'bash' })).not.toHaveProperty('shell')
   })
 })
 
@@ -124,15 +160,55 @@ describe('SessionDialog\'s Runtime section with an entry under the machine', () 
     expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual({ type: 'container', engine: 'podman', container: 'review', mode: 'exec', containerDir: '/work/app' })
   })
 
-  it('a changed setting is saved to the entry, as exactly the six fields, and the config\'s runtime stays as it was', async () => {
-    const onConfirm = render(config())
+  it('a changed setting is saved to the entry, as exactly the six fields, and to the config\'s own runtime too, which the tab starts from: what was not touched stays as it was', async () => {
+    const onConfirm = render(config({ engine: 'docker', mode: 'exec', containerDir: '/w' }))
     choose(q('runtime-engine'), 'podman')
-    choose(q('runtime-mode'), 'exec')
     await submit()
     expect(save).toHaveBeenCalledTimes(1)
-    expect(save).toHaveBeenCalledWith({ did: DID, name: 'review', engine: 'podman', mode: 'join', sudo: true, shell: 'sh' })
+    expect(save).toHaveBeenCalledWith({ did: DID, name: 'review', engine: 'podman', mode: 'start', sudo: true, shell: 'sh' })
     expect(onConfirm).toHaveBeenCalledTimes(1)
-    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual({ type: 'container', engine: 'podman', container: 'review', mode: 'exec' })
+    // the engine moved; the mode (the form showed the entry\'s start, untouched) stays the config\'s exec; sudo and shell were untouched and are not added
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual({ type: 'container', engine: 'podman', container: 'review', mode: 'exec', containerDir: '/w' })
+  })
+
+  it('a changed mode reaches the config\'s own runtime', async () => {
+    useHostAccountsStore.getState().setMachines({ available: true, machines: [machine({ containers: [{ ...ENTRY, mode: 'join' }] })] } as any)
+    const onConfirm = render(config({ engine: 'docker', mode: 'exec' }))
+    choose(q('runtime-mode'), 'start')
+    await submit()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ mode: 'start' }))
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime.mode).toBe('start')
+  })
+
+  it('a sudo turned on reaches the config\'s own runtime, and its saved sudo password is kept', async () => {
+    useHostAccountsStore.getState().setMachines({ available: true, machines: [machine({ containers: [{ ...ENTRY, sudo: false }] })] } as any)
+    const c = config({ engine: 'docker', mode: 'start' })
+    ;(c.sshConfig as any).hasSudoPassword = true
+    const onConfirm = render(c)
+    act(() => { q('runtime-sudo').click() })
+    await submit()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ sudo: true }))
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime.sudo).toBe(true)
+    expect(onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(true)
+  })
+
+  it('a sudo turned off leaves the config\'s own runtime without sudo', async () => {
+    const c = config({ engine: 'docker', mode: 'start', sudo: true })
+    ;(c.sshConfig as any).hasSudoPassword = true
+    const onConfirm = render(c)
+    act(() => { q('runtime-sudo').click() })
+    await submit()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ sudo: false }))
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).not.toHaveProperty('sudo')
+  })
+
+  it('a shell changed to bash reaches the config\'s own runtime (an sh the config had is dropped)', async () => {
+    useHostAccountsStore.getState().setMachines({ available: true, machines: [machine({ containers: [{ ...ENTRY, mode: 'join' }] })] } as any)
+    const onConfirm = render(config({ engine: 'docker', mode: 'exec', shell: 'sh' }))
+    choose(q('runtime-shell'), 'bash')
+    await submit()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ shell: 'bash' }))
+    expect(onConfirm.mock.calls[0][0].sshConfig.runtime).not.toHaveProperty('shell')
   })
 
   it('the sudo setting goes to the entry as a yes or no; the sudo password stays the config\'s own', async () => {
@@ -186,12 +262,31 @@ describe('SessionDialog\'s Runtime section with an entry under the machine', () 
     expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toMatchObject({ type: 'container', engine: 'podman', container: 'review', mode: 'start' })
   })
 
-  it('a name the machine keeps no entry for: the runtime is saved from the form as it always was', async () => {
+  it('a name the machine, which is added, keeps no entry for: the save makes the entry too (a config made or renamed after the update), and the runtime is saved from the form as it always was', async () => {
     const onConfirm = render(config({ container: 'fresh', engine: 'docker', mode: 'exec' }))
     choose(q('runtime-engine'), 'podman')
     await submit()
-    expect(save).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith({ did: DID, name: 'fresh', engine: 'podman', mode: 'join', sudo: false, shell: 'bash' })
+    expect(onConfirm).toHaveBeenCalledTimes(1)
     expect(onConfirm.mock.calls[0][0].sshConfig.runtime).toMatchObject({ engine: 'podman', container: 'fresh', mode: 'exec' })
+  })
+
+  it('an entry the door refuses to make: the config is not saved and the refusal is said where the validation is', async () => {
+    save.mockResolvedValue({ ok: false, message: 'That container was not saved: its details are not valid.', messageCode: 'refused' })
+    const onConfirm = render(config({ container: 'fresh' }))
+    await submit()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(q('session-dialog-validation').textContent).toContain('not valid')
+  })
+
+  it('a container name over 255 characters holds Save, in the validation line (no entry is asked for)', async () => {
+    const onConfirm = render(config({ container: 'a'.repeat(256) }))
+    await submit()
+    expect(save).not.toHaveBeenCalled()
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(q('session-dialog-validation').textContent).toMatch(/too long/i)
   })
 
   it('a config on the host (no container) sends nothing and saves no runtime', async () => {
