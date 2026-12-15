@@ -50,6 +50,7 @@ export const changelog: ChangelogEntry[] = [
       'A remote tab whose machine is not added on the Machines page no longer starts on the usual SSH path: it starts nothing and says Needs helper. Press Install on its toast to add the machine from the tab\'s config, then start the tab again.',
       'A few saved shapes the session helper cannot run yet still start on the usual SSH path, and say Usual SSH path on the tab every time: a Claude Code config in a container, a post-connect command on a login shell outside the sh family or one that opens a shell of its own, some post-connect commands on a Windows machine, a password sign-in the app cannot answer here, and a session already under tmux, until it ends. The Feature Guide\'s Known issues lists each, with what to change.',
       'A container session an older version left under tmux whose sudo asks for a password is not ended by End on the machines page: it shows Needs sudo and the command to run on that machine.',
+      'Claude Code and Codex sessions through the session helper is turned on once by this update, even where you had turned it off. Turn it off again in Settings, General, under Terminal; it then stays off.',
       'The warnings of 2.1.3-beta.37 still apply.',
     ],
     changes: [
