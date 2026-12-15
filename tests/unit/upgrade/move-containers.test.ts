@@ -165,9 +165,10 @@ describe('a computer that ran beta.38\'s move: one silent pass writes the entrie
     expect(JSON.stringify(c.store.value)).not.toMatch(/password|secret|\/work\/app/i)
   })
 
-  it('the pass runs once: the next start writes nothing and does not read the old files', () => {
+  it('the pass runs once: the next start writes nothing and does not read the old files', async () => {
     const c = computer({ configs: configs(), machines: [record()], mark: beta38Mark() })
     c.start().plan()
+    await settle()
     const writes = c.mark.writes
     const store = JSON.stringify(c.store.value)
     let read = 0
@@ -178,9 +179,10 @@ describe('a computer that ran beta.38\'s move: one silent pass writes the entrie
     expect(read).toBe(0)
   })
 
-  it('one counts line, with no name, host, user or id; and none the next start', () => {
+  it('one counts line, with no name, host, user or id; and none the next start', async () => {
     const c = computer({ configs: configs(), machines: [record()], mark: beta38Mark() })
     c.start().plan()
+    await settle()
     const lines = c.logs.filter((l) => l.startsWith('[upgrade] containers'))
     expect(lines).toEqual(['[upgrade] containers: entries written 2, machines 1'])
     c.logs.length = 0
@@ -223,6 +225,93 @@ describe('a computer that ran beta.38\'s move: one silent pass writes the entrie
     c.start().plan()
     expect(names(c.m)).toEqual(['ccc-test', 'web'])
     expect(c.mark.text).toBe('not json')
+  })
+})
+
+describe('the mark\'s containers flag is written only once the entries are on the disk', () => {
+  const configs = (): unknown[] => [sshConfig('a', L1, runtime('web'))]
+  /** A store whose writes the test holds: the value is the pending text at once (a read answers it), the promise lands when told. */
+  const held = (c: ReturnType<typeof computer>) => {
+    const real = c.store.write
+    const lands: Array<() => void> = []
+    c.store.write = (v: unknown) => { real(v as never); return new Promise<void>((res) => { lands.push(res) }) }
+    return { land: () => { while (lands.length) lands.shift()!() } }
+  }
+  /** A store whose writes fail, as the file store's do (it forgets the write: a read answers the file again). */
+  const failing = (c: ReturnType<typeof computer>) => {
+    const real = c.store.write
+    c.store.write = () => Promise.reject(new Error('disk full'))
+    return { mend: () => { c.store.write = real } }
+  }
+
+  it('a mark of beta.38: the flag waits for the write; until it lands the mark is as beta.38 wrote it', async () => {
+    const c = computer({ configs: configs(), machines: [record()], mark: beta38Mark() })
+    const w = held(c)
+    c.start().plan()
+    await settle()
+    expect(names(c.m)).toEqual(['web'])
+    expect(markOf(c)).not.toHaveProperty('containers')
+    w.land()
+    await settle()
+    expect(markOf(c).containers).toBe(true)
+  })
+
+  it('a write that fails: no flag, one line says the pass runs again, and the next start writes the entries and then the flag', async () => {
+    const c = computer({ configs: configs(), machines: [record()], mark: beta38Mark() })
+    const w = failing(c)
+    c.start().plan()
+    await settle()
+    expect(names(c.m)).toBeUndefined()
+    expect(markOf(c)).not.toHaveProperty('containers')
+    expect(c.logs.filter((l) => l.includes('the pass runs again at the next start'))).toHaveLength(1)
+    w.mend()
+    expect(c.start().plan()).toEqual({ due: false, rows: [], left: [] })
+    await settle()
+    expect(names(c.m)).toEqual(['web'])
+    expect(markOf(c).containers).toBe(true)
+  })
+
+  it('a start with nothing to ask: the mark is written at once without the flag, and the flag follows the write', async () => {
+    const c = computer({ configs: configs(), machines: [record()] })
+    const w = held(c)
+    expect(c.start().plan().due).toBe(false)
+    expect(markOf(c)).toMatchObject({ v: 1, asked: false })
+    expect(markOf(c)).not.toHaveProperty('containers')
+    w.land()
+    await settle()
+    expect(markOf(c).containers).toBe(true)
+  })
+
+  it('a start with nothing to ask and a failing write: the mark stays without the flag, and the next start runs the pass again', async () => {
+    const c = computer({ configs: configs(), machines: [record()] })
+    const w = failing(c)
+    c.start().plan()
+    await settle()
+    expect(markOf(c)).not.toHaveProperty('containers')
+    w.mend()
+    c.start().plan()
+    await settle()
+    expect(names(c.m)).toEqual(['web'])
+    expect(markOf(c).containers).toBe(true)
+  })
+
+  it('the page passed while the entries are still being written (the plan queued them): the flag still waits for them', async () => {
+    const cfgs = [sshConfig('a', L1, runtime('web')), sshConfig('b', 'linux2.example')]
+    const c = computer({ configs: cfgs, machines: [record()] })
+    const w = held(c)
+    const run = c.start()
+    expect(run.plan().due).toBe(true)
+    expect(run.pass([])).toBe(true)
+    expect(markOf(c)).not.toHaveProperty('containers')
+    w.land()
+    await settle()
+    expect(markOf(c).containers).toBe(true)
+  })
+
+  it('nothing queued (no machine of the entries is added): the flag is written into the mark at once', () => {
+    const c = computer({ configs: [sshConfig('a', 'other.lan', runtime('web'))], machines: [record()], mark: beta38Mark() })
+    c.start().plan()
+    expect(markOf(c).containers).toBe(true)
   })
 })
 
