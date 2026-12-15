@@ -14,10 +14,16 @@
  * cutover): `usual-path` is gone; a tab that had the usual SSH path once
  * started there after a failed update, and now says the failure, with Retry,
  * as any tab does.
+ *
+ * 2.1.3-beta.39 (lane LEG39, PR 1): `again` is the same Restart for a reason
+ * that is no update: the session helper attached a tab to its session under
+ * tmux and found none (remote-helper/tmux-reattach.ts), so the tab starts
+ * again by its own Restart, as a new tab does. Nothing is said and nothing is
+ * read again.
  */
 import { MACHINE_REASON_DATA_MAX, MACHINE_STATE_WORDS, isMachineReasonCode, machineReasonText, reasonDataText, type MachineReasonCode } from './machine-reason-words'
 
-export const HELPER_UPDATE_STATES = Object.freeze(['updating', 'updated', 'failed'] as const)
+export const HELPER_UPDATE_STATES = Object.freeze(['updating', 'updated', 'failed', 'again'] as const)
 export type HelperUpdateState = (typeof HELPER_UPDATE_STATES)[number]
 
 export interface HelperUpdateNotice {

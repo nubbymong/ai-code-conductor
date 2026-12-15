@@ -420,9 +420,10 @@ export class WindowsStartRefused extends Error {
  * tmux re-attach step (tmux-reattach.ts TMUX_REATTACH_STEP) first in the
  * `-c` text of every shape below and the name first among the arguments
  * after the program, where the step takes it off: a tab whose session an
- * earlier build left running under tmux attaches to it, and where none runs
- * the launch is what it was. Throws for a name outside the gate and for a
- * Windows machine (no tmux there).
+ * earlier build left running under tmux attaches to it; where none runs the
+ * step says so and ends the launch (the none mark: the CLI is not started),
+ * and the app starts the tab again with no step (index.ts). Throws for a name
+ * outside the gate and for a Windows machine (no tmux there).
  */
 export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
   if (tmuxName !== undefined) {

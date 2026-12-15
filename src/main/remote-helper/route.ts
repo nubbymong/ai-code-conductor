@@ -298,11 +298,13 @@ export interface RouteInput {
 
 /** Why each tab takes the usual path (or starts nothing, or is attached to under tmux), as the log line says it. */
 export const ROUTE_WHY = {
-  /** 2.1.3-beta.39: the three words of a tab under tmux (Route.tmux), said on its toast and in its log. */
-  sessionUnderTmux: 'this tab\'s session runs under tmux on its machine, left by an earlier start of it',
+  /** 2.1.3-beta.39: the three words of a tab under tmux (Route.tmux), said on its toast and in its log once its attach is
+   *  confirmed (the step's mark): they say what the tab IS, never that it may be. A tab whose session is gone says nothing:
+   *  it starts again as a new tab. */
+  sessionUnderTmux: 'this tab\'s own session was started under tmux, and still runs there',
   /** A restored tab with no mark (PersistentStanding.restoredUnmarked). */
-  restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so its session there may still run under tmux',
-  configUnderTmux: 'its config has a session left running under tmux on its machine',
+  restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, and its session there runs under tmux',
+  configUnderTmux: 'this tab\'s own session was left running under tmux on its machine',
   /** A machine whose logind reads `on` gives no reason:
    *  it takes the tab through the helper not kept (Route.noReattach). */
   cleanUpUnknown: 'its machine\'s last check did not read whether logind ends your processes when you log out; press Check on the Machines page',
@@ -447,13 +449,17 @@ export type RouteReason = keyof typeof ROUTE_WHY
 // (Route.reason), and every reader reads that.
 
 
+/** The reasons a tab can be sent to the usual path or start nothing for: every
+ *  reason but the three of a tab attached to its session under tmux
+ *  (2.1.3-beta.39: those take the helper, Route.tmux, and no rule gives them
+ *  to `today`). */
+export type UsualPathReason = Exclude<RouteReason, TmuxReason>
+
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
  *  names, by why the helper cannot take it, for a tab not kept by the helper
- *  (a kept one's is MARKED_STEP's). */
-export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
-  sessionUnderTmux: 'End that session, then Restart',
-  restoredUnmarked: 'End that session, then Restart',
-  configUnderTmux: 'End that session, then Restart',
+ *  (a kept one's is MARKED_STEP's). 2.1.3-beta.39: the three tmux reasons have
+ *  none (a tab under tmux starts through the helper). */
+export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   cleanUpUnknown: 'press Check on the Machines page, then Restart',
   cleanUpUnread: 'set its config\'s Connection to SSH, then Restart',
   container: 'set its config to run on the machine itself, not in a container, then Restart',
@@ -545,7 +551,7 @@ function routeOf(i: RouteInput): Route {
   // REMOTE_ROUTE_REASONS: a shape the helper cannot run yet) is the only one
   // that still starts on the old path;
   // any other starts nothing, and the tab says its state and action.
-  const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end, detail?: string): Route => {
+  const today = (reason: UsualPathReason, step: string = MARKED_STEP.end, detail?: string): Route => {
     const words = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
     const why = detail ? `${words}: ${detail}` : words
     if (marked) return { via: 'nothing', reason, why, step }

@@ -479,7 +479,7 @@ describe('a tab whose session is gone starts again, kept, with no step (the none
     try {
       tab.holder.output(TMUX_ATTACHED_OSC)
       await until('the note', () => notes(id).length > 0)
-      expect(endRemoteTmuxTab(id)).not.toBeNull()
+      expect(infos(id)).toContainEqual({ tmuxPersistent: true })
       tab.holder.output(TMUX_NONE_OSC)
       await until('the word to start again', () => startsAgain(id).length > 0)
       const told = infos(id)

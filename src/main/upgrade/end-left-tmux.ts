@@ -151,7 +151,7 @@ type ExecEnd = { ran: false; why: string } | { ran: true; code: number | null; o
  * Add's is (see the rules above). `ownPassword`: the press is from a config
  * that keeps a password itself (the sign-in's lease option).
  */
-async function execEnd(deps: EndDeps, target: SshTarget, command: string, ownPassword: boolean): Promise<ExecEnd> {
+async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshTarget, command: string, ownPassword: boolean): Promise<ExecEnd> {
   const { runner } = deps
   let args: string[]
   let lease: Awaited<ReturnType<NonNullable<SshRunner['signIn']>['lease']>> = null
@@ -227,7 +227,7 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
  * tmux.
  */
 export async function endTmuxSession(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, sessionId: string, target: SshTarget): Promise<EndOutcome> {
-  const r = await execEnd({ nonce: () => '', ...deps }, target, tmuxKillCommand(sessionId), false)
+  const r = await execEnd(deps, target, tmuxKillCommand(sessionId), false)
   if (!r.ran) return { kind: 'notReached', why: r.why }
   if (r.failure || r.code !== 0) return { kind: 'notReached', why: r.failure ?? `the end exited ${r.code}` }
   return { kind: 'ended' }

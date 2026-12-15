@@ -9,7 +9,7 @@
  * does.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput, type UsualPathReason } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -82,10 +82,17 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   })
 
   it('every reason the route can give has a step, and none of the words name Claude Code or the usual path', () => {
-    for (const reason of Object.keys(ROUTE_WHY) as Array<keyof typeof ROUTE_WHY>) {
+    // 2.1.3-beta.39 (lane LEG39, PR 1): the three reasons of a tab attached under tmux are no reason to start nothing: a tab
+    // gets them as the words of its note once attached, and has no step (HELPER_ONLY_STEP does not list them).
+    const underTmux = ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux']
+    for (const reason of Object.keys(ROUTE_WHY).filter((k) => !underTmux.includes(k)) as UsualPathReason[]) {
       expect(HELPER_ONLY_STEP[reason], reason).toMatch(/\S/)
       const why = HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]
       expect(`${why} ${HELPER_ONLY_STEP[reason]}`, reason).not.toMatch(/Claude Code|usual SSH path/)
+    }
+    for (const reason of underTmux as Array<keyof typeof ROUTE_WHY>) {
+      expect(Object.keys(HELPER_ONLY_STEP), reason).not.toContain(reason)
+      expect(HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason], reason).not.toMatch(/Claude Code|usual SSH path/)
     }
   })
 
