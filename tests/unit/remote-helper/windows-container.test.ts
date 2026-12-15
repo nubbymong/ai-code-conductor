@@ -134,6 +134,14 @@ describe('the container script on a Windows machine', () => {
     // The answer: the engine's id, state and system; sudo is always plain.
     for (const word of ['AiccOut id ', 'AiccOut state ', 'AiccOut platform ', 'AiccOut sudo plain', 'no-engine', 'no-container', 'cannot-start']) expect(text).toContain(word)
   })
+
+  it('a state the engine cannot read is no-container, as the sh script says (`st=$(...) || no no-container`), never a state of "unknown"', () => {
+    const text = windowsScriptText('container', [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'])
+    // The state's read is checked by its exit before its output is taken: a container removed between the id's read and this one is gone, not stopped.
+    expect(text).toContain("{{.State.Status}} '+$f);if($q[0]){AiccNo 'no-container'};$s=$q[1];")
+    // An answer that is not a state word (empty, or longer than any) is still read as unknown, as the sh script reads it.
+    expect(text).toContain("if($s -cnotmatch '^[a-z]{1,32}$'){$s='unknown'}")
+  })
 })
 
 /** Sample values of the scripts a container tab runs, each as scriptCommand takes them. */
@@ -150,7 +158,21 @@ const SAMPLES: Record<string, string[]> = {
   hold: [N, D, I, FOLDER, SHA, 'session-0001', 'tab-1', 'away'],
   anchor: [N, D, I, FOLDER, SHA, 'session-0001', 'tab-1'],
   bridge: [N, D, I, FOLDER, SHA, 'session-0001'],
+  // The tab's own reads and puts, run in the container through the same exec (session.ts files, standin, wlsock, unsession; host-reads.ts
+  // reads and field; machines.ts tools, memory and cliread).
+  files: [N, D, I, 'session-0001', 'shot.png:1234,note.txt:0', FOLDER, 'clip'],
+  standin: [N, D, I, 'session-0001'],
+  wlsock: [N, D, I, 'session-0001'],
+  unsession: [N, D, I, 'session-0001'],
+  reads: [N, D, I],
+  field: [N, D, I, FOLDER, SHA, '.claude.json', 'oauthAccount.emailAddress'],
+  tools: [N, D, I, FOLDER, SHA],
+  memory: [N, D, I, FOLDER, SHA],
+  cliread: [N, D, I, 'claude', '--version', 'CLAUDE_CONFIG_DIR'],
 }
+/** The scripts that are the machine's own, never run through a container's exec: the container's facts (run on the machine), and the
+ *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders. A new script is named in SAMPLES or here. */
+const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run']
 const container = (outerShell?: WindowsOuterShell): ScriptContainer => ({ engine: 'docker', id: ID, sudo: 'plain', via: { ...(outerShell ? { outerShell } : {}) } })
 
 describe('a container exec run from a Windows machine', () => {
@@ -207,6 +229,17 @@ describe('a container exec run from a Windows machine', () => {
       ...SAMPLES,
       hold: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA, `s${'x'.repeat(31)}`, `L${'y'.repeat(127)}`, 'until-ended'],
       anchor: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA, `s${'x'.repeat(31)}`, `L${'y'.repeat(127)}`],
+      // files carries the longest values of any: a session id, eight layout entries (a 64 character name and a nine digit size each), a folder, the stand-in.
+      files: [N, D, I, `s${'x'.repeat(31)}`, Array.from({ length: 8 }, (_, k) => `${String(k).repeat(64)}:999999999`).join(','), `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, 'none'],
+      standin: [N, D, I, `s${'x'.repeat(31)}`],
+      wlsock: [N, D, I, `s${'x'.repeat(31)}`],
+      unsession: [N, D, I, `s${'x'.repeat(31)}`],
+      tools: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA],
+      memory: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA],
+      // The field is the provider's one fixed field (a file and a key of a few words); this one is far longer than any of them. The
+      // patterns allow a field of two kilobytes, which no exec through a Windows machine can carry (it is refused, never cut).
+      field: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA, `${'f'.repeat(120)}.json`, `${'k'.repeat(60)}.${'k'.repeat(60)}`],
+      cliread: [N, D, I, 'a'.repeat(64), Array.from({ length: 8 }, () => `--${'w'.repeat(64)}`).join(','), 'V'.repeat(64)],
     }
     for (const [name, values] of Object.entries(longest)) {
       scriptCommand(name as never, values)
@@ -217,6 +250,12 @@ describe('a container exec run from a Windows machine', () => {
     }
   })
 
+  it('every script is a container tab\'s (in SAMPLES, so every case above and below holds for it) or the machine\'s own (named in MACHINE_ONLY)', () => {
+    expect([...Object.keys(SAMPLES), ...MACHINE_ONLY].sort()).toEqual([...SCRIPT_NAMES].sort())
+    // Every longest value is one the sh table takes, and each script has its longest.
+    // (A script added later fails here until its values are named: the budget is checked for it too.)
+  })
+
   it('refuses before ssh starts: a bad value, an id that is not 64 hex, an engine outside the pair, and the machine-side script run in a container', () => {
     expect(() => hostScriptCommand('commit', [N, D, I, 'bad;folder', 'f'.repeat(32)], { flavour: 'posix', container: container('cmd') })).toThrow(/helper folder/)
     expect(() => hostScriptCommand('probe', [N, D, I], { flavour: 'posix', container: { ...container('cmd'), id: 'not-hex' } })).toThrow(/not one the session helper takes/)
@@ -225,6 +264,11 @@ describe('a container exec run from a Windows machine', () => {
     // A Windows machine has no sudo: the engine's rights are the account's.
     expect(() => hostScriptCommand('probe', [N, D, I], { flavour: 'posix', container: { ...container('cmd'), sudo: 'n' } })).toThrow(/no sudo/)
     expect(() => hostScriptCommand('probe', [N, D, I], { flavour: 'posix', container: { ...container('cmd'), sudo: 'stdin', sudoLine: () => Buffer.from('x\n') } })).toThrow(/no sudo/)
+  })
+
+  it('a container asked of the Windows table itself says what is wrong: the container\'s own record is a POSIX one, which carries the Windows machine in `via`', () => {
+    expect(() => hostScriptCommand('probe', [N, D, I], { flavour: 'windows', outerShell: 'cmd', container: container('cmd') })).toThrow(/container's own record is a POSIX one/)
+    expect(() => hostScriptCommand('probe', [N, D, I], { flavour: 'windows', outerShell: 'cmd', container: container('cmd') })).not.toThrow(/only from a POSIX machine/)
   })
 
   it('a machine that is not Windows gets no head and no powershell: the sh exec is as it was', () => {
@@ -355,6 +399,17 @@ describe('opening a container from a Windows machine', () => {
     expect(scene.hostCalls).toHaveLength(3)
     expect(ssh.windows).toEqual([true, true, true])
     expect(ssh.forms).toEqual([1, 1, 1])
+  })
+
+  it('No engine on a Windows machine does not blame its sudo: a Windows machine has none, whatever its entry says', async () => {
+    scene.noEngine = true
+    expect(ENTRY.sudo).toBe(true)
+    const r = await openContainer(deps(), WIN, ENTRY)
+    expect(r).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (!r.ok) {
+      expect(r.why).not.toMatch(/sudo/)
+      expect(r.why).toMatch(/container engine could not be run for it/)
+    }
   })
 
   it('a stopped container its entry joins is Stopped; one it starts is started by the Windows script, then joined', async () => {

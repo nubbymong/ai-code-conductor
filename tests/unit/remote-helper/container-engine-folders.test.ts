@@ -4,8 +4,11 @@
  * /usr/local/bin and in `.docker/bin` of the user's home, and podman in /opt/podman/bin or Homebrew's folder, none
  * of which that PATH holds, so a Mac with Docker Desktop said No engine. The engine is now also looked for in a fixed
  * list of those folders, appended to the end of PATH (the machine's own PATH still comes first):
- * - in the machine-side `container` script, as its first statement;
- * - in each container exec of a Mac, as words before the engine's (`PATH="$PATH:..." docker exec -i ...`).
+ * - in the machine-side `container` script, as its first statement, behind a test that the machine says Darwin (the script is one
+ *   text for every POSIX machine, and a Linux machine's execs do not carry the folders, so its facts must not find an engine its
+ *   execs could not run);
+ * - in each container exec of a Mac, as words before the engine's (`env "PATH=$PATH:..." docker exec -i ...`: `env` is a program, so
+ *   any login shell takes it, where a leading `PATH=... docker` is a sh form that csh, tcsh and an older fish do not take).
  * Nothing in either holds text of a config, an entry or the machine's reading: the list is fixed, and `$HOME` is the
  * machine's own variable, expanded by its shell inside double quotes.
  *
@@ -15,10 +18,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { containerDidOf, openContainer, resetContainers, sweepContainers, type ContainerDeps } from '../../../src/main/remote-helper/container'
-import { containerExecCommand, ENGINE_PATH_WORDS, SUDO_STDIN_HEAD, hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
+import { containerExecCommand, ENGINE_ENV_WORDS, ENGINE_PATH_WORDS, SUDO_STDIN_HEAD, hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
 import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
-import { ENGINE_FOLDERS, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
+import { ENGINE_FOLDERS, ENGINE_FOLDERS_STEP, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import type { ContainerEntry } from '../../../src/shared/container-entries'
 import { FakeSsh, result, type ExecCall } from './fake-ssh'
 
@@ -46,9 +49,23 @@ describe('the engine\'s usual folders', () => {
     expect(ENGINE_PATH_WORDS.startsWith('PATH="$PATH:')).toBe(true)
   })
 
-  it('open the machine-side container script, so its own `command -v` and engine calls see them, and nothing else of it changes', () => {
+  it('make one `env` word for an exec, with the same list: a program any login shell runs, no single quote or backslash', () => {
+    expect(ENGINE_ENV_WORDS).toBe(`env "PATH=$PATH:${ENGINE_FOLDERS.join(':')}"`)
+    expect(ENGINE_ENV_WORDS).not.toMatch(/['\\]/)
+    // Not an assignment before the command: csh, tcsh and an older fish take no `NAME=value command`.
+    expect(ENGINE_ENV_WORDS.startsWith('env ')).toBe(true)
+    expect(ENGINE_ENV_WORDS).not.toMatch(/^[A-Z]+=/)
+  })
+
+  it('open the machine-side container script behind a test that the machine says Darwin, and nothing else of it changes', () => {
+    // The script is one text for every POSIX machine, and a Linux machine's execs do not carry the folders (hostScriptCommand): the facts
+    // must not find an engine in a folder that the execs could not run it from.
+    expect(ENGINE_FOLDERS_STEP).toBe(`case "$(uname -s 2>/dev/null)" in Darwin) ${ENGINE_PATH_WORDS}; export PATH;; esac`)
     const text = scriptText('container')
-    expect(text.startsWith(`${ENGINE_PATH_WORDS}; export PATH; N=$1; `)).toBe(true)
+    expect(text.startsWith(`${ENGINE_FOLDERS_STEP}; N=$1; `)).toBe(true)
+    // The folders are named once in the script, inside that test: no PATH change outside it.
+    expect(text.split(ENGINE_PATH_WORDS)).toHaveLength(2)
+    expect(text.replace(ENGINE_FOLDERS_STEP, '')).not.toMatch(/\bPATH=|export PATH/)
     // The script's own text still passes the rules every script's does (scripts.ts scriptTextProblem), and still reads the engine by the entry's word.
     expect(text).not.toMatch(/['\\\r\n]/)
     expect(text).toContain('command -v "$E"')
@@ -58,9 +75,9 @@ describe('the engine\'s usual folders', () => {
 describe('a container exec on a Mac', () => {
   const plain: ScriptContainer = { engine: 'docker', id: ID, sudo: 'plain', engineFolders: true }
   it('puts the folders on PATH before the engine\'s words, for each way the engine is run', () => {
-    expect(containerExecCommand(plain, INNER)).toBe(`${ENGINE_PATH_WORDS} docker exec -i ${ID} ${INNER}`)
-    expect(containerExecCommand({ ...plain, engine: 'podman', sudo: 'n' }, INNER)).toBe(`${ENGINE_PATH_WORDS} sudo -n podman exec -i ${ID} ${INNER}`)
-    expect(containerExecCommand({ ...plain, sudo: 'stdin', sudoLine: () => Buffer.from('x\n') }, INNER)).toBe(`${ENGINE_PATH_WORDS} ${SUDO_STDIN_HEAD}docker exec -i ${ID} ${INNER}`)
+    expect(containerExecCommand(plain, INNER)).toBe(`${ENGINE_ENV_WORDS} docker exec -i ${ID} ${INNER}`)
+    expect(containerExecCommand({ ...plain, engine: 'podman', sudo: 'n' }, INNER)).toBe(`${ENGINE_ENV_WORDS} sudo -n podman exec -i ${ID} ${INNER}`)
+    expect(containerExecCommand({ ...plain, sudo: 'stdin', sudoLine: () => Buffer.from('x\n') }, INNER)).toBe(`${ENGINE_ENV_WORDS} ${SUDO_STDIN_HEAD}docker exec -i ${ID} ${INNER}`)
   })
 
   it('leaves every other machine\'s exec exactly as it was', () => {
@@ -71,7 +88,7 @@ describe('a container exec on a Mac', () => {
 
   it('takes the words through the host table the same way, and builds nothing from a name or an image', () => {
     const { command } = hostScriptCommand('probe', [N, D, I], { flavour: 'posix', container: plain })
-    expect(command).toBe(`${ENGINE_PATH_WORDS} docker exec -i ${ID} ${INNER}`)
+    expect(command).toBe(`${ENGINE_ENV_WORDS} docker exec -i ${ID} ${INNER}`)
     expect(command).not.toMatch(/maps-dev|maps-img/)
   })
 })
@@ -125,11 +142,11 @@ describe('a tab\'s start from a Mac', () => {
     expect(box.length).toBeGreaterThan(0)
     for (const c of box) {
       expect(c.container?.folders, c.script).toBe(true)
-      expect(c.command?.startsWith(`${ENGINE_PATH_WORDS} docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+      expect(c.command?.startsWith(`${ENGINE_ENV_WORDS} docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
     }
     const facts = ssh.calls.find((c) => c.script === 'container')!
     expect(facts.container).toBeUndefined()
-    expect(facts.command?.includes(ENGINE_PATH_WORDS)).toBe(true)
+    expect(facts.command?.includes(ENGINE_FOLDERS_STEP)).toBe(true)
     if (r.ok) expect(r.machine.container).toMatchObject({ engine: 'docker', id: ID, sudo: 'plain', engineFolders: true })
     if (r.ok) expect(r.machine.did).toBe(containerDidOf(HOST_DID, 'maps-dev'))
   })

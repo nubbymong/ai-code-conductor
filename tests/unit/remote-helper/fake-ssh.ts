@@ -60,9 +60,9 @@ const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 
 export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin'; folders?: true } } {
   // 2.1.3-beta.39: a container exec wraps the same command (host-scripts.ts containerExecCommand): [sudo ]<engine> exec -i <id> <command>.
   // The password read by the machine's own shell, then `sudo -n` (host-scripts.ts SUDO_STDIN_HEAD), is the third way.
-  // PR 4: a Mac's exec starts with the engine's usual folders put on PATH (host-scripts.ts ENGINE_PATH_WORDS).
-  const folders = /^PATH="[^"]*" /.test(command)
-  const bare = folders ? command.replace(/^PATH="[^"]*" /, '') : command
+  // PR 4: a Mac's exec starts with the engine's usual folders put on PATH (host-scripts.ts ENGINE_ENV_WORDS: `env "PATH=..."`).
+  const folders = /^env "PATH=[^"]*" /.test(command)
+  const bare = folders ? command.replace(/^env "PATH=[^"]*" /, '') : command
   const stdinWay = bare.startsWith(SUDO_STDIN_HEAD)
   const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? bare.slice(SUDO_STDIN_HEAD.length) : bare)
   const inner = w ? w[4] : command

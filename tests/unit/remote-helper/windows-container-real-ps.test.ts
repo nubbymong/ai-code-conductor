@@ -47,7 +47,7 @@ public static class P {
     if (a.Length >= 6 && a[0] == "inspect" && a[1] == "--type" && a[3] == "--format") {
       string f = a[4]; string n = a[5];
       if (f == "{{.Id}}") { if (n == "maps-dev") { Console.Out.WriteLine(new string('a', 64)); return 0; } Console.Error.WriteLine("no such container"); return 1; }
-      if (f == "{{.State.Status}}") { Console.Out.WriteLine(Environment.GetEnvironmentVariable("STANDIN_STATE") ?? "running"); return 0; }
+      if (f == "{{.State.Status}}") { if (Environment.GetEnvironmentVariable("STANDIN_STATE_FAIL") != null) { Console.Error.WriteLine("no such container"); return 1; } Console.Out.WriteLine(Environment.GetEnvironmentVariable("STANDIN_STATE") ?? "running"); return 0; }
       if (f == "{{.Platform}}") { Console.Out.WriteLine(Environment.GetEnvironmentVariable("STANDIN_PLATFORM") ?? "linux"); return 0; }
     }
     if (a.Length >= 2 && a[0] == "ps") { Console.Out.WriteLine(new string('a', 64)); return 0; }
@@ -129,6 +129,15 @@ describe.skipIf(!WIN)('a container on a Windows machine, in the real powershell.
     const start = await ps(facts('start', 'docker', 'maps-dev'))
     expect(readScriptResult(start.stdout, N)?.ok, `${start.stdout} ${start.stderr}`).toBe(true)
   }, 180_000)
+
+  it('a container the engine has gone from between its id\'s read and its state\'s read is no-container, as the sh script says, not a stopped one', async () => {
+    for (const shell of WINDOWS_OUTER_SHELLS) {
+      const gone = await ps(facts('inspect', 'docker', 'maps-dev', shell), '', { STANDIN_STATE_FAIL: '1' })
+      expect(gone.stdout, `${shell}: ${gone.stderr}`).toContain(`AICC-RESULT ${N} end refused no-container`)
+      expect(gone.stdout).not.toContain(`AICC-RESULT ${N} state`)
+      expect(statusLineOf(gone.stderr, N)).toBe(0)
+    }
+  }, 120_000)
 
   it('the exec: the engine is started with the frame as one argument, double quotes whole; the script\'s text is the first input line and the rest follows; the status is the engine\'s', async () => {
     const values = [N, D, I, '0.1.0-cccccccccccc', 'c'.repeat(64), 'session-0001', 'tab-1', 'away']

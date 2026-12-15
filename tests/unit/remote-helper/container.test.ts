@@ -337,6 +337,10 @@ describe('the engine\'s sudo', () => {
     const plain = await openContainer(deps(), HOST_WITH(ENTRY), ENTRY)
     expect(plain).toMatchObject({ ok: false, reason: 'containerNoEngine' })
     if (!plain.ok) expect(plain.why).not.toMatch(/sudo/)
+    // An entry that says sudo names it with the engine: where the engine is not there, its sudo may be the one that is not.
+    const withSudo = await openContainer(deps(), HOST_WITH(entry), entry)
+    expect(withSudo).toMatchObject({ ok: false, reason: 'containerNoEngine' })
+    if (!withSudo.ok) expect(withSudo.why).toMatch(/container engine, or its sudo, could not be run for it/)
   })
 
   it('a saved password the machine\'s sudo does not take is Needs sudo password too (Edit config), and says the saved password was not taken', async () => {

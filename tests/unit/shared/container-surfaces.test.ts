@@ -70,7 +70,7 @@ describe('What\'s New (2.1.3-beta.39, PR 4)', () => {
     expect(c, 'a change on a Windows machine').toBeDefined()
     expect(c).toContain('Docker Desktop set to Linux containers')
     expect(c).toContain('has no sudo')
-    expect(c).toContain('a saved sudo password is never read for it')
+    expect(c).toContain('a saved sudo password is never used or sent for it')
     expect(c).toContain('A Windows container says Not supported')
     expect(c).toContain('against a stand-in for the engine')
     expect(c).toContain('a real engine on Windows is not shown yet')
@@ -139,7 +139,7 @@ describe('the Feature Guide', () => {
     expect(issue).not.toContain('wait for the Mac and Windows container step')
     // A Windows machine has no sudo, runs the engine as the account does, and refuses a Windows container.
     expect(issue).toContain('A Windows machine has no sudo')
-    expect(issue).toContain('a saved sudo password is never read for it')
+    expect(issue).toContain('a saved sudo password is never used or sent for it')
     expect(issue).toContain('a Windows container (Docker Desktop set to Windows containers) says Not supported')
     expect(issue).toContain('put the engine (or a link to it) in one of those folders, or on the account\'s Path on Windows')
     // The sudo way is named by what a test shows, and a missing or refused password is Needs sudo password, not No engine.
@@ -154,7 +154,7 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
   it('says a container goes through the helper on a Linux machine, a Mac or a Windows machine, and what a Windows machine does', () => {
     expect(ALL).toContain('runs through the helper too, on a Linux machine, a Mac or a Windows machine, with a Linux container:')
     expect(ALL).toContain('On a Linux machine, a Mac or a Windows machine with a Linux container, from 2.1.3-beta.39')
-    expect(ALL).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path and in Docker Desktop\'s own and run as the account runs it: there is no sudo there, so a saved sudo password is never read for a container on a Windows machine, and a Windows container says Not supported.')
+    expect(ALL).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path and in Docker Desktop\'s own and run as the account runs it: there is no sudo there, so a saved sudo password is never used or sent for a container on a Windows machine, and a Windows container says Not supported.')
     expect(ALL).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
     expect(ALL).not.toContain('on a Linux machine or a Mac with a Linux container')
   })
@@ -191,7 +191,7 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     const guide = flat(readFileSync(resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8'))
     const readme = flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8'))
     expect(guide).toContain('goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app')
-    expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never read for it.')
+    expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never used or sent for it.')
     expect(guide).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
     expect(guide).not.toContain('so does a config whose Runtime is a container on a Windows machine')
     expect(guide).not.toContain('A few saved shapes the helper cannot run yet (a config in a container on a Windows machine,')
@@ -218,5 +218,44 @@ describe('the Runtime tip', () => {
     expect(body).toContain('goes through the helper too, on a Linux machine, a Mac or a Windows machine:')
     expect(body).toContain('A container on a Windows machine has no sudo: its engine runs as the account runs it, and a Windows container says **Not supported**.')
     expect(body).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
+  })
+})
+
+// 2.1.3-beta.39 (containers under machines, PR 4), the review's fixes: what a user and a reviewer read says what the code does.
+describe('the review of PR 4: the sudo and containers tip, the saved password, and the docs', () => {
+  it('the sudo tip says a config with a command of its own beside its Runtime keeps the usual SSH path for now, as the Runtime tip and the route points say, and not that the command runs in the container', () => {
+    const body = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!.variants.primary.body)
+    expect(body).not.toContain('your command runs first in the container\'s shell')
+    expect(body).not.toMatch(/command runs[^.]*in the container/)
+    expect(body).toContain('keeps the usual SSH path for now: the command runs on the machine, then the container step')
+    expect(REMOTE_ROUTE_POINTS[0]).toContain('keeps the usual SSH path')
+  })
+
+  it('no surface says the saved sudo password is "never read" on a Windows machine: it still arrives with the start and is never used, sent or logged there', () => {
+    const everything = [
+      ALL, ...changes, flat(entry.highlights ?? ''),
+      ...TIPS_LIBRARY.map((t) => flat(t.variants.primary?.body ?? "")),
+      flat(readFileSync(resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8')),
+      flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')),
+    ].join(' ')
+    expect(everything).not.toMatch(/sudo password is never read for/)
+    expect(everything).toContain('a saved sudo password is never used or sent for it')
+  })
+
+  it('the protocol says where Docker Desktop\'s folder is (the machine\'s Program Files, not the account\'s) and that the exec wrapper is a fixed one around the closed list\'s scripts, not on the list', () => {
+    const protocol = flat(readFileSync(resolve(__dirname, '../../../docs/remote/helper-protocol.md'), 'utf8'))
+    expect(protocol).toContain('Docker Desktop\'s own folder under the machine\'s Program Files')
+    expect(protocol).not.toContain('under the account\'s program files')
+    expect(protocol).toContain('a fixed exec wrapper around the closed list\'s scripts')
+    expect(protocol).not.toMatch(/exec wrapper[^.]*on the closed script list/)
+    expect(protocol).toMatch(/a saved sudo password is not used, not sent and not logged/)
+  })
+
+  it('the threat model names that the engine folders also feed sudo\'s engine lookup where sudo keeps the caller\'s PATH, and the ADR\'s Linux claim is true of the facts as well as the execs', () => {
+    const model = flat(readFileSync(resolve(__dirname, '../../../docs/remote/helper-threat-model.md'), 'utf8'))
+    expect(model).toContain('the same folder list also feeds sudo\'s own lookup of the engine, on a machine whose sudo keeps the caller\'s PATH')
+    const adr = flat(readFileSync(resolve(__dirname, '../../../architecture/decisions/2026-12-15-adr-054-a-container-is-an-entry-under-its-machine.md'), 'utf8'))
+    expect(adr).toContain('the facts script adds the folders only where uname says Darwin')
+    expect(adr).toContain('also feeds sudo\'s own lookup of the engine')
   })
 })

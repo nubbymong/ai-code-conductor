@@ -81,7 +81,7 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
     expect(machines).toContain("A config that saves a sudo password while its command calls no sudo by that name (its sudo is inside a script the command runs, or called by its full path (/usr/bin/sudo)) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: its tab says Sudo asks in terminal (see Known issues).")
     expect(machines).toContain('when the container\'s shell ends the tab ends, with no line about the machine.')
     expect(machines).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
-    expect(machines).toContain('there is no sudo there, so a saved sudo password is never read for a container on a Windows machine')
+    expect(machines).toContain('there is no sudo there, so a saved sudo password is never used or sent for a container on a Windows machine')
   })
 
   it('the known issue is narrowed to what still asks in the terminal, with its workaround', () => {
@@ -107,7 +107,7 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
 
   it('the user guide says the same', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
-    expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never read for it.')
+    expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never used or sent for it.')
     expect(guide).toContain('A Terminal only tab is the container\'s login shell, and it ends when that shell ends.')
     expect(guide).not.toContain('a line says you are back on the machine')
     expect(guide).toContain('called as `/usr/bin/sudo`) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: the tab says *Sudo asks in terminal*.')
