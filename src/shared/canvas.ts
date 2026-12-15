@@ -2651,7 +2651,9 @@ export interface SemanticSnapshot {
  *  - with-agent: the agent owes the next move (a live round, a rejection not
  *    signed off, a decision on its way: `delivered` says whether it arrived);
  *  - nothing-owed: unfinished, and nobody owes anything (approved and not
- *    signed off, show-and-tell only, archived only);
+ *    signed off, show-and-tell only, archived only, or closed: the anchor was
+ *    dismissed by a forced Mark complete and the canvas reopened, so nobody
+ *    approved it);
  *  - paused: unfinished and its owner session has ended (Paused is not stored);
  *  - signed-off: the canvas was completed (by the user, or by the agent on the
  *    user's word, or closed from Paused);
@@ -2660,7 +2662,7 @@ export interface SemanticSnapshot {
 export type CanvasRowState =
   | { kind: 'needs-you'; versionId: string; openQuestions: number }
   | { kind: 'with-agent'; versionId: string; openNotes: number; answeredNotes: number; delivered: boolean }
-  | { kind: 'nothing-owed'; versionId: string; anchor: 'approved' | 'shown' | 'archived' }
+  | { kind: 'nothing-owed'; versionId: string; anchor: 'approved' | 'shown' | 'archived' | 'closed' }
   | { kind: 'paused'; was: 'needs-you' | 'with-agent' | 'nothing-owed'; openQuestions: number; canResume: boolean }
   | { kind: 'signed-off'; by: 'user' | 'agent'; closedFrom?: 'paused'; onRejection: boolean; viewOnly: boolean }
   | { kind: 'not-listed'; why: 'draft-only' | 'held-by-a-live-session' | 'other-project' }
@@ -2695,8 +2697,9 @@ export interface CanvasModelPart {
   /** 'D Mon' in the asking time zone. */
   date: string
   canResume: boolean
-  /** Completed and not this session's, or an unfinished canvas this session
-   *  could resume but opens read-only (it can take it over with Resume). */
+  /** Completed and not this session's, or joined history (not the row's head)
+   *  that is unfinished and that this session could resume but opens read-only
+   *  (it can take it over with Resume). */
   viewOnly: boolean
   owned: boolean
   expectedOwnerSessionId: string

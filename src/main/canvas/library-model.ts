@@ -11,11 +11,23 @@
 // only draws what it returns.
 //
 // ONE STATE PER ROW. `deriveRowState` is the one place a canvas's state is
-// derived; every word a new screen shows comes from `rowWordOf` over it. Both
-// switch exhaustively (`assertNever`), so a state added upstream or here without
-// a decision fails `npm run typecheck`. `artifactPhaseOf`, `isSettled`,
-// `isResumeCandidate` and `sameWorkspace` are its inputs, imported, never
-// re-derived: the queue's needs-you and the row's cannot disagree.
+// derived; every word a new screen shows comes from `rowWordOf` (a row) or
+// `partWordOf` (a part of a joined row) over it. `isSettled`, `isResumeCandidate`
+// and `sameWorkspace` are its inputs, imported, never re-derived.
+//
+// EXHAUSTIVENESS, and exactly how far it reaches. Each of these is one switch that
+// ends in `assertNever`, so a member added to the union it reads, here or
+// upstream, fails `npm run typecheck` until a decision is written into it:
+//   - the row state itself (`rowWordOf`, `partOutcomeOf`, `deriveRowState`'s fold of
+//     the artefact's ball);
+//   - the upstream ArtifactPhase (`ballOf`, over `artifactPhaseOf`'s `kind`);
+//   - the upstream AnnotationState (`noteBucketOf`: open, answered or closed);
+//   - the upstream DecisionState (`deliveredOf`: delivered or not);
+//   - a version's verdict (`nothingOwedAnchorOf`, `outcomeOfVerdict`).
+// What is NOT folded here is not claimed: the Canvas button's count reads a
+// different thing (the store's `awaitingReview` slot), and the two are compared
+// against the real store in canvas-state-transitions.test.ts, where they are
+// pinned to part on exactly one shape.
 //
 // THE RULES (R1..R20 of the CANV39 plan) are written where they are applied,
 // each citing the stored field and the fact of the owner's own store it rests on.
@@ -30,6 +42,7 @@ import {
   openVersionIdsOf,
   rejectedRunAnchorsOf,
   type Annotation,
+  type AnnotationState,
   type CanvasLibraryModel,
   type CanvasModelPart,
   type CanvasModelRecord,
@@ -39,9 +52,11 @@ import {
   type CanvasRowState,
   type CanvasRowWord,
   type CanvasVersion,
+  type CanvasVersionVerdict,
   type LibraryRowKind,
   type Review,
 } from '../../shared/canvas'
+import type { DecisionState } from './decision-inbox'
 import {
   FORMAT_CONTROLS_RE,
   isLiveOrUnknown,
@@ -92,17 +107,27 @@ export interface DeriveLibraryModelArgs {
   timeZone: string
   /** configId to the config's CURRENT display name, resolved at read. */
   configNameOf?: (configId: string) => string | undefined
-  /** Review ids whose decision the app has not delivered to the agent: a round
-   *  with the agent whose review is one of these reads `delivered: false`. */
-  undeliveredReviewsOf?: (canvasId: string) => ReadonlySet<string> | undefined
+  /** Where each decision of one canvas is on its way to the agent, by review id
+   *  (the decision inbox's own states). A round with the agent whose decision is
+   *  not delivered (`deliveredOf`) reads `delivered: false`; a review the inbox
+   *  does not hold reads delivered. */
+  decisionsOf?: (canvasId: string) => ReadonlyMap<string, DecisionState> | undefined
   /** Free text; matched against titles, the config name and note text. */
   query?: string
 }
 
 /** Rows kept in Signed off after the sort; the rest are counted, not sent. */
 export const MAX_SIGNED_OFF_ROWS = 200
-/** Review reads one query may spend on canvases that are not the asking
- *  session's (R20). The asking session's own are always read. */
+/**
+ * R20 REVIEW READS: a Library open is not a hundred file reads. The rounds and
+ * notes of a canvas are read for an unfinished canvas (its debt and its state)
+ * and for a search, within the existing budget: the asking session's own
+ * canvases always, the others sharing this many reads.
+ *
+ * Rests on: `reviews.json` beside `canvas.json` (130 of 135 canvases have one);
+ * only 9 of the 130 visible canvases are unfinished, so an open reads at
+ * most 9 files, not 130.
+ */
 export const MAX_REVIEW_READS = 60
 /** Longest query honoured. */
 export const MAX_QUERY_CHARS = 200
@@ -117,6 +142,53 @@ const MONTH_NAMES = [
 
 function assertNever(value: never): never {
   throw new Error(`library-model: unhandled case ${JSON.stringify(value)}`)
+}
+
+/** What a note counts as on a row. */
+export type NoteBucket = 'open' | 'answered' | 'closed'
+
+/**
+ * THE ONE FOLD OF A NOTE'S STATE (the seven of `AnnotationState`): an open note
+ * is the agent's to act on; an addressed one is answered, waiting on the user's
+ * decision; the five closed ones (approved, reannotated, dismissed, stale,
+ * observation) count nowhere. A state added upstream is a type error here.
+ */
+export function noteBucketOf(state: AnnotationState): NoteBucket {
+  switch (state) {
+    case 'open':
+      return 'open'
+    case 'addressed':
+      return 'answered'
+    case 'approved':
+    case 'reannotated':
+    case 'dismissed':
+    case 'stale':
+    case 'observation':
+      return 'closed'
+    default:
+      return assertNever(state)
+  }
+}
+
+/**
+ * THE ONE FOLD OF A DECISION'S STATE (the five of `DecisionState`): handed,
+ * typed and pulled have reached the agent; waiting and offered have not. This is
+ * the decision inbox's own `isDelivered`, written as a switch so that a state
+ * added there is a type error here instead of a silent "not delivered" (a test
+ * holds the two equal for every state).
+ */
+export function deliveredOf(state: DecisionState): boolean {
+  switch (state) {
+    case 'handed':
+    case 'typed':
+    case 'pulled':
+      return true
+    case 'waiting':
+    case 'offered':
+      return false
+    default:
+      return assertNever(state)
+  }
 }
 
 // ── Small readers, one per stored field ─────────────────────────────────────
@@ -268,8 +340,14 @@ function partsInZone(ms: number, timeZone: string): ZoneParts {
   return out
 }
 
-/** R19 AGE: under 1 hour "now", under 24 hours "Nh", under 7 days "Nd",
- *  otherwise "D Mon" (a calendar date in the asking time zone). */
+/**
+ * R19 AGE: under 1 hour "now", under 24 hours "Nh", under 7 days "Nd", otherwise
+ * "D Mon" (a calendar date in the asking time zone).
+ *
+ * Rests on: the head's last activity (R7) against the clock the caller passes in.
+ * Of the owner's 103 Signed off rows, 82 are older than 7 days and read a date;
+ * 21 read hours or days, the newest approved plan's line ("8h") among them.
+ */
 export function ageLabelOf(ms: number, now: number, timeZone: string): string {
   const diff = now - ms
   if (diff < HOUR_MS) return 'now'
@@ -329,7 +407,7 @@ function dateGroupOf(ms: number, now: number, timeZone: string): DateGroup {
 function versionLabelOf(version: CanvasVersion): { label: string; up: boolean } {
   const idNumber = Number.parseInt(version.id.slice(1), 10)
   if (version.mode !== 'uat') return { label: version.id, up: idNumber > 1 }
-  const build = version.source.mode === 'uat' ? version.source.buildLabel?.trim() : undefined
+  const build = version.source.mode === 'uat' ? version.source.buildLabel?.replace(FORMAT_CONTROLS_RE, '').trim() : undefined
   const text = build || version.id.slice(1)
   const n = /^\d+$/.test(text) ? Number(text) : idNumber
   return { label: `build ${text}`, up: n > 1 }
@@ -373,16 +451,42 @@ function openQuestionsOf(version: CanvasVersion | undefined): number {
   return version?.mode === 'plan' ? version.openQuestions ?? 0 : 0
 }
 
+/**
+ * What a nothing-owed canvas's anchor version says it is. ONLY an approval is
+ * worded Approved: a dismissed anchor (a forced Mark complete stamps every open
+ * version `dismissed`, and a Reopen leaves the stamp) and any other verdict read
+ * Closed, because nobody approved them. The switch is over the verdict's own
+ * union, so a verdict added there is a type error here.
+ *
+ * Rests on: `versions[].verdict.state`. 117 of the store's versions are
+ * approved; none is dismissed (the plan's inventory 19), so this changes no
+ * number the owner's store gives.
+ */
+function nothingOwedAnchorOf(state: CanvasVersionVerdict['state'] | undefined): 'approved' | 'closed' {
+  switch (state) {
+    case 'approved':
+      return 'approved'
+    case 'dismissed':
+    case 'superseded':
+    case 'rejected':
+    case 'withdrawn':
+    case undefined:
+      return 'closed'
+    default:
+      return assertNever(state)
+  }
+}
+
 /** The canvas's ball, from its live runs: the user's (an open version), the
  *  agent's (a live round, or a rejection nothing has reworked), or nobody's. */
 function ballOf(
   record: CanvasModelRecord,
   snapshot: ModelReviewSnapshot,
-  undelivered: ReadonlySet<string> | undefined,
+  decisions: ReadonlyMap<string, DecisionState> | undefined,
 ):
   | { kind: 'needs-you'; versionId: string; openQuestions: number }
   | { kind: 'with-agent'; versionId: string; openNotes: number; answeredNotes: number; delivered: boolean }
-  | { kind: 'nothing-owed'; versionId: string; anchor: 'approved' | 'shown' | 'archived' } {
+  | { kind: 'nothing-owed'; versionId: string; anchor: 'approved' | 'shown' | 'archived' | 'closed' } {
   const versions = record.versions
   const liveRuns = artifactRuns(versions).filter((run) => !run[0]?.archived)
 
@@ -407,13 +511,42 @@ function ballOf(
   let sawLiveRound = false
   for (const run of liveRuns) {
     const phase = artifactPhaseOf(run, snapshot.reviews, snapshot.annotations)
-    if (phase.kind !== 'with-agent') continue
-    sawLiveRound = true
-    openNotes += phase.openNotes
-    answeredNotes += phase.addressedNotes
-    if (undelivered?.has(phase.reviewId)) delivered = false
-    const review = snapshot.reviews.find((r) => r.id === phase.reviewId)
-    liveVersionId = review?.versionId ?? liveVersionId
+    switch (phase.kind) {
+      case 'with-agent': {
+        sawLiveRound = true
+        // The notes of the live round, folded through the one switch over a
+        // note's state (the phase's own counts agree: a test holds them equal).
+        for (const a of snapshot.annotations) {
+          if (a.reviewId !== phase.reviewId) continue
+          const bucket = noteBucketOf(a.state)
+          switch (bucket) {
+            case 'open':
+              openNotes++
+              break
+            case 'answered':
+              answeredNotes++
+              break
+            case 'closed':
+              break
+            default:
+              return assertNever(bucket)
+          }
+        }
+        const decision = decisions?.get(phase.reviewId)
+        if (decision !== undefined && !deliveredOf(decision)) delivered = false
+        const review = snapshot.reviews.find((r) => r.id === phase.reviewId)
+        liveVersionId = review?.versionId ?? liveVersionId
+        break
+      }
+      // An open version in a live run was returned above; a settled or empty run
+      // owes nobody anything and is read through its anchor below.
+      case 'needs-you':
+      case 'settled':
+      case 'empty':
+        break
+      default:
+        return assertNever(phase)
+    }
   }
   const rejected = rejectedRunAnchorsOf(versions)
   if (sawLiveRound || rejected.length > 0) {
@@ -432,7 +565,7 @@ function ballOf(
     // A live run that is only show-and-tell so far: seen, and owing no review.
     return { kind: 'nothing-owed', versionId: lastLive[lastLive.length - 1].id, anchor: 'shown' }
   }
-  return { kind: 'nothing-owed', versionId: anchor.id, anchor: 'approved' }
+  return { kind: 'nothing-owed', versionId: anchor.id, anchor: nothingOwedAnchorOf(anchor.verdict?.state) }
 }
 
 /**
@@ -441,24 +574,48 @@ function ballOf(
  * fold into the six of `CanvasRowState`; see the plan's inventory. Nothing is
  * stored, so there is no migration.
  *
- *  - R9: unfinished and the asking session's: needs-you, with-agent or
- *    nothing-owed. Unfinished and held by a session that has ended: paused (not
- *    stored: an unfinished canvas whose session has ended), carrying what it was
- *    and whether this session may Resume it (R14, the store's own rules,
- *    imported: `isResumeCandidate` and `sameWorkspace`).
- *  - R6: finished (`completed` present): signed-off, on a rejection when its last
- *    verdict was one (8 of 121 completed canvases were).
- *  - R15: view only is "completed and not the asking session's".
+ *  - R5 OWNER: `sessionId` is the owner NOW, the one field that moves (Resume);
+ *    `createdBy` is who first rendered the canvas and is never rewritten. "This
+ *    session's" means `sessionId` equals the asking session.
+ *    Rests on: `sessionId`, `createdBy.sessionId`. 19 owners in the store; this
+ *    session owns 11 of the project's 120 canvases; 1 canvas of 130 ever
+ *    changed owner.
+ *  - R6 FINISHED: `completed` present ({at, by}): signed-off, on a rejection when
+ *    its last verdict was one.
+ *    Rests on: `completed`. 121 of 135 canvases carry it; 8 were completed while
+ *    the last verdict was a rejection.
+ *  - R9 IN PROGRESS: unfinished and the asking session's: needs-you, with-agent
+ *    or nothing-owed. Unfinished and held by a session that has ended: paused
+ *    (not stored: an unfinished canvas whose session has ended), carrying what it
+ *    was and whether this session may Resume it (R14).
+ *    Rests on: no `completed`, and `sessionId` naming a session that is not
+ *    running. 4 rows in the owner's project: 1 owned, 3 Paused; 7 of the 9
+ *    unfinished canvases in the store are older than 14 days.
+ *  - R14 CAN RESUME: the store's rule, unchanged and imported, never re-derived:
+ *    `isResumeCandidate` (not owned, has versions, not completed, not settled
+ *    with the review debt, owner not live) and `sameWorkspace` (same project and
+ *    same config; the exact project, case included, when either config stamp is
+ *    missing).
+ *    Rests on: `sessionId`, `versions[]`, `completed`, `cwd`, `configId`. In
+ *    the owner's project 3 Paused rows plus 1 joined history canvas can be
+ *    resumed; Resume across two configs of one project has never happened (no
+ *    project has two).
+ *  - R15 VIEW ONLY: `completed` and not the asking session's (the existing
+ *    read-only rule). `viewOnly` here is that rule only; the joined history that
+ *    opens read-only is a part's, not the row's (see `partOf`).
+ *    Rests on: `completed`, `sessionId`. 100 of the 110 completed canvases in
+ *    the owner's project open view-only, 98 of them made under the same config.
  *
- * `undelivered` names the rounds whose decision has not reached the agent
- * (decision-notices); those read `delivered: false`.
+ * `decisions` says where each decision of the canvas is on its way to the agent
+ * (the decision inbox's own states, by review id); a round whose decision has
+ * not been delivered reads `delivered: false`.
  */
 export function deriveRowState(
   record: CanvasModelRecord,
   reviews: ModelReviews,
   asking: ModelAsking,
   isSessionLive: (sessionId: string) => boolean,
-  undelivered?: ReadonlySet<string>,
+  decisions?: ReadonlyMap<string, DecisionState>,
 ): CanvasRowState {
   const why = notListedWhy(record, asking, isSessionLive)
   if (why) return { kind: 'not-listed', why }
@@ -476,7 +633,7 @@ export function deriveRowState(
   }
 
   const snapshot = reviews && reviews !== 'unreadable' ? reviews : EMPTY_SNAPSHOT
-  const ball = ballOf(record, snapshot, undelivered)
+  const ball = ballOf(record, snapshot, decisions)
   if (mine) {
     switch (ball.kind) {
       case 'needs-you':
@@ -518,16 +675,16 @@ export function deriveRowState(
  *
  *  - needs-you: "Needs you" (amber; its Open is the primary button).
  *  - with-agent: "With agent".
- *  - nothing-owed: what it is, quietly: Approved, Shown or Archived.
+ *  - nothing-owed: what it is, quietly: Approved, Shown, Archived or Closed.
  *  - paused: nothing (the fold says Paused), unless the head's newest shown
  *    version is a plan with open questions: "N open".
  *  - signed-off: nothing, unless it was closed on a rejection: Rejected
  *    (Failed for a test pack).
  *  - not-listed: nothing; it is never drawn.
  *
- * Rests on: 5 Signed off rows say Rejected in the owner's project (7 canvases
- * were completed on a rejection, 2 inside joined rows); the paused plan carries
- * 6 open questions.
+ * Rests on: the state alone (`deriveRowState`'s output). 5 Signed off rows say
+ * Rejected in the owner's project (7 canvases were completed on a rejection, 2
+ * inside joined rows); the paused plan carries 6 open questions.
  */
 export function rowWordOf(state: CanvasRowState, kind: LibraryRowKind = 'mockup'): CanvasRowWord | null {
   switch (state.kind) {
@@ -543,6 +700,8 @@ export function rowWordOf(state: CanvasRowState, kind: LibraryRowKind = 'mockup'
           return { word: 'Shown', tone: 'quiet' }
         case 'archived':
           return { word: 'Archived', tone: 'quiet' }
+        case 'closed':
+          return { word: 'Closed', tone: 'quiet' }
         default:
           return assertNever(state.anchor)
       }
@@ -557,7 +716,50 @@ export function rowWordOf(state: CanvasRowState, kind: LibraryRowKind = 'mockup'
   }
 }
 
-/** The three words a part of a joined row wears, from what the canvas came to. */
+/**
+ * The three words a part of a joined row wears (R16: Approved, Rejected or Open),
+ * the sibling of `rowWordOf` and, with it, the only place a state becomes a word.
+ * A part is a whole canvas of a subject, so its word says what that canvas came
+ * to. It reads the part's STATE first: a signed-off canvas is Approved, or
+ * Rejected when it was signed off on a rejection, and is never Open; a canvas that
+ * needs you is Open; the rest read what their anchor version says.
+ *
+ * Rests on: the state, and `versions[].verdict.state` of the anchor. 7 joined
+ * subjects hold 15 canvases in the owner's project; 2 of the 7 canvases completed
+ * on a rejection sit inside joined rows.
+ */
+function partOutcomeOf(state: CanvasRowState, anchor: CanvasVersionVerdict['state'] | undefined): CanvasPartOutcome {
+  switch (state.kind) {
+    case 'signed-off':
+      return state.onRejection ? 'rejected' : 'approved'
+    case 'needs-you':
+    case 'not-listed':
+      return 'open'
+    case 'with-agent':
+    case 'nothing-owed':
+    case 'paused':
+      return outcomeOfVerdict(anchor)
+    default:
+      return assertNever(state)
+  }
+}
+
+function outcomeOfVerdict(state: CanvasVersionVerdict['state'] | undefined): CanvasPartOutcome {
+  switch (state) {
+    case 'approved':
+      return 'approved'
+    case 'rejected':
+      return 'rejected'
+    case 'superseded':
+    case 'withdrawn':
+    case 'dismissed':
+    case undefined:
+      return 'open'
+    default:
+      return assertNever(state)
+  }
+}
+
 export function partWordOf(outcome: CanvasPartOutcome): string {
   switch (outcome) {
     case 'approved':
@@ -569,13 +771,6 @@ export function partWordOf(outcome: CanvasPartOutcome): string {
     default:
       return assertNever(outcome)
   }
-}
-
-function outcomeOf(record: CanvasModelRecord): CanvasPartOutcome {
-  const state = anchorOf(record)?.verdict?.state
-  if (state === 'approved') return 'approved'
-  if (state === 'rejected') return 'rejected'
-  return 'open'
 }
 
 // ── The model ───────────────────────────────────────────────────────────────
@@ -595,8 +790,8 @@ interface Entry {
   subjectKey: string
   owned: boolean
   canResume: boolean
-  /** Opens read-only: completed and not ours, or unfinished, not ours and
-   *  resumable by this session (it could take it over, so reading grants less). */
+  /** R15: completed and not ours. (Joined history that this session could resume
+   *  also opens read-only; that is a part's, decided where the parts are made.) */
   viewOnly: boolean
 }
 
@@ -658,8 +853,8 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
     // Reviews are read for an unfinished canvas (its debt and its state), and
     // for nothing else unless a query asks (R20).
     const reviews = record.completed ? undefined : readReviews(record.canvasId)
-    const undelivered = args.undeliveredReviewsOf?.(record.canvasId)
-    const state = deriveRowState(record, reviews, asking, isSessionLive, undelivered)
+    const decisions = args.decisionsOf?.(record.canvasId)
+    const state = deriveRowState(record, reviews, asking, isSessionLive, decisions)
     const snapshot = snapshotOf(reviews)
     const last = lastActivityOf(record, snapshot)
     const newest = newestShownOf(record)
@@ -672,7 +867,7 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
     const key = rawTitle ? subjectKeyOf(rawTitle.replace(FORMAT_CONTROLS_RE, '')) : ''
     const owned = record.sessionId === asking.sessionId
     const canResume = state.kind === 'paused' && state.canResume
-    const viewOnly = state.kind === 'signed-off' ? state.viewOnly : canResume
+    const viewOnly = state.kind === 'signed-off' && state.viewOnly
     const entry: Entry = {
       record,
       state,
@@ -697,19 +892,34 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
     else project.push(entry)
   }
 
-  // ── R4 config names ──────────────────────────────────────────────────────
+  /*
+   * R4 CONFIG: `configId`, stamped once at creation, is a lookup key; its NAME is
+   * resolved at read (`configNameOf`, the config's current name), else the
+   * `createdBy.sessionLabel` the canvas was stamped with. The page names the
+   * asking session's config once, beside the project, with a monochrome mark; a
+   * row names its config only when it differs from the asking session's (see
+   * `rowOf`); there is no config filter while a project has one config. A name is
+   * display text sent to the screen, so its format controls are stripped here as a
+   * title's and a path's are.
+   *
+   * Rests on: `configId`, `createdBy.sessionLabel`. 3 configs in the store (117,
+   * 10 and 1 canvases) and 7 canvases with no stamp (all made before 30 Aug, or
+   * from 10 Dec with no project); no project has two configs and no config two
+   * projects; the label is the config's name on all 128 stamped canvases.
+   */
+  const cleanName = (name: string | undefined): string | undefined => name?.replace(FORMAT_CONTROLS_RE, '').trim() || undefined
   const configNameFor = (record: CanvasModelRecord): string | undefined => {
     if (!record.configId) return undefined
-    return args.configNameOf?.(record.configId) ?? record.createdBy?.sessionLabel
+    return cleanName(args.configNameOf?.(record.configId)) ?? cleanName(record.createdBy?.sessionLabel)
   }
   const askingConfigName = (() => {
     if (!asking.configId) return undefined
-    const named = args.configNameOf?.(asking.configId)
+    const named = cleanName(args.configNameOf?.(asking.configId))
     if (named) return named
     const mineOrSame = project
       .filter((e) => e.record.configId === asking.configId)
       .sort(newestEntryFirst)
-      .map((e) => e.record.createdBy?.sessionLabel)
+      .map((e) => cleanName(e.record.createdBy?.sessionLabel))
       .find((l): l is string => !!l)
     return mineOrSame
   })()
@@ -732,7 +942,22 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
     return !!snapshot && snapshot.annotations.some((a) => a.note.toLowerCase().includes(needle))
   }
 
-  // ── R8 subjects: canvases of one project that share a subject key ─────────
+  /*
+   * R8 SUBJECT and R10 JOINED HISTORY: the canvases of one project that share a
+   * subject key (`subjectKeyOf` over the title) are one subject. The HEAD is the
+   * canvas with the newest last activity (ties by canvas id); the subject is one
+   * row, addressed by its head. An unfinished canvas that is not its subject's head
+   * is history, not debt: it joins the head's row as a part and counts where the
+   * head counts (so a subject redone and approved in a newer canvas no longer
+   * leaves its first canvas reading "with the agent" in In progress).
+   *
+   * Rests on: `title` for the key; `completed` and `sessionId` for the head. A
+   * returning subject starts a NEW canvas and its versions restart: 10 titles
+   * repeat exactly (21 canvases) across the store, and in the owner's project the
+   * Signed off canvases fall into 7 joined subjects holding 15 canvases, so 111
+   * canvases make 103 rows. The 111 are 110 completed canvases and 1 unfinished
+   * canvas joined to a newer one.
+   */
   const subjectsOf = (entries: Entry[]): Entry[][] => {
     const bySubject = new Map<string, Entry[]>()
     for (const e of entries) {
@@ -744,8 +969,13 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
     return [...bySubject.values()].map((members) => members.sort(newestEntryFirst))
   }
 
-  const partOf = (e: Entry): CanvasModelPart => {
-    const outcome = outcomeOf(e.record)
+  // R15 (joined history): a canvas of a joined row that is NOT its head, unfinished,
+  // not this session's and resumable by it opens read-only, because this session
+  // could take it over with Resume anyway, so reading grants less (the plan's
+  // question 2, default). The head of a Paused row is acted on by Resume and Close,
+  // never opened read-only.
+  const partOf = (e: Entry, isHead: boolean): CanvasModelPart => {
+    const outcome = partOutcomeOf(e.state, anchorOf(e.record)?.verdict?.state)
     return {
       canvasId: e.record.canvasId,
       state: e.state,
@@ -757,7 +987,7 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
       lastActivity: e.lastIso,
       date: dateLabelOf(e.lastMs, timeZone),
       canResume: e.canResume,
-      viewOnly: e.viewOnly,
+      viewOnly: e.viewOnly || (!isHead && e.canResume),
       owned: e.owned,
       expectedOwnerSessionId: e.record.sessionId,
     }
@@ -786,16 +1016,29 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
       expectedOwnerSessionId: head.record.sessionId,
       ...(configName ? { configName } : {}),
       threadCount: members.length,
-      parts: members.length > 1 ? members.map(partOf) : [],
+      parts: members.length > 1 ? members.map((m, i) => partOf(m, i === 0)) : [],
     }
   }
 
-  // Everything below is over the canvases that match the query (all of them when
-  // there is none).
-  const projectSubjects = subjectsOf(project).filter((members) => members.some(matches))
+  // The rows and counts below are over the canvases that match the query (all of
+  // them when there is none); the FACTS further down are over every listed subject.
+  const allProjectSubjects = subjectsOf(project)
+  const projectSubjects = allProjectSubjects.filter((members) => members.some(matches))
   const noProjectSubjects = subjectsOf(noProject).filter((members) => members.some(matches))
 
-  // ── R9 In progress, R11 Signed off ───────────────────────────────────────
+  /*
+   * R9 IN PROGRESS and R11 SIGNED OFF, by the HEAD of each subject: a subject whose
+   * head is unfinished is In progress (an owned head is one row with its state and
+   * Open; a head held by an ended session is a Paused row with Resume and Close);
+   * a subject whose head is finished is Signed off, counted in canvases. The kind
+   * of a canvas is its newest shown version's mode (design a mockup, plan a plan,
+   * uat a test pack) and the kind chips count canvases. This session counts the
+   * signed-off canvases this session owns; its chip shows the rows that hold them.
+   *
+   * Rests on: `completed`, `sessionId`, `versions[].mode`. In the owner's project
+   * In progress is 4 rows (1 owned, 3 Paused); Signed off is 111 canvases = 72
+   * mockups + 27 plans + 12 test packs, 10 of them this session's.
+   */
   const inProgressSubjects: Entry[][] = []
   const signedOffSubjects: Entry[][] = []
   for (const members of projectSubjects) {
@@ -809,8 +1052,14 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
   inProgressSubjects.sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || newestEntryFirst(a[0], b[0]))
   const inProgressItems = inProgressSubjects.map((members) => rowOf(members, null))
 
-  // R13: the newest approved plan keeps one quiet line of its own, taken out of
-  // its date group and still counted in Signed off.
+  /*
+   * R13 APPROVED PLAN: the Signed off subject with the newest last activity whose
+   * head is a plan with its newest shown version approved keeps one quiet line of
+   * its own, taken out of its date group and still counted in Signed off.
+   *
+   * Rests on: `versions[].mode` plan and the anchor's `verdict.state` approved.
+   * 1 here, approved 8 hours before the read; 9 plans were approved in 15 days.
+   */
   let planSubject: Entry[] | undefined
   for (const members of signedOffSubjects) {
     const head = members[0]
@@ -860,13 +1109,16 @@ export function deriveLibraryModel(args: DeriveLibraryModelArgs): CanvasLibraryM
     }
     thisSession.canvases += ownedHere
     if (ownedHere > 0) thisSession.rows++
-    if (members.length > 1) {
+  }
+
+  // The facts are over every canvas and subject the project lists, never over the
+  // query's matches: a search changes the rows, not what the store holds.
+  for (const members of allProjectSubjects) {
+    if (members[0].state.kind === 'signed-off' && members.length > 1) {
       facts.joinedSubjects++
       facts.joinedCanvases += members.length
     }
   }
-
-  // Facts over the project's listed canvases (not the query's).
   facts.visible = project.length
   for (const e of project) {
     if (e.canResume) facts.canResume++
