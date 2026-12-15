@@ -18,6 +18,7 @@
 import { readConfigChecked, type ConfigReadOutcome } from './config-manager'
 import { logWarn } from './debug-logger'
 import { conductorToolGroupSwitches } from './conductor-tools-groups'
+import { visionBrowserWantedBy } from '../shared/agent-tools'
 
 export interface ConductorToolSwitchState {
   /** The master switch: whether the built-in tools reach a session at all. */
@@ -74,6 +75,14 @@ export function readConductorToolSettings(): { tools: ConductorToolSwitchState; 
 /** The built-in tools switches, read now. */
 export function readConductorToolSwitches(): ConductorToolSwitchState {
   return readConductorToolSettings().tools
+}
+
+/** Whether Vision's browser is wanted (2.1.3-beta.39): the master on and
+ *  Vision not saved off, by the one rule the Services menu draws its refusal
+ *  by (shared/agent-tools.ts). Settings that cannot be read leave the master
+ *  off, so the browser is not wanted until a later read succeeds. */
+export function visionBrowserWanted(state: ConductorToolSwitchState): boolean {
+  return state.switches !== null && visionBrowserWantedBy(state.master, state.switches.vision)
 }
 
 /** Whether the built-in tools are on now: off while the settings cannot be read. */

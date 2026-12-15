@@ -59,7 +59,8 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const vm = await import('../../../src/main/vision-manager')
-const { visionBrowserWanted, VISION_OFF_REASON } = await import('../../../src/main/conductor-tools-switch')
+const { visionBrowserWanted } = await import('../../../src/main/conductor-tools-switch')
+const { VISION_OFF_REASON } = await import('../../../src/shared/agent-tools')
 const { registerVisionHandlers, _resetVisionLatchForTest } = await import('../../../src/main/ipc/vision-handlers')
 /** The acting half, loaded where a test needs it. */
 const acting = () => import('../../../src/main/vision-switch')

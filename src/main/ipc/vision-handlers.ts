@@ -4,6 +4,8 @@ import { createReadFailureLatch, loadConfigLatched, saveConfigLatched } from '..
 import { isPackagedApp } from '../update-watcher'
 import { resolveCdpPort } from '../../shared/cdp-ports'
 import { logInfo } from '../debug-logger'
+import { readConductorToolSwitches, visionBrowserWanted } from '../conductor-tools-switch'
+import { VISION_OFF_REASON } from '../../shared/agent-tools'
 import type { GlobalVisionConfig } from '../../shared/types'
 
 /**
@@ -49,6 +51,12 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
   })
 
   ipcMain.handle('vision:launch', async (_event, browser: 'chrome' | 'edge', _debugPort: number, url?: string, headless: boolean = true) => {
+    // 2.1.3-beta.39: the browser follows the Vision switch (vision-switch.ts),
+    // so a launch while it is off is refused, with its reason.
+    if (!visionBrowserWanted(readConductorToolSwitches())) {
+      logInfo(`[vision] Start browser refused: ${VISION_OFF_REASON}`)
+      return { ok: false, error: VISION_OFF_REASON }
+    }
     try {
       // P7.7.12: ignore the renderer-provided debugPort and resolve it main-
       // side. A stale saved config (e.g. debugPort=9222 from before the P7.7

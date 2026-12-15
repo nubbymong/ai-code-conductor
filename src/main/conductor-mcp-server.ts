@@ -2236,13 +2236,14 @@ export function resetConductorMcpPort(): void {
 }
 
 /**
- * P7.3: Launch the browser-vision sub-tool at CCC boot.
+ * P7.3: Start the browser-vision sub-tool: the one start the boot and a Vision
+ * switch turned on both call (vision-switch.ts).
  *
- * Previously gated on visionConfig.enabled; now unconditional. The
- * MCP server itself has always been unconditional. Eliminates the
- * spawn-vs-launch race where Claude Code cached "vision tools
- * advertised but unavailable" at session start because the user
- * hadn't clicked Launch Chrome yet.
+ * Not gated on visionConfig.enabled (the legacy value saved with the
+ * browser's own settings is ignored). The MCP server itself has always been
+ * unconditional. Starting it at boot eliminates the spawn-vs-launch race
+ * where Claude Code cached "vision tools advertised but unavailable" at
+ * session start because the user hadn't clicked Launch Chrome yet.
  *
  * P7.7.1: Actually spawn Chrome (headless). Previously this only
  * initialized the CDP heartbeat without launching the browser, so
@@ -2250,8 +2251,11 @@ export function resetConductorMcpPort(): void {
  * Chrome via launchBrowser BEFORE startGlobalVision so the
  * VisionManager's heartbeat attaches to a real debug server.
  *
- * Users who want vision off can click Stop in the Vision sub-tool
- * card; restart of CCC re-enables it.
+ * 2.1.3-beta.39: WHETHER to start is the Vision switch's rule, decided by the
+ * caller (vision-switch.ts visionBrowserWanted): the browser is started while
+ * the master and Vision are on, and stopped when either is turned off (Stop
+ * browser in Services ends it too, until the switch changes or the next
+ * launch).
  */
 export async function startBrowserAtBoot(
   getWindow: () => import('electron').BrowserWindow | null,
