@@ -85,8 +85,9 @@
   --border-strong: #33404f;
   /* An off switch's ring (ToggleSwitch): its track, --color-surface1, is 1.25:1
      against the tray, so it reads by this thin ring: 3:1 or more against
-     --surface-panel and --surface-raised (token-contrast.test.ts). */
-  --switch-off-ring: #76818f;
+     --surface-panel, --surface-raised, --surface-overlay and a tray row while
+     it is hovered or focused (token-contrast.test.ts). */
+  --switch-off-ring: #808b99;
 
   --text-primary: #eef2f7;
   --text-secondary: #a8b2c0;
