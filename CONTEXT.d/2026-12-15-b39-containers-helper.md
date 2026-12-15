@@ -500,12 +500,14 @@ sudo rows failed on their words; both Linux legs red on those two files):
   its own folder.
 - What a restore of a container tab costs. A container tab is never marked kept
   (`keptByHelper.ts` marks kept tabs only), so on a machine whose logind is not
-  `on` the route reads every restored container tab as `restoredUnmarked`
-  (`route.ts`, `cleanUp !== 'on'`). Every such tab goes through the step and its
-  none mark first at every app start, not only after the upgrade, and is then
-  started again on its container route. That is one extra short launch on the
-  machine per restored container tab; it is the price of attaching to a session
-  an earlier build may have left, and there is no mark to tell the two apart.
+  `on` the route reads every restored SSH Persistent container tab of a CLI with
+  a usual path (not Codex) as `restoredUnmarked` (`route.ts`, `cleanUp !== 'on'`;
+  the standing is computed only for an SSH Persistent tab, and a helper-only tab
+  skips the tmux branch). Every such tab goes through the step and its none mark
+  first at every app start, not only after the upgrade, and is then started again
+  on its container route. That is one extra short launch on the machine per such
+  restored tab; it is the price of attaching to a session an earlier build may
+  have left, and there is no mark to tell the two apart.
 - The user-facing surfaces need no container exception, except one word: What's New,
   the Feature Guide's Remote sessions paragraph and the User Guide say that a tab
   whose session an older version left under tmux is attached to, says Under tmux
