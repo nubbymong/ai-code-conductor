@@ -394,12 +394,14 @@ export class TokenomicsSupervisor {
     }
     return true
   }
-  /** The attributions kept, oldest first: handed to the next supervisor when
+  /** The attributions kept, oldest first, each with the transcript the session
+   *  reported (none when it reported none): handed to the next supervisor when
    *  Tokenomics sleeps or is switched off and on again, so one made while no
-   *  worker was listening is not lost with this one. */
-  keptSessionAccounts(): Array<[string, TkAccountKey]> { return [...this.sessionAccounts].map(([id, k]) => [id, k.accountKey]) }
-  /** The transcript a kept session reported with its attribution, if any. */
-  keptSessionPath(sessionId: string): string | undefined { return this.sessionAccounts.get(sessionId)?.transcriptPath }
+   *  worker was listening is not lost with this one. The shape its
+   *  `sessionAccounts` option takes. */
+  keptSessionAccounts(): Array<[string, TkAccountKey, string?]> {
+    return [...this.sessionAccounts].map(([id, k]) => (k.transcriptPath !== undefined ? [id, k.accountKey, k.transcriptPath] : [id, k.accountKey]))
+  }
 
   /** TK1: the worker is to watch from now on: one pass from each file's
    *  saved place, then the folder watchers and the 5 s check. Sent to a

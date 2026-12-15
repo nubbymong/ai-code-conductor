@@ -335,8 +335,7 @@ function stopTokenomics(): void {
   const had = _sup !== null
   if (_sup) {
     _keptSessionAccounts.clear()
-    for (const [sessionId, accountKey] of _sup.keptSessionAccounts()) {
-      const transcriptPath = _sup.keptSessionPath(sessionId)
+    for (const [sessionId, accountKey, transcriptPath] of _sup.keptSessionAccounts()) {
       _keptSessionAccounts.set(sessionId, { accountKey, ...(transcriptPath !== undefined ? { transcriptPath } : {}) })
     }
   }
