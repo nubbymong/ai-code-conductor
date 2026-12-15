@@ -19,6 +19,7 @@ import { readOldData, type OldConfig } from '../../../src/shared/upgrade/old-dat
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
 import { seedFolder } from '../../fixtures/upgrade/shapes'
 import { FakeSsh } from './fake-ssh'
+import { HELPERS, fleet, machinesOver } from '../upgrade/harness'
 
 const good = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 7, ...over,
@@ -269,5 +270,32 @@ describe('the field map, over every 2.1.2 shape of the seeds', () => {
     const map = containerMap(configsOf(...many), 1)
     expect(map.machines[0].entries).toHaveLength(CONTAINER_ENTRIES_MAX)
     expect(map.log).toHaveLength(1)
+  })
+})
+
+// ── A Check keeps the entries ───────────────────────────────────────────
+
+describe('a Check makes the record afresh and keeps the user\'s entries', () => {
+  it('a Check that passes keeps them, and one that fails keeps them too', async () => {
+    const ssh = fleet()
+    const store = memoryStore(null)
+    const m = machinesOver(ssh, store)
+    const configs = JSON.parse(seedFolder('stable-2.1.2')['configs.json']!)
+    const q = await m.prepare(configs, 'cfg-l1-key')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    const did = m.list()[0].did
+    const raw = store.value as { machines: Array<Record<string, unknown>> }
+    raw.machines[0].containers = [good()]
+    expect(m.list()[0].containers?.map((e) => e.name)).toEqual(['maps-dev'])
+    expect((await m.check(did)).ok).toBe(true)
+    expect(m.list()[0].containers?.map((e) => e.name)).toEqual(['maps-dev'])
+    // The machine stops answering: the failed Check writes its own record, and the entries stay.
+    const down = new RemoteMachines({
+      runner: new FakeSsh({ answer: () => ({ code: 255, stderr: 'ssh: connect to host linux1.example port 22: Connection refused\r\n' }) }),
+      store, bundled: async () => ({ ok: true, helpers: HELPERS }), inUse: () => 0, log: () => {},
+    })
+    expect((await down.check(did)).ok).toBe(false)
+    expect(down.list()[0].containers?.map((e) => e.name)).toEqual(['maps-dev'])
   })
 })

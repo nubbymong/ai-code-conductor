@@ -68,6 +68,7 @@ import * as path from 'path'
 import { HELPER_FOLDER_RE, RESULT_PREFIX, SHA256_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
 import { CLI_READ_MAX, DID_RE, HOST_KEY_TYPES, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
+import { readContainerEntries, type ContainerEntry } from '../../shared/container-entries'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
   SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
@@ -242,6 +243,12 @@ export interface RemoteMachineRecord {
    *  and until then such a terminal, and a post-connect command, keep the
    *  usual path. */
   outerShellPath?: string
+  /** 2.1.3-beta.39 (containers under machines): the containers the user runs
+   *  sessions in on this machine, one entry each (shared/container-entries.ts):
+   *  name, engine, sudo, mode, shell, image and when it was added; never an
+   *  id, a folder or a secret. Read strictly: an entry that does not read is
+   *  dropped and logged. Absent: none. A Check keeps them (withContainersOf). */
+  containers?: ContainerEntry[]
 }
 
 /** The model list a machine's Codex offers (installed-codex-models.ts's shape). */
@@ -600,8 +607,9 @@ function readConnectFields(r: Record<string, unknown>): Pick<RemoteMachineRecord
   }
 }
 
-/** One record, read strictly; null when any field is off. */
-function readRecord(v: unknown): RemoteMachineRecord | null {
+/** One record, read strictly; null when any field is off. `log` hears each
+ *  container entry it drops (the record is kept without it). */
+function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineRecord | null {
   if (!v || typeof v !== 'object') return null
   const r = v as Record<string, unknown>
   const helper = r.helper as Record<string, unknown> | undefined
@@ -661,8 +669,16 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...readReviewFields(r, flavour),
+    ...readContainersField(r, log),
     ...own,
   }
+}
+
+/** 2.1.3-beta.39: a record's container entries, read strictly (shared/container-entries.ts):
+ *  the ones that read, none as no field. */
+function readContainersField(r: Record<string, unknown>, log?: (line: string) => void): Pick<RemoteMachineRecord, 'containers'> {
+  const containers = readContainerEntries(r.containers, log)
+  return containers.length > 0 ? { containers } : {}
 }
 
 /** The system a Windows record names (manifest.ts HostSystem). */
@@ -1476,6 +1492,14 @@ function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): Remo
   return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
 }
 
+/** 2.1.3-beta.39: `rec` with the container entries of `from` (a Check makes its
+ *  record afresh from its probe, and the entries are the user's, not the probe's). */
+function withContainersOf(rec: RemoteMachineRecord, from: Pick<RemoteMachineRecord, 'containers'>): RemoteMachineRecord {
+  const out: RemoteMachineRecord = { ...rec }
+  delete out.containers
+  return from.containers && from.containers.length > 0 ? { ...out, containers: from.containers } : out
+}
+
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
   /** 2.1.3-beta.32 lane L5's fix round (plan A9): for each question that
@@ -1496,6 +1520,8 @@ export class RemoteMachines {
   /** 2.1.3-beta.32 (step L5.5): the key file given at Connect, by
    *  `user@host:port`, while that machine's Connect and Add run (keyFileFor). */
   private readonly keyFiles = new Map<string, string>()
+  /** 2.1.3-beta.39: the lines droppedLog has said this run. */
+  private readonly droppedSeen = new Set<string>()
 
   constructor(private readonly deps: MachinesDeps) {}
 
@@ -1539,7 +1565,20 @@ export class RemoteMachines {
     }
     const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<RecordsFile>
     if (typeof r.installId !== 'string' || !INSTALL_ID_RE.test(r.installId) || !Array.isArray(r.machines)) throw new Error(RECORDS_UNREAD)
-    return { v: 1, installId: r.installId, machines: r.machines.map(readRecord).filter((m): m is RemoteMachineRecord => m !== null) }
+    return { v: 1, installId: r.installId, machines: r.machines.map((m) => readRecord(m, this.droppedLog(m))).filter((m): m is RemoteMachineRecord => m !== null) }
+  }
+
+  /** The container entries a record drops, each logged once for the run (the
+   *  records are read at every use), with the machine's short id. */
+  private droppedLog(raw: unknown): (line: string) => void {
+    const did = raw && typeof raw === 'object' ? (raw as { did?: unknown }).did : undefined
+    const who = typeof did === 'string' && DID_RE.test(did) ? did.slice(0, 8) : 'unread record'
+    return (line) => {
+      const text = `${line} (${who})`
+      if (this.droppedSeen.has(text)) return
+      this.droppedSeen.add(text)
+      this.deps.log(text)
+    }
   }
 
   /** Keep the records: settles once they are on the disk (a store in
@@ -1884,7 +1923,8 @@ export class RemoteMachines {
           ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
           check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
         }, cur)
-      f.machines = f.machines.map((x) => (x.did === m.did ? record : x))
+      // 2.1.3-beta.39: the entries as they are now (one saved while the Check ran counts).
+      f.machines = f.machines.map((x) => (x.did === m.did ? withContainersOf(record, cur) : x))
       await this.save(f)
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
