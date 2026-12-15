@@ -255,7 +255,9 @@ export function PortalOnScreen({ children }: { children?: ReactNode }): ReactEle
  * hides the page, before the browser paints) and shown when the page is. Its
  * state is the page's, so what was typed in a dialog is there when the page
  * comes back. `display: contents` leaves its children placed as they always
- * were (a fixed layer is placed by the window).
+ * were (a fixed layer is placed by the window). The box starts hidden and the
+ * layout effect shows it (before the first paint), so a layer is never on
+ * screen without its page being there to hide it.
  */
 function PageLayer({ children }: { children?: ReactNode }): ReactElement {
   const box = useRef<HTMLDivElement>(null)
@@ -265,7 +267,7 @@ function PageLayer({ children }: { children?: ReactNode }): ReactElement {
     el.style.display = 'contents'
     return () => { el.style.display = 'none' }
   }, [])
-  return createElement('div', { ref: box, style: { display: 'contents' } }, children)
+  return createElement('div', { ref: box, style: { display: 'none' } }, children)
 }
 
 /** Where the surface that registers is drawn. */
