@@ -113,6 +113,13 @@ npm run test:e2e     # Playwright
   for this, or keep a ref to remember what it last did: the scan
   `tests/unit/architecture/page-effects-run-once.test.ts` fails it, unless it is
   named there with a one-line reason (its list only shrinks).
+  Key an effect on what it MIRRORS (an id, a name), never on an ask. The hook
+  compares with the keys of its last run, and a hidden page runs none, so a key
+  that leaves and comes back while the page is hidden is no change. A link or
+  request that a parent hands down and takes back (a Settings tab, a Feature
+  Guide card, a Logs jump) carries its own identity, a counter or a new object
+  per ask, and the effect is keyed on that: the same tab asked again is a new
+  ask.
 
 ## Tests and probes never act on a real home
 

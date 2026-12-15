@@ -452,8 +452,10 @@ export function AddProviderAccountDialog({ provider, resume, initialMethod, over
     if (resume && resume.state !== 'credentials-written' && resumeMethod && resumeMethod !== 'apiKey') void startSignIn(resumeMethod)
   }, [resume, resumeMethod, startSignIn])
 
-  // onBody: AccountsModal portals this dialog onto document.body, so it stays
-  // on screen (and keeps hearing Escape) when the Settings tab is hidden.
+  // onBody: AccountsModal portals this dialog onto document.body, outside the
+  // page's box, and this hook runs outside that portal. The dialog goes with its
+  // page when the tab is hidden (the page's effects, this Escape too, are let
+  // go) and is back with it.
   useDialogEscape(() => { void runner.exit() }, !runner.leaving, undefined, { onBody: true })
 
   const chooseMethod = async (m: SignInMethod) => {

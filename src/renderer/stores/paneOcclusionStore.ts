@@ -205,7 +205,16 @@ function sameKeys(a: readonly unknown[], b: readonly unknown[]): boolean {
  * `effect` returns nothing (no cleanup): what must be let go at a hide is not
  * a reset, and uses a plain effect. What must end only when the page really
  * closes uses usePageCloseEffect. A key that changed while the page was hidden
- * runs at the show, once. tests/unit/architecture/page-effects-run-once.test.ts
+ * runs at the show, once.
+ *
+ * The limit: a key is compared with the key of the effect's LAST RUN, and a
+ * hidden page runs none, so a key that leaves and comes back while the page is
+ * hidden is no change. That is right for a value the effect mirrors (the id of
+ * what is shown). It is wrong for an ASK that a parent takes back and hands again
+ * with the same value (a link that names a Settings tab: App clears it when the
+ * view leaves): the ask carries its own identity, a counter or a new object per
+ * ask (SettingsTabRequest.n, GuideCardRequest, the Logs jump's nonce), and the
+ * effect is keyed on that, never on the value asked for. tests/unit/architecture/page-effects-run-once.test.ts
  * fails a page effect that sets state, focuses, selects or scrolls and is
  * neither on this hook nor on its short list of reasons.
  */
