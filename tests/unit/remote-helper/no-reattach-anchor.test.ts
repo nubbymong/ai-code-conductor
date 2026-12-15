@@ -285,7 +285,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   })
 
   // No loginctl there, or no logind, where
-  // processes outlive a logout and nothing measured a holder: as before
+  // processes outlive a logout and nothing measured a holder: as before,
   // the usual path, where tmux keeps it.
   // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
   // then; now through the helper not kept, on the one-shot hold (no anchor:

@@ -12,7 +12,7 @@
 //   bar's (plan D37), not the Machines page's;
 // - Switch Account on a Codex tab through the helper switches its
 //   providerAccountId, or opens the notice for an account not signed in there;
-// (A Codex account's sign-in on each machine is the Machines page's since
+// (A Codex account's sign-in on each machine is the Machines page's now:
 // the Accounts page has no per-machine lines.)
 //
 // PURE: the real components over fake stores and window.electronAPI, no IPC.

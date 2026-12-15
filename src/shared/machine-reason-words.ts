@@ -143,8 +143,8 @@ function frozenTable<K extends string>(table: Record<K, MachineReasonWords>): Re
 
 /**
  * D57's table (section 3.4, "Reasons from main"), and the two states of
- * The comment before each names main's text
- * the code stands beside.
+ * the helper's own update (section 3.10). The comment before each names
+ * main's text the code stands beside.
  */
 export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineReasonWords>> = frozenTable<MachineReasonCode>({
   // REMOTE_NOT_AVAILABLE (ipc/remote-machines-handlers.ts).

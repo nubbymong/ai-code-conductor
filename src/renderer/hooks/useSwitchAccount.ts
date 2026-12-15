@@ -283,7 +283,7 @@ export function useSwitchAccount(
         //    eagerly so a crash can't lose the switch. updateSession runs
         //    synchronously inside, before restart() reads session.profileId.
         void persistLastUsedAccount(sessionId, newProfileId)
-        // (#447's usage read of the picked account is gone with
+        // (#447's usage read of the picked account is gone:
         // the respawned session reads that account
         // live on its own status line, and nothing the renderer asks reads usage.)
         // 3. Respawn via the existing Restart path, forcing the new profileId so

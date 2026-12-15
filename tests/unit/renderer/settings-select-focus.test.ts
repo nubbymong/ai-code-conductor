@@ -75,7 +75,7 @@ describe('Settings, Accounts fields: a clearly visible keyboard focus (WP2 final
   // (sign-in flow, where claude.ai sign-in and artifacts open, the sign-in
   // browser) switched their outline off and showed only a faint border tint.
   const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components', rel), 'utf8')
-  // P3.2: the rename field moved into the identity editor. Lane 1.2 of
+  // P3.2: the rename field moved into the identity editor. Lane 1.2:
   // where claude.ai sign-in and artifacts open
   // stay in Settings, Accounts (AccountsSurface); an account's sign-in flow
   // and browser are on its line on the Accounts page (SignInLayers).

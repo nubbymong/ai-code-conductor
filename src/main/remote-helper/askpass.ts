@@ -43,8 +43,8 @@
  *     same thing at once share one dialog. The answer is held in memory for
  *     what the user started on that machine: the rest of its asking window as
  *     it stood when they answered, so the next steps of an Add, a Check or a
- *     tab's start (each its own ssh) do not ask again (the recheck of
- *     F2); and for the rest of the run when they tick Keep. A
+ *     tab's start (each its own ssh) do not ask again; and for the rest of
+ *     the run when they tick Keep. A
  *     held answer the machine refused is dropped at once. An automatic step
  *     (a reconnect, the start-up list, a restored tab) shows no dialog: it
  *     answers from what is held, or refuses, and its failure says that
@@ -54,8 +54,8 @@
  *     it also turns password sign-in off (SignInLease.noPassword,
  *     PasswordAuthentication=no), so it never reaches a password prompt it
  *     cannot answer: an askpass that fails there leaves ssh to send an empty
- *     password, a failed try the machine counts against the account (the
- *     F1). A password question the user cancels, or
+ *     password, a failed try the machine counts against the account. A
+ *     password question the user cancels, or
  *     lets time out, ends that ssh before the askpass answers (SignInLease.
  *     setAbort), for the same reason: the askpass's own refusal would be sent
  *     as one empty password, a failed try the user's cancel must not make

@@ -511,7 +511,7 @@ describe('password sign-in through the session helper', () => {
       expect(asked).toHaveLength(2)
       // The held answer can answer its password prompt, so that ssh keeps
       // password sign-in on (an ssh no password answer can come to turns it
-      // off: the recheck, F1; unit tested).
+      // off; unit tested).
       const last = started[started.length - 1]
       expect(last.args).toContain('BatchMode=no')
       expect(last.args).not.toContain('PasswordAuthentication=no')
