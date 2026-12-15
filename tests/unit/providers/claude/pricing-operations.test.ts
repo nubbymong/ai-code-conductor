@@ -70,7 +70,8 @@ describe('the Claude package prices its own models', () => {
     const parsed = claudeOps().parseList(LIST)
     expect([...parsed.keys()].sort()).toEqual(['claude-haiku-4-5-20251001', 'claude-opus-5', 'claude-sonnet-5'])
     expect(parsed.get('claude-opus-5')).toMatchObject({ inputPer1M: 5, outputPer1M: 25, cachedInputPer1M: 0.5, cacheWritePer1M: 6.25 })
-    expect(parsed.get('claude-sonnet-5')).toMatchObject({ inputPer1M: 3, outputPer1M: 15, cachedInputPer1M: 0.3, cacheWritePer1M: 3.75 })
+    expect(parsed.get('claude-sonnet-5')).toMatchObject({ inputPer1M: 3, outputPer1M: 15, cacheWritePer1M: 3.75 })
+    expect(parsed.get('claude-sonnet-5')!.cachedInputPer1M).toBeCloseTo(0.3, 10)
     // A zero cache rate is no rate: the default stands (the fetch's rule since it began).
     expect(parsed.get('claude-haiku-4-5-20251001')).toMatchObject({ cachedInputPer1M: 0.1, cacheWritePer1M: 1.25 })
   })

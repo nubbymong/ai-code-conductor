@@ -504,8 +504,6 @@ describe('the harness contract: each registered package claims a level, and is h
    *  - options, both harnesses: the config editor's rows and the launch's
    *    fields live in the app (until the options move into each harness's
    *    window descriptor).
-   *  - tokenomics, Claude Code: its price table is the app's (tk-pricing.ts);
-   *    its token counts are read already by the app's one reader.
    *  - agentTools, Claude Code at the local and held places: its per-session
    *    tool config is written by the app's own PTY manager
    *    (hooks/per-session-settings.ts writeLocalSessionMcpConfig, called at
@@ -513,12 +511,11 @@ describe('the harness contract: each registered package claims a level, and is h
    *    session-helper/app-wiring.ts useRelayConfig; the package's
    *    configureMcpServer is a documented no-op, so naming it would claim a
    *    member that does nothing. */
-  const SEAM_GAP_CEILING = 5
+  const SEAM_GAP_CEILING = 4
   const SEAM_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'options', null, SEAM],
     ['claude', 'agentTools', 'local', SEAM],
     ['claude', 'agentTools', 'helperHere', SEAM],
-    ['claude', 'tokenomics', null, SEAM],
     ['codex', 'options', null, SEAM],
   ]
 

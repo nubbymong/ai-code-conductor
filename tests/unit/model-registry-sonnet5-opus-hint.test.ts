@@ -26,8 +26,14 @@ import { describe, it, expect } from 'vitest'
 import baselineJson from '../../resources/model-registry.json'
 import type { ModelRegistry } from '../../src/shared/model-registry'
 import { buildModelPickerRows } from '../../src/shared/model-registry'
-import { getAllPricing, registryFallbackPricing } from '../../src/main/tokenomics/tk-pricing'
+import { getAllPricing } from '../../src/main/tokenomics/tk-pricing'
+import { registryFallbackPricing } from '../../src/main/providers/claude/pricing'
+import { registerProviderPackage } from '../../src/main/providers/core'
+import { createClaudePackage } from '../../src/main/providers/claude'
 import { parseClaudeUsageLine } from '../../src/main/tokenomics/tk-parse'
+
+// Tokenomics reads every harness's prices through the registered packages.
+registerProviderPackage(createClaudePackage())
 
 const SONNET_5 = { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 }
 

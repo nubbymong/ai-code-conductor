@@ -669,6 +669,9 @@ export interface ModelPrice {
   inputPer1M: number
   cachedInputPer1M: number | null
   outputPer1M: number
+  /** What a cache write costs, when the harness bills one (Claude Code's);
+   *  absent: none, and Tokenomics counts none. */
+  cacheWritePer1M?: number
 }
 
 /** A package's model prices, for Tokenomics (WP2 PR 4: reached through the
@@ -676,6 +679,9 @@ export interface ModelPrice {
  *  LiteLLM price list the package prices, held by the package; the static
  *  table ships with it. Pure apart from `setLive`. */
 export interface ProviderPricingOperations {
+  /** The file the package's live prices are saved in, in the app's config
+   *  folder (a plain name): where Tokenomics keeps the day's copy. */
+  savedAs: string
   /** Every priced model once: the live list's and the table's. */
   keys(): string[]
   /** A model's price: the live list's, else the table's, else null. */
@@ -690,6 +696,11 @@ export interface ProviderPricingOperations {
   serialize(map: ReadonlyMap<string, ModelPrice>): unknown
   /** Replace the live list (null clears it). */
   setLive(map: ReadonlyMap<string, ModelPrice> | null): void
+  /** A fetched list that holds none of the package's models is still taken
+   *  and saved, so the day's window holds and the list is not fetched again
+   *  on every call. Absent: such a list changes nothing (the live prices and
+   *  the saved copy stay as they were). */
+  takesEmptyList?: boolean
   /** What a model's price is, when it is not per token: a plan's allowance, or
    *  none at all (a local model), which are declared, so Tokenomics shows the
    *  token counts with no price and never a price of zero (the tokenomics item
@@ -775,9 +786,10 @@ export interface ProviderPackage {
    *  `account.usage` capability's backing): Codex, once the registry's realms
    *  are wired. Absent for a provider whose usage lives elsewhere (Claude). */
   readonly usage?: ProviderUsageOperations
-  /** Present when the package prices its models for Tokenomics (Codex: the
-   *  OpenAI part of the shared price list and its static table). Absent for
-   *  a provider whose prices live elsewhere (Claude's, in tk-pricing). */
+  /** Present when the package prices its models for Tokenomics: its part of
+   *  the shared price list and its table (Claude Code's registry table, the
+   *  second harness's static one). Tokenomics reads every package's prices
+   *  through it and holds none. */
   readonly pricing?: ProviderPricingOperations
   /** Present when the provider's managed accounts each get an app-managed
    *  folder (Codex); absent for providers that keep their own (Claude). */

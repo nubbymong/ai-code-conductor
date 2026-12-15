@@ -176,6 +176,8 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
 /** WP2 PR 4: Codex's model prices (pricing.ts), offered to Tokenomics through
  *  the registered package rather than by deep import. */
 const CODEX_PRICING: ProviderPricingOperations = {
+  savedAs: 'openai-model-pricing.json',
+  takesEmptyList: true,
   keys: () => codexPricingKeys(),
   price: (model) => priceForModel(model),
   cachedInputPer1M: (p) => codexCachedInputPer1M(p),

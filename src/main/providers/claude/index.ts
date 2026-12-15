@@ -33,6 +33,7 @@ import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
+import { CLAUDE_PRICING } from './pricing'
 
 // The managed-launch surface is re-exported so the composition root and the
 // conformance suite reach it through this entry point, never by deep import.
@@ -403,7 +404,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
-    tokenomics: CLAUDE_IN_APP_CODE,
+    tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CLAUDE_JOURNAL_CARRY, helperHere: CLAUDE_JOURNAL_CARRY, helperThere: { members: ['session.remoteLaunch.companionHome'] } },
     resume: { local: CLAUDE_RESUME, helperHere: CLAUDE_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumesInItsFolder'] } },
     sentinel: { local: CLAUDE_SENTINEL, helperHere: CLAUDE_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
@@ -428,6 +429,8 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     session,
     capabilities: claudeCapabilitiesFor({ setup: !!deps.review, auth: !!deps.auth }),
     harness: CLAUDE_HARNESS,
+    // Its model prices, for Tokenomics (pricing.ts): the registry's table and the live list's Claude part.
+    pricing: CLAUDE_PRICING,
     ambientAuthVariables,
     ownedLaunchVariables: claudeOwnedLaunchVariables,
     // On unless the user turned it off (A4): Claude-only users change nothing.
