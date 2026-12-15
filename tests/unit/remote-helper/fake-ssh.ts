@@ -10,7 +10,7 @@
  * the launcher's hash line, as the real bridge would. A bridge that finds no
  * holder ends as ssh does: its output closes first, its exit status after.
  *
- * planning #489: the anchored hold's exec (`anchor`) is answered by `answer`
+ * The anchored hold's exec (`anchor`) is answered by `answer`
  * at once, as the host prints while the exec runs: an answer that ends 0 and
  * carries the anchor's line (scripts.ts ANCHOR_HELD) keeps the exec open
  * until its standard input ends (the app's close), and any other ends it
@@ -30,7 +30,7 @@ export interface ExecCall {
   values: string[]
   args: string[]
   stdin: Buffer
-  /** The environment ssh was started with (2.1.3-beta.26, planning #487: the askpass variables). */
+  /** The environment ssh was started with (2.1.3-beta.26: the askpass variables). */
   env?: Record<string, string>
 }
 
@@ -105,12 +105,12 @@ export interface FakeHost {
    *  EXISTING: a folder that is not private, an install that is not this
    *  one's): the script's own end line with this word, then the exec ends
    *  with exit 0, as the launcher's `no` does; undefined: the bridge runs
-   *  as `bridge` says. (planning #527) */
+   *  as `bridge` says. */
   bridgeRefused?: (call: ExecCall) => string | undefined
   /** A one-shot exec the host never answers: its ssh runs on until it is
    *  ended on this computer (the exec's own time out kills it). */
   hang?: (call: ExecCall) => boolean
-  /** 2.1.3-beta.26 (the recheck of planning #487): ssh's sign-in before the
+  /** 2.1.3-beta.26: ssh's sign-in before the
    *  host answers a one-shot exec, given the call (its environment carries
    *  the askpass's variables): an answer ends that ssh there (a Permission
    *  denied), null lets the host answer as `answer` says. */
@@ -122,7 +122,7 @@ export class FakeSsh implements SshRunner {
   readonly children: FakeChild[] = []
   private nextPid = 40000
   version: () => Promise<[number, number] | null> = async () => [9, 5]
-  /** 2.1.3-beta.26 (planning #487): a test's password sign-in; none by default (key sign-in only). */
+  /** 2.1.3-beta.26: a test's password sign-in; none by default (key sign-in only). */
   signIn?: SshSignIn
   /** 2.1.3-beta.32 (step L5.5): a test's key file for each target (the runner's keyFile); none by default. */
   keyFile?: (target: SshTarget) => string | null
@@ -215,9 +215,9 @@ export function result(nonce: string, lines: Record<string, string>, end = 'ok')
  * earlier builds' folders only when its own text carries that step
  * (scripts.ts SWEEP_EARLIER_HELPERS: its loop, guarded by `helper/` being a
  * private real folder, then its `helpers-removed` and `helpers-kept` lines),
- * by the rule that text states (2.1.3-beta.24, aicc_planning#442): each one
+ * by the rule that text states (2.1.3-beta.24): each one
  * that no held session's own files name. Its session folders likewise
- * (2.1.3-beta.25, aicc_planning#475): when its text carries SWEEP_GONE_FOLDERS'
+ * (2.1.3-beta.25): when its text carries SWEEP_GONE_FOLDERS'
  * named loop, each one of a session id's name whose holder has no record goes
  * and is printed with the bytes of its files (`sessions-removed`), and each
  * whose holder has one is printed as kept (`sessions-kept`), and when the

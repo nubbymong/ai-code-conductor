@@ -1,7 +1,7 @@
 /**
  * A write owed to a helper tab's session goes through a close, a Restart or
- * a quit of an SSH Persistent tab (2.1.3-beta.25 plan phase 6,
- * aicc_planning#484), against a FAKE helper.
+ * a quit of an SSH Persistent tab (2.1.3-beta.25 plan phase 6),
+ * against a FAKE helper.
  *
  * A canvas note's line is typed alone into a helper tab, and its Enter goes
  * as its own write a moment later (canvas/claude-marker-typing.ts, ITS

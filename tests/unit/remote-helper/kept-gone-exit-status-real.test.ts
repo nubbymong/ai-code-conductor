@@ -1,7 +1,7 @@
 // HOST QUARANTINE: starts real processes (Node in ssh's place). [CI] [VM] only -- never run on the owner's machine.
 /**
  * A bridge that finds no holder, over a real process in ssh's place (plan
- * 2.1.3-beta.19 section 1.2; aicc_planning#437; the Rocky host line's
+ * 2.1.3-beta.19 section 1.2; the Rocky host line's
  * in-feature finding 1). The measurement behind the fix: ssh closes its
  * standard output when the host's side ends and exits with the host's status
  * a moment later; the bridge stream (ssh-exec.ts ExecStream) ended itself on

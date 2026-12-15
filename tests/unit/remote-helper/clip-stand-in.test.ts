@@ -172,7 +172,7 @@ describe('the files script writes the stand-in when asked, 0700, and fails nothi
   })
 })
 
-// 2.1.3-beta.25 plan phase 6 (aicc_planning#484): an attach to a kept
+// 2.1.3-beta.25 plan phase 6: an attach to a kept
 // session reads the stand-in that session's own launch wrote. The real sh
 // runs are clip-stand-in-sh.test.ts's (CI only).
 describe('the standin script reads a kept session\'s stand-in, and writes nothing', () => {
@@ -201,7 +201,7 @@ describe('the standin script reads a kept session\'s stand-in, and writes nothin
   })
 })
 
-// 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): an attach to
+// 2.1.3-beta.25 plan phase 5 (ADR-032 R4): an attach to
 // a kept Codex session reads whether that session's data-control socket is
 // there. The real sh runs are clip-stand-in-sh.test.ts's (CI only).
 describe('the wlsock script reads whether a kept session\'s data-control socket is there, and writes nothing', () => {

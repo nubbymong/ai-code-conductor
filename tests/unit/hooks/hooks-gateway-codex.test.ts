@@ -3,7 +3,7 @@
 // and an answer at once. Until 2.1.3-beta.14 the forwarder marked its requests
 // so that the gateway's permission hold left them alone (Codex runs the app's
 // hooks asynchronously and reads no answer); that hold was dormant for Claude
-// Code too, and it was deleted with the marker (aicc_planning#358). So a
+// Code too, and it was deleted with the marker. So a
 // PermissionRequest, Codex's or one in Claude Code's shape, is answered at
 // once and ingested, and a request that still carries the old marker (a
 // forwarder copy from an earlier version) is taken the same way.

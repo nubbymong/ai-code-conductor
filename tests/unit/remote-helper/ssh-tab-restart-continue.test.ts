@@ -1,6 +1,6 @@
 /**
  * A Restart of a helper tab whose Connection is SSH keeps its conversation
- * (2.1.3-beta.25 plan phase 6, aicc_planning#484).
+ * (2.1.3-beta.25 plan phase 6).
  *
  * Such a tab's holder has the away clock: a Restart ends it (term.end) and
  * starts a new holder. Its CLI used to launch with no --continue, so the

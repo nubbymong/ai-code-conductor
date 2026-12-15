@@ -164,8 +164,8 @@ describe('mangleCwdToProjectDir', () => {
    *   Every non-alphanumeric char → ONE hyphen. No run-collapsing. Case preserved.
    *
    * This is the app's one rule for the folder name; the Claude CLI setup check
-   * and the GitHub Session Context use it too (aicc_planning#467 removed an
-   * older helper that kept spaces, underscores and dots).
+   * and the GitHub Session Context use it too (an
+   * older helper that kept spaces, underscores and dots is gone).
    */
 
   // ── Pair 1: verified against real store 2026-06-06 ──

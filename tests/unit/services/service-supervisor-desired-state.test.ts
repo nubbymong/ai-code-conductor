@@ -1,4 +1,4 @@
-// The hooks service on the one supervisor (planning #307, B8 and B9).
+// The hooks service on the one supervisor (B8 and B9).
 // B8: the Settings toggle is the service's desired state. Off stays off: a
 // crash restart and a Services-panel restart never start it again.
 // B9: the restart budget is given back after a period of stable running, so a
@@ -560,7 +560,7 @@ describe('hooks service: a bind failure while turned off', () => {
   })
 })
 
-// planning #309, items 1 and 3: `bound` already refused a replaced child's late
+// `bound` already refused a replaced child's late
 // report; a late bind failure and a late heartbeat did not.
 describe('hooks service: a replaced child\'s late bind failure and heartbeat', () => {
   let h: ReturnType<typeof harness> | undefined

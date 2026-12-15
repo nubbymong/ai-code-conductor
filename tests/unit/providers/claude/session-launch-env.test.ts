@@ -159,7 +159,7 @@ describe('a terminal tab keeps the environment it is given', () => {
   })
 })
 
-// aicc_planning#458: the app starts Claude Code in a sign-in tab (npm's
+// The app starts Claude Code in a sign-in tab (npm's
 // claude.cmd among the programs it may start), so the tab's shell is a Claude
 // session's: the same PATH rule and lookup setting, never an elevated one.
 describe('a sign-in tab runs under the Claude session\'s launcher', () => {

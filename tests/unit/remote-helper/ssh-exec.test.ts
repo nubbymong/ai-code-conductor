@@ -162,7 +162,7 @@ describe('the fixed scripts', () => {
     expect(t.match(/rm -rf/g)).toHaveLength(1)
   })
 
-  // planning #489 (ADR-030 P3 on a clean-up host): the anchored hold.
+  // ADR-030 P3 on a clean-up host: the anchored hold.
   it('the anchored hold runs the helper only on its expected hash, holds with the away clock alone, says it holds only once the hold succeeded, then waits on its standard input', () => {
     const t = scriptText('anchor')
     const hold = t.indexOf(`"$P" hold --store "$A/store" --session "$X" --label "$L" --away ${REMOTE_AWAY_SECS} --detach; c=$?`)
@@ -418,7 +418,7 @@ describe('ssh exec: the bridge stream', () => {
     expect((await e2).message).toMatch(/hash check \(mismatch\)/)
   })
 
-  // planning #527: a launcher that refuses (scripts.ts EXISTING, before its
+  // A launcher that refuses (scripts.ts EXISTING, before its
   // hash line) printed its own end line, which the stream dropped with the
   // rest of what comes before the hash line, so the refusal read as "ended
   // before it answered". The stream now ends with the refusal's word.
@@ -523,7 +523,7 @@ describe('ssh exec: a bridge whose ssh ends before the helper answers', () => {
     await expect(openScriptStream(cutWith(3), T, 'bridge', values, N, 5000)).rejects.toMatchObject({ message: 'no session helper holds this session on the machine', final: true })
   })
 
-  // planning #527: the launcher's own refusal (scripts.ts EXISTING, before its
+  // The launcher's own refusal (scripts.ts EXISTING, before its
   // hash line) used to read as "ended before it answered (exit 0)", which no
   // new try mends. It is final, like a hash that failed or no holder, and
   // carries the word, which the caller says in plain words (session.ts).
@@ -640,7 +640,7 @@ describe('ssh exec: the local ssh version', () => {
   })
 })
 
-// ── 2.1.3-beta.30, plan C14 and C1, step L5.7 (planning #492) ────────────────
+// ── 2.1.3-beta.30, plan C14 and C1, step L5.7 ────────────────
 
 // The user names the session helper takes, for every machine. Lane L7 part
 // 2f (the owner's rule of 6 Dec 2026): any legal Windows account name, by the

@@ -1,5 +1,5 @@
 /**
- * An exec that answers and stays open (planning #489; ssh-exec.ts runScript
+ * An exec that answers and stays open (ssh-exec.ts runScript
  * `openWhen`, the anchored hold's exec, scripts.ts `anchor`):
  *
  * - its result comes once what it printed reads as its answer, with the exec

@@ -1,6 +1,6 @@
 /**
  * What an Add or a Check reads of a machine's system, and when it last
- * answered (2.1.3-beta.23, aicc_planning#464): the probe reads os-release,
+ * answered (2.1.3-beta.23): the probe reads os-release,
  * the device tree's model and Raspberry Pi OS's own file (as the user, never
  * with sudo, writing nothing), the record keeps them with the time the probe
  * answered, and the card's view gives the mark, the system by name and
@@ -103,7 +103,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(m.list()[0].seenAt).toBe(clock.t)
     expect(view()).toMatchObject({ kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: clock.t, reachable: true })
     // The address the card shows and filters by: user@host:port.
-    // 2.1.3-beta.32 (planning #551): never its config's name; its probe here prints none of its own.
+    // 2.1.3-beta.32: never its config's name; its probe here prints none of its own.
     expect(view()).toMatchObject({ label: 'dev@build.lan', target: 'dev@build.lan:22', name: 'dev@build.lan (dev@build.lan:22)' })
     expect(view()).not.toHaveProperty('system')
     expect(view().board).toBeUndefined()

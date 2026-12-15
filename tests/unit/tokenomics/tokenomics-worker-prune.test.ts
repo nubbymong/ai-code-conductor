@@ -1,5 +1,5 @@
 /**
- * aicc_planning#306, items 2 and 4 (2.1.3-beta.5).
+ * Items 2 and 4 (2.1.3-beta.5).
  *
  * Item 2: the usage worker opens the Claude projects folder by its real path
  * (kept as given when that cannot be resolved), and after a COMPLETE full walk

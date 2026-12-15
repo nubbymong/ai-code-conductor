@@ -174,7 +174,7 @@ function answer(c: ExecCall): FakeAnswer {
     }
     case 'remove': return { stdout: deviceGone ? result(n, { gone: 'yes' }) : result(n, {}) }
     case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-    // planning #489: the anchored hold (a machine whose logind ends a login's processes), held open.
+    // The anchored hold (a machine whose logind ends a login's processes), held open.
     case 'anchor': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
     case 'reads': return { stdout: result(n, { f0: `ok ${Buffer.from(JSON.stringify({ apiKeyHelper: '/bin/key', theme: 'dark' })).toString('hex')}` }) }
@@ -510,7 +510,7 @@ describe('a sign-in tab (3.1.4)', () => {
     })
   })
 
-  // planning #489's review (MAJOR): on a machine whose logind ends a login's
+  // On a machine whose logind ends a login's
   // processes (KillUserProcesses yes), the one-shot hold's holder is gone 10 s
   // after its exec ends (P3), so a sign-in there could never finish. Its
   // holder starts from the anchored hold, as every other tab's there, and the
@@ -530,7 +530,7 @@ describe('a sign-in tab (3.1.4)', () => {
       expect(pty.anchorPid).toBe(anchor.pid)
       expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
       expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: the sign-in of profile-personal on dev@rocky.lan:22`) && l.endsWith(', held by a connection kept open for it'))).toBe(true)
-      // Its flow state says so (planning #489's review, MINOR), pushed and caught up.
+      // Its flow state says so, pushed and caught up.
       expect(sent.filter(([ch]) => ch === `ssh:flowState:${id}`).map(([, d]) => d)).toEqual([{ state: 'through-helper', anchored: true }])
       expect(remoteHelperFlowState(id)).toEqual({ state: 'through-helper', anchored: true })
       holder.exitChild(0)
@@ -541,7 +541,7 @@ describe('a sign-in tab (3.1.4)', () => {
     }
   })
 
-  // 2.1.3-beta.26 (planning #486's review fix round, MINOR): a sign-in tab may
+  // 2.1.3-beta.26: a sign-in tab may
   // borrow a config that has a post-connect command (signInConfigFor); it
   // starts the CLI's own sign-in only, never that command.
   it('whose spawn carries a post-connect command starts the CLI\'s sign-in alone: no post-connect wrapper, and no command in its variables', async () => {
@@ -562,7 +562,7 @@ describe('a sign-in tab (3.1.4)', () => {
     }
   })
 
-  // planning #488's review: the sign-in never runs the config's command, so
+  // The sign-in never runs the config's command, so
   // none of that command's reasons holds it back: a saved sudo password whose
   // sudo is in a script (sudoNotByName), and a command that opens a shell of
   // its own (postCommandOpens), each of which keeps a CLI tab off the helper.

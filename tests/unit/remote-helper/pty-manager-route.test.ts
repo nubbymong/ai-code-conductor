@@ -1,6 +1,6 @@
 /**
  * Remote step 1's one entry in the PTY manager (plan 2.1.3-beta.17, section
- * A2; aicc_planning#411): the real spawnPty SSH branch, with node-pty's spawn
+ * A2): the real spawnPty SSH branch, with node-pty's spawn
  * captured (it throws once it has the argv, as ssh-spawn-callsite.test.ts
  * does). Every SSH tab whose route is on the NOT-YET list (a container, a
  * post-connect command on a login shell outside the sh family, a password
@@ -165,15 +165,15 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   afterEach(() => { expect(signalCalls).toEqual([]) })
 
   const cases: Array<[string, SSHOptions, boolean, RemoteMachineRecord | null, string]> = [
-    // planning #489: SSH Persistent on a machine whose logind ends the user's
+    // SSH Persistent on a machine whose logind ends the user's
     // processes at logout goes through the helper, not kept (no-reattach-anchor.test.ts).
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, ROUTE_WHY.container],
     ['a legacy docker post-command', { ...SSH_TAB, postCommand: 'sudo docker exec -it dev bash' }, true, MACHINE, ROUTE_WHY.container],
-    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
-    // through the helper (below), and from planning #488 one with a sudo
+    // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
+    // through the helper (below), and so does one with a sudo
     // password saved for it too; this one keeps the usual path.
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    // 2.1.3-beta.26 (planning #487): here the runner has no password sign-in (below: one that has).
+    // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
 
@@ -201,7 +201,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     })
   }
 
-  // 2.1.3-beta.32 (lane L15; planning #566): a machine with another helper
+  // 2.1.3-beta.32 (lane L15): a machine with another helper
   // is updated by the tab's start first. 2.1.3-beta.38 (the remote cutover):
   // once that update failed the tab took the usual path, with node-pty's call
   // as with no helper, until then; now its Restart is Retry (it waits for the
@@ -255,10 +255,10 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     forgetRemoteHelperTab('route-no-launch')
   })
 
-  // 2.1.3-beta.26 (planning #485): a Terminal only tab goes through the
+  // 2.1.3-beta.26: a Terminal only tab goes through the
   // helper (below) except where the helper cannot take it; then it is
   // exactly as before, and the log says why in a plain terminal's words.
-  // From planning #488 a container and a saved sudo password go through too (below).
+  // A container and a saved sudo password go through too (below).
   // 2.1.3-beta.38 (the remote cutover): Runtime settings the app does not
   // compose start nothing now (above), and a saved sudo password goes
   // through the helper whatever calls it (route tests), so their rows here
@@ -476,7 +476,7 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     expect(isRemoteHelperTab('route-asking-restored')).toBe(true)
     expect(asking).not.toHaveBeenCalled()
     killPty('route-asking-restored')
-    // The recheck of planning #487, F5: a restored tab the user re-attaches (reconnect) is theirs: it asks.
+    // A restored tab the user re-attaches (reconnect) is theirs: it asks.
     forgetRemoteHelperTab('route-asking-reattach')
     noteRestoredRemoteTabs([{ id: 'route-asking-reattach' }])
     expect(spawnSsh('route-asking-reattach', { ...SSH_TAB, reconnect: true })).toBeNull()
@@ -658,7 +658,7 @@ describe('a tab through the session helper: what goes to its host, and what it t
     // The app's light theme reaches the CLI, as on the usual SSH launch line.
     expect(launch.env?.COLORFGBG).toBe('0;15')
     // A prompt button (Send) types by the usual rule for a Claude Code tab: its text, then Enter.
-    // Since 2.1.3-beta.31 (aicc_planning #544 part 2, L16.4) only once Claude
+    // Since 2.1.3-beta.31 (L16.4) only once Claude
     // Code's prompt reads up: this holder reads no screen, so the tab's
     // terminal view is read through the renderer, which says it is up.
     setClaudeMarkerSender((ask) => {
@@ -805,7 +805,7 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
     await until(() => holder.ended)
   })
 
-  // 2.1.3-beta.26 (planning #488): a saved sudo password for the command.
+  // 2.1.3-beta.26: a saved sudo password for the command.
   // Its window closing at the CLI's first hook event or status line: remote-sudo.test.ts (watchSudo).
   it('a saved sudo password: its launch carries a token, never the password; its connection acks sudo; the first ask with the token is answered, once; each start has its own token', async () => {
     const secret = 'correct horse battery'
@@ -941,7 +941,7 @@ describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
     await until(() => holder.ended)
   })
 
-  // 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo).
+  // 2.1.3-beta.26 (ADR-030 parity row Containers and sudo).
   it('a Terminal only tab in a container: its entry after its command, in the fixed wrapper\'s variable, never in the argv; the log names the entry, not the command', async () => {
     const id = 'route-plain-container'
     const { holder, launch } = await startPlain(id, { ...SSH_TAB, postCommand: 'cd /srv', runtime: { type: 'container', engine: 'podman', container: 'dev-box', containerDir: '/work' } })
@@ -994,7 +994,7 @@ describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
     await until(() => holder.ended)
   })
 
-  // planning #488's review (MINOR, the reviewer's mutant M2): with no command
+  // With no command
   // of the config's own, the container's sudo is the only one, and it is
   // answered all the same (the answer is made for the whole text the tab
   // runs: plainTerminalLaunchOf).
@@ -1065,7 +1065,7 @@ describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
     await until(() => holder.ended)
   })
 
-  // Review fix round (planning #485): what reaches the tab, as for every tab
+  // Review fix round: what reaches the tab, as for every tab
   // through the helper.
   const shownTo = (sent: Array<[string, unknown]>, id: string): string => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
 
@@ -1136,7 +1136,7 @@ describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
     await until(() => holder.ended)
   })
 
-  // planning #485 recheck C1: only the holder's own answer that it could not
+  // Only the holder's own answer that it could not
   // start the program sends a partner's launch to the home folder. A link
   // that closes under the launch fails it at once, with an `io` of this
   // computer's; such a launch is not made again, and the tab names the
@@ -1183,7 +1183,7 @@ describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
 
 })
 
-// Review fix round (planning #485): a plain terminal is never under tmux, on
+// Review fix round: a plain terminal is never under tmux, on
 // either path, so it never holds its config there (D13: one config, one
 // path): a new Claude Code tab of an SSH Persistent config beside it still
 // goes through the helper on a machine that keeps it.
@@ -1244,7 +1244,7 @@ describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
 describe('pty-manager.ts: one entry, at the top of the SSH branch, and the cap', () => {
   const src = readFileSync(resolve(__dirname, '../../../src/main/pty-manager.ts'), 'utf8').replace(/\r\n/g, '\n')
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): the branch no longer
+  // 2.1.3-beta.25 plan phase 2: the branch no longer
   // refuses Codex before it asks; a Codex tab the helper did not answer (it
   // answers every one: pty-manager-route-codex.test.ts) stops right after, so
   // nothing of the usual path ever runs for it.

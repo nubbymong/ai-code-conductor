@@ -18,7 +18,7 @@
 // restatement of it. Sibling to ssh-shim-runtime-harness.test.ts (which covers
 // the OSC-ladder branch); this one drives the tunnel POST branch.
 //
-// nubbymong/aicc_planning#516: the last block feeds a body the shim really
+// The last block feeds a body the shim really
 // POSTs through the /status ingest (ingestStatusPayload) and the fan-out to
 // the usage sink, so what the sink needs to file a remote tab's reading under
 // its account (a reading and the account email; no transcript path, which the

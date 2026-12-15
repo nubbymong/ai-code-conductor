@@ -11,7 +11,7 @@
  *   every path a script writes is under the user's own home (or the
  *   helper's own run folder, which only Remove's rmdir names); the only
  *   system files named are the four the probe reads, as any user may, to
- *   say what the machine is (2.1.3-beta.23, aicc_planning#464);
+ *   say what the machine is (2.1.3-beta.23);
  * - note 7: only the helper's own sessions, by its own ids: no script names
  *   tmux or screen, End on a card takes only a helper session id, and a tab's
  *   session id is the helper's own (rm and 30 hex), never another program's;
@@ -60,7 +60,7 @@ describe('the Pi\'s note 6: no privilege', () => {
   it('no script names a system folder outside the probe\'s reads of what the machine is, and the only one outside the home folder is the helper\'s own run folder, named by Remove alone (an rmdir of an empty, private folder of the user\'s)', () => {
     for (const name of NAMES) {
       let t = scriptText(name)
-      // 2.1.3-beta.23 (aicc_planning#464): the probe reads what the machine
+      // 2.1.3-beta.23: the probe reads what the machine
       // is, for its card (SYSTEM_READS, held to reading only below).
       // 2.1.3-beta.32 (plan D40): and the machine's ssh host public keys (HOST_KEY_READS, reading only).
       if (name === 'probe') for (const read of [...SYSTEM_READS, ...HOST_KEY_READS]) t = t.split(read).join('')
@@ -70,7 +70,7 @@ describe('the Pi\'s note 6: no privilege', () => {
     }
   })
 
-  // 2.1.3-beta.23 (aicc_planning#464): what the machine is, for its card's
+  // 2.1.3-beta.23: what the machine is, for its card's
   // mark (the ticket names os-release and the device tree's model). Every one
   // of these files can be read by any user: no privilege is asked for.
   it('the probe\'s reads of what the machine is name four files anyone may read, and only read them, bounded', () => {

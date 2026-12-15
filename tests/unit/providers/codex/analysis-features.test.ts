@@ -77,7 +77,7 @@ describe("the review run's disabled features", () => {
 })
 
 // 2.1.3-beta.8: a review runs on the reviewer account's default Codex model.
-// nubbymong/aicc_planning#446: that is still the constant, and still the
+// That is still the constant, and still the
 // review with no model chosen; a model is added (codexReviewArgs, below) only
 // when the caller chose one.
 describe('the review run names no model (2.1.3-beta.8)', () => {
@@ -92,7 +92,7 @@ describe('the review run names no model (2.1.3-beta.8)', () => {
   })
 })
 
-// nubbymong/aicc_planning#446 (ADR-031): a review with a model and an effort
+// ADR-031: a review with a model and an effort
 // chosen adds `-m <id>` and sets the level; its config overrides are still
 // exactly the constant's three (the spelling Codex would otherwise ignore),
 // and every feature it turns off is the constant's.

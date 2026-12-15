@@ -1,5 +1,5 @@
 /**
- * planning #489's review (MINOR): a Claude Code tab through the session
+ * A Claude Code tab through the session
  * helper resumes its own conversation by id.
  *
  * Its reconnect used to launch `claude --continue`, the newest conversation
@@ -18,7 +18,7 @@
  * - a tab that takes the usual SSH path keeps none (no hook event of the
  *   helper's names what it is on there).
  *
- * planning #489's recheck (F4): an id is kept only from an event that shows
+ * An id is kept only from an event that shows
  * its transcript is on the host: an event of a turn, or a SessionStart that
  * resumed one. Claude Code's SessionStart at its start and after a /clear
  * names a conversation with no transcript yet, and `--resume <id>` for it
@@ -80,7 +80,7 @@ describe('Claude Code\'s conversation, as its hook events name it', () => {
     for (const k of ['session_id', 'hook_event_name', 'source']) expect(CLAUDE_HOOK_KEEP).toContain(k)
   })
 
-  // planning #489's recheck (F4): only an event that shows its transcript is there.
+  // Only an event that shows its transcript is there.
   it('an event of a turn names it; a SessionStart only when it resumed one; any other event, or none named, names none', () => {
     for (const kind of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure']) {
       expect(claudeRemoteConversation({ hook_event_name: kind, session_id: ONE }), kind).toBe(ONE)
@@ -225,7 +225,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     const second = await restarted(id, first)
     expect(resumeOf(argv(second.holder))).toEqual(['--resume', ONE])
     expect(argv(second.holder)).not.toContain('--continue')
-    // planning #489's recheck (F4): a /clear there names the new one before
+    // A /clear there names the new one before
     // any transcript of it, so the tab keeps ONE, and a Restart then resumes ONE.
     second.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: TWO, source: 'clear' })
     await until('the /clear\'s SessionStart read', () => seen.filter((k) => k === 'SessionStart').length === 1)
@@ -243,7 +243,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteTabResumeTarget(id)).toBeUndefined()
   })
 
-  // planning #489's recheck (F4): a tab nothing was typed in. Its
+  // A tab nothing was typed in. Its
   // SessionStart names a conversation with no transcript yet, which
   // `--resume <id>` would not find: its Restart carries on with --continue,
   // as before, and a save writes none.
@@ -326,7 +326,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     forgetRemoteHelperTab(usualId)
   })
 
-  // planning #533 (plan 3.3, L5.2; plan D32): a Switch Account's "Start a new
+  // Plan 3.3, L5.2; plan D32: a Switch Account's "Start a new
   // conversation" on a tab that showed its conversation this run. Its start
   // resumes none there (no --resume, no --continue) and keeps none for the
   // next save. Only `true` counts: anything else carries on as before.
@@ -348,7 +348,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await closed(id, after)
   })
 
-  // planning #533 (L5.2, the review's open point 3): a start that asks for a
+  // L5.2, the review's open point 3: a start that asks for a
   // new conversation but main refuses at its door (its provider is off, another
   // copy of its config runs) never reaches this launch. The door lets go of the
   // conversation first (dropResumeAtFreshStart, run before any refusal), and

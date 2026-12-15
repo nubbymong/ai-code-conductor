@@ -12,7 +12,7 @@
  *   included), and its picture sent by file.put;
  * - an attach to a session kept for the tab (an SSH Persistent tab after the
  *   app restarts): no files exec runs at an attach, so (2.1.3-beta.25 plan
- *   phase 6, aicc_planning#484) the start reads whether the stand-in that
+ *   phase 6) the start reads whether the stand-in that
  *   session's own launch wrote is still there (the `standin` exec, after
  *   list mode, before the bridge). There: its image paste works, the picture
  *   sent by file.put and the key typed; not there, or no answer: not

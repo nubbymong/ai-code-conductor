@@ -1,6 +1,6 @@
 // P3.9 (row 39): the model list the installed Codex CLI offers in its own
 // picker, read from the CLI (`codex debug models --bundled`) for the Codex
-// model picker (aicc_planning#362) and Sentinel's live check. PURE:
+// model picker and Sentinel's live check. PURE:
 // every port is faked; no process is started, no
 // folder is made and no network is touched. The real-process run through an
 // npm-style shim is tests/wp1/fake-cli.test.ts (CI and the VM).
@@ -110,7 +110,7 @@ describe('parseCodexModelCatalogue: what the picker lists, in its order', () => 
   })
 })
 
-// aicc_planning#362: the Codex picker's effort list comes from this list too,
+// The Codex picker's effort list comes from this list too,
 // so each model's reasoning levels are read, as strictly as the rest.
 describe('parseCodexModelCatalogue: each model\'s reasoning levels', () => {
   it('reads the 0.153.4 levels, which are the ones the registry gives those models', () => {

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531, the tab half): an SSH tab
+ * 2.1.3-beta.30 (plan step L5.8; the tab half): an SSH tab
  * whose start takes the usual SSH path while "Remote sessions through the
  * session helper" is on says why on the tab, not only in the log.
  *

@@ -292,7 +292,7 @@ describe('#480 heuristic scan excludes conversations owned by others', () => {
   })
 })
 
-// aicc_planning#104: main's session save needs the conversation a
+// main's session save needs the conversation a
 // session was last on after its bind is gone: endRun drops the bind when the
 // CLI exits or crashes (the tab stays open) and registerRun resets it at a
 // Restart. The last exact bind is kept across both, and dropped only when a
@@ -377,8 +377,8 @@ describe('the last exact bind outlives the run', () => {
   })
 })
 
-// aicc_planning#235: a tab whose Claude Code exited keeps its last exact bind
-// (aicc_planning#104), and the save stamps it from that bind. When another tab
+// A tab whose Claude Code exited keeps its last exact bind,
+// and the save stamps it from that bind. When another tab
 // then opens that conversation with /resume, the exited tab's kept bind no
 // longer says which conversation it is on: the new owner's bind drops it, so
 // the save stops naming the conversation on both tabs.

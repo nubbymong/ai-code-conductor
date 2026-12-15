@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.2 (planning #307 phase 3): isPtySessionLive pinned at the moments
+ * beta.34 S2.2: isPtySessionLive pinned at the moments
  * plan S2.2 names, written on the base before the session directory takes the
  * fact over (plan risk 7: the canvas must not lose or keep an owner wrongly
  * when liveness moves).

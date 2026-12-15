@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532): a
+ * 2.1.3-beta.32 (lane L15): a
  * machine whose session helper is not this build's is updated by a tab's
  * first connection, with no user step, and the tab starts again by its own
  * Restart. The owner: "if the helper needs upgrading it should happen
@@ -91,7 +91,7 @@ describe('the route: another helper file there', () => {
     expect(routeSshTab(input(CURRENT, { otherHelperFailed: true }))).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
   })
 
-  // Second review round (planning #566 item 5: "an unreachable machine is
+  // Second review round ("an unreachable machine is
   // retried on its next connection"): a beta.31 build stored a Check that
   // could not reach the machine as a failed Check with `unreachable`.
   const UNREACHABLE = { at: 1, ok: false, detail: 'ssh: connect to host rocky.lan port 22: Connection refused', unreachable: true as const }

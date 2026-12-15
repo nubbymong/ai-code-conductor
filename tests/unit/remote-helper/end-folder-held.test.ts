@@ -1,7 +1,7 @@
 /**
  * End's removal of a kept session's folder when the holder's record is still
  * there (2.1.3-beta.25; found by the remote helper e2e after
- * aicc_planning#475 stopped the start-up list removing session folders).
+ * the start-up list stopped removing session folders).
  *
  * The `unsession` exec keeps a folder whose holder still has a record
  * (`held`). Two ways a holder End has ended still has one when End's removal

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan C7, step L6.5; planning #492): a post-connect command on
+ * 2.1.3-beta.30 (plan C7, step L6.5): a post-connect command on
  * a Windows machine, run by its ssh shell's own wrapper (session.ts
  * windowsCmdPlainLine, windowsCmdCliLine, POWERSHELL_PLAIN_SCRIPT,
  * powershellCliScript), the command carried in AICC_POST_CONNECT and never on

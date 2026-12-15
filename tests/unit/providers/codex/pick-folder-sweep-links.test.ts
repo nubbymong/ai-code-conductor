@@ -1,5 +1,5 @@
 // HOST QUARANTINE: plants a directory junction (a symbolic link off Windows). [CI] [VM] only -- never run on the owner's machine.
-// 2.1.3-beta.17, plan section C4 (aicc_planning#407), the link case of
+// 2.1.3-beta.17, plan section C4, the link case of
 // pick-folder-sweep.test.ts, here so the host-safe file plants no link: a
 // link or junction with a pick folder's name, itself a day old, pointing at
 // a day-old folder that holds only a pick file (what the sweep would take,

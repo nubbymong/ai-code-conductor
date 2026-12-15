@@ -14,7 +14,7 @@
 // it to the remote host (the exact bytes the host runs), with `fs`, `http`,
 // `https`, `os` and `child_process` replaced by scripted stand-ins, as the
 // sibling ssh-shim-account-delivery.test.ts does. Nothing is dialled and no
-// live SSH matrix runs (planning #320 lists ssh-shim.ts for its later pass).
+// live SSH matrix runs.
 import { describe, it, expect, vi, afterAll } from 'vitest'
 import { EventEmitter } from 'events'
 import * as nodePath from 'path'

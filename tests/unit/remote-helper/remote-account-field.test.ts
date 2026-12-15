@@ -1,6 +1,6 @@
 /**
  * A tab through the session helper on another machine names the account its
- * CLI is signed in as (plan 2.1.3-beta.19, section 3; aicc_planning#434),
+ * CLI is signed in as (plan 2.1.3-beta.19, section 3),
  * read on its host at every start, launch or attach, against section 1.1's
  * contract with a FAKE field mode: `aicc-helper field --file <path under
  * home> --key <dotted key>` prints the one string at that key (at most 1 KiB,
@@ -175,7 +175,7 @@ describe('readHostForStart: every start reads the host files and the account sid
     }
   })
 
-  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // The launcher's first checks (scripts.ts EXISTING, at the
   // start of LAUNCH) refuse before it prints its hash line, in the script's
   // own words. The field read took only the hash line, so a ~/.aicc that is
   // not private was logged as "did not answer". The hash line is still read first.

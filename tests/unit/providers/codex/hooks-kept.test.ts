@@ -1,4 +1,4 @@
-// 2.1.3-beta.14, plan section A1 (S16 step 4, aicc_planning#359): the hook
+// 2.1.3-beta.14, plan section A1 (S16 step 4): the hook
 // folder of a Codex session an app update kept running. The sweep of
 // left-behind hook folders passes by the ones the session helper's records
 // name, whatever their age (the preparation asks for them when it sweeps),

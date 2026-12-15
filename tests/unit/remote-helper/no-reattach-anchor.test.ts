@@ -1,6 +1,6 @@
 /**
- * planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its decided
- * fallback): a machine whose logind ends the user's processes when the login
+ * ADR-030 probe P3 on a clean-up host: FAIL, and its decided
+ * fallback: a machine whose logind ends the user's processes when the login
  * that started them ends (KillUserProcesses yes). Its review (MAJOR): a
  * machine whose logind gave the Check no answer is not one, and keeps what it
  * had before (the one-shot hold; SSH Persistent on the usual path).
@@ -161,7 +161,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
       const call = ssh.calls.find((c) => c.script === 'anchor')!
       expect(call.values).toHaveLength(7)
       expect(tab.pty.untilEnded).toBe(false)
-      // planning #489's review (MINOR): its flow state says how the helper
+      // Its flow state says how the helper
       // holds it (pushed, and the catch-up the same), so its header pill and
       // its config's chip can say it is not kept.
       expect(flows.get(id)).toEqual([{ state: 'through-helper', anchored: true, noReattach: true }])
@@ -198,7 +198,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     forgetRemoteHelperTab(id)
   })
 
-  // planning #489's review (NIT, S6): an anchor that ends while a close the
+  // An anchor that ends while a close the
   // app asked for runs its ending chain (after kill(), before closeAnchor)
   // is no lost connection: nothing says it was.
   it('an anchor that ends after the tab was closed, before the close let go of it, is not called a lost connection', async () => {
@@ -284,9 +284,9 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
   })
 
-  // planning #489's review (MAJOR): no loginctl there, or no logind, where
+  // No loginctl there, or no logind, where
   // processes outlive a logout and nothing measured a holder: as before
-  // planning #489, the usual path, where tmux keeps it.
+  // the usual path, where tmux keeps it.
   // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
   // then; now through the helper not kept, on the one-shot hold (no anchor:
   // nothing measured one there), as a helper-only tab went. A restored tab with no
@@ -312,7 +312,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
 })
 
 describe('every tab on such a machine starts its holder from the anchor', () => {
-  // planning #489's review (NIT, S4): a session kept until it is ended
+  // A session kept until it is ended
   // outlives every connection, so an anchor (which ends it with its exec) is
   // never asked for one.
   it('a holder kept until it is ended is never anchored: such a terminal is refused at once', () => {
@@ -329,7 +329,7 @@ describe('every tab on such a machine starts its holder from the anchor', () => 
     expect(ssh.scripts()).toContain('anchor')
     expect(ssh.scripts()).not.toContain('hold')
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-plain: through the session helper') && l.includes(', held by a connection kept open for it'))).toBe(true)
-    // planning #489's review (MINOR): anchored, and kept by nothing else (it is no SSH Persistent tab).
+    // Anchored, and kept by nothing else (it is no SSH Persistent tab).
     expect(flows.get('nr-plain')).toEqual([{ state: 'through-helper', anchored: true }])
     expect(remoteHelperFlowState('nr-plain')).toEqual({ state: 'through-helper', anchored: true })
     tab.pty.kill()
@@ -352,7 +352,7 @@ describe('every tab on such a machine starts its holder from the anchor', () => 
     forgetRemoteHelperTab('nr-shell')
   })
 
-  // planning #489's review (MAJOR): a dropped connection there comes back
+  // A dropped connection there comes back
   // within two minutes, as before; an anchored one would end the tab.
   it('on a machine whose logind gave the Check no answer: a plain SSH tab and a Terminal only tab take the one-shot hold, as before', async () => {
     machine = UNREAD

@@ -1,5 +1,5 @@
 /**
- * aicc_planning#475 recheck (2.1.3-beta.25): no fixed script reads a
+ * 2.1.3-beta.25: no fixed script reads a
  * character range by the host's locale.
  *
  * A range in a shell pattern's brackets (`[a-z]`, `[!0-9a-f]`) follows the

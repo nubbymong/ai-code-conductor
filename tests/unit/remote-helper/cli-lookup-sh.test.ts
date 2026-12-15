@@ -1,6 +1,6 @@
 // HOST QUARANTINE: starts real processes (/bin/sh running the probe's CLI lookups, with bash, zsh and dash as the login shell where present, a stand-in claude and rc files that shadow it). [CI] [VM] only -- never run on the owner's machine.
 /**
- * Planning #531 on real shells (2.1.3-beta.30, plan step L5.8). On the
+ * The CLI lookup on real shells (2.1.3-beta.30, plan step L5.8). On the
  * owner's Raspberry Pi the Check found no Claude Code because ~/.bashrc
  * defined `claude` as a shell function: `command -v claude` printed the
  * function's name, not a path. Every lookup of the probe is now

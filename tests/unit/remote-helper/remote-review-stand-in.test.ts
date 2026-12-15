@@ -1,6 +1,6 @@
 // HOST QUARANTINE: starts real processes (Node on a copy of the CI line's stand-in Codex, in a temp folder of its own). [CI] [VM] only -- never run on the owner's machine.
 /**
- * nubbymong/aicc_planning#446 (2.1.3-beta.21, plan block 6): the stand-in
+ * 2.1.3-beta.21, plan block 6: the stand-in
  * Codex the remote-helper-e2e job puts on the sshd account's login PATH
  * (helper/probes/pv-codex-stand-in.cjs, REMOTE_REVIEW_CODEX=stand-in in
  * tests/live/remote-review.live.ts) reads as the Codex package reads the real

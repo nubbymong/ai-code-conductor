@@ -1,6 +1,6 @@
 // HOST QUARANTINE: starts real processes (/bin/sh and bash running the sweep and list scripts and a stand-in helper) and sets file modes in a temporary home. [CI] [VM] only -- never run on the owner's machine.
 /**
- * aicc_planning#442 (2.1.3-beta.24): a Check's `sweep` script on a real
+ * 2.1.3-beta.24: a Check's `sweep` script on a real
  * /bin/sh, as the host runs it, after an update left earlier helper folders
  * beside this build's:
  *
@@ -20,7 +20,7 @@
  * - a helper folder that is a link, not a private real folder, has nothing
  *   under it read or removed.
  *
- * aicc_planning#475 (2.1.3-beta.25): the same sweep names the session folders
+ * 2.1.3-beta.25: the same sweep names the session folders
  * it removes, each with the bytes of its files (read from their metadata), and
  * those it keeps; a link, a name no session id has and a folder that is not
  * private are left and not named; the loop stops after as many removals as
@@ -164,7 +164,7 @@ describe.skipIf(!POSIX || !BASE)('the sweep script removes the earlier helper fo
     // ls -A lists in its own order; the app reads the words, whatever their order, so both sides are sorted.
     expect(words(r.out, 'helpers-removed')).toEqual([`${UNHELD}:2600`, `${UNNAMED}:3900`].sort())
     expect(lines).toContain(`AICC-RESULT ${N} helpers-kept ${KEPT}`)
-    // aicc_planning#475: the gone holder's session folder, named with its size; the held one's, named as kept.
+    // The gone holder's session folder, named with its size; the held one's, named as kept.
     expect(lines.slice(-3)).toEqual([`AICC-RESULT ${N} sessions-removed ${GONE}:${gone}`, `AICC-RESULT ${N} sessions-kept ${SID}`, `AICC-RESULT ${N} end ok`])
     expect(h.helpers()).toEqual([`.new-${N}`, LINKED, MORE, F, KEPT, ODD, 'elsewhere'].sort())
     // The folder holding the user's own file keeps both files; the link's target is untouched.

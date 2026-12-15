@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan lane L1; planning #492, ADR-030 D10): what a saved
+ * 2.1.3-beta.30 (plan lane L1; ADR-030 D10): what a saved
  * machine record may now hold for a Windows machine, read strictly, and that
  * every record of an earlier build reads as it did.
  *

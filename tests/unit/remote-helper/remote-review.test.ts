@@ -1,5 +1,5 @@
 /**
- * nubbymong/aicc_planning#446 (2.1.3-beta.21, plan block 6): the remote half
+ * 2.1.3-beta.21, plan block 6: the remote half
  * of a review on the machine a remote session runs on, against a fake ssh
  * (fake-ssh.ts). The real scripts and the real run mode run on sh in the
  * remote-helper-e2e job (tests/live/remote-review.live.ts) and in the
@@ -135,7 +135,7 @@ describe('a Claude Code tab through the helper registers its folder there at its
     expect(logs.some((l) => l.includes('rr-tab-home: a review on its machine is NOT registered'))).toBe(true)
   })
 
-  // 2.1.3-beta.26 (planning #485): a plain terminal goes through the helper
+  // 2.1.3-beta.26: a plain terminal goes through the helper
   // too, as its machine's login shell, and is still never registered for a
   // review (it has no provider's launch).
   it('a plain terminal (through the helper) is not registered', () => {
@@ -262,13 +262,13 @@ describe('a Check reads Codex, its model list and the git there', () => {
 
   it('the probe reads Codex\'s version only within a bound', () => {
     const t = scriptText('probe')
-    // 2.1.3-beta.30 (planning #531): `command` where the machine has no
+    // 2.1.3-beta.30: `command` where the machine has no
     // timeout, so the program runs, never a function or alias of its name.
     expect(t).toContain('W=command; command -v timeout >/dev/null 2>&1 && W="timeout 10"')
     expect(t).toContain('il-codex-version ${v}( (unalias codex; unset -f codex; command -v codex) 2>/dev/null >/dev/null && $W codex --version')
   })
 
-  // planning #531: a shell function or an alias named codex (or claude) in
+  // A shell function or an alias named codex (or claude) in
   // an rc file made `command -v` answer the name, not a path, so a Check
   // found no CLI on a machine that has it. Every lookup is past both now,
   // in a subshell; the answer is still read as a path only when it is one.
@@ -393,7 +393,7 @@ describe('a Check reads the version of Claude Code there', () => {
   })
 })
 
-// planning #498: the Machines card shows the versions of Claude Code and of
+// The Machines card shows the versions of Claude Code and of
 // Codex the last Check found there (shown only: no install or update).
 describe('the Machines card names the CLIs\' versions the last Check found', () => {
   it('both, from the record, through the records file', async () => {
@@ -637,7 +637,7 @@ ${big}${ok(c.values[0])}`, code: 0 }) })
     expect((await answering({ stderr: 'ssh: connect to host rocky.lan port 22: Connection refused', code: 255 })).failure).toMatch(/could not be reached: it refused the connection/)
   })
 
-  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // The launcher's first checks (scripts.ts EXISTING, at the
   // start of LAUNCH) refuse before it prints its hash line, in the script's
   // own words. The run read only the hash line, so a ~/.aicc that is not
   // private read as "did not answer". The hash line is still read first.

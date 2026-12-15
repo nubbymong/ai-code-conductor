@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.1.2 (planning #307 phase 3, part 2): the teardown ledger, part 2,
+ * beta.34 S2.1.2: the teardown ledger, part 2,
  * for the session helper's kinds.
  *
  * Part 1 (teardown-ledger.test.ts) drives the three tab kinds through the
@@ -524,7 +524,7 @@ function runOf(id: string, held: Holder, keys: Omit<Keys, 'runs'>): Run {
 }
 
 /** A run through the real manager: its process the HelperPty pty-manager registered. The app's saved tabs name the tab
- *  first (planning #518), as its store saves them: the manager keeps them by tab id. `prev`: the holder of the run this
+ *  first, as its store saves them: the manager keeps them by tab id. `prev`: the holder of the run this
  *  one replaces (a respawn's holder starts only once that one has ended: manager.ts endingFor and the plain wait). */
 const savedTab = (id: string): void => { manager.noteSavedTabs([{ id, label: 'ledger tab', providerAccountId: `acct-${'0'.repeat(16)}` }]) }
 async function heldRun(id: string, holderSid: string, keys: Omit<Keys, 'runs'>, prev?: Holder): Promise<Run> {

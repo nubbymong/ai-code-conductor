@@ -43,7 +43,7 @@ describe('buildRemoteSessionCleanupCommand -- in-band SSH per-session cleanup (U
     expect(cmd).toContain('~/.claude/ccc-attn-a_b_x.up')
   })
 
-  // aicc_planning#93: the attention hook's two
+  // The attention hook's two
   // per-session files go with the session, as the other sidecars do. A close
   // that left them would put one key file (and a marker, if an indicator was
   // up) on the host for every session ever opened there.

@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.4 (planning #307 phase 3): a tab's input, pinned on the base
+ * beta.34 S2.4: a tab's input, pinned on the base
  * before it moves onto the run (plan S2.4). What writePty does with a write,
  * as the user meets it:
  *

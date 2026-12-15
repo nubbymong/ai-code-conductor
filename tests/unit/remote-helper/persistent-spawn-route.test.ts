@@ -1,6 +1,6 @@
 /**
  * An SSH Persistent tab in the PTY manager's SSH branch (plan 2.1.3-beta.19
- * section 1.2; aicc_planning#437; D13), with node-pty's spawn captured as
+ * section 1.2; D13), with node-pty's spawn captured as
  * pty-manager-route.test.ts captures it:
  *
  * - switch on, a new SSH Persistent tab on a machine whose logind does not
@@ -146,7 +146,7 @@ describe('switch on: an SSH Persistent tab', () => {
     forgetRemoteHelperTab('psr-new')
   })
 
-  // planning #489: its reason says the app cannot tell (a tab through the
+  // Its reason says the app cannot tell (a tab through the
   // helper not kept leaves no mark either), never that it runs under tmux.
   it('a restored one with no mark takes the usual path (every tab saved before beta.19 reads as tmux)', () => {
     forgetRemoteHelperTab('psr-restored')
@@ -246,7 +246,7 @@ describe('switch on: an SSH Persistent tab', () => {
 })
 
 describe('a marked tab never starts on the usual path', () => {
-  // 2.1.3-beta.32 (lane L15; planning #566): another helper hash there no
+  // 2.1.3-beta.32 (lane L15): another helper hash there no
   // longer stops it with a step for the user: it waits while the app updates
   // the helper (helper-update.test.ts), still never on the usual path.
   it('another helper hash on its machine: no node-pty, no usual path; the tab waits for the update', () => {

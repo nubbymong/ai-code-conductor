@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): what a Codex session on
+ * 2.1.3-beta.25 plan phase 3: what a Codex session on
  * another machine sends the app through the session helper there, past its
  * terminal, as the tab's signals take it (src/main/remote-helper/signals.ts
  * with the Codex package's remote launch, providers/codex/remote-status.ts).
@@ -154,7 +154,7 @@ describe('a Codex status line from another machine', () => {
     })
   })
 
-  // planning #508: the strip shows "inputTokens / window" beside the share, so
+  // The strip shows "inputTokens / window" beside the share, so
   // inputTokens is the figure the share is measured from, not the cumulative
   // input, which passes the window after a few turns ("600k / 258k" beside 23%).
   it('its tokens are the ones the share is measured from, not the conversation\'s cumulative input', () => {

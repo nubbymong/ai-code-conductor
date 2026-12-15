@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.26 (planning #485; ADR-030 D20, parity rows Plain terminal and
+ * 2.1.3-beta.26 (ADR-030 D20, parity rows Plain terminal and
  * Partner terminal): the route and the launch for a plain terminal, a
  * Terminal only tab or a partner terminal. With the switch on it goes through
  * the session helper on the same checks as a Claude Code tab, never kept (it
@@ -7,8 +7,8 @@
  * its config's Connection says), so no tmux standing or logind read holds it
  * back. A Terminal only tab's post-connect command (the attach to a session
  * started elsewhere, D20) goes too, run first in its login shell, except
- * where its machine's login shell is not of the sh family. From planning
- * #488 a sudo password saved for it goes too (the helper answers its sudo),
+ * where its machine's login shell is not of the sh family.
+ * A sudo password saved for it goes too (the helper answers its sudo),
  * and so does a container: its entry is a step in the login shell after the
  * command; a Runtime the app does not compose keeps the usual path, which
  * refuses it. A Claude Code tab's route is unchanged. The launch is the login
@@ -60,7 +60,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ standing: { ...NEW, sessionUnderTmux: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, restoredUnmarked: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, configUnderTmux: true } })).toEqual(AWAY)
-    // planning #489: where logind ends a login's processes, its holder
+    // Where logind ends a login's processes, its holder
     // starts from an exec kept open for the tab; where it gave no answer,
     // the one-shot hold, as before (its review, MAJOR).
     expect(shellTab({ machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).toEqual({ ...AWAY, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }, anchored: true })
@@ -91,7 +91,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source env' } })).toEqual(AWAY)
   })
 
-  // planning #488: the helper answers the command's sudo with the saved
+  // The helper answers the command's sudo with the saved
   // password (session.ts SUDO_STEP), so a saved one holds nothing back.
   it('a post-connect command goes through with a sudo password saved for it or none; the sudo reason is gone', () => {
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'sudo -i', sudoPassword: 'pw' } })).toEqual(AWAY)
@@ -100,7 +100,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(Object.keys(ROUTE_WHY)).not.toContain('sudo')
   })
 
-  // planning #488: its container's entry runs as a step in its login shell
+  // Its container's entry runs as a step in its login shell
   // (index.ts plainTerminalOf), on a post-connect command's checks.
   it('a container (its Runtime, or a legacy docker post-connect command): through the helper, sudo and its saved password included; on a login shell outside the sh family the usual path', () => {
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } } })).toEqual(AWAY)
@@ -111,7 +111,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(Object.keys(PLAIN_WHY)).toEqual([])
   })
 
-  // planning #488's review (MAJOR): the helper answers only a sudo the tab's
+  // The helper answers only a sudo the tab's
   // command (its own, then its container's entry) calls by that name; the
   // usual path types the saved password at any sudo prompt after it.
   // 2.1.3-beta.38 (the remote cutover): a command that calls no sudo by that
@@ -150,7 +150,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(helperPostConnect({ runtime }, true)).toBe(`sudo docker exec -it dev bash; ${CONTAINER_LEFT}`)
     // A legacy docker post-connect command is the command, as it is written: no line after it.
     expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
-    // planning #488's review (NIT): the line is fixed, neutral text that any sh-family shell prints.
+    // The line is fixed, neutral text that any sh-family shell prints.
     expect(CONTAINER_LEFT).toBe("printf '\\n[Back on the machine, outside the container.]\\n'")
     expect(helperPostConnect({ runtime }, false)).toBeUndefined()
     expect(helperPostConnect({ postCommand: ' \t ' }, true)).toBeUndefined()
@@ -178,9 +178,9 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   })
 
   const usual: Array<[string, Partial<RouteInput>, string]> = [
-    // 2.1.3-beta.30 (planning #491): the app on macOS or Linux is no reason any
+    // 2.1.3-beta.30: the app on macOS or Linux is no reason any
     // more (route-app-systems.test.ts).
-    // 2.1.3-beta.26 (planning #487): with no password sign-in plugged in (route-password.test.ts: with one).
+    // 2.1.3-beta.26: with no password sign-in plugged in (route-password.test.ts: with one).
     ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, over, why] of usual) {
@@ -195,7 +195,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     ['a machine not added', { machine: undefined }, 'notAdded'],
     ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, 'notChecked'],
     ['no helper for its architecture', { bundledSha256: () => null }, 'noHelper'],
-    // 2.1.3-beta.32 (lane L15; planning #566): only once the app's own update of it failed.
+    // 2.1.3-beta.32 (lane L15): only once the app's own update of it failed.
     ['another helper there, its update failed', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, otherHelperFailed: true }, 'oldHelper'],
   ]
   for (const [name, over, reason] of nothing) {
@@ -215,7 +215,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
 })
 
 describe('route: a Claude Code tab', () => {
-  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its post-connect command runs
+  // 2.1.3-beta.26 (ADR-030 D8): its post-connect command runs
   // through the helper too, before its CLI, on a Terminal only tab's two
   // conditions, and one of its own: the attach a Terminal only tab takes
   // through the helper (D20) keeps a Claude Code tab on the usual path, which
@@ -244,7 +244,7 @@ describe('route: a Claude Code tab', () => {
     expect(HELPER_ONLY_STEP.containerUnread).toMatch(/Runtime settings/)
     expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('sudo')
     expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/post-connect command/)
-    // planning #488's review (NIT): a Terminal only tab's container entry is
+    // A Terminal only tab's container entry is
     // run as a post-connect step too, so the reason and its step name it.
     expect(ROUTE_WHY.postCommandShell).toMatch(/runs a post-connect command or a container entry only in one of those/)
     expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/for a Terminal only tab in a container, set its Runtime to On the host/)
@@ -252,7 +252,7 @@ describe('route: a Claude Code tab', () => {
 })
 
 describe('route: a plain terminal of a helper-only (Codex) config', () => {
-  // Its provider has no usual path, so before planning #485 its Terminal only
+  // Its provider has no usual path, so before 2.1.3-beta.26 its Terminal only
   // tab and its partner terminal started nothing at all.
   const codexShell = (o: Partial<RouteInput> = {}) => shellTab({ helperOnly: true, ...o })
 
@@ -316,7 +316,7 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
     expect(remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: '  ' }, env, '~', 100, 30).env).not.toHaveProperty(POST_CONNECT_ENV)
   })
 
-  // Review fix round, and recheck C2 (planning #485): Ctrl-C in the command
+  // Review fix round, and recheck C2: Ctrl-C in the command
   // (a tail -f, a watch, a loop) leaves the tab at an interactive shell, as
   // the usual path's typed line does. bash: its EXIT trap, which its -c path
   // runs after Ctrl-C anywhere in the command (a trap on INT would let a loop
@@ -326,13 +326,13 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
   it('the wrapper takes the command from its variable, unsets that before running it, sets the stop guard only while it runs, then starts the shell again, interactive, in its place', () => {
     expect(POST_CONNECT_ENV).toBe('AICC_POST_CONNECT')
     const forget = 'if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi'
-    // planning #488: SUDO_STEP before the command; its function and variables go on both ways out.
+    // SUDO_STEP before the command; its function and variables go on both ways out.
     const sudoForget = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
     const sudoVars = 'aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
     expect(POST_CONNECT_WRAPPER).toBe(`aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; ${SUDO_STEP}; ${postConnectStopGuard(`${sudoForget}; unset aicc_post_connect ${sudoVars}; ${forget}; exec "$0" -i`)}; eval "$aicc_post_connect"; trap - INT EXIT HUP; ${sudoForget}; unset aicc_post_connect ${sudoVars}; ${forget}; exec "$0" -i`)
   })
 
-  // Found with planning #486, a #485 fix: bash, outside its POSIX mode and
+  // Bash, outside its POSIX mode and
   // in it, exports a function under an rc file's `set -a`, so the wrapper's
   // exit and logout reached the shell after the command, and every bash
   // started from it, where an exit passed by a script's EXIT trap. They are
@@ -371,7 +371,7 @@ describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its
     expect(plainTerminalOf('s-1', { postCommand: ' \t ' })).toEqual({ partner: false })
   })
 
-  // planning #488: a Terminal only tab's container entry after its command,
+  // A Terminal only tab's container entry after its command,
   // joined by &&, as the usual path types the two.
   it('a Terminal only tab in a container: its entry, after its command; a partner never enters one', () => {
     const runtime = { type: 'container' as const, container: 'dev' }
@@ -404,7 +404,7 @@ describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its
   })
 })
 
-// planning #485 recheck C1: a partner's launch goes to its home folder only
+// A partner's launch goes to its home folder only
 // when the holder itself said it could not start the program, on a
 // connection still open (the RemoteDriver's retry asks this).
 describe('heldLaunchFailed: the holder\'s own answer, never an io of this computer\'s', () => {

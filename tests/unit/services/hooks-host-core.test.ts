@@ -92,7 +92,7 @@ describe('createHooksHost', () => {
   })
 })
 
-// planning #309, item 2: hooks turned off and on again in Settings is a `stop`
+// Hooks turned off and on again in Settings is a `stop`
 // then a `start` to the same child. The stop ended the one-second heartbeat and
 // the jank monitor; the start has to bring both back, or the Services card's
 // live counters stay frozen.

@@ -1,7 +1,7 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present, running the post-connect wrappers) in a temporary home. [CI] [VM] only -- never run on the owner's machine.
 /**
- * The post-connect wrappers (2.1.3-beta.26; planning #485 for a Terminal
- * only tab's, planning #486 and ADR-030 D8 for a CLI tab's) on the real
+ * The post-connect wrappers (2.1.3-beta.26, for a Terminal
+ * only tab's, and ADR-030 D8 for a CLI tab's) on the real
  * shells of the CI runners: /bin/sh (dash on Linux, bash in its POSIX mode
  * on macOS), and bash, dash and zsh where each is installed. The live job
  * (tests/live/remote-helper-device.live.ts) runs them on bash only, through
@@ -19,16 +19,15 @@
  *   (a failed command's line says how to have the CLI start after a harmless
  *   failure); `exit` in the command ends it with its status. The command
  *   sees none of the wrapper's arguments: a script it sources reads `$#` as
- *   0, and one that sets or shifts its own leaves the CLI's whole (planning
- *   #486's review fix round).
+ *   0, and one that sets or shifts its own leaves the CLI's whole.
  * - POST_CONNECT_WRAPPER: the shell after the command has what it exported
  *   and its folder, and not the command's variable; `exit` ends it; after a
- *   container entry, its one line (route.ts CONTAINER_LEFT; planning #488's
- *   review), however the entry ended.
+ *   container entry, its one line (route.ts CONTAINER_LEFT),
+ *   however the entry ended.
  * - Both, on bash under an rc file's `set -a` (BASH_ENV here): none of the
  *   wrapper's functions reaches the CLI or the shell after the command
- *   (forgetOnBash; planning #485, found with #486).
- * - Both, sudo in the command (SUDO_STEP, planning #488), with a stand-in
+ *   (forgetOnBash).
+ * - Both, sudo in the command (SUDO_STEP), with a stand-in
  *   sudo first on PATH that prints its arguments and what it was given:
  *   with a launch's token the command's sudo runs `sudo -A` with the token,
  *   the store, the session and SUDO_ASKPASS given to that sudo only; the
@@ -62,7 +61,7 @@ const CLI = 'printf "CLI:%s:%s:%s:%s:%s:%s\\n" "$(pwd)" "${AICC_E2E_MARK-unset}"
 
 /** A CLI that prints each of its arguments in <>. */
 const ALL = 'printf "<%s>" "$@"; echo'
-/** Arguments a quoting slip would change (planning #486's review fix round):
+/** Arguments a quoting slip would change:
  *  a quote, an empty one, a double quote, a dollar and a star, a backslash,
  *  a newline, quotes alone and at either end. */
 const AWKWARD = ['one arg', 'it\'s', '', 'a"b', '$HOME *', 'back\\slash', 'new\nline', '\'\'', '\'', 'trail\'', 'x\'y\'z']
@@ -70,9 +69,9 @@ const AWKWARD = ['one arg', 'it\'s', '', 'a"b', '$HOME *', 'back\\slash', 'new\n
 let home = ''
 let folder = ''
 let bin = ''
-/** planning #488: a folder holding the stand-in sudo. */
+/** A folder holding the stand-in sudo. */
 let fake = ''
-/** planning #488's lane-merge recheck (L1): one holding a stand-in sudo that prints the askpass variables. */
+/** L1: one holding a stand-in sudo that prints the askpass variables. */
 let fakeAsk = ''
 const TOKEN = 'ab'.repeat(32)
 /** A launch's sudo variables (SUDO_ENV), as the app gives them beside a command. */
@@ -94,11 +93,11 @@ beforeAll(() => {
   // reads `$1` as its folder (as Yocto's oe-init-build-env does), then
   // shifts its arguments away.
   fs.writeFileSync(path.join(home, 'setup.sh'), 'printf "ARGS:%s:%s\\n" "$#" "${1-none}"\nwhile [ $# -gt 0 ]; do shift; done\n')
-  // planning #488: the stand-in sudo, which prints its arguments and the variables it was given.
+  // The stand-in sudo, which prints its arguments and the variables it was given.
   fake = path.join(home, 'fake')
   fs.mkdirSync(fake)
   fs.writeFileSync(path.join(fake, 'sudo'), '#!/bin/sh\nprintf "SUDO:%s:%s:%s:%s:%s\\n" "$*" "${AICC_SUDO_TOKEN-unset}" "${AICC_SUDO_STORE-unset}" "${AICC_SUDO_SESSION-unset}" "${SUDO_ASKPASS-unset}"\n', { mode: 0o755 })
-  // planning #488's lane-merge recheck (L1): a stand-in sudo that prints the app's ssh askpass variables it was given.
+  // L1: a stand-in sudo that prints the app's ssh askpass variables it was given.
   fakeAsk = path.join(home, 'fake-ask')
   fs.mkdirSync(fakeAsk)
   fs.writeFileSync(path.join(fakeAsk, 'sudo'), '#!/bin/sh\nprintf "ASK:%s:%s:%s:%s\\n" "$*" "${AICC_SUDO_TOKEN-unset}" "${AICC_ASKPASS_TOKEN-unset}" "${AICC_ASKPASS_ENDPOINT-unset}"\n', { mode: 0o755 })
@@ -137,7 +136,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.out, r.err).toBe(`CLI:${folder}:exported-by-set-a:unset:unset:/usr/bin:one arg\n`)
       })
 
-      // planning #486's review fix round (MAJOR): the wrapper's own arguments
+      // The wrapper's own arguments
       // are not the command's. Before it, a sourced script saw them, read the
       // session's folder as its own `$1`, and by shifting them away left the
       // CLI unstarted with no line.
@@ -162,7 +161,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
       it.skipIf(isZsh(sh))('CLI: a command that fails starts no CLI, says why in one line, and the user\'s shell reads what is typed next, in the home folder, the command\'s variable gone', () => {
         const r = cli(sh, 'printf "RUN\\n"; false', { input: 'echo "AFTER:$(pwd):${AICC_POST_CONNECT-unset}"\nexit 0\n' })
         expect(r.out, r.err).toContain('RUN\n')
-        // planning #486's review fix round (MINOR): with how to have Claude Code start after a harmless failure.
+        // With how to have Claude Code start after a harmless failure.
         expect(r.out).toContain('[The post-connect command failed (exit status 1), so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again. If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and Claude Code starts anyway.]')
         expect(r.out).toContain(`AFTER:${home}:unset`)
         expect(r.out).not.toContain('CLI:')
@@ -190,7 +189,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.code, r.err).toBe(5)
       })
 
-      // planning #488's review (NIT): a Terminal only tab's container entry
+      // A Terminal only tab's container entry
       // is followed by one neutral line (route.ts CONTAINER_LEFT), whether
       // the entry ended well or failed, and the shell after it reads on.
       it.skipIf(isZsh(sh))('Terminal only: after a container entry, one line saying the tab is back on the machine, however the entry ended', () => {
@@ -202,7 +201,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         }
       })
 
-      // planning #488 (SUDO_STEP): the stand-in sudo first on PATH.
+      // SUDO_STEP: the stand-in sudo first on PATH.
       const sudoCli = (command: string, more: Record<string, string> = SUDO_VARS, input = '') =>
         run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/bin/sh', '-c', SUDO_CLI, 'cli'], command, input, { PATH: `${fake}:/usr/bin:/bin`, ...more })
 
@@ -212,7 +211,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.code).toBe(0)
       })
 
-      // planning #488's lane-merge recheck (L1): the app's own ssh askpass
+      // L1: the app's own ssh askpass
       // variables, brought by an ssh config's SendEnv to a machine whose
       // sshd accepts them, never reach the command's `sudo -A` (the helper
       // would take its askpass mode over its sudo mode).
@@ -248,7 +247,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.code).toBe(6)
       })
 
-      // planning #488's live check: sudo-rs refuses `-A` beside a form that
+      // sudo-rs refuses `-A` beside a form that
       // asks for nothing ("--reset-timestamp cannot be used together with
       // --askpass"), so each such form, alone, runs as typed.
       it('Terminal only: a form of sudo\'s that asks for nothing, alone, runs with no -A and none of the variables; with a command after it, as any other', () => {

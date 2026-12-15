@@ -1,7 +1,7 @@
 /**
  * The Windows probe and its reader, and how the add flow tells a Windows
  * machine from a POSIX one (2.1.3-beta.30, plan lane L5, step L5.2; plan
- * sections 4.3 C2, C4, C8 and C11; planning #492 and #530).
+ * sections 4.3 C2, C4, C8 and C11).
  *
  * PURE: texts and readers only; no process starts. The probe on a real
  * Windows machine is the windows-x64 and windows-arm64 legs' (lane L7).
@@ -88,7 +88,7 @@ describe('the Windows probe (C1, C2, C3, C11)', () => {
     const lines = probeText().split('\n')
     const outs = lines.filter((l) => l.startsWith('AiccOut ') || l.includes('{ AiccOut ') || l.includes('; AiccOut '))
     // What each printed line carries: the env reads are SystemRoot, the architecture and
-    // (2.1.3-beta.32, planning #551) the machine's own name alone.
+    // (2.1.3-beta.32) the machine's own name alone.
     expect(outs.join('\n').match(/\$env:\w+/g)?.sort()).toEqual(['$env:APPDATA', '$env:COMPUTERNAME', '$env:PROCESSOR_ARCHITECTURE', '$env:Path', '$env:SystemRoot', '$env:USERPROFILE'])
     const lookup = lines.find((l) => l.includes('$env:Path'))!
     expect(lookup.match(/AiccOut [^;}]+/g)).toEqual(["AiccOut ('cli-' + $a) (AiccHex $f) "])

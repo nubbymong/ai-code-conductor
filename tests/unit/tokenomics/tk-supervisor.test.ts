@@ -232,7 +232,7 @@ describe('TokenomicsSupervisor', () => {
   })
 })
 
-// The usage index on the one supervisor (planning #307, B9): its while-down
+// The usage index on the one supervisor (B9): its while-down
 // buffer is bounded, and its restart budget is given back after a period of
 // stable running (it had no way back at all then: it had no manual restart).
 const STABLE_MS = 5 * 60_000

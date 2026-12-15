@@ -1,6 +1,6 @@
 /**
  * The route for an SSH Persistent tab (plan 2.1.3-beta.19 section 1.2;
- * aicc_planning#437; D13): with the switch on, it goes through the session
+ * D13): with the switch on, it goes through the session
  * helper, kept until it is ended, when every other check passes, the
  * machine's last Check read logind as not ending the user's processes at
  * logout, and the tab is not under tmux (its own session last started on the
@@ -8,7 +8,7 @@
  * beta.18's away clock. A marked tab never takes the usual path: where the
  * helper cannot take it, nothing starts and the tab says the step.
  *
- * planning #489: where logind ends the user's processes at logout, an SSH
+ * Where logind ends the user's processes at logout, an SSH
  * Persistent tab goes through the helper all the same, not kept (the away
  * clock, `noReattach`), and every tab's holder there starts from an exec kept
  * open for it (`anchored`). Its review (MAJOR): where logind gave the Check
@@ -58,7 +58,7 @@ describe('route: an SSH Persistent tab, switch on', () => {
   const today: Array<[string, Partial<RouteInput>, string]> = [
     ['its config has a tmux entry (or an open tab on the usual path)', { standing: { ...NEW, configUnderTmux: true } }, ROUTE_WHY.configUnderTmux],
     ['its own session last started on the usual path this run (a Restart)', { standing: { ...NEW, sessionUnderTmux: true } }, ROUTE_WHY.sessionUnderTmux],
-    // planning #489: a restored tab with no mark has a reason of its own.
+    // A restored tab with no mark has a reason of its own.
     ['the restore brought it back with no mark (a machine whose logind does not end processes at logout)', { standing: { ...NEW, restoredUnmarked: true } }, ROUTE_WHY.restoredUnmarked],
     ['the restore brought it back with no mark (a machine whose logind gave the Check no answer)', { standing: { ...NEW, restoredUnmarked: true }, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } }, ROUTE_WHY.restoredUnmarked],
   ]
@@ -77,7 +77,7 @@ describe('route: an SSH Persistent tab, switch on', () => {
     expect(ROUTE_WHY.sessionUnderTmux).toBe('this tab\'s session runs under tmux; End it to move this config to the helper')
   })
 
-  // planning #489: a tab restored with no mark may have run through the
+  // A tab restored with no mark may have run through the
   // helper not kept, which leaves no mark, so its reason says the app
   // cannot tell, never that its session runs under tmux.
   it('the reason for a tab restored with no mark says the app cannot tell, and names the step', () => {
@@ -94,7 +94,7 @@ describe('route: an SSH Persistent tab its machine cannot keep (P3 on a clean-up
     expect(route({ machine: { ...ON, logind: { kill: 'yes', exclude: 'root', linger: 'yes' } } })).toMatchObject({ via: 'helper', kind: 'away', anchored: true, noReattach: true })
   })
 
-  // planning #489's review (MAJOR): nothing measured a holder there, and
+  // Nothing measured a holder there, and
   // processes outlive a logout where there is no logind: as before.
   // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
   // then; now through the helper not kept, on the one-shot hold, as a helper-only
@@ -154,13 +154,13 @@ describe('route: a marked tab never takes the usual path', () => {
     // Removed since its session was kept: no card is left to End it on
     // (2.1.3-beta.19 final-head review), so the step is to close the tab.
     ['its machine not added (removed since)', { machine: undefined }, ROUTE_WHY.notAdded, MARKED_STEP.removed],
-    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command
-    // added since goes through (its next launch runs it, below), and from
-    // planning #488 one with a sudo password saved for it too; Runtime
+    // 2.1.3-beta.26 (ADR-030 D8): a post-connect command
+    // added since goes through (its next launch runs it, below), and so does
+    // one with a sudo password saved for it too; Runtime
     // settings the app does not compose do not.
     ['Runtime settings the app does not compose, added since', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } }, ROUTE_WHY.containerUnread, MARKED_STEP.end],
   ]
-  // 2.1.3-beta.32 (lane L15; planning #566): another helper on its machine (an
+  // 2.1.3-beta.32 (lane L15): another helper on its machine (an
   // update that changed it) no longer stops it with a step: through the
   // helper, kept, waiting while the app updates that helper.
   it('another helper on its machine (an update that changed it): through the helper, kept, waiting for the update', () => {
@@ -213,11 +213,11 @@ describe('logind as the last Check read it', () => {
   }
   it('the card says why SSH Persistent tabs are not kept, or start nothing until a Check, and nothing where they are kept until ended', () => {
     expect(persistentNote({ user: 'dev', logind: { kill: 'no', exclude: '', linger: 'no' } })).toBeUndefined()
-    // planning #489: through the helper, not kept (no re-attach).
+    // Through the helper, not kept (no re-attach).
     expect(persistentNote({ user: 'dev', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes, Linger no).')
     expect(persistentNote({ user: 'dev', logind: undefined })).toBe('SSH Persistent tabs start nothing here: its last check did not read whether logind ends your processes when you log out. Press Check.')
   })
-  // planning #489's review (MAJOR): such a machine kept SSH Persistent tabs
+  // Such a machine kept SSH Persistent tabs
   // on the usual path (a Codex one, with none, was not kept); from
   // 2.1.3-beta.38 (the remote cutover, its fix round) every one goes through
   // the helper not kept, as the card says. The Check reads the logind

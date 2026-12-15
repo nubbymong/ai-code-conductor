@@ -1,5 +1,5 @@
-// What the user types for the session helper's ssh (2.1.3-beta.26, planning
-// #487, review MAJOR 2): a key's passphrase, and a password for a machine none
+// What the user types for the session helper's ssh (2.1.3-beta.26):
+// a key's passphrase, and a password for a machine none
 // of whose configs keeps one, asked in a dialog only for an ssh started while
 // the user is at that machine (Add, Check, a tab they opened), shared by ssh
 // asking the same at once, held for the run only when they tick Keep, and
@@ -150,7 +150,7 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(await b.lease(T, [9, 5])).toBeNull()
   })
 
-  // The recheck of planning #487, F2: one press runs several ssh one after
+  // One press runs several ssh one after
   // another (an Add's probe, install, commit, version and self-test; a
   // Check's; a tab's accounts, files, hold and bridge), each asking anew.
   it('without Keep, the answer serves the next ssh of what the user started on that machine, with no dialog, until its window is over; not another machine\'s', async () => {
@@ -293,7 +293,7 @@ describe('a key config\'s ssh, and what the user types', () => {
     }
   })
 
-  // The second recheck of planning #487, F3: a password question the user
+  // A password question the user
   // cancelled (or let time out) at their own press still ended in one empty
   // password. The askpass said no, OpenSSH's read_passphrase gave an empty
   // string and ssh sent it: sshd logs a failed password, fail2ban counts it,
@@ -572,7 +572,7 @@ describe('an exec whose askpass waits on the user', () => {
   })
 })
 
-// The recheck of planning #487, F1: an ssh given no saved password still reached
+// An ssh given no saved password still reached
 // ssh's password prompt when nothing could answer it. The askpass failing there
 // leaves ssh to send an empty password, a failed try the machine counts against
 // the account (fail2ban, a lock): once for every automatic step, on every

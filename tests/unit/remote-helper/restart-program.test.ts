@@ -1,5 +1,5 @@
 /**
- * planning #498: Restart Claude Code (or Codex) on its machine, from a tab
+ * Restart Claude Code (or Codex) on its machine, from a tab
  * that runs it there through the session helper, against a FAKE helper.
  *
  * An SSH Persistent tab's Restart attaches to the session its machine keeps,

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 3, fix round 1 (aicc_planning#481): a Codex tab
+ * 2.1.3-beta.25 plan phase 3, fix round 1: a Codex tab
  * through the session helper on another machine types by reading its
  * holder's screen there, through the real remote driver
  * (src/main/remote-helper/session.ts) and Codex's real run screen
@@ -230,7 +230,7 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
 })
 
 /**
- * aicc_planning#506: Codex's offer of a newer model in an account's first
+ * Codex's offer of a newer model in an account's first
  * session ("Meet <model>": 1. Try new model, 2. Use existing model), and its
  * screens after "Try new model": the footer names the offered model (by its
  * display name, as Codex 0.157.1 names a model its catalogue knows), one the

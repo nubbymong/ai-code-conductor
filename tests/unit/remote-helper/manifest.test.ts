@@ -1,7 +1,7 @@
 /**
  * The installer's Linux helpers and their manifest, read by the app (plan
- * 2.1.3-beta.17, section A2, against A1's contract; aicc_planning#411; from
- * 2.1.3-beta.19, section 1.3, aicc_planning#438, one per machine
+ * 2.1.3-beta.17, section A2, against A1's contract; from
+ * 2.1.3-beta.19, section 1.3, one per machine
  * architecture): the app finds them where A1's scripts put them, in a package
  * (resources/helper/manifest.json, resources/helper/linux-x64/aicc-helper and
  * resources/helper/linux-arm64/aicc-helper) and in a dev run
@@ -187,7 +187,7 @@ describe('the manifest entry a Linux machine is compared with: its own architect
   })
 })
 
-// The host helper table (2.1.3-beta.29, plan section 5.1; aicc_planning#490):
+// The host helper table (2.1.3-beta.29, plan section 5.1):
 // four rows, each found by BOTH of the host's answers (`uname -s`, `uname -m`)
 // by equality, and by its id. The 32-bit ARM Linux row is on HOLD (plan step
 // L5.11), so armv7l and armv8l find none. From 2.1.3-beta.30 (plan step L3.1)

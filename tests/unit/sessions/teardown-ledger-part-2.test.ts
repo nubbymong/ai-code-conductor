@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.1.2 (planning #307 phase 3, part 2): the teardown ledger, part 2.
+ * beta.34 S2.1.2: the teardown ledger, part 2.
  *
  * Part 1 (teardown-ledger.test.ts) reads pty-manager.ts's own 40 facts across
  * 11 tab kinds and 8 endings. This file adds, on this computer through

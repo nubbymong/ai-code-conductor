@@ -1,13 +1,13 @@
 /**
  * An arm64 Linux helper, so a Raspberry Pi can be added (2.1.3-beta.19,
- * section 1.3; aicc_planning#438), against the fake ssh (fake-ssh.ts):
+ * section 1.3), against the fake ssh (fake-ssh.ts):
  * Add and Check take a machine whose `uname -m` is x86_64 or aarch64 through
  * the fixed table (manifest.ts HOST_HELPER_ROWS). The host's answer only
  * selects a row and never forms a path; the row's file is the one uploaded,
  * checked against its own manifest entry, and the launcher's hash check and
  * the record use that entry. Any other architecture (armhf, riscv64, ...), or
  * a build without that row's file, is refused with its plain sentence and
- * nothing is uploaded. From 2.1.3-beta.29 (aicc_planning#490, plan step L4.1)
+ * nothing is uploaded. From 2.1.3-beta.29 (plan step L4.1)
  * a row is the host's system and architecture together: Add also takes a Mac
  * (Darwin on arm64 or x86_64), by its own row. The 32-bit ARM Linux row is on
  * HOLD (plan step L5.11), so armv6l, armv7l and armv8l are refused with the
@@ -117,7 +117,7 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
     const { m, readFile } = machines(ssh)
     const r = await addOn(m)
     // Named as its card names it: the label, then user@host:port (2.1.3-beta.19 release smoke).
-    // 2.1.3-beta.32 (planning #551): never its config's name; its probe here prints none of its own.
+    // 2.1.3-beta.32: never its config's name; its probe here prints none of its own.
     expect(r).toEqual({ ok: true, did: m.list()[0].did, message: 'Added dev@arm.lan (dev@arm.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
     // Only the arm64 file is read and sent, exactly its bytes, with its size.
@@ -353,7 +353,7 @@ describe('the question names both files, and its token holds both hashes', () =>
     const q = await m.prepare(CONFIGS, 'cfg-arm')
     expect(q).toEqual({ ok: true, token: expect.stringMatching(/^[0-9a-f]{32}$/), target: 'dev@arm.lan:22', details: consentDetails([X64, ARM]) })
     if (!q.ok) return
-    // 2.1.3-beta.23 (aicc_planning#464): the same question as the card that asks it shows it, under Details.
+    // 2.1.3-beta.23: the same question as the card that asks it shows it, under Details.
     // 2.1.3-beta.29 (plan step L4.1): each file by its row's whole name, as Add takes more than Linux machines.
     expect(q.details).toEqual([
       'One file into ~/.aicc in your account there: Linux x86-64 (3.0 MB) or Linux arm64 (2.8 MB), whichever the machine says it is.',
@@ -412,7 +412,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const asked: string[] = []
     const both = (host: HostPair) => { asked.push(host.arch); return bundledFor([X64, ARM])(host) }
     const [rec] = m.list()
-    // Its fake host's Check read nothing from logind (unread): the one-shot hold, as before planning #489 (its review, MAJOR).
+    // Its fake host's Check read nothing from logind (unread): the one-shot hold, as before.
     expect(route(rec, both)).toEqual({ via: 'helper', machine: rec, kind: 'away' })
     expect(asked).toEqual(['aarch64'])
     expect(m.views(both)[0]).toMatchObject({ checked: true })
@@ -420,7 +420,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const f = store.value as { machines: RemoteMachineRecord[] }
     f.machines[0].helper = { ...f.machines[0].helper, sha256: X64_SHA }
     const [held] = m.list()
-    // 2.1.3-beta.32 (lane L15; planning #566): the tab's start updates it (route otherHelper), with no Check pressed.
+    // 2.1.3-beta.32 (lane L15): the tab's start updates it (route otherHelper), with no Check pressed.
     expect(route(held, both)).toEqual({ via: 'helper', machine: held, kind: 'away', otherHelper: true })
     expect(m.views(both)[0]).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
   })

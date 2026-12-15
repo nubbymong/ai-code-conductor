@@ -150,7 +150,7 @@ describe('codex rollout parsing', () => {
       expect(sl.contextUsedPercent).toBeUndefined()
     })
 
-    // planning #508: the strip shows "inputTokens / window" beside the share,
+    // The strip shows "inputTokens / window" beside the share,
     // so the two are one reading only when inputTokens is the figure the share
     // is measured from. The cumulative input_tokens passes the window after a
     // few turns: "600k / 258k" beside 23%.

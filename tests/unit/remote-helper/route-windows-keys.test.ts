@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan lane L1; planning #492): the two reasons a tab on a
+ * 2.1.3-beta.30 (plan lane L1): the two reasons a tab on a
  * Windows machine keeps the usual path, named ahead of the rules that give
  * them (plan steps L6.5 and C1 with section 12), so the lanes that add those
  * rules share one set of words. Lane L1 changes no route: no input gives

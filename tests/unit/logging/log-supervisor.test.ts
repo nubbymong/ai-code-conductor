@@ -119,7 +119,7 @@ describe('LogSupervisor', () => {
     expect(h.sup.getDiagnosticsSnapshot().services[0].pid).toBe(4242)
   })
 
-  // 2.1.3-beta.5 (aicc_planning#312): a utility process has no pid when fork()
+  // 2.1.3-beta.5: a utility process has no pid when fork()
   // returns, so the card read "-" for the life of the worker. The pid is asked
   // when the row is built, as the Tokenomics worker's is.
   describe('the worker pid is read when the row is built, not once at fork (#312)', () => {

@@ -76,7 +76,7 @@ describe('Tokenomics prices Opus 5.5 and Sonnet 5.5 as themselves', () => {
   })
 })
 
-// planning #310: a price key that ends in a digit is not the start of a model
+// A price key that ends in a digit is not the start of a model
 // name whose next character is a digit too. The dated id of Fable 5
 // (claude-fable-5-20260101) starts with `claude-fable-5-2`, the longest key it
 // starts with, so each such turn was priced as Fable 5.2 (8 and 40 per million
@@ -132,7 +132,7 @@ describe('a dated Fable 5 turn is priced as Fable 5, not as Fable 5.2', () => {
   })
 })
 
-// planning #310: a model written with a dot is read with the dot as a hyphen
+// A model written with a dot is read with the dot as a hyphen
 // too, and takes the longest key of either reading. As written,
 // claude-opus-5.5 starts with the key claude-opus-5 alone (a dot follows, not
 // a digit), so each such turn was priced as Opus 5 (5 and 25 per million

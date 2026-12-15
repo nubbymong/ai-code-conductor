@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 lane L5.4 (plan D38, D41; planning #551): a machine added by
+ * 2.1.3-beta.32 lane L5.4 (plan D38, D41): a machine added by
  * itself (Connect) has no saved config. Its sign-in tab, Check, the list of
  * its sessions, End and Remove run from its record alone: its user, address
  * and port, and (Password) its own password in the credential store.

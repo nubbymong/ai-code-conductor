@@ -1,5 +1,5 @@
 // The hooks gateway's reply that carries a tab's canvas decisions
-// (2.1.3-beta.31, planning #536; plan section 3.4, the gateway's route),
+// (2.1.3-beta.31; plan section 3.4, the gateway's route),
 // over real loopback HTTP: built after the request is authenticated and
 // before the event is passed on; only the main agent's Stop or prompt; and
 // handed only when the request's socket was still open once it was written.

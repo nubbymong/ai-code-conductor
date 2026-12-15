@@ -4,8 +4,8 @@ import { HooksGateway } from '../../../src/main/hooks/hooks-gateway'
 
 // The gateway answers every hook request at once with an empty {} (no
 // decision). Its permission hold, dormant since v1.5.17 (nothing set its flag
-// and nothing answered a held request), was deleted in 2.1.3-beta.14
-// (aicc_planning#358), and its tests with it: the permission wire value, the
+// and nothing answered a held request), was deleted in 2.1.3-beta.14,
+// and its tests with it: the permission wire value, the
 // defer outcome, the hold while the flag was on, and the requestId it added.
 
 function post(port: number, sid: string, token: string, body: object): Promise<{ status: number; body: string }> {

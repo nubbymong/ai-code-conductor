@@ -97,7 +97,7 @@ afterEach(() => {
 })
 
 describe('approvals (PB2), by parity per preset', () => {
-  // 2.1.3-beta.31 (planning #536): canvas_inbox too, so the agent can always pull.
+  // 2.1.3-beta.31: canvas_inbox too, so the agent can always pull.
   it.each(PRESETS)('pre-allows exactly canvas_snapshot, canvas_review and canvas_inbox under %s, per tool', (preset) => {
     const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: preset } })
     for (const tool of CODEX_PREALLOWED_TOOLS) expect(out.args).toContain(codexToolApprovalArg(tool))

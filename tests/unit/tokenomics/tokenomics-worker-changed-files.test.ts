@@ -1,5 +1,5 @@
 /**
- * aicc_planning#302: between full walks the usage worker reads only the
+ * Between full walks the usage worker reads only the
  * transcripts the folder watcher reported. The whole tree is listed at start,
  * on a re-index, on an event that names no transcript, and as a safety net
  * every TK_FULL_SWEEP_MS. A full walk that leaves work behind runs again

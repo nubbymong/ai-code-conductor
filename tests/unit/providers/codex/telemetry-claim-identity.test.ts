@@ -32,7 +32,7 @@ afterEach(() => {
   for (const t of temps.splice(0)) if (dirname(t) === tmpdir() && /^ccc-test-codex-ident-/.test(basename(t))) fs.rmSync(t, { recursive: true, force: true })
 })
 
-// planning #508: a token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
+// A token_count's total is `input` (no output), so the tokens in the window the status line reports (inputTokens) are `input`, the marker the assertions read.
 const tokenLine = (iso: string, input: number) =>
   JSON.stringify({ timestamp: iso, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: input } }, rate_limits: null } })
 

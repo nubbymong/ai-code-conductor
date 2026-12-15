@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan C7, step L6.5; planning #492): a post-connect command
+ * 2.1.3-beta.30 (plan C7, step L6.5): a post-connect command
  * read as the Windows shell that runs it reads it (shared/post-connect-shape.ts
  * windowsSimpleCommands, windowsCommandOpensShell), and whether cmd.exe would
  * let it take the CLI's start, on the same line after it, with it

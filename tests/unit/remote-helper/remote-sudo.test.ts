@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * 2.1.3-beta.26 (ADR-030 parity row Containers and sudo): the
  * app's side of sudo in a post-connect command through the session helper.
  *
  * - The launch (remoteLaunchSpec, remotePlainLaunchSpec, remoteLaunchOf):
@@ -135,7 +135,7 @@ describe('SUDO_STEP: the wrappers\' step before the command', () => {
     ].join('; '))
   })
 
-  // planning #488's lane-merge recheck (L1): an ssh config that sends AICC_*
+  // L1: an ssh config that sends AICC_*
   // (SendEnv) to a machine that accepts them (AcceptEnv) brings the app's own
   // ssh askpass variables into the login shell. The helper picks its askpass
   // mode before its sudo mode (helper/src/main.rs), so a sudo given them
@@ -150,7 +150,7 @@ describe('SUDO_STEP: the wrappers\' step before the command', () => {
     expect(unset).toBeLessThan(fn.indexOf('command sudo -A'))
   })
 
-  // planning #488's live check (CI dispatch at 540a87d45, a runner on
+  // The live check (CI dispatch at 540a87d45, a runner on
   // ubuntu-26.04, whose sudo is sudo-rs): `sudo -k` in the command, made
   // `sudo -A -k` by the function, was refused ("--reset-timestamp cannot be
   // used together with --askpass") and the command failed. Each form of
@@ -286,7 +286,7 @@ describe('the driver answers its launch\'s sudo ask once', () => {
   })
 })
 
-// planning #488's review (NIT; the reviewer's mutant M4 drops `tabs &&` from
+// The review (NIT; the reviewer's mutant M4 drops `tabs &&` from
 // connectOnce's sudo ack): only the tab's own connection answers sudo asks.
 // A link of the driver's own (an end, a leftover's end, an end sent again)
 // acks no sudo, even while its answer is still to give, so an ask is never

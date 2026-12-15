@@ -1,6 +1,6 @@
 /**
  * A Claude Code SSH tab through the session helper on its machine (plan
- * 2.1.3-beta.17, section A2; aicc_planning#411), with a fake ssh whose bridge
+ * 2.1.3-beta.17, section A2), with a fake ssh whose bridge
  * exec (A1's contract: `aicc-helper bridge --store <folder> --session <sid>`,
  * exit 3 with no holder) hands back a fake holder's connection: the launch
  * goes through the host's login shell with no typed line; a dropped link
@@ -10,8 +10,8 @@
  * before a new one starts; the app's own image request is typed as it is
  * (2.1.3-beta.18 section 3.2: such a tab has the image fetch tool); a launch
  * the holder refuses names the folder and the holder's words in the tab; a
- * link that stays down past every try is noted for the Services overlay
- * (planning #552), a holder that is gone or a tab that is closing is not.
+ * link that stays down past every try is noted for the Services overlay,
+ * a holder that is gone or a tab that is closing is not.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import * as fs from 'fs'
@@ -207,7 +207,7 @@ describe('remote session: a dropped link', () => {
   })
 })
 
-// 2.1.3-beta.32 (lane L17 step L17.2, planning #552; review round 2): the Services overlay keeps a machine
+// 2.1.3-beta.32 (lane L17 step L17.2): the Services overlay keeps a machine
 // lost while a tab of it has ended with its link given up on (src/main/helper-health.ts linksGivenUp).
 describe('remote session: a link that stays down is noted for the Services overlay', () => {
   const machineOf = (n: string): RemoteMachineRecord => ({ ...MACHINE, did: n.repeat(32) })
@@ -393,7 +393,7 @@ describe('remote session: the end', () => {
     expect(ssh.scripts()).toEqual(['hold'])
   })
 
-  // planning #527: the launcher's first checks (scripts.ts EXISTING, at the
+  // The launcher's first checks (scripts.ts EXISTING, at the
   // start of LAUNCH) refuse before it prints its hash line, in the script's
   // own words. The start read only the hash line, so a ~/.aicc that is not
   // private read as "did not answer". The hash line is still read first.
@@ -419,7 +419,7 @@ describe('remote session: the end', () => {
     }
   })
 
-  // planning #527: the bridge exec runs the same launcher. When the folder
+  // The bridge exec runs the same launcher. When the folder
   // changed while a tab ran (a link that dropped and came back to a launcher
   // that now refuses), the log named "ended before it answered (exit 0)" and
   // the link was tried again through the whole back-off. A refusal is named,

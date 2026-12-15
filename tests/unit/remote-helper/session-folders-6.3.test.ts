@@ -1,6 +1,6 @@
 /**
  * 6.3 (plan 2.1.3-beta.19 section 6.3, built in section 1.2's lane;
- * aicc_planning#437), changed by aicc_planning#475 (2.1.3-beta.25): the host
+ * changed in 2.1.3-beta.25): the host
  * folder a quit leaves goes at the next Check, named, never at a start.
  *
  * A quit does not wait for a plain SSH tab's unsession exec, so its session's
@@ -142,7 +142,7 @@ describe('6.3 with #475: the list at start-up removes no folder; the Check\'s sw
   // helper must leave the earlier folder while a session may use it: the
   // commit replaces only its own folder, and the Check's sweep removes an
   // earlier build's folder only when no held session's files name it
-  // (2.1.3-beta.19; per folder from 2.1.3-beta.24, aicc_planning#442, this
+  // (2.1.3-beta.19; per folder from 2.1.3-beta.24, this
   // pin updated on purpose). The start-up list never removes one.
   it('the commit of another helper replaces only its own folder, and no script but the Check\'s sweep and Remove deletes a helper folder: a kept session runs the helper its launch named', () => {
     const rms = (t: string) => t.split('; ').filter((p) => /\brm(dir)?\b/.test(p))
