@@ -924,7 +924,15 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
         return p.status === 0 ? TOOLS.readProcessesNamed(p.out).length : -1
       }, (n) => n > 0)
       if (!mutant('no-ctrl-c', r.name)) t.pty.write('\x03')
-      await askUntil(t, x.afterStop, x.stopped(home), 'a shell after Ctrl-C')
+      // A Ctrl-C pressed just as a program starts can be missed (the Feature Guide's known issue: press Ctrl-C again). Run 49660967020
+      // missed it once under Windows PowerShell on windows-arm64, so the round presses it again as a user does, every 10 s while no
+      // shell has answered; the fault that sends none (`no-ctrl-c`) still sends none.
+      const again = mutant('no-ctrl-c', r.name) ? undefined : setInterval(() => { if (!t.text().includes(x.stopped(home))) t.pty.write('\x03') }, 10_000)
+      try {
+        await askUntil(t, x.afterStop, x.stopped(home), 'a shell after Ctrl-C', 45_000)
+      } finally {
+        if (again) clearInterval(again)
+      }
       expect(t.exit()).toBeUndefined()
       const left = onHost(r.a, TOOLS.processesNamed(x.program))
       readingsOf.stopped = { programsBefore: program, programsAfter: TOOLS.readProcessesNamed(left.out).length }
