@@ -488,6 +488,156 @@ export async function settleStall(err: LaunchStallError, keep: StallCalls['keep'
   return err.readings
 }
 
+/* ---- One bounded click for a relaunched app (2.1.3-beta.39, lane SNAP39) ----
+ *
+ * A mouse click Playwright cannot finish is the same input class as the Escape stall above. In CI run 49615652130
+ * (tests/e2e/crash-keepers.spec.ts:628, the Don't open click after the spec's own relaunch) the element was visible, enabled and stable, the
+ * call log said `performing click action`, and nothing came for 30 s: Input.dispatchMouseEvent was never acknowledged. Earlier sightings, 4 and
+ * 5 of the b37 record (CI runs 49179581682 and 49182963557, tests/e2e/remote-app-machine.spec.ts) and runs 49266003946, 49286116892 and
+ * 49468174757, found the renderer answering evaluate in about 15 ms with its frames running while the DevTools input probe got no answer.
+ * The spec's own relaunch (`launchAt`) has no launch-stall guard, so none of them left readings.
+ *
+ * clickOrRead tries the click with CLICK_LIMIT_MS. A click that answers is as before (its effect is asserted, as the caller always did). A
+ * click that runs out its limit, or does not even answer Playwright's own timeout, is read once (the renderer's round trip, document.hasFocus,
+ * the visible dialogs' text, the frames), logged as ONE line naming the sightings, and then made through the DOM (el.click() in the page,
+ * after the checks Playwright's click makes before it sends input: visible, enabled, the element at its own centre). Whatever way the click
+ * was made, the caller's `effect` is asserted after it: a DOM click that does nothing fails the test, with the label. A click that fails
+ * for any other reason (a strict-mode violation, a closed page) is thrown as it was.
+ *
+ * What the DevTools input path does is not changed or explained here: the stall itself stays an open upstream behaviour. This only stops it
+ * from deciding a test, and leaves the reading each time. */
+
+/** How long a click in a relaunched app may take before the page is read and the click is made through the DOM. */
+export const CLICK_LIMIT_MS = 10_000
+/** What a click stall's line says it is the same as. */
+export const CLICK_SIGHTINGS = 'the same input class as the escape-stall sightings (CONTEXT.d/2026-12-13-b38-escape-stall.md: CI runs 49179581682 and 49182963557, then 49266003946, 49286116892, 49468174757 and 49615652130)'
+
+/** What clickOrRead uses of a Playwright Locator. */
+export interface ClickTarget {
+  click(options: { timeout: number }): Promise<unknown>
+  evaluate(fn: (el: HTMLElement) => unknown, arg?: undefined, options?: { timeout: number }): Promise<unknown>
+  page(): { evaluate(fn: (arg: number) => unknown, arg?: number): Promise<unknown> }
+}
+
+/** What a click that did not finish is read as. */
+export interface ClickReadings {
+  label: string
+  limitMs: number
+  at: string
+  /** Where the click stopped: the last line of Playwright's call log (`performing click action`: the input was sent and never acknowledged), or `no answer`. */
+  stoppedAt: string
+  /** The renderer's round trip, and what the page says of itself (readClickPage: `{ visibility, hasFocus, dialogs }`). */
+  renderer: Reading<unknown>
+  /** The page's animation frames over FRAME_WINDOW_MS (countFrames). */
+  frames: Reading<unknown>
+}
+
+export type ClickOutcome = { via: 'click'; ms: number } | { via: 'dom click'; ms: number; readings: ClickReadings }
+
+export interface ClickOptions {
+  /** Where the one line goes (the test log). Default console.log. */
+  log?: (line: string) => void
+  /** Put through the line and every error thrown, as what is kept goes into a public artifact. None: as is. */
+  scrub?: (text: string) => string
+  limitMs?: number
+}
+
+/** How many dialogs the line names, and how much of each. */
+const CLICK_DIALOGS_NAMED = 2
+const CLICK_DIALOG_WORDS = 120
+
+/** What the page says of itself (readClickPage) in words: `page visible, hasFocus true, dialog "Resume previous sessions"`; '' for an answer of another shape. */
+function clickPageWords(value: unknown): string {
+  const page = value as { visibility?: unknown; hasFocus?: unknown; dialogs?: unknown } | null | undefined
+  if (typeof page?.visibility !== 'string') return ''
+  const parts = [`page ${page.visibility}`]
+  if (typeof page.hasFocus === 'boolean') parts.push(`hasFocus ${page.hasFocus}`)
+  if (Array.isArray(page.dialogs)) {
+    const texts = page.dialogs.filter((d): d is string => typeof d === 'string')
+    parts.push(texts.length === 0 ? 'no dialog open' : texts.slice(0, CLICK_DIALOGS_NAMED).map((d) => `dialog "${d.slice(0, CLICK_DIALOG_WORDS)}"`).join(' | '))
+  }
+  return parts.join(', ')
+}
+
+/** The click stall's readings on one line: which click and where it stopped, the renderer's round trip with its page state and dialog text, the
+ *  frames, the sightings it is the same as, and what is done next. */
+export function clickWords(r: ClickReadings): string {
+  const page = r.renderer.outcome === 'answered' ? clickPageWords(r.renderer.value) : ''
+  return [
+    `[click-stall] ${r.label}: the click did not answer in ${r.limitMs} ms (stopped at: ${r.stoppedAt})`,
+    said('renderer', r.renderer, page),
+    framesSaid(r.frames),
+    CLICK_SIGHTINGS,
+    'clicking through the DOM',
+  ].join('; ').replace(/[\r\n]+/g, ' ')
+}
+
+/** Playwright's click timeout (its TimeoutError), as the fake locators of the unit test throw it too. */
+function isClickTimeout(err: unknown): boolean {
+  const e = err as { name?: unknown; message?: unknown } | null | undefined
+  return e?.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(String(e?.message ?? ''))
+}
+
+/** The last line of a timeout's call log (`performing click action`), cut; `no call log` when it has none. */
+function stoppedAtOf(err: unknown): string {
+  const lines = String((err as { message?: unknown } | null | undefined)?.message ?? err).split(/\r?\n/).map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean)
+  const at = lines.indexOf('Call log:')
+  return (at >= 0 ? lines.slice(at + 1).pop() : undefined)?.slice(0, 80) ?? 'no call log'
+}
+
+/**
+ * One click in a relaunched app, bounded, read when it stalls and made through the DOM, its effect asserted either way (see the section's
+ * comment). `effect` must fail unless the click did what it is for (the dialog gone, the tab selected): it is awaited after a click that
+ * answered too, and its error is that click's own. Returns how the click was made.
+ */
+export async function clickOrRead(target: ClickTarget, label: string, effect: () => Promise<unknown> | unknown, opts: ClickOptions = {}): Promise<ClickOutcome> {
+  const limitMs = opts.limitMs ?? CLICK_LIMIT_MS
+  const scrub = opts.scrub
+  const clean = (text: string): string => {
+    if (!scrub) return text
+    try { return scrub(text) } catch { return '[scrub failed]' }
+  }
+  const t0 = Date.now()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const pending = Promise.resolve().then(() => target.click({ timeout: limitMs }))
+  // A click that settles after the race is lost is never an unhandled rejection.
+  pending.catch(() => {})
+  const late = new Promise<'no answer'>((resolve) => { timer = setTimeout(() => resolve('no answer'), limitMs + READING_LIMIT_MS) })
+  let stoppedAt: string | undefined
+  try {
+    const first = await Promise.race([pending.then(() => 'answered' as const), late])
+    if (first === 'no answer') stoppedAt = 'no answer'
+  } catch (err) {
+    if (!isClickTimeout(err)) throw err
+    stoppedAt = stoppedAtOf(err)
+  } finally {
+    clearTimeout(timer)
+  }
+  if (stoppedAt === undefined) {
+    // Outside the try above: an effect that fails with a timeout of its own is never read as the click's.
+    await effect()
+    return { via: 'click', ms: Date.now() - t0 }
+  }
+  const at = new Date().toISOString()
+  const [renderer, frames] = await Promise.all([
+    bounded(() => target.page().evaluate(readClickPage), READING_LIMIT_MS, scrub),
+    bounded(() => target.page().evaluate(countFrames, FRAME_WINDOW_MS), READING_LIMIT_MS, scrub),
+  ])
+  const readings: ClickReadings = { label, limitMs, at, stoppedAt, renderer, frames }
+  ;(opts.log ?? console.log)(clean(clickWords(readings)))
+  const head = `clickOrRead ${label}: the click did not answer in ${limitMs} ms (stopped at: ${stoppedAt})`
+  const dom = await bounded(() => target.evaluate(domClick, undefined, { timeout: READING_LIMIT_MS }), READING_LIMIT_MS + 1_000, scrub)
+  if (dom.outcome !== 'answered') {
+    throw new Error(clean(`${head} and the DOM click did not run: ${dom.outcome === 'threw' ? dom.error : `no answer in ${dom.ms} ms`}`))
+  }
+  try {
+    await effect()
+  } catch (err) {
+    throw new Error(clean(`${head}, the DOM click ran, and its effect did not follow: ${oneLine(err, 600)}`))
+  }
+  return { via: 'dom click', ms: Date.now() - t0, readings }
+}
+
 /* The watches and readers below run in the page (page.evaluate) or in main (app.evaluate): Playwright sends each as its source text, so each is
  * self-contained, with no name from this module in it. */
 
@@ -567,6 +717,37 @@ export function countFrames(windowMs: number): Promise<{ frames: number; ms: num
       resolve({ frames, ms: Date.now() - t0 })
     }, windowMs)
   })
+}
+
+/** In the page, at a click that did not finish (SNAP39, clickOrRead): its visibility, document.hasFocus(), and the text of each dialog that
+ *  is shown (at most three, whitespace joined, each cut): the one that answers what the user would see. */
+export function readClickPage(): { visibility: string; hasFocus: boolean; dialogs: string[] } {
+  const shown = (e: Element): boolean => {
+    const r = e.getBoundingClientRect()
+    const s = window.getComputedStyle(e)
+    return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'
+  }
+  const dialogs = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]'))
+    .filter(shown)
+    .slice(0, 3)
+    .map((e) => ((e as HTMLElement).innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160))
+  return { visibility: document.visibilityState, hasFocus: document.hasFocus(), dialogs }
+}
+
+/** In the page (SNAP39, clickOrRead): the click made through the DOM, past the DevTools input path. Playwright's own checks come first, made
+ *  here, so a DOM click does not cover a real fault: the element is shown (connected, with a size, not display none or hidden), enabled (not
+ *  disabled, not aria-disabled), and is the element at its own centre once scrolled in (or holds it). Throws what failed. */
+export function domClick(el: HTMLElement): string {
+  const first = el.getBoundingClientRect()
+  const style = window.getComputedStyle(el)
+  if (!el.isConnected || first.width <= 0 || first.height <= 0 || style.display === 'none' || style.visibility === 'hidden') throw new Error('not visible')
+  if ((el as HTMLButtonElement).disabled === true || el.getAttribute('aria-disabled') === 'true') throw new Error('not enabled')
+  el.scrollIntoView({ block: 'center', inline: 'center' })
+  const at = el.getBoundingClientRect()
+  const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)
+  if (!top || !(top === el || el.contains(top))) throw new Error(`covered by ${top ? String(top.tagName).toLowerCase() : 'nothing'} at its centre`)
+  el.click()
+  return 'clicked'
 }
 
 /** In main, at a stall (SD38): each window's visible, minimized, focused, bounds, and whether its page is loading or crashed; every web
