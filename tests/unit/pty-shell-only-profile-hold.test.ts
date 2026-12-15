@@ -78,6 +78,8 @@ const fakeProvider = {
   displayName: 'Claude',
   resolveBinary: () => null,
   buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+  // Folds a launch into nothing: this stand-in's builder reads no field.
+  spawnPart: { owner: 'stand-in', keys: [], windowKeys: [], requires: [], parse: () => ({ ok: true, part: {} }) },
   detectUiRunning: () => false,
   ingestSessionTelemetry: () => ({ stop() {} }),
   listHistorySessions: async () => [],
