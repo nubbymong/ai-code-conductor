@@ -70,7 +70,8 @@ describe('the Agent Canvas has no switch: what every surface says', () => {
   it('What\'s New names no switch for the Agent Canvas, in the 2.0.0 line or the beta.38 one', () => {
     const src = read('src/renderer/onboarding/WhatsNewV2Step.tsx')
     expect(src).toContain("Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.")
-    expect(src).toContain('with a switch for each tool but the Agent Canvas, which is always on.')
+    // One line of at most 110 characters (upgrade-flow.test.ts): it says the canvas has none.
+    expect(src).toContain('behind a spanner, with a switch for each tool but the Agent Canvas.')
     expect(src).not.toContain('host screenshots and the Agent Canvas each get a real switch')
     expect(src).not.toContain('with one switch for each tool')
   })

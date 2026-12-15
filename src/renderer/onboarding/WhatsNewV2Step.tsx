@@ -252,7 +252,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'With the session helper on, an icon by the clock says what became of your sessions if the app closes.' },
       // 2.1.3-beta.38 (the release sweep before the cut): Agent tools and the
       // one menu, worded from the changelog highlights.
-      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner on the rail, with a switch for each tool but the Agent Canvas, which is always on.' },
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner, with a switch for each tool but the Agent Canvas.' },
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'One menu.', desc: 'Every right-click and ... menu is one menu, with the same keys and words.' },
     ],
   },
