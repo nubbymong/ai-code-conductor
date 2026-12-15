@@ -1,8 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'; import * as path from 'path'; import * as os from 'os'
 import { SentinelState, UNVERIFIED_VERSIONS_KEPT, isUnlistedLeftover } from '../../src/main/sentinel/sentinel-state'
 import { parseAnalysisReply } from '../../src/main/sentinel/sentinel-analysis'
 import { findingReachesUser } from '../../src/shared/sentinel-reachability'
+import { atomicWriteFileSync } from '../../src/main/atomic-write'
+
+// Every write the state makes goes through here: the real write, counted.
+vi.mock('../../src/main/atomic-write', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/atomic-write')>()
+  return { ...real, atomicWriteFileSync: vi.fn(real.atomicWriteFileSync) }
+})
 
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-sen-')) })
@@ -525,5 +532,120 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
     fs.rmSync(stateFile())
     expect(new SentinelState(dir).closedAtLoad).toBe(0)
     expect(fs.existsSync(stateFile())).toBe(false)
+  })
+})
+
+// 2.1.3-beta.39 (SENT39): an open analysis finding of a change the app is
+// proven to handle (sentinel-handled.ts) is closed at load: dismissed, never
+// dropped, with the entry's id as closedBy, so a later run never raises it
+// again. A muted one stays the user's choice; dismissed and applied ones are
+// untouched; another assistant's finding with the same text, a check's own
+// finding and an unrelated finding stay as they were. One repair for a beta's
+// file and a stable upgrader's alike (the same file), written once.
+describe('SentinelState: findings of a change the app handles are closed at load (SENT39)', () => {
+  const stateFile = () => path.join(dir, 'sentinel', 'sentinel-state.json')
+  const HIGHLIGHT = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+  const ENTRY = 'config-overrides-legacy-keys'
+  const base = {
+    kind: 'compat' as const, severity: 'high' as const, title: 'CLI configuration overrides restrict the keys', evidence: `- ${HIGHLIGHT}`,
+    badgeText: 'Launches stop applying the Conductor settings.', surface: 1, status: 'open' as const, createdAt: 1_000,
+  }
+  const codexOpen = { ...base, id: 'codex-update:0.177.4:aaaaaaaaaaaa', provider: 'codex' as const, ccVersionFrom: '0.177.1', ccVersionTo: '0.177.4' }
+  const codexMuted = { ...codexOpen, id: 'codex-update:0.175.0:bbbbbbbbbbbb', status: 'muted' as const, ccVersionTo: '0.175.0' }
+  const codexDismissed = { ...codexOpen, id: 'codex-update:0.176.0:cccccccccccc', status: 'dismissed' as const, ccVersionTo: '0.176.0' }
+  const codexApplied = { ...codexOpen, id: 'codex-update:0.177.0:dddddddddddd', status: 'applied' as const, ccVersionTo: '0.177.0' }
+  const claudeSame = { ...base, id: 'cc:2.1.251:eeeeeeeeeeee', ccVersionFrom: '2.1.250', ccVersionTo: '2.1.251' }
+  const unrelated = { ...codexOpen, id: 'codex-update:0.177.4:ffffffffffff', title: 'The plan command was renamed', evidence: '- Renamed the `/plan` command to `/plan-mode`.', surface: 2 }
+  const check = { ...codexOpen, id: 'codex-version:too-old:0.150.0', title: 'Codex 0.150.0 is older than the app supports', surface: undefined }
+  const fileOf = (findings: unknown[]) => ({
+    lastSeenCcVersion: '2.1.251', lastSeenCodexVersion: '0.177.4', highestCheckedCcVersion: '2.1.251', highestCheckedCodexVersion: '0.177.4',
+    analyzing: false, analyzingProvider: null, lastAnalysisAt: 2_000, lastAnalysisError: null, lastAnalysisFailed: false, lastAnalysisNote: null, findings,
+  })
+  const write = (data: unknown) => {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
+    fs.writeFileSync(stateFile(), JSON.stringify(data, null, 2))
+  }
+  const byId = (s: SentinelState) => new Map(s.snapshot().findings.map((f) => [f.id, f]))
+
+  it('an open finding that quotes the line loads dismissed with the entry id as closedBy; handledAtLoad counts it', () => {
+    write(fileOf([codexOpen]))
+    const s = new SentinelState(dir)
+    expect(s.handledAtLoad).toBe(1)
+    expect(s.handledIdsAtLoad).toEqual([ENTRY])
+    expect(s.closedAtLoad).toBe(0)
+    expect(byId(s).get(codexOpen.id)).toMatchObject({ status: 'dismissed', closedBy: ENTRY })
+    // Dismissed, never dropped: only its status and closedBy changed.
+    expect(byId(s).get(codexOpen.id)).toEqual({ ...codexOpen, status: 'dismissed', closedBy: ENTRY })
+    expect(JSON.parse(fs.readFileSync(stateFile(), 'utf-8')).findings[0]).toMatchObject({ status: 'dismissed', closedBy: ENTRY })
+  })
+
+  it('the file is written once, by the same means as the leftovers; a second load closes nothing, writes nothing and counts 0', () => {
+    write(fileOf([codexOpen, unrelated]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const first = new SentinelState(dir)
+    expect(vi.mocked(atomicWriteFileSync)).toHaveBeenCalledTimes(1)
+    const written = fs.readFileSync(stateFile(), 'utf-8')
+    const mtime = fs.statSync(stateFile()).mtimeMs
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const second = new SentinelState(dir)
+    expect(second.handledAtLoad).toBe(0)
+    expect(second.handledIdsAtLoad).toEqual([])
+    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
+    expect(fs.readFileSync(stateFile(), 'utf-8')).toBe(written)
+    expect(fs.statSync(stateFile()).mtimeMs).toBe(mtime)
+    expect(second.snapshot()).toEqual(first.snapshot())
+  })
+
+  it('a muted one stays muted, with no closedBy; a dismissed and an applied one are untouched', () => {
+    write(fileOf([codexMuted, codexDismissed, codexApplied]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const s = new SentinelState(dir)
+    expect(s.handledAtLoad).toBe(0)
+    expect(vi.mocked(atomicWriteFileSync)).not.toHaveBeenCalled()
+    expect(byId(s).get(codexMuted.id)?.status).toBe('muted')
+    expect(byId(s).get(codexMuted.id)?.closedBy).toBeUndefined()
+    expect(byId(s).get(codexDismissed.id)).toEqual(codexDismissed)
+    expect(byId(s).get(codexApplied.id)).toEqual(codexApplied)
+  })
+
+  it('the other assistant\'s finding with the same text, a check\'s own finding and an unrelated finding stay open', () => {
+    write(fileOf([codexOpen, claudeSame, unrelated, check]))
+    const s = new SentinelState(dir)
+    expect(s.handledAtLoad).toBe(1)
+    expect(byId(s).get(claudeSame.id)?.status).toBe('open')
+    expect(byId(s).get(unrelated.id)?.status).toBe('open')
+    expect(byId(s).get(check.id)?.status).toBe('open')
+    for (const id of [claudeSame.id, unrelated.id, check.id]) expect(byId(s).get(id)?.closedBy, id).toBeUndefined()
+  })
+
+  it('a stable install\'s file (no Codex fields, no highest version checked) closes the open one too', () => {
+    write({ lastSeenCcVersion: '2.1.251', analyzing: false, lastAnalysisAt: 2_000, lastAnalysisError: null, findings: [codexOpen, claudeSame] })
+    const s = new SentinelState(dir)
+    expect(s.handledAtLoad).toBe(1)
+    expect(s.snapshot().findings.map((f) => [f.id, f.status])).toEqual([[codexOpen.id, 'dismissed'], [claudeSame.id, 'open']])
+    // The load's own reading of a file from before is unchanged.
+    expect(s.snapshot().highestCheckedCcVersion).toBe('2.1.251')
+    expect(s.snapshot().lastSeenCodexVersion).toBeNull()
+  })
+
+  it('the closed one still stands for its quote: a finding of the same version and quote adds nothing', () => {
+    write(fileOf([codexOpen]))
+    const s = new SentinelState(dir)
+    const again = { ...codexOpen, id: 'codex-update:0.177.4:0123456789ab', title: 'Worded differently' }
+    s.upsertFinding(again)
+    expect(s.snapshot().findings.map((f) => f.id)).toEqual([codexOpen.id])
+    expect(byId(s).get(codexOpen.id)?.status).toBe('dismissed')
+  })
+
+  it('closes with the leftovers in one pass and one write', () => {
+    const leftover = { ...base, id: 'cc:2.1.177:4', severity: 'info' as const, evidence: '- A changelog line for cc:2.1.177:4', affectedFeature: 'tokenomics', surface: undefined, ccVersionTo: '2.1.177' }
+    write(fileOf([leftover, codexOpen]))
+    vi.mocked(atomicWriteFileSync).mockClear()
+    const s = new SentinelState(dir)
+    expect(s.closedAtLoad).toBe(1)
+    expect(s.handledAtLoad).toBe(1)
+    expect(vi.mocked(atomicWriteFileSync)).toHaveBeenCalledTimes(1)
+    expect(s.snapshot().findings.map((f) => f.status)).toEqual(['dismissed', 'dismissed'])
+    expect(byId(s).get(leftover.id)?.closedBy).toBeUndefined()
   })
 })
