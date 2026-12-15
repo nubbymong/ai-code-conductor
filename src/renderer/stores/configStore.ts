@@ -339,6 +339,10 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       id,
       label: original.label + ' (copy)',
       pinned: undefined,
+      // Nothing is stored under the copy's id: the three flags that say a password,
+      // a sudo password or a secret argument is, start cleared.
+      sshConfig: original.sshConfig ? { ...original.sshConfig, hasPassword: undefined, hasSudoPassword: undefined } : undefined,
+      terminalOptions: original.terminalOptions ? { ...original.terminalOptions, hasSecretArg: undefined } : undefined,
     }
     const configs = [...state.configs, copy]
     saveConfigNow('configs', configs)
