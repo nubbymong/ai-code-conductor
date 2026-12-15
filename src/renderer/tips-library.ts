@@ -1065,7 +1065,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A count on an assistant\'s logo is Sentinel\'s',
         title: 'Sentinel\'s count',
-        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count when Sentinel found something for that assistant: **red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings (what the analysis of a new version finds). Info findings and the ones you muted or dismissed raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
+        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count when Sentinel found something for that assistant: **red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings. Info findings and the ones you muted or dismissed raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
         focusHint: 'Title bar -- the count on an assistant\'s logo',
       },
     },

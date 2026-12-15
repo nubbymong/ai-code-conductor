@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSentinelStore } from '../../stores/sentinelStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
@@ -138,12 +138,15 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
     }
   }, [say])
   // Dismiss: gone from the list and the count, kept in the file so the same quote never comes back.
-  const dismiss = useCallback(async (f: SentinelFinding) => {
+  // True when main took it; the row says which in the head's note, and a row that asked for the focus back needs to know.
+  const dismiss = useCallback(async (f: SentinelFinding): Promise<boolean> => {
     try {
       await window.electronAPI.sentinel.setStatus(f.id, 'dismissed')
       say('Dismissed')
+      return true
     } catch {
       say('Not dismissed', false)
+      return false
     }
   }, [say])
 
@@ -288,7 +291,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
                     onToggle={() => toggleRow(h)}
                     onEvidence={(id) => setOpenEv((k) => (k === id ? null : id))}
                     onCopy={(f) => { void copy(formatFindingText(f)) }}
-                    onDismiss={(f) => { void dismiss(f) }}
+                    onDismiss={dismiss}
                     onUse={(to) => { void use(h, to) }}
                   />
                 ))}
@@ -314,7 +317,7 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
   onToggle: () => void
   onEvidence: (id: string) => void
   onCopy: (f: SentinelFinding) => void
-  onDismiss: (f: SentinelFinding) => void
+  onDismiss: (f: SentinelFinding) => Promise<boolean>
   onUse: (to: string) => void
 }) {
   const colour = useRowColour()
@@ -328,6 +331,15 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
   const acct = ranOn ? rows.find((x) => x.id === ranOn.id) ?? null : null
   const name = SENTINEL_HARNESS_NAME[h]
   const detail = `sen-d-${h}`
+  // The findings go inert while their assistant checks: a control of them that holds the focus then would lose it to the
+  // page (and Escape with it), so the focus goes to the assistant's row first, the way Use sends it to Re-run.
+  const findingsRef = useRef<HTMLDivElement>(null)
+  const checking = result.state === 'busy'
+  useLayoutEffect(() => {
+    const group = findingsRef.current
+    if (!checking || !group || !group.contains(document.activeElement)) return
+    group.closest('[data-sen-h]')?.querySelector<HTMLElement>('.svc-line')?.focus({ preventScroll: true })
+  }, [checking])
   return (
     <div className="svc-row sen-h" data-sen-h={h} data-state={result.state} aria-current={open ? 'true' : undefined} data-testid={`sentinel-row-${h}`}>
       <button type="button" className="svc-line" aria-expanded={open} aria-controls={detail} aria-label={`${harnessLabel(snap, h)}, ${result.word}`} onClick={onToggle} data-testid={`sentinel-row-${h}-toggle`}>
@@ -361,7 +373,7 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
               </div>
             ) : null}
             {findings.length > 0 ? (
-              <div className="svc-use-g sen-g" role="group" aria-label="Findings" inert={result.state === 'busy'} data-testid={`sentinel-row-${h}-findings`}>
+              <div ref={findingsRef} className="svc-use-g sen-g" role="group" aria-label="Findings" inert={checking} data-testid={`sentinel-row-${h}-findings`}>
                 <div className="sen-g-head"><span className="svc-use-l">Findings</span><span className="sen-g-n svc-meta" data-testid={`sentinel-row-${h}-count`}>{counted}</span></div>
                 {findings.map((f) => (
                   <Finding key={f.id} f={f} h={h} evOpen={openEv === f.id} onEvidence={() => onEvidence(f.id)} onCopy={() => onCopy(f)} onDismiss={() => onDismiss(f)} />
@@ -388,22 +400,27 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
 }
 
 /** A finding: its severity, its name, Mute, Dismiss, and the chevron for what was found. */
-function Finding({ f, h, evOpen, onEvidence, onCopy, onDismiss }: { f: SentinelFinding; h: SentinelProvider; evOpen: boolean; onEvidence: () => void; onCopy: () => void; onDismiss: () => void }) {
+function Finding({ f, h, evOpen, onEvidence, onCopy, onDismiss }: { f: SentinelFinding; h: SentinelProvider; evOpen: boolean; onEvidence: () => void; onCopy: () => void; onDismiss: () => Promise<boolean> }) {
   const muted = f.status === 'muted'
   const at = surfaceLabel(f.surface, h)
   const ev = `sen-ev-${f.id}`
   const mute = () => { void Promise.resolve().then(() => window.electronAPI.sentinel.setStatus(f.id, muted ? 'open' : 'muted')).catch(() => {}) }
   // Dismiss takes its row (and so its own button) away: the focus moves on first, as Use moves it to Re-run, to
   // the next finding's Dismiss, else the previous one's, else the assistant's row. Only when the press is on the focused button.
-  const dismiss = (e: React.MouseEvent<HTMLButtonElement>) => {
+  // Main refusing it leaves this row in place: the focus goes back to its own Dismiss (a press of Enter again must not
+  // dismiss the neighbour, which cannot be undone), unless it has been moved on since.
+  const dismiss = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const mine = e.currentTarget
+    let moved: HTMLElement | null = null
     if (document.activeElement === mine) {
       const rowEl = mine.closest('[data-sen-h]')
       const all = Array.from(rowEl?.querySelectorAll<HTMLElement>('[data-testid="sentinel-finding-dismiss"]') ?? [])
       const at = all.indexOf(mine)
-      ;(all[at + 1] ?? all[at - 1] ?? rowEl?.querySelector<HTMLElement>('.svc-line'))?.focus({ preventScroll: true })
+      moved = all[at + 1] ?? all[at - 1] ?? rowEl?.querySelector<HTMLElement>('.svc-line') ?? null
+      moved?.focus({ preventScroll: true })
     }
-    onDismiss()
+    const taken = await onDismiss()
+    if (!taken && moved && mine.isConnected && document.activeElement === moved) mine.focus({ preventScroll: true })
   }
   // A press on the name opens the details too (the chevron is the keyboard's); selecting the name to copy it is no press.
   const pressName = () => { if (!window.getSelection()?.toString()) onEvidence() }
