@@ -117,12 +117,18 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
     RED in every CI unit job, which would have turned the beta.39 aggregate red at attempt 1. No CI run had
     run that file: all four dispatches of the branch were snap_e2e only, with no unit job. It would also
     have gone red on every Dependabot minor bump of Playwright, wording changed or not. It is deleted.
-    What replaced it: PLAYWRIGHT_WORDING in tests/e2e/helpers/launch-stall.ts lists the three lines of
-    Playwright's own source clickOrRead depends on (the log `performing <action> action`; the line
-    `waiting for scheduled navigations to finish` right after `<action> action done`; an error's message,
-    `Call log:` and the dimmed, newline-joined call log), and the unit suite looks each up in the
-    installed playwright-core (lib/*.js, no version number compared). A bump that rewords one fails
-    there, naming the line, and the errors are captured again. Each line is found in 1.63.0 and in 1.66.0.
+    What replaced it: PLAYWRIGHT_WORDING in tests/e2e/helpers/launch-stall.ts lists three lines of
+    Playwright's own source clickOrRead depends on, and checks those three only (the log `performing
+    <action> action`; the line `waiting for scheduled navigations to finish` right after `<action>
+    action done`; an error's message, `Call log:` and the dimmed, newline-joined call log), and the unit
+    suite looks each up in the installed playwright-core (lib/*.js, no version number compared). A bump
+    that rewords one fails there, naming the line, and the errors are captured again. Each line is found
+    in 1.63.0 and in 1.66.0. NOT checked, a gap the recheck named: the `- ` bullet Playwright puts in
+    front of every call-log line (compressCallLog), which callLogOf strips before it compares a line with
+    `performing click action`. If a release changed it, every input stall would end at a line that is not
+    that one, clickOrRead would take it for a click still waiting and throw the timeout with no reading
+    and no DOM click (what happened before this lane), and this check and the cases built on the captured
+    errors would stay green. It is caught only when the errors are captured again from the new version.
     The errors were captured again from 1.66.0: the three tarballs (@playwright/test, playwright,
     playwright-core) from npm into a scratch folder, each one's sha512 checked against the lock's
     `integrity`, extracted under a scratch node_modules, a scratch spec outside the repo run with that

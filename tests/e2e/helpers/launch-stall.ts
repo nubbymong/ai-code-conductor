@@ -549,14 +549,18 @@ export interface PlaywrightWording {
 }
 
 /**
- * What clickOrRead reads of Playwright, as Playwright's SOURCE writes it (playwright-core/lib, the names in it minified, the text as it is).
- * A bump of Playwright is judged on these lines and never on its version number: the unit suite looks each one up in the installed
- * playwright-core (tests/unit/e2e-snap-steady.test.ts), so a release that leaves them as they are changes nothing here, and one that rewords
- * a line fails that test, naming it. Found in 1.63.0 and 1.66.0 (the lock's, which CI installs).
+ * The three lines of Playwright's own source that this check looks for, as Playwright's SOURCE writes them (playwright-core/lib, the names in
+ * it minified, the text as it is), and no others. A bump of Playwright is judged on these lines and never on its version number: the unit
+ * suite looks each one up in the installed playwright-core (tests/unit/e2e-snap-steady.test.ts), so a release that leaves them as they are
+ * changes nothing here, and one that rewords one of them fails that test, naming it. Found in 1.63.0 and 1.66.0 (the lock's, which CI installs).
  *   1. `performing <action> action`, logged when the input is sent: where a stalled click's call log stops (CLICK_SENT).
  *   2. `waiting for scheduled navigations to finish`, logged right after `<action> action done`: a click that was delivered (never clicked twice).
  *   3. An error's message is `Call log:`, a newline and the call log's lines joined by newlines and dimmed (colors.dim(log.join("\n"))): the
  *      coloured message callLogOf strips and reads.
+ * NOT checked: the `- ` bullet Playwright puts in front of every call-log line (compressCallLog), which callLogOf strips before it compares a
+ * line with CLICK_SENT. If a release changed it, an input stall would no longer end at a line equal to CLICK_SENT, clickOrRead would take it
+ * for a click still waiting, and this check and the cases built on the captured errors would stay green. That change is caught only when the
+ * errors in tests/unit/fixtures/playwright-click-errors.ts are captured again from the new version.
  */
 export const PLAYWRIGHT_WORDING: readonly PlaywrightWording[] = [
   { what: 'the click logs `performing <action> action` when it sends its input', pattern: /`\s*performing \$\{[^}]+\} action`/ },
