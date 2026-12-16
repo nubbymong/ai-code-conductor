@@ -186,8 +186,11 @@ describe('R2 BLUR: a value said because a field was left is drawn out of the flo
     n.type('field-folder', '')
     const missing = n.ux('state-field-folder')!
     expect(missing.classList.contains('ce-over')).toBe(true)
-    const refusal = n.el.querySelector('[data-ux-id^="state-"][data-tone="danger"]')
-    if (refusal) expect(refusal.classList.contains('ce-over')).toBe(false)
+    // A folder that is not a full path is a refusal, not a missing value: it stays in the flow.
+    n.type('field-folder', 'docs')
+    expect(n.state('field-folder')).toBe('Full path needed')
+    const refusal = n.ux('state-field-folder')!
+    expect(refusal.classList.contains('ce-over')).toBe(false)
   })
 
   it('the rule takes the state out of the flow, on the label row of the field', () => {
