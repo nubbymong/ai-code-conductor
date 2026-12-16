@@ -994,7 +994,9 @@ export interface ElectronAPI {
     remove: (id: string) => Promise<{ ok: true; removed: boolean } | { ok: false; error: string }>
     /** `opts` (P4.5): this one retry may use the agent's unverified sign-in. */
     retry: (id: string, opts?: import('../shared/types').CloudAgentRetryOptions) => Promise<import('../shared/types').CloudAgent | null | import('../shared/providers').ProviderLaunchRefused | import('../shared/types').CloudAgentRequestRejected>
-    list: () => Promise<import('../shared/types').CloudAgent[]>
+    /** Earlier agents: the agents saved before cloud agents was retired, as rows, newest first. */
+    list: () => Promise<import('../shared/types').EarlierAgentRow[]>
+    /** One saved agent's output, exactly as it was saved; '' when there is none. */
     getOutput: (id: string) => Promise<string>
     /** #371: `ok:false` means nothing was cleared — do not filter the list. */
     clearCompleted: () => Promise<{ ok: true; removed: number } | { ok: false; error: string }>
