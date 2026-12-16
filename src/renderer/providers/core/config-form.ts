@@ -14,6 +14,12 @@ import type { ModelRegistry } from '../../../shared/model-registry'
 /** Where a row applies: both places a session can run, this computer only, or a machine only. */
 export type RowWhere = 'both' | 'local' | 'machine'
 
+/** What an accepted argument warns of: a word of one to three for the state, the whole warning for its hover. */
+export interface ArgWarning {
+  readonly word: string
+  readonly title: string
+}
+
 /** One choice of a harness's permission list. */
 export interface PermissionChoice {
   readonly value: string
@@ -75,8 +81,8 @@ export interface ConfigForm<Cfg> {
   readonly launchHost: (input: FormHostInput) => unknown
   /** The rule the extra arguments are held to: why one is refused, or null. */
   readonly extraArgsProblem: (value: string, host: unknown) => string | null
-  /** What an accepted argument warns of (a channel, Bypass in the cycle). */
-  readonly extraArgsWarnings: (value: string, host: unknown) => readonly string[]
+  /** What an accepted argument warns of (a channel, Bypass in the cycle): one state each, in the order the rule gives them. */
+  readonly extraArgsWarnings: (value: string, host: unknown) => readonly ArgWarning[]
 }
 
 /** The member as the core holds it: the config left open (the contract of

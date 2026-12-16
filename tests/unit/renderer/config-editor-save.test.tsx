@@ -64,9 +64,9 @@ describe('SAVE: what is written', () => {
     expect(out(n).claudeOptions).toMatchObject({ legacyVersion: '2.0', agentIds: ['a'], [CLAUDE_OPTIONS_RETIRED[0]]: true })
   })
 
-  it('only a refused rule says no: a missing name holds Save, and the state says so under the name once the field is touched', async () => {
+  it('only a refused rule says no: a missing name holds Save, and the state says so under the name at once on a saved config (a greyed Save with no word is no answer)', async () => {
     const n = await mount({ initial: savedConfig({ label: '' }) })
-    expect(n.state('field-name')).toBeNull()
+    expect(n.state('field-name')).toBe('Name needed')
     expect((n.ux('btn-save') as HTMLButtonElement).title).toContain('Name needed')
     n.type('field-name', 'x'); n.type('field-name', '')
     expect(n.state('field-name')).toBe('Name needed')

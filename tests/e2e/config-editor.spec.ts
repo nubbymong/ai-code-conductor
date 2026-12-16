@@ -218,6 +218,13 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await expect(page().locator('input[placeholder="192.168.1.100"]')).toHaveCount(0)
     await expect(page().locator('[data-testid="config-editor-submit"]')).toHaveText('Create')
     record('new-config-size', await settled())
+    // With More shut the form fits the window with room to spare: its body has nothing to scroll (the shut More line hangs 4px below the form, which the form pads). A pixel of tolerance is for rounding, not for the 4px the first build drew.
+    const overflow = await page().evaluate(() => {
+      const body = document.querySelector('.ce-body') as HTMLElement
+      return { scrollHeight: body.scrollHeight, clientHeight: body.clientHeight }
+    })
+    record('new-config-body-overflow', overflow)
+    expect(overflow.scrollHeight, 'the shut form has nothing to scroll').toBeLessThanOrEqual(overflow.clientHeight + 1)
     await rest()
     await page().screenshot({ path: path.join(OUT, 'config-editor-new-1600.png') })
     await closeEditor()
@@ -363,7 +370,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await openEditorGroup(page(), 'secrets')
     await page().locator('[data-testid="secret-arg-add"]').click()
     await page().locator('[data-testid="secret-arg-input"]').fill(SECRET)
-    await expect(hasUx('secret-arg')).toContainText('Next start')
+    await expect(hasUx('secret-arg')).toContainText('New')
     await expect(editorSave(page()), 'Create is held back').toBeEnabled()
     await saveEditor(page(), 30_000)
 

@@ -19,7 +19,8 @@ import { copiesShown, keepsPassword, keepsSudo, persistent, type Draft, type Pro
 import { argChips, joinChips } from './args'
 import { DOT, type LinePart } from './summaries'
 import { HINTS } from './hints'
-import { Pill } from './Pill'
+import { Pill, toneOf } from './Pill'
+import { slug } from './notes'
 
 export interface GroupsProps {
   d: Draft
@@ -36,8 +37,12 @@ export interface GroupsProps {
   /** An edit with a change not saved yet: the doors that leave the editor are held. */
   held: boolean
   onOpenMachine: (did: string | undefined) => void
-  /** Warnings of the accepted arguments, by the harness's own rule. */
-  warnings: readonly string[]
+  /** What the draft says that does not hold Save (notes.ts): a preset that turns prompts off, the warnings of the accepted arguments. */
+  notes: readonly Problem[]
+  /** What one chip of the arguments says of itself (its refusal, or its warnings), alone; none when it is plain. */
+  chipNote: (chip: string) => string | undefined
+  /** A value typed here is for a config that has not been saved yet. */
+  isNew: boolean
   /** Why a Terminal config on a machine cannot choose Persistent now; undefined when it can. */
   persistentReason: string | undefined
 }
@@ -59,7 +64,7 @@ function Line({ parts }: { parts: readonly LinePart[] }) {
 }
 
 /** A secret row's words and buttons: Saved or Next start; Add, Change, Remove; an input while one is typed. `used` is the row's token, for the one that stands in a command. */
-function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canAdd = true, title, used }: {
+function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canAdd = true, title, used, isNew }: {
   name: string
   uxId: string
   stored: boolean
@@ -70,15 +75,18 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
   canAdd?: boolean
   title?: string
   used?: { token: string; missing: boolean; hint: string }
+  /** A value typed on a config that is not saved yet is New: it has no start to wait for. */
+  isNew: boolean
 }) {
   const [typing, setTyping] = useState(false)
-  const state = typed ? 'Next start' : stored ? 'Saved' : null
+  const open = typing || !!typed
+  const state = typed ? (isNew ? 'New' : 'Next start') : stored ? 'Saved' : null
   return (
     <MoreRow
       name={name}
       uxId={uxId}
       title={title}
-      under={(typing || typed) ? (
+      under={open ? (
         <input
           type="password"
           autoComplete="off"
@@ -92,7 +100,7 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
         />
       ) : undefined}
     >
-      <Pill problem={problem} tone="danger" />
+      <Pill problem={problem} />
       {used && (stored || typed) && (
         <>
           <span className="ce-word">used as</span>
@@ -102,14 +110,14 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
       )}
       {state && <span className="nd-state" data-ux-id={`${uxId}-state`}>{state}</span>}
       {!state && canAdd && <AddButton onClick={() => setTyping(true)} testId={`${uxId}-add`} uxId={`${uxId}-add`}>Add</AddButton>}
-      {(stored || typed) && <button type="button" className="cb-pick" onClick={() => setTyping(true)} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
+      {stored && !open && <button type="button" className="cb-pick" onClick={() => setTyping(true)} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
       {(stored || typed) && <button type="button" className="cb-pick" onClick={() => { setTyping(false); onRemove() }} data-testid={`${uxId}-remove`} data-ux-id={`${uxId}-remove`}>Remove</button>}
     </MoreRow>
   )
 }
 
 /** The extra arguments as chips (a flag and the words after it), with an Add that opens one line under the row. */
-function ArgsRow({ d, update, problem, warnings }: { d: Draft; update: GroupsProps['update']; problem?: Problem; warnings: readonly string[] }) {
+function ArgsRow({ d, update, problem, notes, chipNote }: { d: Draft; update: GroupsProps['update']; problem?: Problem; notes: readonly Problem[]; chipNote: GroupsProps['chipNote'] }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
   const terminal = d.harness === 'terminal'
@@ -131,10 +139,14 @@ function ArgsRow({ d, update, problem, warnings }: { d: Draft; update: GroupsPro
       title={terminal ? HINTS.argumentsTerminal : HINTS.arguments}
       under={adding ? <InlineAdd value={text} onChange={setText} onAdd={commit} ariaLabel="Argument" inputTestId="startup-arguments-input" addTestId="startup-arguments-commit" /> : undefined}
     >
-      <Pill problem={problem} tone="danger" />
-      {list.map((a, i) => (
-        <ArgChip key={`${a}-${i}`} text={a} title={warnings.join(' ') || undefined} tone={problem ? 'danger' : warnings.length ? 'warn' : undefined} removeLabel={`Remove ${a}`} onRemove={() => write(joinChips(list.filter((_, j) => j !== i)))} />
+      <Pill problem={problem} />
+      {!problem && notes.filter((n) => n.row === 'startup-arguments').map((n) => (
+        <span key={n.word} className="nd-state" data-tone={toneOf(n)} title={n.title} data-ux-id={`state-startup-arguments-${slug(n.word)}`}>{n.word}</span>
       ))}
+      {list.map((a, i) => {
+        const note = chipNote(a)
+        return <ArgChip key={`${a}-${i}`} text={a} title={note} tone={note ? 'danger' : undefined} removeLabel={`Remove ${a}`} onRemove={() => write(joinChips(list.filter((_, j) => j !== i)))} />
+      })}
       <AddButton onClick={() => setAdding(!adding)} expanded={adding} testId="startup-arguments-add" uxId="startup-arguments-add">Add</AddButton>
     </MoreRow>
   )
@@ -217,6 +229,7 @@ export function Groups(p: GroupsProps) {
   const persist = persistent(d)
   const platformIsWindows = window.electronPlatform === 'win32'
   const mode = form && values ? form.permissions.find((c) => c.value === values.permission) : undefined
+  const modeNote = p.notes.find((n) => n.row === 'permissions-mode')
   const tokenUsed = `${d.termCommand} ${d.termArgs}`.includes('{secret}')
   const copies = copiesShown(d)
   const setCopies = (n: number) => update((x) => ({ ...x, copies: resolveMultiSpawnCount(n) }))
@@ -227,8 +240,8 @@ export function Groups(p: GroupsProps) {
       <>
         {only('permissions-mode') && form && values && (
           <MoreRow name="Mode" uxId="permissions-mode">
-            {mode?.tone === 'danger' && <span className="nd-state" data-tone="danger" title={mode.hint} data-ux-id="state-permissions-mode">Prompts off</span>}
-            <NativeSelect value={values.permission} onChange={(v) => setValue({ permission: v })} label="Mode" testId="permissions-mode-select">
+            {modeNote && <span className="nd-state" data-tone={toneOf(modeNote)} title={modeNote.title} data-ux-id="state-permissions-mode">{modeNote.word}</span>}
+            <NativeSelect value={values.permission} onChange={(v) => setValue({ permission: v })} label="Mode" title={mode?.hint} testId="permissions-mode-select">
               {form.permissions.map((c) => <option key={c.value} value={c.value} title={c.hint}>{c.label}</option>)}
             </NativeSelect>
           </MoreRow>
@@ -253,6 +266,7 @@ export function Groups(p: GroupsProps) {
             onRemove={() => update((x) => ({ ...x, secretArg: '', storedSecret: false }))}
             problem={prob('secret-arg')}
             used={{ token: '{secret}', missing: !tokenUsed, hint: HINTS.secretToken }}
+            isNew={p.isNew}
           />
         )}
         {only('secret-ssh') && (keepsPassword(d) || d.sshPassword) && (
@@ -264,6 +278,7 @@ export function Groups(p: GroupsProps) {
             canAdd={false}
             onTyped={(v) => update((x) => ({ ...x, sshPassword: v, savePassword: true }))}
             onRemove={() => update((x) => ({ ...x, sshPassword: '', storedPassword: false, savePassword: false }))}
+            isNew={p.isNew}
           />
         )}
         {only('secret-sudo') && (sudoNeeded || keepsSudo(d)) && (
@@ -274,6 +289,7 @@ export function Groups(p: GroupsProps) {
             typed={d.sudoPassword}
             onTyped={(v) => update((x) => ({ ...x, sudoPassword: v, saveSudo: true }))}
             onRemove={() => update((x) => ({ ...x, sudoPassword: '', storedSudo: false, saveSudo: false }))}
+            isNew={p.isNew}
           />
         )}
         {only('secret-machine') && (
@@ -298,11 +314,11 @@ export function Groups(p: GroupsProps) {
       <>
         {only('startup-command') && (
           <MoreRow name="Command" uxId="startup-command" title={HINTS.command}>
-            <Pill problem={prob('startup-command')} tone="danger" />
+            <Pill problem={prob('startup-command')} />
             <input className="cb-input cb-input--mono" value={d.termCommand} onChange={(e) => update((x) => ({ ...x, termCommand: e.target.value }))} placeholder="Shell" aria-label="Command" aria-invalid={prob('startup-command') ? true : undefined} data-user-text data-testid="terminal-command" />
           </MoreRow>
         )}
-        {only('startup-arguments') && <ArgsRow d={d} update={update} problem={prob('startup-arguments')} warnings={p.warnings} />}
+        {only('startup-arguments') && <ArgsRow d={d} update={update} problem={prob('startup-arguments')} notes={p.notes} chipNote={p.chipNote} />}
         {only('startup-after-connecting') && (
           <MoreRow name="After connecting" uxId="startup-after-connecting" title={HINTS.afterConnecting}>
             <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting, run" placeholder="Command" data-user-text data-testid="post-command" />
@@ -358,13 +374,14 @@ export function Groups(p: GroupsProps) {
   return (
     <>
       {p.groups.map((g) => {
-        const state = groupProblem(problems, g)
+        // What a group's line says while it is shut: a refusal first, else what the draft says that does not hold Save.
+        const state = groupProblem(problems, g) ?? p.notes.find((n) => groupOf(n.row) === g)
         return (
           <details key={g} className="ce-grp" data-ux-id={`group-${g}`}>
             <summary>
               <span className="ce-gn">{GROUP_NAMES[g]}</span>
               <span className="ce-gs"><Line parts={p.lines[g]} /></span>
-              {state && <span className="nd-state" data-tone="warn" title={state.title} data-ux-id={`group-${g}-state`}>{state.word}</span>}
+              {state && <span className="nd-state" data-tone={toneOf(state)} title={state.title} data-ux-id={`group-${g}-state`}>{state.word}</span>}
               <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
             </summary>
             <div className="ce-gb">{body[g]}</div>

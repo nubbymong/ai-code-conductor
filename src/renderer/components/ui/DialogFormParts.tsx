@@ -174,7 +174,7 @@ export function MoreSection({ id, open, onToggle, held, attention, children, tes
   onToggle: () => void
   held: readonly string[]
   /** A state inside the fold that holds Save (the config editor's): while the fold is shut, its word stands on the line. */
-  attention?: { word: string; title?: string }
+  attention?: { word: string; title?: string; tone?: 'warn' | 'danger' }
   children: React.ReactNode
   testId?: string
   uxId?: string
@@ -193,7 +193,7 @@ export function MoreSection({ id, open, onToggle, held, attention, children, tes
             {held.map((name) => <span key={name}>{name}</span>)}
           </span>
         )}
-        {!open && attention && <span className="nd-state" data-tone="warn" title={attention.title} data-ux-id="more-state">{attention.word}</span>}
+        {!open && attention && <span className="nd-state" data-tone={attention.tone ?? 'warn'} title={attention.title} data-ux-id="more-state">{attention.word}</span>}
       </button>
       <div className="cb-fold" id={id} data-open={open ? '' : undefined} data-testid={foldTestId}>
         <div>

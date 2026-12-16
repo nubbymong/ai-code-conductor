@@ -2916,7 +2916,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 /* ── The config editor (2.1.3-beta.39; the approved mockup "Config editor v1"). ──
    Each rule is the mockup's own, on the shared parts it extends: .cb-dlg (the button dialog's frame), .nd-rows / .nd-row (the choices tray), .cb-mrow (a row of More), .cb-kind (the kind switch, which slides by its place, data-at, for a switch of three). */
 .ce-dlg { display: flex; flex-direction: column; width: 620px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; }
-.ce-head { flex: none; display: flex; flex-direction: column; gap: 14px; }
+/* padding-bottom: the body scrolls under the tabs, so it clips 8px below them and the form's own top padding is 6px (14px at rest, as the mockup). */
+.ce-head { flex: none; display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
 .ce-head > .cb-kind { margin: 0 18px; }
 .cb-sw2--two { grid-template-columns: 1fr 1fr; width: 132px; }
 .cb-sw2--two::before { width: calc(50% - 2px); }
@@ -2925,6 +2926,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .ce-ident span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-chip { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent); }
 .ce-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* The shut More line hangs 4px below the form (its -4px bottom margin, its shut fold's -12px top margin): the form pads that 4px, so a form that fits has nothing to scroll. */
+.ce-body > .cb-form { padding: 6px 18px 4px; }
 .ce-labrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 16px; }
 .ce-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: start; }
 .ce-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -2992,5 +2995,11 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-kind[data-at="2"]::before { transform: translateX(200%); }
 .ce-dlg .nd-state[data-tone="warn"] { color: var(--status-warning); }
 .ce-dlg .nd-state[data-tone="danger"] { color: var(--status-danger); }
+/* The mockup's .nd-state spaces its dot from its word (gap: 5px); the shared rule has none, so a state with a dot is set here for this dialog only. */
+.ce-dlg .nd-state { gap: 5px; }
+.ce-dlg .nd-state .nd-dot { margin-right: 0; }
+/* An argument chip that says something of itself: its refusal, or the warning of the option it holds (the hover is its sentence). */
+.ce-dlg .cb-arg[data-tone="danger"] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--ctl-line)); background: color-mix(in srgb, var(--status-danger) 8%, var(--surface-sunken)); }
+.ce-dlg .cb-arg[data-tone="warn"] { color: var(--status-warning); border-color: color-mix(in srgb, var(--status-warning) 44%, var(--ctl-line)); background: color-mix(in srgb, var(--status-warning) 8%, var(--surface-sunken)); }
 .ce-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
 .ce-foot-left { display: inline-flex; align-items: center; gap: 4px; }

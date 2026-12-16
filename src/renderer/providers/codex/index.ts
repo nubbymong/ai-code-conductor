@@ -177,17 +177,12 @@ const CODEX_PRESETS: readonly PermissionChoice[] = [
   // Codex has no launch flag for Plan mode: the session starts read-only and
   // Codex's own /plan is typed into its first ready prompt.
   { value: 'plan', label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
-  { value: 'auto', label: 'Auto', hint: 'Workspace writes, no prompts' },
-  { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare' },
+  // The two presets that never ask: a red state on the row and on the shut line (the editor's notes).
+  { value: 'auto', label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
+  { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
 ]
 
-// The key of this harness's options on the config is its id and "Options" (the
-// shape the config editor's places.ts spells for every harness). It is spelled
-// from the id here, not written out, because the legacy Codex ledger (WP1) pins
-// the launch symbols this file has: a literal would add one it has not counted.
-const ID = 'codex' as const
-const OPTIONS_KEY = `${ID}Options` as const
-type Opts = NonNullable<TerminalConfig[typeof OPTIONS_KEY]>
+type Opts = NonNullable<TerminalConfig['codexOptions']>
 
 const codexConfigForm: ConfigForm<TerminalConfig> = {
   rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
@@ -204,7 +199,7 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   read: (config, registry) => {
     // An edit reopens what is stored ('' is Default), a new config starts on
     // the first model every supported version lists, at Default effort.
-    const o = config?.[OPTIONS_KEY]
+    const o = config?.codexOptions
     const model = config ? (o?.model ?? '') : codexNewConfigModel(registry)
     const saved = config ? (o?.reasoningEffort ?? '') : ''
     return {
@@ -218,7 +213,7 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   },
   effortRuns: (registry, model, effort) => effort === '' || codexEffortSupported(registry, model, effort),
   write: (active, v) => {
-    if (!active) return { [OPTIONS_KEY]: undefined }
+    if (!active) return { codexOptions: undefined }
     const options: Opts = {
       model: v.model || undefined,
       reasoningEffort: (v.effort || undefined) as Opts['reasoningEffort'],
@@ -226,10 +221,10 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
       extraArgs: v.extraArgs.trim() || undefined,
       loggingEnabled: v.logging ? undefined : false,
     }
-    return { [OPTIONS_KEY]: options }
+    return { codexOptions: options }
   },
   fromRecord: (record) => {
-    const r = (record as { [K in typeof OPTIONS_KEY]?: Opts })[OPTIONS_KEY]
+    const r = (record as { codexOptions?: Opts }).codexOptions
     return { model: r?.model ?? '', effort: r?.reasoningEffort ?? '' }
   },
   launchHost: () => undefined,

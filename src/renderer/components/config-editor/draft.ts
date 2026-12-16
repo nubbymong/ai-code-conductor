@@ -273,8 +273,10 @@ export interface Problem {
   row: string
   word: string
   title?: string
-  /** A value not given yet (not a refusal): said only once the user has been in the field. */
+  /** A value not given yet (not a refusal): said only once the user has started. */
   missing?: true
+  /** The tone the state is said in, wherever it is said (its row, its group's line, the More line): a refusal of a value that is unsafe or unknown asks for danger; a missing value is always the warning tone. */
+  tone?: 'warn' | 'danger'
 }
 
 export interface RulesCtx {
@@ -330,17 +332,17 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
   if (!d.label.trim()) out.push({ row: 'field-name', word: 'Name needed', missing: true })
   if (d.harness === 'terminal' && local && d.secretArg) {
     const p = secretValueProblem(d.secretArg, c.platform === 'win32')
-    if (p) out.push({ row: 'secret-arg', word: 'Secret refused', title: p })
+    if (p) out.push({ row: 'secret-arg', word: 'Secret refused', title: p, tone: 'danger' })
   }
   if (d.harness === 'terminal' && local) {
     const p = secretPlacementProblem(d.termCommand, { isCommandLine: true }) ?? secretPlacementProblem(d.termArgs)
-    if (p) out.push({ row: 'startup-command', word: 'Secret misplaced', title: p })
+    if (p) out.push({ row: 'startup-command', word: 'Secret misplaced', title: p, tone: 'danger' })
   }
   if (local && d.harness !== 'terminal' && !d.folder.trim()) out.push({ row: 'field-folder', word: 'Folder needed', missing: true })
   if (local && d.folder.trim() !== (c.initial?.workingDirectory ?? '').trim() && !looksAbsolute(d.folder, c.platform)) {
     out.push({ row: 'field-folder', word: 'Full path needed', title: 'A working directory must be a full path, such as C:\\projects\\app' })
   }
-  if (!local && !d.host.trim()) out.push({ row: 'field-machine', word: 'Machine needed' })
+  if (!local && !d.host.trim()) out.push({ row: 'field-machine', word: 'Machine needed', tone: 'danger' })
   if (!local && d.remotePath.trim()) {
     const r = configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)
     if (r) out.push({ row: 'field-folder', word: c.systems === null ? 'Checking' : 'Folder refused', title: r })
@@ -356,7 +358,7 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
   }
   if (c.account) out.push(c.account)
   const ap = argsProblem(d, c)
-  if (ap) out.push({ row: 'startup-arguments', word: 'Argument refused', title: ap })
+  if (ap) out.push({ row: 'startup-arguments', word: 'Argument refused', title: ap, tone: 'danger' })
   return out
 }
 

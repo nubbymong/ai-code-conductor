@@ -5,11 +5,12 @@
 // More, five groups whose rows say what is set in one line; a footer. The frame
 // is the shared overlay, so the browser and account panes stay hidden under it.
 //
-// A state is a word under its field (its sentence on a hover). A value not
-// given yet is said only once the user has been in its field, in one tone; a
-// refusal is said at once. What holds Save is its hover and a quiet status
-// node, and a refusal inside a shut group is on the group's line and, with
-// More shut, on More's.
+// A state is a word under its field (its sentence on a hover), in one tone
+// wherever it is said. A value not given yet is said once the user has started
+// (a field left, a value changed) and at once on a saved config; a refusal is
+// said at once. What holds Save is its hover and a quiet status node, and a
+// state inside a shut group (a refusal, or a setting that weakens a safety:
+// notes.ts) is on the group's line and, with More shut, on More's.
 //
 // What is held here is the draft (config-editor/draft.ts) and what the stores
 // say (the added machines, the Accounts snapshot, the model registry). The
@@ -39,6 +40,7 @@ import { ColourDots, KindSwitch, MoreSection } from './ui/DialogFormParts'
 import { DELETE_WHILE_RUNNING_REASON } from './sidebar/sessionsPanelState'
 import { OPEN_MACHINES_EVENT, type OpenMachinesDetail } from './machines/useMachineFocus'
 import { openAccountsFor } from '../utils/launchAccount'
+import { notesOf } from './config-editor/notes'
 import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt } from './config-editor/container-entry'
 import { harnessTabs, firstChoosable } from './config-editor/harness'
 import { GROUP_NAMES, groupOf, groupsFor, rowsFor, type Harness } from './config-editor/places'
@@ -49,7 +51,7 @@ import {
 } from './config-editor/draft'
 import { AccountField, useAccountView, type AccountAction } from './config-editor/AccountField'
 import { MachineField, editorTargetParts, sameTarget } from './config-editor/MachineField'
-import { Pill, stateId } from './config-editor/Pill'
+import { Pill, stateId, toneOf } from './config-editor/Pill'
 import { HINTS } from './config-editor/hints'
 import { ModelEffortFields } from './config-editor/ModelEffortFields'
 import { Groups } from './config-editor/groups'
@@ -148,8 +150,10 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const rules = { registry, isEdit, initial, platform: window.electronPlatform, systems, account: account.holds }
   const probs = problems(d, rules)
   const held = probs.length > 0
-  // What is said on the screen: a refusal at once, a value not given yet once its field was touched.
-  const said = probs.filter((p) => !p.missing || touched.has(p.row))
+  // What is said on the screen: a refusal at once; a value not given yet once the user has started (a field
+  // left, a value changed) or at once on a saved config, since Save is held and a disabled button cannot be pressed.
+  const started = isEdit || dirty || touched.size > 0
+  const said = probs.filter((p) => !p.missing || started)
   const problemOf = (row: string): Problem | undefined => said.find((p) => p.row === row)
   const refused = (row: string): true | undefined => (problemOf(row) && !problemOf(row)?.missing ? true : undefined)
   const firstHeld = probs[0]
@@ -159,7 +163,16 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
 
   const hostWords = hostOf(d, rules)
   const args = d.harness !== 'terminal' ? d.values[d.harness]?.extraArgs.trim() ?? '' : ''
-  const warnings = form && args && !argsProblem(d, rules) ? form.extraArgsWarnings(args, hostWords) : []
+  const argsRefused = !!argsProblem(d, rules)
+  const warnings = form && args && !argsRefused ? form.extraArgsWarnings(args, hostWords) : []
+  // What the draft says that does not hold Save, and what one chip of the arguments says of itself.
+  const notes = notesOf(d, warnings)
+  const chipNote = (chip: string): string | undefined => {
+    if (!form) return undefined
+    if (argsRefused) return form.extraArgsProblem(chip, hostWords) ?? undefined
+    const w = form.extraArgsWarnings(chip, hostWords)
+    return w.length ? w.map((x) => x.title).join(' ') : undefined
+  }
 
   const saveCtx: SaveCtx = { ...rules, accountId: account.accountId, machineAccountId: account.machineAccountId, entry: entryFound, ackAccountId: undefined }
   // The draft as a record that has not started, for the Model and Effort menus.
@@ -235,7 +248,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const identityColour = resolveIdentityColor(colourKey, theme)
   const lines = summaryParts(d, summaryNames())
   const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
-  const inGroups = said.find((p) => groupOf(p.row) !== null)
+  const inGroups = said.find((p) => groupOf(p.row) !== null) ?? notes.find((p) => groupOf(p.row) !== null)
 
   const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
   const folderValue = onMachine ? d.remotePath : d.folder
@@ -374,7 +387,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 open={more}
                 onToggle={() => setMore(!more)}
                 held={heldNames}
-                attention={inGroups ? { word: inGroups.word, title: inGroups.title } : undefined}
+                attention={inGroups ? { word: inGroups.word, title: inGroups.title, tone: toneOf(inGroups) } : undefined}
                 trayUxId="groups"
                 testId="config-editor-more"
               >
@@ -389,7 +402,9 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                   target={`${user}@${d.host.trim()}`}
                   held={doorsHeld}
                   onOpenMachine={(did) => openMachines(did ? { did } : {})}
-                  warnings={warnings}
+                  notes={notes}
+                  chipNote={chipNote}
+                  isNew={!isEdit}
                   persistentReason={persistentReason}
                 />
               </MoreSection>
@@ -401,9 +416,10 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
               <span className="ce-foot-left" data-ux-id="footer-left">
                 <NdButton disabled={dirty} title={dirty ? 'Save first' : undefined} onClick={() => onDuplicate?.()} data-ux-id="btn-duplicate" testId="config-editor-duplicate">Duplicate</NdButton>
                 <NdButton
-                  quiet
+                  quiet={!sure}
+                  danger={sure}
                   disabled={liveSessionCount > 0}
-                  title={liveSessionCount > 0 ? DELETE_WHILE_RUNNING_REASON : undefined}
+                  title={liveSessionCount > 0 ? DELETE_WHILE_RUNNING_REASON : sure ? 'Press again to delete this config' : undefined}
                   onClick={() => { if (sure) onDelete?.(); else setSure(true) }}
                   onBlur={() => setSure(false)}
                   data-ux-id="btn-delete"

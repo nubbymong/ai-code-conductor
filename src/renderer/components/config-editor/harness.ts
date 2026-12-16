@@ -10,7 +10,7 @@ import type { Harness } from './places'
 
 export interface HarnessTab {
   key: Harness
-  /** The tab's word (the harness's own name, short: the mockup's Claude Code, Codex, Terminal). */
+  /** The tab's word (the harness's own name, short; Terminal for the plain shell). */
   word: string
   /** The harness name the glyph is drawn for (HarnessPill). */
   glyph: string

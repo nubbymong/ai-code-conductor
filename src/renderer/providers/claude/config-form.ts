@@ -5,11 +5,11 @@
 // control's (./model-control.ts); this file reads and writes only the saved
 // values.
 import type { TerminalConfig } from '../../stores/configStore'
-import type { ConfigForm, FormValues, PermissionChoice } from '../core'
+import type { ArgWarning, ConfigForm, FormValues, PermissionChoice } from '../core'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import { effortsForModel, PERMISSION_MODES } from '../../lib/claude-cli-options'
 import { claudeExtraArgsProblem } from '../../../shared/extra-args'
-import { claudeExtraArgsMarks, claudeLaunchHostOf } from '../../../shared/extra-args-marks'
+import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING, claudeExtraArgsMarks, claudeLaunchHostOf } from '../../../shared/extra-args-marks'
 import { CLAUDE_OPTIONS_RETIRED, type ClaudeOptionRetired, type ClaudeOptions } from '../../../shared/types'
 
 /** The two modes that switch permission prompts off say the whole consequence on a rest of the pointer. */
@@ -24,6 +24,15 @@ const PERMISSIONS: readonly PermissionChoice[] = PERMISSION_MODES.map((m) => ({
   hint: DANGER_HINT[m.value] ?? m.hint,
   ...(m.value in DANGER_HINT ? { tone: 'danger' as const } : {}),
 }))
+
+/** The state word of each warning the rule gives for an accepted argument (shared/extra-args-marks.ts): the warning itself is the hover. */
+const WARNING_WORDS: ReadonlyArray<readonly [string, string]> = [
+  [CHANNEL_WARNING, 'Channel'],
+  [DEVELOPMENT_CHANNEL_WARNING, 'Development channel'],
+  [BYPASS_IN_CYCLE_WARNING, 'Bypass in cycle'],
+]
+const warningsOf = (warnings: readonly string[]): ArgWarning[] =>
+  warnings.map((title) => ({ word: WARNING_WORDS.find(([w]) => w === title)?.[1] ?? 'Warning', title }))
 
 const effortRuns = (registry: ModelRegistry, model: string, effort: string): boolean =>
   effort === '' || effortsForModel(registry, model).some((r) => r.value === effort && !r.disabled)
@@ -87,5 +96,5 @@ export const claudeConfigForm: ConfigForm<TerminalConfig> = {
   },
   launchHost: ({ ssh, platform, systems }) => ssh ? claudeLaunchHostOf(ssh, null, systems as never) : claudeLaunchHostOf(null, platform, null),
   extraArgsProblem: (value, host) => claudeExtraArgsProblem(value, { host: host as never }),
-  extraArgsWarnings: (value, host) => claudeExtraArgsMarks(value.trim(), { host: host as never }).warnings,
+  extraArgsWarnings: (value, host) => warningsOf(claudeExtraArgsMarks(value.trim(), { host: host as never }).warnings),
 }

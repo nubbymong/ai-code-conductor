@@ -173,7 +173,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
         <AddButton onClick={onAddMachine} disabled={held} title={held ? 'Save first' : undefined} uxId="btn-add-machine" testId="config-editor-add-machine">Add machine</AddButton>
       </div>
       <NdChoices label="Machine" choices={choices} value={value} onPick={onPick} />
-      <Pill problem={problem('field-machine')} tone="danger" />
+      <Pill problem={problem('field-machine')} />
 
       {onMachine && (
         <div className="cb-tray" data-ux-id="container">

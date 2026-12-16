@@ -4,7 +4,7 @@ export type {
   ProviderCopy, ProviderActionContext, ProviderActionKind, ProviderActionRequest, RendererModelControl,
 } from './descriptor'
 export { defaultProviderActions } from './descriptor'
-export type { ConfigForm, FormHostInput, FormValues, PermissionChoice, RendererConfigForm, RowWhere } from './config-form'
+export type { ArgWarning, ConfigForm, FormHostInput, FormValues, PermissionChoice, RendererConfigForm, RowWhere } from './config-form'
 export {
   registerRendererProvider, getRendererProvider, tryGetRendererProvider, listRendererProviders,
   _resetRendererProviderRegistryForTest,

@@ -30,7 +30,7 @@ describe('SPEC FLOW: a Terminal config on This computer with a secret argument',
     n.press('startup-arguments-commit')
     n.press('secret-arg-add')
     n.type('secret-arg-input', 'E2E-SECRET-9f3a')
-    expect(n.ux('secret-arg')!.textContent).toContain('Next start')
+    expect(n.ux('secret-arg')!.textContent).toContain('New')
     expect((n.ux('config-editor-submit') as HTMLButtonElement).disabled, 'Create is held back').toBe(false)
     await n.save()
     const [config, , , argSecret] = n.onConfirm.mock.calls[0]
