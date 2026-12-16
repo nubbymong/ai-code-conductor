@@ -706,7 +706,7 @@ describe('a machine\'s containers at a Check and a Remove (2.1.3-beta.39)', () =
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY] }] }
     ssh = new FakeSsh({
       answer: (c) => {
-        if (c.script === 'container') return { stdout: result(c.values[0], { id: ID, state: 'running', platform: 'linux', sudo: 'plain' }) }
+        if (c.script === 'container') return { stdout: result(c.values[0], { id: ID, state: 'running', platform: 'linux', sudo: 'plain', mac: '0' }) }
         if (c.container && c.script === 'probe') return { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/sh', path: '/usr/bin:/bin' }) }
         if (c.script === 'list') return { stdout: `AICC-HASH ${c.values[0]} ok ${h.SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
         if (c.script === 'remove') return { stdout: result(c.values[0], {}) }

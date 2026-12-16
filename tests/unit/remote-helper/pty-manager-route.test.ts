@@ -1272,7 +1272,7 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
         const n = c.values[0]
         if (c.script === 'container') {
           if (box.need === 'stdin' && c.stdin.toString().split('\n')[0] !== BOX_SECRET) return { stdout: `AICC-RESULT ${n} end refused no-sudo\n` }
-          return box.state === 'gone' ? { stdout: `AICC-RESULT ${n} end refused no-container\n` } : { stdout: result(n, { id: BOX_ID, state: box.state, platform: 'linux', sudo: box.need }) }
+          return box.state === 'gone' ? { stdout: `AICC-RESULT ${n} end refused no-container\n` } : { stdout: result(n, { id: BOX_ID, state: box.state, platform: 'linux', sudo: box.need, mac: '0' }) }
         }
         // The step's own hold, on the machine (CPC39); everything else the tab asks of a machine reaches the container: a machine's own exec here would be a bug.
         if (!c.container && step && c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...step.record(), endpoint: `/tmp/aicc-0/${step.sid}-0123456789abcdef.sock` })}\n` }

@@ -132,7 +132,7 @@ describe('the container script on a Windows machine', () => {
     expect(text).toContain("-like '?:\\*'")
     expect(text).toContain("+$E+'.exe'")
     // The answer: the engine's id, state and system; sudo is always plain.
-    for (const word of ['AiccOut id ', 'AiccOut state ', 'AiccOut platform ', 'AiccOut sudo plain', 'no-engine', 'no-container', 'cannot-start']) expect(text).toContain(word)
+    for (const word of ['AiccOut id ', 'AiccOut state ', 'AiccOut platform ', 'AiccOut sudo plain', 'AiccOut mac 0', 'no-engine', 'no-container', 'cannot-start']) expect(text).toContain(word)
   })
 
   it('a state the engine cannot read is no-container, as the sh script says (`st=$(...) || no no-container`), never a state of "unknown"', () => {
@@ -315,7 +315,7 @@ function onHost(c: ExecCall): { stdout?: string; code?: number } {
   if (scene.noEngine) return { stdout: `AICC-RESULT ${n} end refused no-engine\n` }
   if (scene.noContainer || c.values[6] !== ENTRY.name) return { stdout: `AICC-RESULT ${n} end refused no-container\n` }
   if (scene.state !== 'running' && c.values[3] === 'start') scene.state = 'running'
-  return { stdout: result(n, { id: ID, state: scene.state, platform: scene.platform, sudo: 'plain' }) }
+  return { stdout: result(n, { id: ID, state: scene.state, platform: scene.platform, sudo: 'plain', mac: '0' }) }
 }
 const deps = (): ContainerDeps => ({ runner: ssh, installId: () => 'f'.repeat(32), bundled: async () => BUNDLED, log: (l) => logs.push(l), readFile: async () => HELPER_BYTES, now: () => 1_700_000_000_000, sleep: async () => {} })
 

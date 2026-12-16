@@ -722,7 +722,7 @@ describe('a container config whose session an earlier build left under tmux', ()
     // The renderer's own Restart: the machine now answers only the read of the container (a stopped one: its state, a start of nothing).
     const first = ssh.calls.length
     ssh.host = {
-      answer: (c) => (c.script === 'container' ? { stdout: result(c.values[0], { id: 'ab'.repeat(32), state: 'exited', platform: 'linux', sudo: 'plain' }) } : { code: 1, stderr: 'an exec the container route never makes first' }),
+      answer: (c) => (c.script === 'container' ? { stdout: result(c.values[0], { id: 'ab'.repeat(32), state: 'exited', platform: 'linux', sudo: 'plain', mac: '0' }) } : { code: 1, stderr: 'an exec the container route never makes first' }),
       bridge: () => null,
     }
     const again = rhPty(win as never, id, { ssh: BOX, configId: 'cfg-rocky' }, 100, 30)

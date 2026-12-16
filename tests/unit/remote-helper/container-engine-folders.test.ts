@@ -135,14 +135,17 @@ const BOX = (os: 'Darwin' | 'Linux'): RemoteMachineRecord => ({
 
 let ssh: FakeSsh
 let box: ExecCall[]
+/** The machine's own answer to the script's `uname -s` test (the script's `mac` fact), whatever its record saved. */
+let macFact: '0' | '1'
 beforeEach(() => {
   resetContainers()
+  macFact = '0'
   box = []
   let placed = false
   ssh = new FakeSsh({
     answer: (c) => {
       const n = c.values[0]
-      if (c.script === 'container') return { stdout: result(n, { id: ID, state: 'running', platform: 'linux', sudo: 'plain' }) }
+      if (c.script === 'container') return { stdout: result(n, { id: ID, state: 'running', platform: 'linux', sudo: 'plain', mac: macFact }) }
       box.push(c)
       switch (c.script) {
         case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/bash', path: '/usr/bin:/bin', 'il-path': '/usr/local/bin:/usr/bin:/bin', lang: 'C.UTF-8', 'il-claude': '/usr/local/bin/claude' }) }
@@ -183,6 +186,50 @@ describe('a tab\'s start from a Mac', () => {
     expect(s.checked).toBe(1)
     expect(box.length).toBeGreaterThan(0)
     for (const c of box) expect(c.container?.folders, c.script).toBe(true)
+  })
+
+  // 2.1.3-beta.39 (lane CPC39): the execs follow what the machine says NOW, never the system its record saved (a record kept from
+  // before a reinstall, or one whose Check never ran there, says Linux for a Mac).
+  it('a machine whose record says Linux and whose uname says Darwin: its execs carry the folders', async () => {
+    macFact = '1'
+    const r = await openContainer(deps(), BOX('Linux'), ENTRY)
+    expect(r.ok).toBe(true)
+    expect(box.length).toBeGreaterThan(0)
+    for (const c of box) {
+      expect(c.container?.folders, c.script).toBe(true)
+      expect(c.command?.startsWith(`${ENGINE_PATH_HEAD}docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+    }
+    if (r.ok) expect(r.machine.container).toMatchObject({ engine: 'docker', id: ID, sudo: 'plain', engineFolders: true })
+  })
+
+  it('a machine whose record says Darwin and whose uname says anything else: its execs are a Linux machine\'s', async () => {
+    macFact = '0'
+    const r = await openContainer(deps(), BOX('Darwin'), ENTRY)
+    expect(r.ok).toBe(true)
+    for (const c of box) {
+      expect(c.container?.folders).toBeUndefined()
+      expect(c.command?.startsWith(`docker exec -i ${ID} /bin/sh -c '`), c.script).toBe(true)
+    }
+    if (r.ok) expect(r.machine.container?.engineFolders).toBeUndefined()
+  })
+
+  it('a Check\'s sweep follows the fact too, both ways', async () => {
+    macFact = '1'
+    await sweepContainers(deps(), BOX('Linux'))
+    expect(box.length).toBeGreaterThan(0)
+    for (const c of box) expect(c.container?.folders, c.script).toBe(true)
+    box = []
+    macFact = '0'
+    await sweepContainers(deps(), BOX('Darwin'))
+    expect(box.length).toBeGreaterThan(0)
+    for (const c of box) expect(c.container?.folders, `${c.script} on a record that says Darwin`).toBeUndefined()
+  })
+
+  it('a script answer with no readable fact starts nothing in the container', async () => {
+    ssh = new FakeSsh({ answer: (c) => (c.script === 'container' ? { stdout: result(c.values[0], { id: ID, state: 'running', platform: 'linux', sudo: 'plain' }) } : { code: 1 }) })
+    const r = await openContainer(deps(), BOX('Darwin'), ENTRY)
+    expect(r.ok).toBe(false)
+    expect(ssh.calls.filter((c) => c.script !== 'container')).toHaveLength(0)
   })
 
   it('a Linux machine\'s execs are exactly what they were: no folders, no assignment', async () => {
