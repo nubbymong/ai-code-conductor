@@ -934,13 +934,13 @@ describe('transcripts-worker', () => {
     expect(cleanupLines(h)).toHaveLength(1)
   })
 
-  it('LOG1: a file this build made reaches done at once with nothing removed, and the rail still answers', () => {
+  it('LOG1: a file this build made reaches done at once with nothing removed and nothing said, and the rail still answers', () => {
     const h = makeWorker()
     bootWithRun(h)
     expect(cleanupState()).toBe('pending')
     for (let i = 0; i < 5 && cleanupState() !== 'done'; i++) h.worker.cleanupStepNow()
     expect(cleanupState()).toBe('done')
-    expect(cleanupLines(h)[0]).toMatch(/removed 0 records/)
+    expect(cleanupLines(h)).toEqual([])
     h.send({ type: 'query', id: 71, kind: 'turn-summary', args: { configId: 'cfg1' } })
     expect(h.out.some((m) => m.type === 'query-result' && m.id === 71)).toBe(true)
   })

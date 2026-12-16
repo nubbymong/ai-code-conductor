@@ -262,6 +262,31 @@ describe('the one-time clean-up, paced by the worker (LOG1)', () => {
     expect(fake.reclaimCalls).toHaveLength(1)
   })
 
+  it('a new file (nothing removed, no room asked for) writes no line, and still posts its one health beat', () => {
+    vi.useFakeTimers()
+    files.set(DB, Buffer.alloc(MiB / 4))
+    fake.step = () => step('vacuum', 0)
+    fake.reclaim = () => ({ state: 'done', bytesBefore: MiB / 4, bytesAfter: MiB / 4, needBytes: 0 })
+    const { out } = boot({ dbPath: DB })
+    const beatsBefore = healthBeats(out).length
+    vi.advanceTimersByTime(10_000)
+    expect(fake.reclaimCalls).toHaveLength(1)
+    expect(logs(out).filter((m) => m.startsWith('[cleanup]'))).toEqual([])
+    expect(healthBeats(out)).toHaveLength(beatsBefore + 1)
+  })
+
+  it('a compaction that ran says so even when no row was removed (control: the line is not only for deletes)', () => {
+    vi.useFakeTimers()
+    files.set(DB, Buffer.alloc(3 * MiB))
+    fake.step = () => step('vacuum', 0)
+    fake.reclaim = () => ({ state: 'done', bytesBefore: 3 * MiB, bytesAfter: 2 * MiB, needBytes: 700 * MiB })
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(10_000)
+    expect(logs(out).filter((m) => m.startsWith('[cleanup]'))).toEqual([
+      '[cleanup] removed 0 records the app does not read; transcripts.db 3.0 MiB -> 2.0 MiB',
+    ])
+  })
+
   it('with no room to compact it says so once and arms nothing; the next worker life asks again', () => {
     vi.useFakeTimers()
     fake.step = () => step('vacuum', 2)
