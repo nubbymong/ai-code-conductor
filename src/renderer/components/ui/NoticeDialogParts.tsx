@@ -33,6 +33,16 @@ export function whereTitle(tab: WhereTab, machine: string): string {
   return [harnessName(tabHarness(tab)), CONN_SAY[whereConn(tab)], machine].filter(Boolean).join(', ')
 }
 
+/** The connection chip: SSH, with the link mark and in green when it is kept there. */
+export function ConnChip({ conn, testId, uxId }: { conn: Exclude<WhereConn, 'local'>; testId?: string; uxId?: string }) {
+  return (
+    <span className="nd-conn" data-conn={conn} data-testid={testId} data-ux-id={uxId} title={CONN_SAY[conn]}>
+      {conn === 'pssh' && <CardGlyph name="link" />}
+      <span>SSH</span>
+    </span>
+  )
+}
+
 /** Where the dialog acts: the session's harness logo, its connection (SSH;
  *  with the link mark, in green, when it is kept there) and its machine by
  *  the machine's own name (Local on this computer). */
@@ -45,12 +55,7 @@ export function WhereChip({ tab, testId }: { tab: WhereTab; testId?: string }) {
   return (
     <span className="nd-where" role="img" aria-label={title} title={title} data-testid={testId}>
       <HarnessPill harness={harness.kind === 'terminal' ? 'shell' : harness.provider} mark decorative />
-      {conn !== 'local' && (
-        <span className="nd-conn" data-conn={conn} data-testid={testId ? `${testId}-conn` : undefined}>
-          {conn === 'pssh' && <CardGlyph name="link" />}
-          <span>SSH</span>
-        </span>
-      )}
+      {conn !== 'local' && <ConnChip conn={conn} testId={testId ? `${testId}-conn` : undefined} />}
       <span className="nd-mach" data-testid={testId ? `${testId}-machine` : undefined}>{machine}</span>
     </span>
   )
@@ -76,10 +81,10 @@ export function NdLine({ id, children, testId }: { id?: string; children: React.
 
 export interface NdChoice<K extends string> {
   key: K
-  /** Its name, one to three words. */
-  name: string
+  /** Its name, one to three words (a node where part of it is the user's own text). */
+  name: React.ReactNode
   /** What it does, a few words beside it. */
-  sub: string
+  sub: React.ReactNode
   /** The approved design's id for `sub` (the command dialog's note beside
    *  the machine's row, cb-where-session-machine-note). */
   subUxId?: string
@@ -91,6 +96,8 @@ export interface NdChoice<K extends string> {
    *  dialog's session's machine row of a Session button on a tab on this
    *  computer). */
   folded?: boolean
+  /** Drawn under the row above it, indented (a container under its machine). */
+  indent?: boolean
   uxId?: string
 }
 
@@ -140,7 +147,7 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
             aria-hidden={c.folded || undefined}
             tabIndex={c === stop ? 0 : -1}
             disabled={disabled}
-            className="nd-row focus-ring"
+            className={c.indent ? 'nd-row nd-row--sub focus-ring' : 'nd-row focus-ring'}
             onClick={() => onPick(c.key)}
             data-choice={c.key}
             data-folded={c.folded ? '' : undefined}

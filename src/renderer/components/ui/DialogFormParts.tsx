@@ -48,6 +48,28 @@ export function Switch({ label, checked, disabled, onChange, testId, uxId, title
   )
 }
 
+/** The compact native select of a row: the button dialog's .cb-pick .cb-select with its caret, `children` its options. `userText` marks the options as the user's own words for the no-sentence guard. */
+export function NativeSelect({ value, onChange, label, children, disabled, testId, uxId, title, userText }: { value: string; onChange: (value: string) => void; label: string; children: React.ReactNode; disabled?: boolean; testId?: string; uxId?: string; title?: string; userText?: boolean }) {
+  return (
+    <span className="cb-select-at">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="cb-pick cb-select"
+        aria-label={label}
+        disabled={disabled}
+        title={title}
+        data-user-text={userText ? '' : undefined}
+        data-testid={testId}
+        data-ux-id={uxId}
+      >
+        {children}
+      </select>
+      <Caret />
+    </span>
+  )
+}
+
 /** The plus mark of an Add button. */
 const PLUS = <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
 
@@ -146,11 +168,13 @@ export function KindSwitch({ label, items, value, onPick, testId, uxId }: { labe
 
 /** The More line (its name, a caret, and while it is closed the names of what
  *  it holds) and the fold under it, holding one tray. */
-export function MoreSection({ id, open, onToggle, held, children, testId, uxId, holdsTestId, holdsUxId, foldTestId, trayUxId }: {
+export function MoreSection({ id, open, onToggle, held, attention, children, testId, uxId, holdsTestId, holdsUxId, foldTestId, trayUxId }: {
   id: string
   open: boolean
   onToggle: () => void
   held: readonly string[]
+  /** A state inside the fold that holds Save (the config editor's): while the fold is shut, its word stands on the line. */
+  attention?: { word: string; title?: string }
   children: React.ReactNode
   testId?: string
   uxId?: string
@@ -169,6 +193,7 @@ export function MoreSection({ id, open, onToggle, held, children, testId, uxId, 
             {held.map((name) => <span key={name}>{name}</span>)}
           </span>
         )}
+        {!open && attention && <span className="nd-state" data-tone="warn" title={attention.title} data-ux-id="more-state">{attention.word}</span>}
       </button>
       <div className="cb-fold" id={id} data-open={open ? '' : undefined} data-testid={foldTestId}>
         <div>

@@ -14,7 +14,7 @@ import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
-import { AddButton, ArgChip, Caret, ColourDots, InlineAdd, KindSwitch, MoreRow, MoreSection, REMOVE_X, Switch } from './ui/DialogFormParts'
+import { AddButton, ArgChip, Caret, ColourDots, InlineAdd, KindSwitch, MoreRow, MoreSection, NativeSelect, REMOVE_X, Switch } from './ui/DialogFormParts'
 import { broadcastBlocker, BROADCAST_WHY, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/command-secret-save'
@@ -961,25 +961,20 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       />
                     ) : undefined}
                   >
-                    <span className="cb-select-at">
-                      <select
-                        value={showNewSection ? '__new__' : (sectionId || '')}
-                        onChange={(e) => {
-                          const val = e.target.value
-                          if (val === '__new__') setShowNewSection(true)
-                          else { setShowNewSection(false); setNewSectionName(''); setSectionId(val || undefined) }
-                        }}
-                        className="cb-pick cb-select"
-                        aria-label="Section"
-                        data-testid="command-section"
-                        data-ux-id="cb-more-section-pick"
-                      >
-                        <option value="">None</option>
-                        {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                        {canMakeSection && <option value="__new__">New section…</option>}
-                      </select>
-                      <Caret />
-                    </span>
+                    <NativeSelect
+                      value={showNewSection ? '__new__' : (sectionId || '')}
+                      onChange={(val) => {
+                        if (val === '__new__') setShowNewSection(true)
+                        else { setShowNewSection(false); setNewSectionName(''); setSectionId(val || undefined) }
+                      }}
+                      label="Section"
+                      testId="command-section"
+                      uxId="cb-more-section-pick"
+                    >
+                      <option value="">None</option>
+                      {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+                      {canMakeSection && <option value="__new__">New section…</option>}
+                    </NativeSelect>
                   </MoreRow>
 
                   {/* Shows in (2.1.3-beta.38): three halves do not fit beside
