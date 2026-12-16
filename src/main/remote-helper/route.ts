@@ -103,7 +103,13 @@
  * only where the app cannot run that sign-in now (`passwordSignIn`: no
  * session helper program on this computer, one in a folder whose name has a
  * letter outside ASCII, which the Windows ssh client cannot start, or an ssh
- * older than 8.4), and the reason names which.
+ * older than 8.4), and the reason names which. 2.1.3-beta.39 (lane LEG39,
+ * PR 5): where it cannot, nothing starts and the tab says its state (`password`:
+ * No password sign-in; `oldSsh`: Update ssh); the old path no longer types
+ * the password for it. The causes shrank in the same lane (askpass.ts): an
+ * ssh older than 8.4 signs in where the older askpass rule holds (macOS and
+ * Linux), and a folder name outside ASCII signs in through an owner-only copy
+ * of the program in a folder of plain ASCII.
  *
  * 2.1.3-beta.26 (ADR-030 parity row Containers and sudo): the
  * two sudo-password conditions above are gone. A post-connect command's sudo
@@ -319,6 +325,11 @@ export interface RouteInput {
    *  or null when it can. Absent: no password sign-in is plugged in, so such
    *  a tab keeps the usual path. */
   passwordSignIn?: string | null
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): `passwordSignIn` is the ssh's version
+   *  (askpass.ts SshSignIn.sshTooOld): the route says `oldSsh` (Update ssh,
+   *  Check), never reading it from the words. Absent or false: the app's own
+   *  problem (`password`). */
+  oldSsh?: true
   /** 2.1.3-beta.38 (the remote cutover): why this config's saved password
    *  cannot be used for its machine now (askpass.ts SshSignIn.problem with
    *  its target, where the app's own problem is none: none saved here, one
@@ -398,6 +409,10 @@ export const ROUTE_WHY = {
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
   password: 'it signs in with a password, which the session helper cannot use from this app now',
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): a config that keeps a password, where
+   *  this computer's ssh is older than the app's askpass can sign in with
+   *  (RouteInput.oldSsh); the route adds why after a colon. */
+  oldSsh: 'it signs in with a password, which the ssh on this computer is too old for',
   /** 2.1.3-beta.30 (plan step L6.5; named by lane L1, given by no rule
    *  yet): on a Windows machine, a config that saves a sudo password and
    *  has a post-connect command of its own, whether or not the command
@@ -487,6 +502,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
+  oldSsh: 'update the ssh on this computer to OpenSSH 8.4 or newer, press Check on the Machines page, then Restart',
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',
@@ -614,14 +630,16 @@ function routeOf(i: RouteInput): Route {
   const postCommand = own.trim() !== ''
   // 2.1.3-beta.26: a saved password signs in through the
   // app's askpass, where the app can run it now. 2.1.3-beta.38 (the remote
-  // cutover): where the app's own askpass cannot run (`password`, a standing
-  // the user cannot mend from the app) the tab still starts on the old path,
-  // which types the password itself; where only this config's saved password
-  // cannot be used (`passwordSaved`), nothing starts until the config is
-  // corrected.
+  // cutover): where the app's own askpass cannot run the tab still started on
+  // the old path, which types the password itself; where only this config's
+  // saved password cannot be used (`passwordSaved`), nothing starts until the
+  // config is corrected. 2.1.3-beta.39 (lane LEG39, PR 5): the old path is
+  // gone for this shape too: the app's own cause starts nothing and says
+  // `password` (No password sign-in), the ssh's version `oldSsh` (Update ssh,
+  // whose step is Check: a kept tab's note names it too, never End).
   if (ssh.password) {
     const problem = i.passwordSignIn === undefined ? PASSWORD_SIGN_IN_ABSENT : i.passwordSignIn
-    if (problem !== null) return today('password', MARKED_STEP.end, problem)
+    if (problem !== null) return i.oldSsh === true ? today('oldSsh', MARKED_STEP.check, problem) : today('password', MARKED_STEP.end, problem)
     if (i.savedPassword) return today('passwordSaved', MARKED_STEP.end, i.savedPassword)
   }
   // 2.1.3-beta.30 (plan step L5.6): a Windows machine is read from its

@@ -167,15 +167,16 @@ let deps: RemoteHelperDeps | null = null
  *  (the app's reasons, and its configs': different passwords, one that does
  *  not read or is too long), or null when it can; nothing when the runner
  *  has none (such a tab keeps the usual path). */
-function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null; savedPassword?: string } {
+function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null; savedPassword?: string; oldSsh?: true } {
   const signIn = d.runner.signIn
   if (!signIn) return {}
   // 2.1.3-beta.38 (the remote cutover): the app's own problem (asked with no
-  // target) apart from this config's saved password's (asked with it): the
-  // route starts the first on the old path, and nothing for the second.
+  // target) apart from this config's saved password's (asked with it).
+  // 2.1.3-beta.39 (lane LEG39, PR 5): each starts nothing; the route is told
+  // when the app's problem is the ssh's version, never reading it from the words.
   try {
     const app = signIn.problem()
-    if (app !== null) return { passwordSignIn: app }
+    if (app !== null) return { passwordSignIn: app, ...(signIn.sshTooOld?.() === true ? { oldSsh: true as const } : {}) }
     const saved = signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username })
     return { passwordSignIn: null, ...(saved !== null ? { savedPassword: saved } : {}) }
   } catch (err) { return { passwordSignIn: (err as Error).message } }

@@ -135,7 +135,11 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   containerCommandFailed: { class: 'machine' },
   postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
   postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
-  password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
+  // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. A password sign-in the app's askpass cannot run starts nothing and says its state: the
+  // app's own cause (no program, a folder name the Windows ssh cannot start with no copy to use, no sign-in plugged in) is `password`;
+  // an ssh too old for the older askpass rule (a Windows ssh older than 8.4) is `oldSsh`. Both are given by the route (route.ts).
+  password: { class: 'machine' },
+  oldSsh: { class: 'machine' },
   // 2.1.3-beta.39 (lane LEG39, PR 1): lifted. The helper attaches to the session (remote-helper/tmux-reattach.ts).
   sessionUnderTmux: { class: 'helper' },
   restoredUnmarked: { class: 'helper' },
@@ -244,7 +248,10 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   containerCommandFailed: { state: 'Command failed', action: 'retry' },
   postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
   postCommandOpens: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  password: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing; the config mends the first (a key, or the
+  // cause its note names), Check reads the ssh again for the second.
+  password: { state: 'No password sign-in', action: 'editConfig' },
+  oldSsh: { state: 'Update ssh', action: 'check' },
   // 2.1.3-beta.39 (lane LEG39, PR 1): the tab is attached to its session
   // under tmux (the helper's holder runs tmux's attach): End ends that
   // session where it runs, and the tab's next start is a new session of the

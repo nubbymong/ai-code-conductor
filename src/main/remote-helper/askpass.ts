@@ -218,6 +218,10 @@ export interface SshSignIn {
    *  configs' saved password cannot be used (different passwords, one that
    *  does not read or is too long). An ssh version not read yet is not counted. */
   problem(target?: SshTarget): string | null
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): the app's own problem (problem() with no
+   *  target) is this computer's ssh being too old for the askpass here, not the
+   *  program or its folder: the route says Update ssh, with Check. */
+  sshTooOld?(): boolean
   /** For one ssh to `target`, with the local ssh's version. */
   lease(target: SshTarget, version: [number, number] | null, o?: LeaseOptions): Promise<SignInAnswer>
   /** The user pressed Check or Add for `target`: a password it refused may be
@@ -441,9 +445,21 @@ export class AskpassBroker implements SshSignIn {
   }
 
   problem(target?: SshTarget): string | null {
+    const app = this.appProblem()
+    if (app !== null) return app.text
+    if (target) {
+      const saved = this.saved(target)
+      if ('problem' in saved) return saved.problem
+    }
+    return null
+  }
+
+  /** The app's own problem, apart from a saved password's: its words, and
+   *  `oldSsh` where it is the ssh's version (the route says Update ssh). */
+  private appProblem(): { text: string; oldSsh?: true } | null {
     const program = this.d.program()
     const exists = this.exists()
-    if (!program || !exists(program)) return ASKPASS_TEXT.noProgram
+    if (!program || !exists(program)) return { text: ASKPASS_TEXT.noProgram }
     // Probe P2: the Windows ssh client never starts an askpass in a folder
     // whose name has a letter outside ASCII (a space, a UNC path and an 8.3
     // short path all start): such a path goes by its short name, and until
@@ -451,15 +467,15 @@ export class AskpassBroker implements SshSignIn {
     // the program goes to ssh as it is (askpassProgram).
     if (this.askpassProgram(program) === null) {
       this.lookUpShort(program)
-      return ASKPASS_TEXT.nonAscii
+      return { text: ASKPASS_TEXT.nonAscii }
     }
     const v = this.version
-    if (v && (v[0] < ASKPASS_MIN_SSH[0] || (v[0] === ASKPASS_MIN_SSH[0] && v[1] < ASKPASS_MIN_SSH[1]))) return ASKPASS_TEXT.oldSsh(v)
-    if (target) {
-      const saved = this.saved(target)
-      if ('problem' in saved) return saved.problem
-    }
+    if (v && (v[0] < ASKPASS_MIN_SSH[0] || (v[0] === ASKPASS_MIN_SSH[0] && v[1] < ASKPASS_MIN_SSH[1]))) return { text: ASKPASS_TEXT.oldSsh(v), oldSsh: true }
     return null
+  }
+
+  sshTooOld(): boolean {
+    return this.appProblem()?.oldSsh === true
   }
 
   /** Look up the askpass program's short name now, where it needs one (start-up): never off Windows. */
