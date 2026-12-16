@@ -131,6 +131,22 @@ describe('a container tab\'s step: the container is opened only when the command
     await r.pty.ended
   }, 20_000)
 
+  it('a step whose link dropped and whose attach again finds the program already over with no status in the reply: it fails closed (no status), the container is never opened', async () => {
+    const r = rig()
+    await until(() => r.step.attached !== null && r.step.launch !== null)
+    // The program ended while no connection was attached, and the holder's record has no status to give (a stand-in for a reply with no code).
+    r.step.child = 'exited'
+    r.step.code = null
+    r.step.dropAll()
+    try { await until(() => r.shown().includes('Command failed')) } catch (err) { throw new Error(`${(err as Error).message}: shown ${JSON.stringify(r.shown())}, logs ${JSON.stringify(r.logs)}, opens ${r.open.mock.calls.length}`) }
+    expect(r.open).not.toHaveBeenCalled()
+    expect(r.refused).toHaveBeenCalledTimes(1)
+    expect(r.refused.mock.calls[0][0]).toBe('containerCommandFailed')
+    expect(r.refused.mock.calls[0][1]).toBe(stepFailureWhy(NO_EXIT_CODE))
+    r.pty.kill()
+    await r.pty.ended
+  }, 20_000)
+
   it('the words say how the step ended, and a status is never read as another', () => {
     expect(stepFailureWhy(3)).toBe('its config\'s post-connect command ended with exit status 3 on the machine, so nothing was started in its container')
     expect(stepFailureWhy(1)).toContain('exit status 1')

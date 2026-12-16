@@ -1523,6 +1523,49 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     await until(() => holder.ended)
   })
 
+  it('a 2.1.2 docker exec line is the way in and is no command of its own: no step runs, and the route log does not claim one', async () => {
+    const id = 'route-box-line'
+    const { holder, step } = await startInBox(id, { ...SSH_TAB, postCommand: 'docker exec -it dev-box bash' }, { step: true })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.scripts()[0]).toBe('container')
+    expect(step?.attached).toBeNull()
+    const route = logs.find((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes(', in container dev-box,'))
+    expect(route).toBeDefined()
+    expect(route).not.toMatch(/post-connect command/)
+    expect(route).not.toMatch(/step of its own/)
+    expect(logs.some((l) => l.includes('post-connect command ended on the machine'))).toBe(false)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('SUDO, a Claude Code tab: the CLI start\'s step carries no password or sudo variable either; the engine\'s exec reads the password first, once the step ended with 0', async () => {
+    const id = 'route-box-step-cli-sudo'
+    const { holder, step: stepHolder } = await startInBox(id, { ...SSH_TAB, runtime: { type: 'container', container: 'dev-box', sudo: true }, remotePath: '/work', sudoPassword: BOX_SECRET, postCommand: 'sudo -v && cd /srv' }, { model: 'opus', box: { need: 'stdin' }, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    const stepLaunch = launchOf(step)
+    expect(JSON.stringify(stepLaunch)).not.toContain(BOX_SECRET)
+    expect(Object.keys(stepLaunch.env).filter((k) => k.startsWith('AICC_SUDO_') || k === 'SUDO_ASKPASS')).toEqual([])
+    expect(step.attached?.ackedCaps).not.toContain('sudo')
+    expect(stepLaunch.env[POST_CONNECT_ENV]).toBe('sudo -v && cd /srv')
+    for (const c of ssh.calls) {
+      expect(c.stdin.toString()).not.toContain(BOX_SECRET)
+      expect(c.command ?? '').not.toContain(BOX_SECRET)
+      expect(c.args.join(' ')).not.toContain(BOX_SECRET)
+      expect(JSON.stringify(c.env ?? {})).not.toContain(BOX_SECRET)
+    }
+    expect(holder.attached).toBeNull()
+    step.exitChild(0)
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.calls.find((c) => c.script === 'container')?.stdin.toString()).toBe(`${BOX_SECRET}\n`)
+    const firstContainer = ssh.calls.findIndex((c) => c.script === 'container')
+    for (const c of ssh.calls.slice(0, firstContainer)) expect(c.stdin.toString()).not.toContain(BOX_SECRET)
+    expect(JSON.stringify(launchOf(holder))).not.toContain(BOX_SECRET)
+    expect(logs.join('\n')).not.toContain(BOX_SECRET)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
   it('a config with no command of its own has no step: the container is read first, as before', async () => {
     const id = 'route-box-no-step'
     const { holder, step } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: '  ' }, { shellOnly: true, step: true })
