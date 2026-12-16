@@ -32,9 +32,9 @@ around the closed list's scripts (a fixed spec of its own beside the list):
   container's shell reads that one line byte by byte and runs it; the rest
   (the upload, the bridge frames) reaches the script untouched. Longest exec
   2243 characters.
-- `container.ts`: `windowsHostOf` :448 and `containerWays` :458 pick the Windows
-  ways (`via`) or the Mac's folders; `openContainer` :301 forces the policy
-  `plain` on a Windows machine and makes no `sudoLine`; `provisionalRecord` :546
+- `container.ts`: `windowsHostOf` :451 and `containerWays` :464 pick the Windows
+  ways (`via`) or the Mac's folders; `openContainer` :304 forces the policy
+  `plain` on a Windows machine and makes no `sudoLine`; `provisionalRecord` :552
   strips the Windows machine's own fields from the record a tab launches from.
 - `route.ts`: `windowsContainer` is gone from the NOT-YET list, `ROUTE_WHY`,
   `HELPER_ONLY_STEP`, the route's rule (was :677), `REMOTE_ROUTE_REASONS`,

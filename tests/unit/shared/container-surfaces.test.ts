@@ -131,7 +131,7 @@ describe('the Feature Guide', () => {
     expect(ALL).toContain('a config that runs in a container and has a command of its own runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (see Remote sessions); its saved sudo password is the container engine\'s only, read by the machine\'s sudo and going nowhere else, never given to that command')
     expect(ALL).toContain('runs the command on the machine first, as a step of its own through the session helper, and enters the container only when the command ends with exit status 0; a command that fails says Command failed, with Retry, and nothing is started in the container')
     expect(ALL).not.toContain('a config that runs in a container and has a command of its own keeps the usual SSH path')
-    expect(ALL).not.toContain('A config in a container with a command of its own beside its Runtime keeps the usual SSH path on any machine for now')
+    expect(ALL).not.toContain('A config in a container with a command of its own beside its Runs on keeps the usual SSH path on any machine for now')
     expect(ALL).not.toContain('a later beta runs the command on the machine first')
     expect(ALL).not.toContain('with the config\'s post-connect command run first in the container\'s login shell')
     expect(ALL).not.toContain('the command runs in the container\'s login shell instead')
@@ -194,12 +194,15 @@ describe('the Feature Guide', () => {
     // A login shell of another sh-family kind reads no start-up file for a command run over ssh, and a Windows machine reads no profile (the engine's exec is a PowerShell started with -NoProfile): each is told what holds there.
     expect(issue).toContain('A machine whose login shell is sh, dash, ksh or mksh reads no start-up file for a command run over ssh')
     expect(issue).toContain('there use the machine\'s own environment, for example the environment file under /etc on a Linux machine or the account\'s .ssh/environment file where sshd permits it.')
-    // The command cannot hand a variable on, so it is never named as the place; a Docker context holds for every login shell and on Windows.
+    // The command cannot hand a variable on, so it is never named as the place.
     expect(issue).not.toContain('let the command set what it needs itself')
-    expect(issue).toContain('make a Docker context for it (docker context create) and make it the default (docker context use)')
-    expect(issue).toContain('it holds for every login shell and on Windows, as long as DOCKER_HOST is not set as well')
-    expect(issue).toContain('With Needs sudo on, do both with sudo.')
-    expect(issue).toContain('podman system connection default')
+    // sudo's env_reset drops the variables; a Docker context is the way there, and what undoes one or sets it aside is said.
+    expect(issue).toContain('With Needs sudo on, sudo drops these variables unless the machine\'s sudoers keeps them')
+    expect(issue).toContain('make a Docker context for it (docker context create) and make it the default (docker context use), both with sudo where Needs sudo is on')
+    expect(issue).toContain('it counts while neither DOCKER_HOST nor DOCKER_CONTEXT is set')
+    expect(issue).toContain('Docker Desktop can put its own context back when it starts')
+    // Podman on a Linux machine runs there itself and follows no connection unless containers.conf says remote.
+    expect(issue).toContain('on a Linux machine it also needs remote = true under [engine] in containers.conf')
     expect(issue).toContain('On a Windows machine no profile is read either')
     expect(issue).toContain('set it as a user environment variable on that machine (setx, or System Properties)')
     expect(issue).not.toContain('asks in the terminal')
@@ -262,8 +265,8 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(issue).toContain('keeps the usual SSH path, and the tab says why in its toast (Usual SSH path; point at it for why)')
     expect(issue).toContain('Workaround: do what the line says. Make a command that opens a shell one that ends')
     expect(issue).not.toContain('a config in a container')
-    expect(issue).not.toContain('set its Runtime to On the host')
-    expect(ALL).not.toContain('a container config with a command of its own beside its Runtime; and a post-connect command that opens a shell')
+    expect(issue).not.toContain('set its Runs on to Host')
+    expect(ALL).not.toContain('a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
     expect(ALL).toContain('): a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts')
     expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command on a login shell outside the sh family or one that opens a shell of its own,')
     expect(ALL).not.toContain('a container beside a post-connect command of its own,')
@@ -276,7 +279,7 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(notYet.startsWith('Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
     expect(notYet).not.toContain('a config in a container on a Windows machine')
     // CPC39: the command beside a container is not on the not-yet list either, it runs on the machine first.
-    expect(notYet).not.toContain('post-connect command of its own beside its Runtime')
+    expect(notYet).not.toContain('post-connect command of its own beside Runs on set to Container')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (a failed command says Command failed, with Retry, and starts nothing in the container)')
     expect(REMOTE_ROUTE_POINTS[1]).toContain('(a container config\'s command runs there too, as the step before its container)')
     expect(REMOTE_ROUTE_POINTS.join(' ')).not.toContain('keeps the usual SSH path for now')
@@ -401,7 +404,8 @@ describe('the protocol, the threat model and the ADR after lane CPC39', () => {
     // The workaround names a place for each login shell kind, and for a Windows machine (the recheck's note).
     expect(adr).toContain('sh, dash, ksh or mksh reads no start-up file for a command run over ssh')
     expect(adr).toContain('set it as a user environment variable on that machine (setx, or System Properties)')
-    expect(adr).toContain('a Docker context made the default on')
+    expect(adr).toContain('while neither `DOCKER_HOST` nor `DOCKER_CONTEXT` is set')
+    expect(adr).toContain('`remote = true` under `[engine]`')
     expect(adr).not.toContain('let the command set what it needs itself')
     expect(adr).toContain('see the CPC39 amendment')
   })

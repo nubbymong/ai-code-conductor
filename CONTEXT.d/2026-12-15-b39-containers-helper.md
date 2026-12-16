@@ -37,7 +37,7 @@ alpine container and a stopped one made for it). Run 49504329451 at
   from the Runtime, and a docker or podman exec line is read only when the
   config has no Runtime and is the way in, not a command (never run).
 - `routeSshTab` (`route.ts` :539; its rules are `routeOf` :555, the container's
-  return :697): a container tab is `via helper`, kind away
+  return :707): a container tab is `via helper`, kind away
   (SSH Persistent CLI tab: `noReattach`), after the machine's own checks
   (added, checked, helper, password) and after the tmux return (a container
   config under a tmux standing is attached to on its machine first: see "The
@@ -77,8 +77,8 @@ alpine container and a stopped one made for it). Run 49504329451 at
   review-on-machine, journal carry and the sweep of earlier helpers.
 - Removal: `tabEnded` (`container.ts` :411). When the last tab ends: `list`
   until none (1 s polls, 20 s at most), then `remove`. A container stopped or
-  silent then is named as left (`leftoverContainers` :157, in memory), and
-  `sweepContainers` :486 runs at a machine's Check and Remove
+  silent then is named as left (`leftoverContainers` :160, in memory), and
+  `sweepContainers` :492 runs at a machine's Check and Remove
   (`remote-machines-handlers.ts` :116, :491, :621), the same `list` then
   `remove`, never failing the action.
 

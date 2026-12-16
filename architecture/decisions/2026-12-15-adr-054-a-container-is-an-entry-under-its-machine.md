@@ -266,7 +266,7 @@ Decisions:
 
 ## Amendment: a container config's own command runs on the machine first (lane CPC39)
 
-2.1.3-beta.39. A container config's own After connecting, run command, which 2.1.2 ran on the machine before the container
+2.1.3-beta.39. A container config's own After connecting command, which 2.1.2 ran on the machine before the container
 step, runs on the machine first again, as a one-shot step session of its own through the session helper, and the tab
 enters the container only when the step ends with exit status 0. `containerPostCommand` is gone (the NOT-YET list holds
 three reasons: `password`, `postCommandOpens`, `postCommandShell`); `containerCommandFailed` takes its place as the
@@ -289,16 +289,18 @@ refusal of a start whose step did not succeed (state Command failed, action Retr
    config's does; a docker or podman exec line in it stays the way in and is not run.
 5. **Exports of the step (question 4, default built).** What the command exports is not carried into the engine's
    execs: the engine is started by the app's own fixed wrapper, so exports of the step are not carried into the engine (a
-   `DOCKER_HOST`, say). A known issue names the workaround. For which engine is used: a Docker context made the default on
-   that machine (`docker context create`, then `docker context use`; with `sudo` where Needs sudo is on), which Docker keeps in
-   its own settings, so it holds for every login shell and on Windows, as long as `DOCKER_HOST` is not set as well; Podman has
-   `podman system connection default`. For any other variable: set it where a command the app runs over ssh reads it (`.zshenv`
+   `DOCKER_HOST`, say). A known issue names the workaround: set it where a command the app runs over ssh reads it (`.zshenv`
    for zsh; for bash, `.bashrc` above the line that returns early when the shell is not interactive, which the Debian and
    Ubuntu default has; a login-only file is not read there). A machine whose login shell is sh, dash, ksh or mksh reads no
    start-up file for a command run over ssh: there use the machine's own environment (`/etc/environment` on a Linux machine,
    or `~/.ssh/environment` where sshd permits it). On a
    Windows machine no profile is read either (the engine's command is `powershell.exe -NoProfile ...`, in the environment the
-   ssh sign-in gives it): set it as a user environment variable on that machine (setx, or System Properties).
+   ssh sign-in gives it): set it as a user environment variable on that machine (setx, or System Properties). With Needs sudo
+   on, sudo drops these variables unless the machine's sudoers keeps them. The engine alone can also be chosen by a Docker
+   context made the default on that machine (`docker context create`, then `docker context use`; both with `sudo` where Needs
+   sudo is on), in any login shell, while neither `DOCKER_HOST` nor `DOCKER_CONTEXT` is set; Docker Desktop can put its own
+   context back when it starts, so there the variable is the place. Podman's own is `podman system connection default`; on a
+   Linux machine it also needs `remote = true` under `[engine]` in `containers.conf`, as Podman otherwise runs on that machine.
 6. **A command that opens a shell, or ends with `exit 0` (question 5, default built).** The step is the tab until it
    ends, and the container opens when it ends with 0. `postCommandOpens` does not apply to a container step (the usual
    path starts a CLI inside that shell; there is no CLI in the step).

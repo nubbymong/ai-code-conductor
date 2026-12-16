@@ -64,11 +64,7 @@ tab enters the container only when the step ends with exit status 0.
    Runs on where the command only needs sudo to reach the engine; otherwise NOPASSWD for that command, or type the password).
 3. A `containerRef` config's command runs on the machine too.
 4. What the step exports is not carried into the engine (a `DOCKER_HOST`, say). Known
-   issue of its own; workaround for which engine is used: a Docker context made the
-   default on that machine (`docker context create`, `docker context use`; with sudo
-   where Needs sudo is on), which holds for every login shell and on Windows; Podman has
-   `podman system connection default`. For any other variable: where a command the app
-   runs over ssh reads it
+   issue of its own; workaround: where a command the app runs over ssh reads it
    (.zshenv for zsh; for bash, .bashrc above the line that returns early when the shell
    is not interactive, which the Debian and Ubuntu default has; .profile is not read
    there). Recheck note, folded in: a machine whose login shell is sh, dash, ksh or mksh
@@ -77,7 +73,13 @@ tab enters the container only when the step ends with exit status 0.
    place (not the After connecting command, whose exports stop at the step); on a Windows
    machine the engine's command is a PowerShell started with `-NoProfile` in the
    environment the ssh sign-in gives it (`WINDOWS_COMMAND_PREFIX`, scripts-windows.ts),
-   so a user environment variable (setx, or System Properties) is the place.
+   so a user environment variable (setx, or System Properties) is the place. With Needs
+   sudo on, sudo drops these variables unless sudoers keeps them. The engine alone can
+   also be chosen by a Docker context made the default on the machine (with sudo where
+   Needs sudo is on), while neither `DOCKER_HOST` nor `DOCKER_CONTEXT` is set; Docker
+   Desktop can put its own context back when it starts, so there the variable is the
+   place. Podman's own is `podman system connection default`, and on a Linux machine it
+   also needs `remote = true` under `[engine]` in `containers.conf`.
 5. A command that opens a shell, or ends with `exit 0`: the step is the tab until
    it ends, and the container opens on 0. `postCommandOpens` does not apply to a
    container step.
