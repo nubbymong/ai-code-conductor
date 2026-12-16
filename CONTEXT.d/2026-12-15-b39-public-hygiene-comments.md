@@ -230,7 +230,8 @@ of the base:
   closes this user's copies" failed with "ccc-probe-app.exe's window is up:
   expected false to be true" (`startCopy`, a 10 s wait for the probe's ready
   file).
-- Snap e2e (windows-2025), job 152281648381: `tests/e2e/hang-record.spec.ts:213`,
+- Snap e2e (windows-2025), job 152281648381: `tests/e2e/hang-record.spec.ts:213`
+  (the first test, "main held 10 s"; at :340 once SNAP39 PR 1 is merged),
   the known start stall (`LaunchStallError`, the escape unanswered); 4
   hang-record tests did not run.
 
