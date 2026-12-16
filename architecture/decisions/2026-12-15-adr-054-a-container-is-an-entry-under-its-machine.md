@@ -291,7 +291,11 @@ refusal of a start whose step did not succeed (state Command failed, action Retr
    execs: the engine is started by the app's own fixed wrapper, so exports of the step are not carried into the engine (a
    `DOCKER_HOST`, say). A known issue names the workaround: set it where a command the app runs over ssh reads it (`.zshenv`
    for zsh; for bash, `.bashrc` above the line that returns early when the shell is not interactive, which the Debian and
-   Ubuntu default has; a login-only file is not read there).
+   Ubuntu default has; a login-only file is not read there). A machine whose login shell is sh, dash, ksh or mksh reads no
+   start-up file for a command run over ssh: there use the machine's own environment (`/etc/environment` on a Linux machine,
+   or `~/.ssh/environment` where sshd permits it) and let the command set what it needs itself or use a full path. On a
+   Windows machine no profile is read either (the engine's command is `powershell.exe -NoProfile ...`, in the environment the
+   ssh sign-in gives it): set it as a user environment variable on that machine (setx, or System Properties).
 6. **A command that opens a shell, or ends with `exit 0` (question 5, default built).** The step is the tab until it
    ends, and the container opens when it ends with 0. `postCommandOpens` does not apply to a container step (the usual
    path starts a CLI inside that shell; there is no CLI in the step).

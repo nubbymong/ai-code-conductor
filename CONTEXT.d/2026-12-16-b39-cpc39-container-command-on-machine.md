@@ -68,7 +68,13 @@ tab enters the container only when the step ends with exit status 0.
    issue of its own; workaround: where a command the app runs over ssh reads it
    (.zshenv for zsh; for bash, .bashrc above the line that returns early when the shell
    is not interactive, which the Debian and Ubuntu default has; .profile is not read
-   there).
+   there). Recheck note, folded in: a machine whose login shell is sh, dash, ksh or mksh
+   reads no start-up file for a command run over ssh, so there the machine's own
+   environment (/etc/environment, or ~/.ssh/environment where sshd permits it) is the
+   place, and the command sets what it needs itself or uses a full path; on a Windows
+   machine the engine's command is a PowerShell started with `-NoProfile` in the
+   environment the ssh sign-in gives it (`WINDOWS_COMMAND_PREFIX`, scripts-windows.ts),
+   so a user environment variable (setx, or System Properties) is the place.
 5. A command that opens a shell, or ends with `exit 0`: the step is the tab until
    it ends, and the container opens on 0. `postCommandOpens` does not apply to a
    container step.

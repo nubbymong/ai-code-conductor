@@ -191,6 +191,11 @@ describe('the Feature Guide', () => {
     expect(issue).toContain('above the line that returns early when the shell is not interactive')
     // .profile is named only to say it is not read there.
     expect(issue).toContain('a login-only file such as .profile is not read there')
+    // A login shell of another sh-family kind reads no start-up file for a command run over ssh, and a Windows machine reads no profile (the engine's exec is a PowerShell started with -NoProfile): each is told what holds there.
+    expect(issue).toContain('A machine whose login shell is sh, dash, ksh or mksh reads no start-up file for a command run over ssh')
+    expect(issue).toContain('there use the machine\'s own environment, for example the environment file under /etc on a Linux machine or the account\'s .ssh/environment file where sshd permits it, and let the command set what it needs itself or use a full path')
+    expect(issue).toContain('On a Windows machine no profile is read either')
+    expect(issue).toContain('set it as a user environment variable on that machine (setx, or System Properties)')
     expect(issue).not.toContain('asks in the terminal')
     expect(issue).not.toContain(String.fromCharCode(0x2014))
   })
@@ -387,6 +392,9 @@ describe('the protocol, the threat model and the ADR after lane CPC39', () => {
     expect(adr).toContain('`containerCommandFailed`')
     expect(adr).toContain('Command failed')
     expect(adr).toContain('exports of the step are not carried into the engine')
+    // The workaround names a place for each login shell kind, and for a Windows machine (the recheck's note).
+    expect(adr).toContain('sh, dash, ksh or mksh reads no start-up file for a command run over ssh')
+    expect(adr).toContain('set it as a user environment variable on that machine (setx, or System Properties)')
     expect(adr).toContain('see the CPC39 amendment')
   })
 })
