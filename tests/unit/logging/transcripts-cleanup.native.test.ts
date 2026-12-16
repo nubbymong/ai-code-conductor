@@ -270,6 +270,19 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(row.n).toBe(count(bucketRows))
   })
 
+  it('a row inserted once the top range is clean takes an id below the old top, and is counted once', () => {
+    const top = maxId()
+    db = openTranscriptsDb(dbPath)
+    db.cleanupStep(256) // the top 256 ids are rows the app does not read: gone
+    expect(maxId()).toBeLessThan(top - 255)
+    const run = runs[0]
+    const idx = db.nextIdx(run)
+    db.appendMessages(run, [{ idx, ts: 5000, role: 'user', kind: 'message', content: 'a late row word3' }])
+    expect(count(`SELECT id AS c FROM messages WHERE content = 'a late row word3'`)).toBeLessThan(top)
+    stepToVacuum(db, 256)
+    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(inspect((raw) => raw.prepare(RECOUNT).all()))
+  })
+
   it('a step repeated after a crash (the cursor not saved, the deletes made) changes nothing', () => {
     db = openTranscriptsDb(dbPath)
     const top = maxId()

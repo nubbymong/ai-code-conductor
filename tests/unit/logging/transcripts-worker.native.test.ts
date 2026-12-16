@@ -893,30 +893,42 @@ describe('transcripts-worker', () => {
       const run = Number(raw.prepare("INSERT INTO runs (sessionId, configId, configLabel, provider, startedAt, status) VALUES ('old', 'cfgOld', 'APP', 'claude', 1, 'exited')").run().lastInsertRowid)
       const insert = raw.prepare('INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, ?, ?, ?, ?)')
       raw.transaction(() => {
-        for (let i = 0; i < 400; i++) {
+        for (let i = 0; i < 5000; i++) {
           if (i % 10 === 0) insert.run(run, i, 100 + i, 'user', 'message', 'old row ' + i, null)
           else insert.run(run, i, 0, 'system', 'unknown', '', 'x'.repeat(2000))
         }
       })()
     })
     const keep = readable()
-    expect(keep).toHaveLength(40)
+    expect(keep).toHaveLength(500)
     const sizeBefore = statSync(dbPath).size
+    const unknownRows = (): number =>
+      inspect((raw) => (raw.prepare("SELECT COUNT(*) AS c FROM messages WHERE kind = 'unknown'").get() as { c: number }).c)
 
     const h = makeWorker()
     h.send({ type: 'open', dbPath })
     expect(cleanupState()).toBe('pending')
+    // Right after open nothing is removed: the first step waits.
+    expect(unknownRows()).toBe(4500)
+    h.worker.cleanupStepNow()
+    expect(cleanupState()).toBe('pending')
+    expect(unknownRows()).toBeLessThan(4500)
+    expect(unknownRows()).toBeGreaterThan(0)
+    // A query posted between two steps is answered.
+    h.send({ type: 'query', id: 70, kind: 'list-slots', args: {} })
+    expect(h.out.some((m) => m.type === 'query-result' && m.id === 70)).toBe(true)
     for (let i = 0; i < 20 && cleanupState() !== 'done'; i++) h.worker.cleanupStepNow()
     expect(cleanupState()).toBe('done')
     expect(readable()).toEqual(keep)
-    expect(inspect((raw) => (raw.prepare("SELECT COUNT(*) AS c FROM messages WHERE kind = 'unknown'").get() as { c: number }).c)).toBe(0)
+    expect(unknownRows()).toBe(0)
     expect(statSync(dbPath).size).toBeLessThan(sizeBefore)
     const lines = cleanupLines(h)
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatch(/^\[cleanup\] removed 360 records the app does not read; transcripts\.db [\d.]+ MiB -> [\d.]+ MiB$/)
-    // A health beat followed it, carrying the smaller file.
+    expect(lines[0]).toMatch(/^\[cleanup\] removed 4500 records the app does not read; transcripts\.db [\d.]+ MiB -> [\d.]+ MiB$/)
+    // One health beat followed it, carrying the smaller file.
     const beats = h.out.filter((m) => m.type === 'health') as Extract<FromTranscriptsWorker, { type: 'health' }>[]
-    expect(beats[beats.length - 1].dbBytes).toBe(statSync(dbPath).size)
+    expect(beats).toHaveLength(1)
+    expect(beats[0].dbBytes).toBe(statSync(dbPath).size)
     // Another call is a no-op once it is done.
     h.worker.cleanupStepNow()
     expect(cleanupLines(h)).toHaveLength(1)
