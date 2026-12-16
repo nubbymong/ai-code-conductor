@@ -22,6 +22,12 @@ PR 2. Design: the approved "Agent tools" v2 (canvas 33df554d, 15 Dec 2026).
   Unavailable), from a new `reason` field on `ReviewToolView`
   (`settings/CodeReviewTools.tsx`), set where the rule decides and never parsed from
   the message. The whole message stays as the switch's hover title.
+- The master off moves nothing, a blocked review included: the page asks the review
+  rule as if the master were on (the dimming and `inert` are the page's), so a review
+  that cannot run keeps its off position, its reason word and its title. The first
+  version asked with the master off, which made a blocked review read On the moment
+  the master went off; the e2e run on the first dispatch caught it (red `757952069`, then
+  green).
 - Reads: the in-use channel once when the page is shown (`active`) and once per
   window focus while it is shown; no interval, `AGENT_TOOLS_READ_MS` is gone;
   `machines.status` once per show, as before. While hidden: no read, no listener.

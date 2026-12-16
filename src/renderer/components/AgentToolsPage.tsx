@@ -247,9 +247,11 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
               // Agent Canvas has no switch: it is on while the master is, and
               // reads Off with it. A review that cannot run draws its reason's
               // short word and keeps the whole reason as its switch's title.
-              // With the master off the rows are inert and every switch keeps
-              // its saved position.
-              const view = row.review && masterOn ? reviewToolView(snapshot, row.review, { masterOn, platform: platform ?? '', loaded: accountsLoaded, settings }) : null
+              // With the master off the rows are inert and dim and move
+              // nothing: the rule is asked as it is asked with the master on
+              // (the master's dimming is this page's own), so a review that
+              // cannot run keeps its place, its word and its reason.
+              const view = row.review ? reviewToolView(snapshot, row.review, { masterOn: true, platform: platform ?? '', loaded: accountsLoaded, settings }) : null
               const blocked = !!view?.disabled
               const saved = row.saved ? tools[row.saved] !== false : false
               const on = saved && !blocked

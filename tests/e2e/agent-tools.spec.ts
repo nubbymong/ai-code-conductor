@@ -125,8 +125,6 @@ async function openAgentTools(): Promise<void> {
   await expect(tray()).toBeVisible({ timeout: 20_000 })
 }
 
-test.describe.configure({ mode: 'serial' })
-
 test.beforeAll(async () => {
   test.setTimeout(180_000)
   ctx = await launchIsolatedApp({ seedExtra: seed })
