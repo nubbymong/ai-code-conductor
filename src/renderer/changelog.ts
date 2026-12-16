@@ -78,6 +78,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A config on another machine is made by picking the machine: its address, port and user come from the machine you added, so none of them is typed. A config that names a machine you have not added shows it as its own row, Needs helper. Browse picks a folder on This computer only; on a machine the folder is typed.' },
       { type: 'fix', description: 'A password or secret argument the keychain refuses to save is no longer marked as saved: the tab says it was not saved and the config goes back to what it was. A copy made with Duplicate no longer says Saved for a password, a sudo password or a secret argument it does not hold, and a config moved off Terminal no longer keeps its secret-argument mark.' },
       { type: 'fix', description: 'Default Working Directory in Settings is now used: a new config\'s Folder starts with it. It was saved and read by nothing.' },
+      { type: 'feature', description: 'The Cloud Agents page keeps the agents you saved with cloud agents. If you saved any, Earlier agents, with its count, sits under the page\'s line and opens a read-only list: each agent\'s name, how it ended and its date, and, opened, its prompt, its output and its error, with Copy prompt and Copy output. An agent that was running when you updated reads Stopped. Nothing starts or changes, and your saved list is left as it is for 2.2.' },
     ],
   },
   {
