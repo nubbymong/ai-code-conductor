@@ -13,7 +13,9 @@
 //     and reads the slots once each;
 //   - a session's Logs pane holds only while it can index and is on screen;
 //   - it asks ingestStatus once when it shows, never on a clock, and flips to the
-//     transcript on the first stored line of ITS session.
+//     transcript on the first line of ITS session (or the bind, which says so);
+//   - a transcript it is showing is never taken away by a later answer that finds
+//     none (a new run of the session that has not bound yet) or by a rejected one.
 import React, { type ReactElement } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -155,6 +157,16 @@ describe('the Logs page holds while it is on screen', () => {
     expect(words()).toEqual([true, false])
   })
 
+  it('says ON before it reads the slots, so the catch-up pass has run when the counts are read (on mount, and at each show)', async () => {
+    const order = (from: number): string[] => calls.slice(from).filter((c) => c === 'logs2.setFollow' || c === 'logs2.listSlots')
+    await show(page(true))
+    expect(order(0)).toEqual(['logs2.setFollow', 'logs2.listSlots'])
+    await show(page(false))
+    const again = calls.length
+    await show(page(true))
+    expect(order(again)).toEqual(['logs2.setFollow', 'logs2.listSlots'])
+  })
+
   it('through the page host: a hide says OFF once and the next 15 minutes say nothing; a show says ON and reads the slots once each', async () => {
     await show(page(true))
     expect(words()).toEqual([true])
@@ -261,6 +273,51 @@ describe('a session\'s Logs pane', () => {
       await show(pane(true))
       expect(callsTo('logs2.ingestStatus')).toBe(2)
       expect(emptyReason()).toBeUndefined()
+    })
+
+    describe('a transcript on screen stays', () => {
+      const THERE = { transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }
+      const reads = { 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+
+      it('shown again while the session\'s new run has no transcript yet (a Restart or Switch Account): it is still there', async () => {
+        answers = { 'logs2.ingestStatus': () => THERE, ...reads }
+        await show(pane(true))
+        expect(emptyReason()).toBeUndefined()
+        await show(pane(false))
+        answers = { 'logs2.ingestStatus': () => NONE, ...reads }
+        await show(pane(true))
+        expect(callsTo('logs2.ingestStatus')).toBe(2)
+        expect(emptyReason()).toBeUndefined()
+      })
+
+      it('shown again with no answer at all (nothing known for the session): it is still there', async () => {
+        answers = { 'logs2.ingestStatus': () => THERE, ...reads }
+        await show(pane(true))
+        await show(pane(false))
+        answers = { 'logs2.ingestStatus': () => null, ...reads }
+        await show(pane(true))
+        expect(emptyReason()).toBeUndefined()
+      })
+
+      it('shown again while the log worker is restarting (the question is rejected): it is still there', async () => {
+        answers = { 'logs2.ingestStatus': () => THERE, ...reads }
+        await show(pane(true))
+        await show(pane(false))
+        answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), ...reads }
+        await show(pane(true))
+        expect(callsTo('logs2.ingestStatus')).toBe(2)
+        expect(emptyReason()).toBeUndefined()
+      })
+
+      it('control: a first question that is rejected shows the empty state, and the bind\'s push (count 0) then brings the transcript', async () => {
+        answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), ...reads }
+        await show(pane(true))
+        expect(emptyReason()).toBe('no-transcript')
+        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
+        await settle()
+        expect(emptyReason()).toBeUndefined()
+        expect(callsTo('logs2.ingestStatus')).toBe(1)
+      })
     })
 
     it('a transcript that is already there shows at once, from the one answer', async () => {
