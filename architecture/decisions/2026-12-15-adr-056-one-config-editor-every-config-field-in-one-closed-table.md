@@ -138,7 +138,29 @@ Engine, Name, Mode, Directory, Shell, Needs sudo). PR 2 removes the seven.
    container's entry (or a stored Runtime's sudo); the password is stored under
    the config's own key, as before.
 7. **The container's folder is a Linux folder** on every machine, a Windows one
-   included: it is read inside the container.
+   included: it is read inside the container. For a config that stores its
+   container as a Runtime, Folder shows and sets that Runtime's own folder in
+   the container (`containerDir`), the one leaf of the Runtime the editor
+   still sets, because a start reads no other; the machine path it stores is
+   carried. A pick of a named container carries that folder into Folder.
+8. **A saved sudo password stays while the editor cannot read the entry** of
+   the container a config names (no entry, a machine not added, machines still
+   loading): the row says Saved and a Save keeps it. It is dropped only where
+   the entry or the stored Runtime says no sudo is needed, or the user removes
+   it. A container whose entry needs sudo with no password saved says No sudo
+   password, on the Sudo row, the Secrets line and the shut More line; a state,
+   never a hold.
+9. **A stored name is read as the route reads it.** `containerRef` is exact
+   (shared/container-entries.ts `readContainerRef`: nothing trimmed). One that
+   does not read is a row of its own that says Runtime not valid and saves as
+   stored until another row is picked.
+
+Difference from the approved mockup (config-editor-v2.html:322): the mockup
+draws a state on the container row (`container-state`, "Running"); this build
+draws none. No source of a container's run state exists in the model (an entry
+holds none and is read fresh at each start; `pickerRows` takes a `known` map
+that nothing fills yet), and the rule of ADR-054 is never to guess one. The
+state is drawn from that map as soon as a source fills it.
 
 What PR 3 and PR 4 of this lane still own: the Claude Code Account row, the
 None colour and the Watchdog On/Off (PR 3); a named secret as an argument

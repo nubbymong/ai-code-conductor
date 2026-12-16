@@ -356,6 +356,9 @@ export function argsProblem(d: Draft, c: Pick<RulesCtx, 'initial' | 'platform' |
  * Runtime takes. A container named under its machine has no such step yet: its command would run inside the
  * container instead, a move of the command with no word. Until the step exists (the route's own
  * `containerPostCommand` hold is the sign, and goes with it) the editor does not write that move.
+ * The coupling is deliberate and has one rule for whoever removes that reason: first make the route run a
+ * `containerRef` config's command on the machine before the container step; this hold lifts with the reason
+ * and would otherwise let a command run inside the container with no word.
  */
 const COMMAND_FIRST_MISSING = 'containerPostCommand' in REMOTE_ROUTE_REASONS
 const CONTAINER_COMMAND_HELD: Problem = {

@@ -1,6 +1,6 @@
 // 2.1.3-beta.39 (containers under machines, PR 2, the review's fixes): what a user reads about a container tab says
 // what was built, in the places the first pass left stale or silent.
-//   - What's New names the change of Start stopped (it used to attach to the container's main process; it now starts the
+//   - What's New names the change of the start-first mode (it used to attach to the container's main process; it now starts the
 //     container when it is stopped and then opens a shell in it) and that a config with an After connecting, run command of
 //     its own beside a container keeps the usual SSH path for now (the command runs on the machine, as before);
 //   - the scope matrix is said where it is read: what the app's own tests show (a Linux machine with Docker) and what
@@ -22,9 +22,9 @@ const warnings = (entry.warnings ?? []).map(flat)
 const changes = entry.changes.map((c) => flat(c.description))
 
 describe('What\'s New (2.1.3-beta.39)', () => {
-  it('names the change of Start stopped: it starts the container and opens a shell in it, and no longer attaches to the container\'s main process', () => {
-    const w = warnings.find((x) => x.includes('Start stopped'))
-    expect(w, 'a warning on Start stopped').toBeDefined()
+  it('names the change of the start-first mode: it starts the container and opens a shell in it, and no longer attaches to the container\'s main process', () => {
+    const w = warnings.find((x) => x.includes('whose mode is to start it first'))
+    expect(w, 'a warning on the start-first mode').toBeDefined()
     expect(w).toContain('main process')
     expect(w).toContain('starts the container')
   })
@@ -260,5 +260,25 @@ describe('the review of PR 4: the sudo and containers tip, the saved password, a
     const adr = flat(readFileSync(resolve(__dirname, '../../../architecture/decisions/2026-12-15-adr-054-a-container-is-an-entry-under-its-machine.md'), 'utf8'))
     expect(adr).toContain('the facts script adds the folders only where uname says Darwin')
     expect(adr).toContain('also feeds sudo\'s own lookup of the engine')
+  })
+})
+
+// 2.1.3-beta.39 (CFG39 PR 2, the review round): no screen adds or edits a container's settings until the Machines page does, a
+// listed one's included, and the known issue says so with the one workaround there is (an exec line, for a container not listed).
+describe('the known issue of a container\'s settings (CFG39 PR 2)', () => {
+  const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
+  const at = known.indexOf('A container\'s settings cannot be set in the app yet (from 2.1.3-beta.39)')
+  const issue = at === -1 ? '' : known.slice(at, at + 2000)
+
+  it('says no row of the editor and no page sets a container\'s settings, a listed one\'s included', () => {
+    expect(at).toBeGreaterThan(-1)
+    expect(issue).toContain('and the Machines page does not add or edit a container yet')
+    expect(issue).toContain('One that is not listed cannot be picked, and a listed one\'s engine, mode, shell and sudo cannot be changed')
+  })
+
+  it('gives the workaround for a container that is not listed and says there is none for a listed one, with the reason', () => {
+    expect(issue).toContain('Workaround for a container that is not listed')
+    expect(issue).toContain('For a listed container whose settings are wrong there is no workaround in the app yet')
+    expect(issue).toContain('the machine\'s entry is what a start reads')
   })
 })

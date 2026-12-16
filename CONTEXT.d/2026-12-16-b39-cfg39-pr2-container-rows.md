@@ -29,10 +29,13 @@ container is an entry under its machine) is the model it reads and changes nothi
   renderer caller now (see the open point).
 - `config-editor/container-entry.ts` and `config-editor-container-entry.test.tsx`
   are deleted (they existed for the seven rows and the second write).
-- `config-editor/places.ts`: `containerRef` is at `field-machine`; the seven
+- `config-editor/places.ts`: `containerRef` is at `field-machine`; the
   `SshRuntime` leaves are `carried` (a Runtime a config stored before the move,
-  kept as stored); the seven container rows are out of `ROWS`, and the seven
-  field names in `NEW_ROWS` point at `field-machine`. `hints.ts` loses
+  kept as stored) but `containerDir`, which is Folder's; the seven container rows
+  are out of `ROWS`, and in `FIELDS` the old editor's seven container fields
+  point at `field-machine` (Runtime, Container name), `field-folder` (Container
+  directory) or are marked `entry` (Engine, mode, shell, needs sudo: its entry's
+  under the machine, set by no row here). `hints.ts` loses
   `containerDirectory`. `groups.tsx` draws the command's hold (`Pill`) under After
   connecting and takes `containerSudo` as a prop.
 
@@ -59,8 +62,12 @@ container is an entry under its machine) is the model it reads and changes nothi
    is no entry); the stored password is dropped with the container that wanted it.
 6. The mockup is silent on a container the machine has no entry for and on Convert;
    both are drawn with the editor's own parts (an indented row with a state, and a
-   MoreRow button), never with new styling. The mockup's row draws no run state, and
-   the editor never guesses one.
+   MoreRow button), never with new styling. DIFFERENCE FROM THE MOCKUP: the approved
+   mockup draws a state pill on the container row (`container-state`, "Running",
+   config-editor-v2.html:322); this build draws none, because no source of a
+   container's run state exists (an entry holds none; `pickerRows` takes a `known` map
+   nothing fills yet) and the editor never guesses one. The review round's fragment
+   records the correction of an earlier line that said the mockup draws none.
 
 ### Tests (red commit `7634e42a4`, green commit `ce83f0ac0`)
 
@@ -105,10 +112,13 @@ guided tour and the Feature Guide cards name no container row, and need nothing.
 
 ### Pictures
 
-The walkthrough pictures of the old dialog (`step-session-options*.jpg`,
-`step-terminal-configs*.jpg`) are recaptured by
+No walkthrough shows the old dialog any more: the training steps use the app's own
+hero picture (`training-steps.ts`, the Session configuration step; pinned by
+`config-editor-surfaces.test.ts` "shows no picture of the old dialog"), so a caption
+describes nothing a picture contradicts. The unused files `step-session-options*.jpg`
+and `step-terminal-configs*.jpg` are recaptured by
 `scripts/capture-training-screenshots.ts`, which launches the app; this builder runs
-no app, so they still show the old dialog (an open point since PR 1).
+no app, so a recapture is for the cut's surface sweep.
 
 ### ADR-009 note
 
@@ -127,12 +137,15 @@ so no gate line changed. The words the gate reads were added to no new file.
 
 ### Open points
 
-- **No renderer path creates or edits a container entry until CON39 PR 3 (the Add
-  container page).** With the seven rows gone, a user cannot name a container that
-  has no entry, nor change a container's engine, mode, sudo, shell or folder
-  anywhere. Entries come from the migration and the update. A known-issues entry says
-  so, with its workaround (an exec line in After connecting, as before). Recommend
-  not cutting PR 2 into a beta without CON39 PR 3.
+- **MERGE CONDITION: no renderer path creates or edits a container entry until CON39
+  PR 3 (the Add container page).** With the seven rows gone, a user cannot name a
+  container that has no entry, nor change any container's engine, mode, sudo or shell
+  anywhere (a listed container's settings included: a start reads the machine's entry
+  before a Runtime or an exec line, so no line overrides it). Entries come from the
+  migration and the update. The known-issues entry says so, with the one workaround
+  there is (an exec line for a container that is not listed). Do not cut PR 2 into a
+  beta without CON39 PR 3 in the same beta; PR 1's container rows stand until then and
+  lose nothing.
 - **CPC39 merge**: `feat/b39-container-post-command` edits the same container lines in
   `app-knowledge.ts`, tips, README and USER_GUIDE, and removes the
   `containerPostCommand` reason; expect text conflicts there (this PR kept its edits

@@ -12,7 +12,8 @@
 // SSH chip (green when this config is Persistent and the machine keeps it),
 // its system's mark and its state. A container's row says its engine on the
 // Machines page's plate; the editor knows no container's run state and never
-// guesses one. A saved config whose target is no added machine opens with its
+// guesses one (the approved mockup draws "Running" there; no source of it
+// exists yet). A saved config whose target is no added machine opens with its
 // own target drawn as a picked row, in the Machines page's own state for it
 // (Needs helper, or Checking while the machines load), and saves unchanged;
 // so does one whose container the machine keeps no entry for: its container is
