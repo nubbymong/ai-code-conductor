@@ -316,7 +316,7 @@ refusal of a start whose step did not succeed (state Command failed, action Retr
    legs, which install zsh, fish and ksh; cmd.exe, Windows PowerShell, PowerShell 7 and Git Bash on the Windows unit parts)
    and through the real helper on each Windows shell in the Windows legs' live file; the upgrade spec shows the order
    (command, then container) and a failing command on every leg. NOT shown: fish and csh as login shells of a machine
-   (they keep `postCommandShell`, owed to LEG39 PR 2), and a real engine on a Mac or a Windows machine.
+   (they kept `postCommandShell`, lifted since by LEG39 PR 2: the step runs in fish and the csh family by a wrapper each), and a real engine on a Mac or a Windows machine.
 10. **What the step ends (review round 1).** When the step's shell exits, the holder ends what is left in the step's session
     (a hang-up, then a kill; on Windows the job object). A process the command left running in the background (a
     port-forward, a tunnel) does not live on into the container's phase, where 2.1.2's machine shell stayed around the

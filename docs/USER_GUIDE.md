@@ -67,7 +67,7 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a post-connect command on a login shell outside the sh family or one that opens a shell of its own, a
+  the whole reason. A few saved shapes the helper cannot run yet (a post-connect command that opens a shell of its own, a
   password sign-in the app cannot answer here) start on the usual SSH path as
   before, and say *Usual SSH path* every time; the Feature Guide's Known issues
   lists each, with what to change. A tab whose session an older version left
@@ -89,8 +89,12 @@ instance of it. You can run many sessions from the same config.
   close the tab. A Terminal only tab's *After connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
-  login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
-  yash) keeps the usual SSH path, which types the command at the first prompt.
+  login shell is fish, csh or tcsh runs that command in that shell, as it reads
+  it, and a machine whose login shell is outside the sh family in any other way
+  (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are
+  not) runs it through the machine's own sh; each starts your shell again when
+  it ends. A sudo in the command on fish, csh or tcsh asks for its password in
+  the terminal.
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
@@ -203,9 +207,10 @@ instance of it. You can run many sessions from the same config.
   harmless reason (a file it reads only when there, `nvm use` with no
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
-  A login shell outside the sh family keeps the usual SSH path, and says so,
-  as for a Terminal only tab, and a command that
-  opens a shell or a session of its own (`su`,
+  A login shell outside the sh family runs the command through the helper too,
+  as for a Terminal only tab, and the assistant starts with what the command
+  exported. A command that
+  opens a shell or a session of its own keeps the usual SSH path, and says so (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
   `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
   where the helper would start it only once that shell ends. A Codex session

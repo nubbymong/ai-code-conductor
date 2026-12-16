@@ -138,6 +138,13 @@ starting on the old code until their own lift:
 | `restoredUnmarked` | a tab brought back with no mark of the session helper | MIG38 |
 | `configUnderTmux` | a config with a session under tmux (left running, or in another tab) | MIG38 |
 
+As built in 2.1.3-beta.39 (lane LEG39, PR 2): `postCommandShell` is lifted. A post-connect command on a login shell
+outside the sh family goes through the session helper, by the kind of that shell (its file name): fish and the csh
+family (csh, tcsh) by a wrapper each (session.ts `FISH_POST_CONNECT`, `CSH_POST_CONNECT`, which run the command in
+that shell and hand its status to the machine's sh), and any other login shell through the machine's `/bin/sh`. A
+container config's own command on the machine (CPC39) is a step in that shell. With it the NOT-YET list holds two
+reasons: `postCommandOpens` and `password`.
+
 ## Consequences
 
 - Every saved SSH shape is mapped in one table and tested
