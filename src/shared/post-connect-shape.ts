@@ -32,19 +32,32 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'yash
 const REDIRECTION = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)/
 const REDIRECTION_ALONE = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)$/
 
-/** The command's simple commands, each as its words. */
-export function simpleCommands(text: string): string[][] {
-  const out: string[][] = []
-  let words: string[] = []
+/** A word of a simple command, with where it stands in the text (2.1.3-beta.39, lane LEG39, PR 4): `start` is the index of its
+ *  first character (a quote or backslash that opens it too), `end` the index after its last. */
+export interface ScannedWord {
+  readonly text: string
+  readonly start: number
+  readonly end: number
+}
+
+/** The command's simple commands, each as its words with their places in the text. */
+function scanCommands(text: string): ScannedWord[][] {
+  const out: ScannedWord[][] = []
+  let words: ScannedWord[] = []
   let word = ''
   let inWord = false
-  const endWord = (): void => {
-    if (inWord) words.push(word)
+  let from = 0
+  const begin = (at: number): void => {
+    if (!inWord) from = at
+    inWord = true
+  }
+  const endWord = (at: number): void => {
+    if (inWord) words.push({ text: word, start: from, end: at })
     word = ''
     inWord = false
   }
-  const endCommand = (): void => {
-    endWord()
+  const endCommand = (at: number): void => {
+    endWord(at)
     if (words.length > 0) out.push(words)
     words = []
   }
@@ -52,17 +65,18 @@ export function simpleCommands(text: string): string[][] {
     const c = text[i]
     if (c === '\\') {
       if (i + 1 < text.length && text[i + 1] !== '\n') {
+        begin(i)
         word += text[i + 1]
-        inWord = true
       }
       i++
     } else if (c === '\'') {
+      begin(i)
       const end = text.indexOf('\'', i + 1)
       const stop = end < 0 ? text.length : end
       word += text.slice(i + 1, stop)
-      inWord = true
       i = stop
     } else if (c === '"') {
+      begin(i)
       let j = i + 1
       while (j < text.length && text[j] !== '"') {
         if (text[j] === '\\' && j + 1 < text.length) {
@@ -73,10 +87,9 @@ export function simpleCommands(text: string): string[][] {
           j++
         }
       }
-      inWord = true
       i = j
     } else if (c === ' ' || c === '\t' || c === '\r') {
-      endWord()
+      endWord(i)
     } else if (c === '#' && !inWord) {
       const nl = text.indexOf('\n', i)
       if (nl < 0) break
@@ -85,14 +98,19 @@ export function simpleCommands(text: string): string[][] {
       // `2>&1`, `>&2`, `>|`: a redirection, not a list.
       word += c
     } else if (c === ';' || c === '&' || c === '|' || c === '\n' || c === '(' || c === ')' || c === '`') {
-      endCommand()
+      endCommand(i)
     } else {
+      begin(i)
       word += c
-      inWord = true
     }
   }
-  endCommand()
+  endCommand(text.length)
   return out
+}
+
+/** The command's simple commands, each as its words. */
+export function simpleCommands(text: string): string[][] {
+  return scanCommands(text).map((words) => words.map((w) => w.text))
 }
 
 /** A program's name, without its folder. */
@@ -357,6 +375,99 @@ export function opensShell(input: readonly string[], windows = false): boolean {
 export function postCommandOpensShell(command: string): boolean {
   // Never `.some(opensShell)`: its index would be read as `windows`.
   return simpleCommands(command).some((c) => opensShell(c))
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): what the session helper does with a CLI
+ * tab's post-connect command that may open a shell of its own. Through the
+ * helper the CLI starts after the command ends, so a shell the command opens
+ * would hold it back until the user leaves that shell; the usual SSH path
+ * typed the CLI into the shell instead. Now the CLI is made that shell's own
+ * command, for a closed table of environment shells that run as the same
+ * user on the same machine (nix develop, nix-shell, poetry shell, pipenv
+ * shell, scl enable <collections> bash, and a plain bash, zsh or sh), and a
+ * command that opens any other shell is refused:
+ *
+ * - `step`: no simple command of it opens a shell (what runs before the CLI).
+ * - `table`: its last simple command is one of the table's, called by that
+ *   name with the words the table knows, and nothing but blanks, a `;` or a
+ *   comment follows it. `rewrite(start)` is the command with `start` (the
+ *   text that changes folder and starts the CLI, a shell text) made the
+ *   opened shell's own command: appended to the command (`-c sh -c`,
+ *   `--run`, `-lc`) or in place of a word of it (`shell` becomes `run sh
+ *   -c`, the last word of scl's becomes `-- sh -c`), with `start` in single
+ *   quotes. The user's other words stay as typed.
+ * - `refused`: it opens a shell the table does not know (another user,
+ *   another machine, a session of its own such as a tmux attach, a shell it
+ *   has no way to give a command to), reaches a table shell by other words
+ *   (`env`, `exec`, `sudo`, a path), opens it other than as its last
+ *   command, or puts a redirection, a pipe or a background mark on it, where
+ *   the CLI would take them over.
+ *
+ * A reading of the text, as the readers above are. A Windows machine's
+ * commands are never read by it: every one that opens a shell there is refused.
+ */
+export type PostCommandOpens =
+  | { readonly kind: 'step' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'table'; readonly tool: OpensTool; readonly rewrite: (start: string) => string }
+
+/** The table's shells, as the tool the user's command calls. */
+export type OpensTool = 'nix develop' | 'nix-shell' | 'poetry shell' | 'pipenv shell' | 'scl enable' | 'bash' | 'zsh' | 'sh'
+
+const OPENS_STEP: PostCommandOpens = { kind: 'step' }
+const OPENS_REFUSED: PostCommandOpens = { kind: 'refused' }
+/** What may follow the last word of a command rewritten: blanks, `;` and comments. */
+const NOTHING_AFTER = /^(?:[\s;]|#[^\n]*)*$/
+/** The shells scl enable takes as its last word. */
+const SCL_SHELLS = new Set(['bash', 'sh', 'zsh'])
+/** A text as one word in single quotes (a quote in it written `'\''`). */
+const singleQuoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`
+
+export function postCommandOpensRewrite(command: string): PostCommandOpens {
+  const commands = scanCommands(command)
+  const opening = commands.flatMap((words, i) => (opensShell(words.map((w) => w.text)) ? [i] : []))
+  if (opening.length === 0) return OPENS_STEP
+  // One shell, the last command's: what follows it is the CLI's now.
+  if (opening.length !== 1 || opening[0] !== commands.length - 1) return OPENS_REFUSED
+  const words = commands[commands.length - 1]
+  const last = words[words.length - 1]
+  if (!NOTHING_AFTER.test(command.slice(last.end))) return OPENS_REFUSED
+  const before = command.slice(0, words[0].start).trimEnd()
+  if (before.endsWith('|') && !before.endsWith('||')) return OPENS_REFUSED
+  // The program: past the reserved words and assignments the reader looks past.
+  let p = 0
+  while (p < words.length && (RESERVED.has(words[p].text) || ASSIGNMENT.test(words[p].text))) p++
+  if (words.slice(p).some((w) => REDIRECTION.test(w.text))) return OPENS_REFUSED
+  const program = words[p].text
+  const args = words.slice(p + 1).map((w) => w.text)
+  /** The command with `added` after its last word. */
+  const append = (tool: OpensTool, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, last.end)} ${added} ${singleQuoted(start)}${command.slice(last.end)}` })
+  /** The command with `added` in place of the word `at`. */
+  const replace = (tool: OpensTool, at: ScannedWord, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, at.start)}${added} ${singleQuoted(start)}${command.slice(at.end)}` })
+  switch (program) {
+    case 'nix':
+      return args[0] === 'develop' ? append('nix develop', '-c sh -c') : OPENS_REFUSED
+    case 'nix-shell':
+      return append('nix-shell', '--run')
+    case 'poetry':
+    case 'pipenv':
+      return args.length === 1 && args[0] === 'shell' ? replace(program === 'poetry' ? 'poetry shell' : 'pipenv shell', words[p + 1], 'run sh -c') : OPENS_REFUSED
+    case 'scl': {
+      // enable <collections> [--] <shell>: the collections are plain names, the shell its last word.
+      const shell = args[args.length - 1]
+      const dashed = args[args.length - 2] === '--'
+      const collections = args.slice(1, dashed ? -2 : -1)
+      if (args[0] !== 'enable' || !SCL_SHELLS.has(shell) || collections.length === 0 || collections.some((c) => c.startsWith('-'))) return OPENS_REFUSED
+      return replace('scl enable', last, dashed ? 'sh -c' : '-- sh -c')
+    }
+    case 'bash':
+    case 'zsh':
+    case 'sh':
+      return args.length === 0 ? append(program, '-lc') : OPENS_REFUSED
+    default:
+      return OPENS_REFUSED
+  }
 }
 
 /**
