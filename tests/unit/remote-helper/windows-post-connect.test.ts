@@ -911,7 +911,7 @@ describe('CPC39: a container config\'s command, run on a Windows machine as a st
     // A command in several lines keeps its line ends (CRLF), then the status line.
     expect(machineStepLaunchSpec(WINDOWS, 'echo %A%\nexit /b 3', 'cmd', TERMINAL, 100, 30, FOLDER).files[0].content).toBe('echo %A%\r\nexit /b 3\r\nexit %errorlevel%\r\n')
     // The file's folder is the step session's own: a launch that does not name it is refused, as a plain tab's is.
-    expect(() => machineStepLaunchSpec(WINDOWS, 'echo %A%', 'cmd', TERMINAL, 100, 30)).toThrow(/its own folder/)
+    expect(() => machineStepLaunchSpec(WINDOWS, 'echo %A%', 'cmd', TERMINAL, 100, 30)).toThrow(/own folder/)
     // The one-line form needs no folder.
     expect(() => machineStepLaunchSpec(WINDOWS, 'cd \\srv', 'cmd', TERMINAL, 100, 30)).not.toThrow()
   })

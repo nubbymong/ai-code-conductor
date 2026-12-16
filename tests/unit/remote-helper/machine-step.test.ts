@@ -39,7 +39,7 @@ describe('CPC39: machineStepLaunchSpec on a machine whose login shell is of the 
       expect([spec.cols, spec.rows]).toEqual([100, 30])
       // Never an argument.
       expect(JSON.stringify(spec.argv)).not.toContain(command.split('\n')[0])
-      expect(checkLaunch(spec, 'linux')).toBeNull()
+      expect(checkLaunch(spec, 'unix')).toBeNull()
     }
   })
 

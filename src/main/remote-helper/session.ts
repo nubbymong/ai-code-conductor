@@ -135,7 +135,7 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
-import { cmdCommandTakesTheLine } from '../../shared/post-connect-shape'
+import { cmdCommandTakesTheLine, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
 import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
 import { routeStateLine } from '../../shared/remote-machines'
 import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
@@ -830,6 +830,32 @@ export const POST_CONNECT_WRAPPER = [
   'exec "$0" -i',
 ].join('; ')
 
+/**
+ * 2.1.3-beta.39 (lane CPC39): the login shell's `-c` text for a container
+ * config's own post-connect command, run on its MACHINE as a one-shot step of
+ * its own before the tab enters the container (machineStepLaunchSpec). After
+ * the rc files it takes the command from POST_CONNECT_ENV and unsets that, runs
+ * it (`eval`, as the usual path's typed line ran it at the login shell's
+ * prompt) with no positional parameters, and ends with the command's own exit
+ * status: the tab enters the container only on 0. Ctrl-C while the command
+ * runs ends the step with 130 (postConnectStopGuard, with `exit 130` as its
+ * action), and `exit N` in the command ends it with N. No shell is started
+ * after the command, and no sudo answer is made: the step is given no token,
+ * so a sudo in the command asks in the terminal, and the config's saved sudo
+ * password is the container engine's alone (it never reaches this text, a
+ * variable of the step's or its argv). The command is the user's own saved
+ * text, never an argument; this text is fixed.
+ */
+export const MACHINE_STEP_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  postConnectStopGuard('exit 130'),
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  'exit $aicc_status',
+].join('; ')
+
 /** Lane L6's second fix round (review MAJOR F5(b)): the variable that
  *  carries GIT_BASH_PLAIN_WRAPPER to Git Bash. */
 export const GIT_BASH_WRAPPER_ENV = 'AICC_POST_CONNECT_WRAPPER'
@@ -850,6 +876,9 @@ export const GIT_BASH_PLAIN_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${POST_CON
 /** Lane L6's second fix round (review MAJOR F5(b)): Git Bash's `-c` text
  *  for GIT_BASH_PLAIN_WRAPPER: one word in double quotes, no backslash. */
 export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
+
+/** 2.1.3-beta.39 (lane CPC39): MACHINE_STEP_WRAPPER for a Git Bash machine's step, in GIT_BASH_WRAPPER_ENV as GIT_BASH_PLAIN_WRAPPER is, its own variable unset first. It needs no file: it ends with the command's status and hands nothing on. */
+export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_STEP_WRAPPER}`
 
 /**
  * 2.1.3-beta.26: the `-c` text that
@@ -1078,6 +1107,9 @@ export type FileStepShell = 'cmd' | 'git-bash'
  *  holds `%` runs from a file instead: cmdCommandNeedsFile). */
 const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
 
+/** 2.1.3-beta.39 (lane CPC39): CMD_TAKE_COMMAND for a step that ends with the command's own status (windowsCmdStepLine): the status reset first (`(call )`, as the CLI line does), so a command that sets none ends 0. */
+const CMD_STEP_COMMAND = `set "${POST_CONNECT_ENV}=" & (call ) & %${POST_CONNECT_ENV}%`
+
 /** Whether a cmd.exe post-connect command runs from a file and not as CMD_TAKE_COMMAND's one line: any command that holds `%` (the one-line form expands a `%NAME%` in it never, where a typed line expands it), and, in a CLI tab, one that would take the CLI's start with it (rem, if, for, a label, a line end, an open quote or bracket; post-connect-shape.ts cmdCommandTakesTheLine). A Terminal only tab's `/k` shell comes after the command either way. */
 export const cmdCommandNeedsFile = (command: string, plain: boolean): boolean => command.includes('%') || (!plain && cmdCommandTakesTheLine(command))
 
@@ -1091,9 +1123,17 @@ const bashLiteral = (value: string): string => `'${value.replace(/'/g, `'\\''`)}
  * The file a post-connect command runs from (see the block's note): the
  * command, then the step's own lines for `shell`. Throws for Git Bash when
  * the record keeps no cmd.exe to take its environment through.
+ *
+ * 2.1.3-beta.39 (lane CPC39), `statusOnly` (cmd.exe): the file of a container
+ * config's command run on its machine as a step of its own (machineStepLaunchSpec):
+ * the command's lines, then `exit %errorlevel%`, and nothing is written for a
+ * line to take back (no environment, no folder: the step hands none on), so the
+ * step's cmd.exe ends under /c with the command's last status.
  */
-export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell: FileStepShell): { name: string; content: string } {
+export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell: FileStepShell, statusOnly = false): { name: string; content: string } {
   const env = `"%${STEP_FOLDER_ENV}%\\${POST_ENV_FILE}"`
+  if (shell === 'cmd' && statusOnly) return { name: POST_CONNECT_FILE, content: `${[...command.split(/\r\n|\r|\n/), 'exit %errorlevel%'].join('\r\n')}\r\n` }
+  if (statusOnly) throw new Error('only a cmd.exe command has a status-only file')
   if (shell === 'cmd') {
     // No `chcp` line here, whatever the command holds: the line of cmd.exe sets the code page before the step (stepLine, `wide`).
     const lines = [
@@ -1204,6 +1244,25 @@ export function windowsCmdPlainLine(m: RemoteMachineRecord, step?: { wide: boole
   return `"${windowsCmdExe(m)}" /s /k "${stepLine(m, 'cmd', cd, step.wide)}"`
 }
 
+/**
+ * 2.1.3-beta.39 (lane CPC39): the exact cmd.exe line of a container config's own
+ * post-connect command, run on its Windows machine as a step of its own
+ * (machineStepLaunchSpec). `/c`, so cmd.exe ends with the command's status
+ * (a `/k` shell would never end), and `/d`, so no AutoRun runs the step has
+ * no use for. The one-line form (no `step`) is CMD_STEP_COMMAND: the command
+ * from POST_CONNECT_ENV, read once as the line is parsed, never on the
+ * line itself. With `step` (a command that holds `%`: cmdCommandNeedsFile) the
+ * command runs from its file (postConnectFileOf's status-only ending) by
+ * the same read as a Terminal only tab's (stepRun), under code page 65001
+ * when `wide`; the line then empties the file (`(break) >` keeps the status),
+ * so the step's status is cmd.exe's exit code.
+ */
+export function windowsCmdStepLine(m: RemoteMachineRecord, step?: { wide: boolean }): string {
+  if (step === undefined) return `"${windowsCmdExe(m)}" /d /s /c "${CMD_STEP_COMMAND}"`
+  const utf8 = step.wide ? `${STEP_UTF8} & ` : ''
+  return `"${windowsCmdExe(m)}" /d /s /c "${utf8}${stepRun(m, 'cmd', step.wide)} & (break) > ${stepFile(POST_CONNECT_FILE)}"`
+}
+
 /** Text for a cmd.exe `echo` inside a bracketed block of its line: the
  *  characters it acts on there escaped with a caret. */
 const cmdEchoText = (text: string): string => text.replace(/[\^&|<>()]/g, (c) => `^${c}`)
@@ -1284,6 +1343,27 @@ const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-I
  */
 export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
 
+/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` set. */
+const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }'
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): Windows PowerShell's (or PowerShell 7's) script for
+ * a container config's own post-connect command, run on its machine as a step
+ * of its own (machineStepLaunchSpec), started `-EncodedCommand` with no
+ * -NoExit, so PowerShell ends when the script does: the command (taken from
+ * POST_CONNECT_ENV, that variable cleared, and run as powershellCliScript runs
+ * it, its failure read as sh reads a status) in the home folder, then exit 1
+ * after a failed command and 0 after a clean one. An `exit N` in the command
+ * ends PowerShell with N. Nothing is handed on and no sudo answer is made.
+ */
+export const POWERSHELL_STEP_SCRIPT = [
+  PS_TAKE_COMMAND,
+  '$aicc_failed = $true',
+  PS_RUN_COMMAND,
+  'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+  'if ($aicc_failed) { exit 1 } else { exit 0 }',
+].join('\n')
+
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a CLI
  * tab with a post-connect command on a Windows machine whose ssh shell is
@@ -1333,10 +1413,8 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
   return [
     PS_TAKE_COMMAND,
     '$aicc_failed = $true',
-    // The command's last step's own success ($?), read on a line after it,
-    // as sh reads the status of a command's last step; an error that stops
-    // it leaves $aicc_failed set.
-    'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
+    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND).
+    PS_RUN_COMMAND,
     'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
@@ -1439,6 +1517,59 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(fileStep !== undefined && stepFolder !== undefined ? { [STEP_FOLDER_ENV]: stepFolder.replace(/\\+$/, '') } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
   return { argv, cwd: sessionFolderOn(m, remotePath), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+}
+
+/** The id the step of a tab with a post-connect command on its machine has: its own session of the helper (remoteSessionId), made for the tab (RemoteSessionOptions.step), so the step never shares a folder or a holder with the tab. */
+export const stepPtyId = (appPtyId: string): string => `${appPtyId}:step`
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): the launch of a container config's own post-connect
+ * command on its MACHINE, as a one-shot step of its own through the session
+ * helper (RemoteSessionOptions.step): the command and nothing else, in the
+ * machine's home folder, by `shell` (route.ts postConnectShell: the machine's own
+ * way to run a command, which `shell` must be). It ends with the command's exit
+ * status, and the tab enters its container only on 0.
+ *
+ * - the sh family (Linux and Mac): `<shell> -il -c MACHINE_STEP_WRAPPER <shell>`;
+ * - cmd.exe: windowsCmdStepLine, the command taken from POST_CONNECT_ENV (a
+ *   command that holds `%`: from the session's own file, with its status-only
+ *   ending, in `stepFolder`, the step's own session folder, which the caller names);
+ * - Windows PowerShell and PowerShell 7 (the program the record keeps):
+ *   `-EncodedCommand` with POWERSHELL_STEP_SCRIPT;
+ * - Git Bash (the program the record keeps): the plain launch form, with
+ *   GIT_BASH_STEP_WRAPPER in GIT_BASH_WRAPPER_ENV.
+ *
+ * It takes NO sudo parameter and makes no sudo answer: the step has no token and
+ * no askpass, so a sudo in the command asks in the terminal, and the config's saved
+ * sudo password is the container engine's alone. Nothing of the step's
+ * environment or folder is handed on. Throws for a shell it has no form for
+ * (a login shell outside the sh family, a Windows shell whose program the record
+ * does not keep).
+ */
+export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, shell: 'sh' | WindowsPostConnectShell, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number, stepFolder?: string): { spec: LaunchSpec; files: RemoteLaunch['files'] } {
+  if (command.trim() === '') throw new Error('a step has a post-connect command to run')
+  const runsIn = postConnectShell(m)
+  if (runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  if (runsIn !== shell) throw new Error(`its machine runs a post-connect command in ${runsIn}, which is not ${shell}`)
+  const windowsShell = hostFlavour(m) === 'windows' ? windowsOuterShellProgram(m) : undefined
+  // cmd.exe runs a command that holds `%` from its file (postConnectFileOf), in the step's own folder.
+  const fileStep = runsIn === 'cmd' && cmdCommandNeedsFile(command, true)
+  if (fileStep && stepFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
+  const argv = windowsShell !== undefined
+    ? runsIn === 'powershell' || runsIn === 'pwsh'
+      ? [windowsShell, '-EncodedCommand', powershellEncoded(POWERSHELL_STEP_SCRIPT)]
+      : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
+    : [m.shell, '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
+  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdStepLine(m, fileStep ? { wide: postConnectIsWide(command) } : undefined) : undefined
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+  const env: Record<string, string> = {
+    ...own,
+    ...terminalEnv,
+    ...(fileStep ? { [STEP_FOLDER_ENV]: stepFolder!.replace(/\\+$/, '') } : { [POST_CONNECT_ENV]: command }),
+    ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_STEP_WRAPPER } : {}),
+  }
+  const spec: LaunchSpec = { argv, cwd: sessionFolderOn(m, undefined), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+  return { spec, files: fileStep ? [postConnectFileOf(m, command, 'cmd', true)] : [] }
 }
 
 class Emitter<T> {
