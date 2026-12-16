@@ -108,6 +108,15 @@ deleted.
   them out, so nothing shows; only the space is not given back. An older build opens
   the cleaned file as it is (`raw` is still a column; it keeps the new table and
   trigger, and the trigger ignores its unknown rows).
+- **Known limit, once, in the first minute.** On a file an earlier build made, the rail's
+  summary is filled by the clean-up as it goes (newest ids first) and by the trigger for
+  rows stored after the update. The clean-up starts 10 s after ready and takes about a minute
+  on the largest index measured. An old conversation opened in that window can draw a rail
+  that is empty or shows only its newest part, at the rail's full height as if it were the
+  whole conversation. The page is right (it never reads the summary). The rail reads again
+  only when the conversation changes, so opening the conversation again (or another one and
+  back) fixes it. Reading from `messages` while the clean-up is pending would bring the
+  slow read back, and a refresh signal is another part to keep; neither was built.
 - **Risk.** A future record type that carries conversation text is skipped quietly
   until someone reads the log: the once-a-name line names it, and the source file
   stays the truth while it exists.

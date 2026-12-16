@@ -27,8 +27,9 @@ in "couldn't load this transcript". ADR-056 has the decision; this is what chang
   recounts the rail rows of the buckets its range holds (replace, never add) and saves the
   cursor. At the end `reclaimSpace` runs one VACUUM where the file is not yet INCREMENTAL,
   after a free-space check on the database's folder and the temp folder, and writes
-  `done`. One log line and one health beat when it ends. `checkpoint()` now runs
-  `incremental_vacuum` first, so Delete slot and Clear all give their space back.
+  `done`. One log line when it ends (only when it removed rows or compacted the file; a new
+  file says nothing) and one health beat. `checkpoint()` now runs `incremental_vacuum` first, so
+  Delete slot and Clear all give their space back.
 - The rail reads a small summary. `rail_buckets` (a bucket is 32 idx of a run) is kept by
   the `messages_rail` trigger; `turnSummary` reads it joined to `runs`, never `messages`;
   `rail-items.ts` groups buckets into at most 2000 items, never across runs, with the item
@@ -94,6 +95,14 @@ attack:
 An older build run after this one writes unknown rows again, and the clean-up, recorded done,
 does not remove them. Pages and the rail still leave them out; only the space is not given
 back. An older build opens a cleaned file as it is.
+
+In the first minute after the first start the rail of an old conversation can be partial: its
+summary is filled by the clean-up as it goes (newest ids first, starting 10 s after ready, about a
+minute on the largest index measured) and by the trigger for new rows. A conversation opened in
+that window can draw a rail that is empty or shows only its newest part, at the rail's full
+height. The page is right (it never reads the summary), and opening the conversation again (or
+another one and back) fixes the rail. Reading from `messages` while the clean-up is pending
+would bring the slow read back, and a refresh signal is another part to keep; neither was built.
 
 ### Merge notes
 
