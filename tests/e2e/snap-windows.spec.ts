@@ -166,7 +166,8 @@
  *      stand-in tab's own credential (the tool server's URL and token in the
  *      file its --mcp-config names) calls one canvas tool, canvas_inbox; the
  *      Agent tools page then shows the Agent Canvas row with one chip, This
- *      computer, 1, and no chip on the Vision and Code review rows. Run last
+ *      computer (its title says 1 session; 2.1.3-beta.39 page v2 draws no
+ *      number), and no chip on the Vision and the two review rows. Run last
  *      in this part, so no press before it shares the page.
  * READINGS (recorded): R1, what main has loaded once the app has started and
  *   its tab runs (before any press): the native add-ons (.node files, from
@@ -1777,7 +1778,7 @@ test.describe('Snap on Windows', () => {
     expect(reads.filter((r) => !r.copy && r.seen).map((r) => r.label), 'the menu is in no picture of the slowed page').toEqual([])
   })
 
-  test('D13 AGENT TOOLS IN USE: the tab calls one canvas tool with its own credential, and the Agent tools page shows This computer, 1, on Agent Canvas alone', async () => {
+  test('D13 AGENT TOOLS IN USE: the tab calls one canvas tool with its own credential, and the Agent tools page shows This computer on Agent Canvas alone', async () => {
     test.setTimeout(TAB_MS + 30_000)
     const page = ctx!.page
     // The stand-in's start on a terminal, and the file its --mcp-config names.
@@ -1808,16 +1809,31 @@ test.describe('Snap on Windows', () => {
     // The page, opened from the rail: it reads the sessions using each tool when it opens.
     await page.locator('aside [data-tour="nav-vision"]').click()
     await expect(page.locator('[data-testid="page-tab"][data-page="vision"][aria-current="page"]')).toBeVisible({ timeout: TAB_MS })
-    const chips = (row: string) => page.locator(`[data-testid="agent-tool-${row}"] [data-testid="agent-tool-machine"]`)
+    // Page v2 (2.1.3-beta.39): a chip is the machine's mark and its name, no
+    // number; the count is in its title. A row nobody used shows none.
+    const chips = (row: string) => page.locator(`[data-testid="tool-${row}-in-use"] [data-testid^="tool-${row}-machine-"]`)
     await expect(chips('canvas')).toHaveCount(1, { timeout: 15_000 })
-    await expect(chips('canvas').first()).toHaveText('This computer1')
+    await expect(chips('canvas').first()).toHaveText('This computer')
     await expect(chips('canvas').first()).toHaveAttribute('title', 'This computer, 1 session')
     await expect(chips('vision')).toHaveCount(0)
-    await expect(chips('review')).toHaveCount(0)
+    await expect(chips('codex-review')).toHaveCount(0)
+    await expect(chips('claude-review')).toHaveCount(0)
+    // A picture of the built page with a chip on it (the other pictures of the
+    // page are of a fresh app, with nothing in use), the pointer off the rail so
+    // its tooltip is not in it.
+    const trayBox = await page.locator('[data-testid="mcp-tools"]').boundingBox()
+    if (trayBox) {
+      const innerHeight = await page.evaluate(() => window.innerHeight)
+      await page.mouse.move(trayBox.x + trayBox.width / 2, Math.min(trayBox.y + trayBox.height + 60, innerHeight - 40))
+      await page.waitForTimeout(250)
+    }
+    fs.mkdirSync(OUT, { recursive: true })
+    await page.screenshot({ path: path.join(OUT, 'agent-tools-in-use.png') })
     readings.agentToolsChips = {
       canvas: await chips('canvas').allTextContents(),
       vision: await chips('vision').count(),
-      review: await chips('review').count(),
+      codexReview: await chips('codex-review').count(),
+      claudeReview: await chips('claude-review').count(),
     }
   })
 })

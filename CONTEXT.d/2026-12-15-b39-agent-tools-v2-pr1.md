@@ -11,11 +11,11 @@ three things do and how an off switch looks; the page itself is not redrawn
    the master (`conductorToolsEnabled`) is on, and the second provider's launch is
    offered them under the master alone (its offered-tools list, in `src/main/providers`).
    `canvas` leaves `ConductorToolsSettings` and `DEFAULT_CONDUCTOR_TOOLS`.
-   `migrateCanvasAlwaysOn` (`src/renderer/stores/settingsStore.ts:643`) joins the
+   `migrateCanvasAlwaysOn` (`src/renderer/stores/settingsStore.ts:641`) joins the
    hydrate chain (`:769`): it deletes a saved `canvas`, whatever its value, once;
    an absent key is its own guard, so there is no new flag. Settings' Agent
    Canvas checkbox, onboarding's Agent Canvas card and the recap line are gone.
-   The page's row says "Always on" (`agent-tool-canvas-state`, `AgentToolsPage.tsx:213`),
+   The page's row says "Always on" (`tool-canvas-state`, `AgentToolsPage.tsx:264`),
    or "Off" while the master is off. Nothing reads the saved key but the migration;
    `canvas-always-on.test.ts` guards that in the source.
 2. **Vision governs the browser.** `visionBrowserWanted(state)`

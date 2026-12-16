@@ -1,4 +1,4 @@
-// The built-in tools switches (Settings, General, Built-in Tools), read the
+// The built-in tools switches (the Agent tools page), read the
 // one way every reader of them reads them: from a CHECKED read of the saved
 // settings, so a settings file that is there but cannot be read or parsed is
 // told apart from a fresh install that has no file yet.

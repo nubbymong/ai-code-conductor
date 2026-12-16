@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-16T05:50:55.864Z",
-  "head": "dbb9f74a67760e8bf473581bb5b14c056ea92424",
-  "tree": "231fd8dd6aa22f4cbd97f232dda2ae6a7d939082",
+  "generatedAt": "2026-12-16T08:55:09.350Z",
+  "head": "98b6da68b9cc7d550c8ce04d51e72e54b1b30225",
+  "tree": "c3d0473df4fdfc970fbe9c9b645c3b22a017e348",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5545,
-  "excludedFileCount": 1022,
-  "scannedFileCount": 4523,
+  "trackedFileCount": 5548,
+  "excludedFileCount": 1023,
+  "scannedFileCount": 4525,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 230
+      "lineCount": 231
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3167,7 +3167,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 51
+      "lineCount": 50
     },
     {
       "path": "src/renderer/components/SetupDialog.tsx",
@@ -3367,7 +3367,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 55
+      "lineCount": 53
     },
     {
       "path": "src/renderer/components/settings/accounts/AccountsSurface.tsx",
@@ -3981,7 +3981,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 124
+      "lineCount": 125
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4458,7 +4458,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 257
+      "lineCount": 259
     },
     {
       "path": "tests/fixtures/codex-rollouts/malformed.jsonl",
@@ -8505,7 +8505,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 192
+      "lineCount": 134
     },
     {
       "path": "tests/unit/renderer/codex-account-chip.test.ts",
@@ -9111,7 +9111,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 47
+      "lineCount": 49
     },
     {
       "path": "tests/unit/renderer/onboarding-transparency-recap.test.tsx",
@@ -9944,7 +9944,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 749,
+      "lineCount": 753,
       "truncated": true
     },
     {

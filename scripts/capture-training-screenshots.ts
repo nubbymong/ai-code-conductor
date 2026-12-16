@@ -1044,9 +1044,9 @@ async function main() {
 
     // Step 3: Agent tools (2.1.3-beta.38; nav label "Agent tools", the
     // asset/step id stays 'vision' for back-compat with saved view state):
-    // its three rows, with the chips of the sessions using each tool.
+    // its head row and five rows, with the chips of the machines using each tool.
     await clickNav(window, 'Agent tools')
-    await window.waitForSelector('[data-testid="agent-tool-vision"]', { timeout: 15000 }).catch(() => console.log('[capture] WARNING: the Agent tools page did not show its rows'))
+    await window.waitForSelector('[data-testid="tool-vision"]', { timeout: 15000 }).catch(() => console.log('[capture] WARNING: the Agent tools page did not show its rows'))
     await window.waitForTimeout(800)
     await capture(window, 'step-vision.jpg', 'Agent tools page')
 

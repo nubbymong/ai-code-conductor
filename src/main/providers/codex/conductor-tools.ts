@@ -7,7 +7,7 @@
 import { AGENT_TOOL_ROWS } from '../../conductor-tools-groups'
 
 /** The saved settings that decide which conductor tools a connection is
- *  offered (Settings, General, Built-in Tools): a key that is absent is ON. */
+ *  offered (the Agent tools page): a key that is absent is ON. */
 export interface ConductorToolSwitches {
   conductorToolsEnabled?: boolean
   conductorTools?: { vision?: boolean; codexReview?: boolean; claudeReview?: boolean; hostTransfer?: boolean }
@@ -37,7 +37,7 @@ export interface CodexConductorTool {
 
 export const CODEX_CONDUCTOR_TOOLS: ReadonlyArray<CodexConductorTool> = [
   // Under Host screenshots (hostTransfer), as the server registers it: the
-  // switch is on the Agent tools page's Vision row since 2.1.3-beta.38, and a
+  // switch is a row of its own on the Agent tools page (2.1.3-beta.39), and a
   // saved off is read.
   { name: 'fetch_host_screenshot', offered: (s) => switchOn(s, 'hostTransfer') },
   { name: 'claude_review', offered: (s) => switchOn(s, 'claudeReview') },

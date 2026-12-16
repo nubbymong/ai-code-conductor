@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel, writeConductorToolSwitch } from '../stores/settingsStore'
+import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
@@ -24,7 +24,6 @@ import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
 import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
-import { CodeReviewTools } from './settings/CodeReviewTools'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
 import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
@@ -393,10 +392,6 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                   <span className="text-[10px] text-[var(--text-muted)]">(removes the app's index only; conversations remain in Claude Code's and Codex's own files)</span>
                 </div>
               </Section>
-
-              {/* Built-in Tools (conductor MCP) -- the recovery surface for the
-                  onboarding p6 master ("switch them on anytime in Settings"). */}
-              <BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))} />
 
               <Section title="Sentinel" testId="settings-sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
                 <label className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
@@ -1578,54 +1573,6 @@ function FontSizeTab({ settings, save }: {
         </Field>
       </Section>
     </>
-  )
-}
-
-/**
- * Settings, General, Built-in Tools: the conductor MCP master, the simple
- * per-tool switches, and the Code review group (one switch per review
- * direction, each live only while that review could run). The master off
- * makes everything below it inert.
- */
-export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
-  settings: AppSettings
-  save: (updates: Partial<AppSettings>) => void | Promise<void>
-  onOpenAccounts: () => void
-}) {
-  return (
-    <Section title="Built-in Tools" icon={<path d="M8 2v4M8 10v4M2 8h4M10 8h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-      <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={settings.conductorToolsEnabled !== false}
-          onChange={(e) => save({ conductorToolsEnabled: e.target.checked })}
-          className="mt-0.5 rounded border-surface1"
-          data-testid="builtin-tools-master"
-        />
-        <span>
-          Give sessions the built-in tools (conductor MCP)
-          <span className="block text-[10px] text-[var(--text-muted)]">A local helper registered per session (Claude, Codex, local and SSH). Applies to new sessions; turning it off also stops Vision's browser.</span>
-        </span>
-      </label>
-      <div
-        inert={settings.conductorToolsEnabled === false}
-        className={settings.conductorToolsEnabled !== false ? 'pl-6 space-y-1.5' : 'pl-6 space-y-1.5 opacity-40'}
-        data-testid="builtin-tools-list"
-      >
-        <label className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS).vision !== false}
-            onChange={(e) => { void writeConductorToolSwitch('vision', e.target.checked) }}
-            className="rounded border-surface1"
-          />
-          Vision: see &amp; drive a browser
-        </label>
-        <div className="pt-2">
-          <CodeReviewTools onOpenAccounts={onOpenAccounts} />
-        </div>
-      </div>
-    </Section>
   )
 }
 

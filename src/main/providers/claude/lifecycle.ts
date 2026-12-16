@@ -84,7 +84,7 @@ function registerClaudeLaunchTools(binding: Pick<ClaudeLaunchBinding, 'sessionId
   // codex_review here; registering does not offer the tool. Whether it is
   // offered is decided per MCP connection (offeredReviewTool, called from
   // conductor-mcp-server createServer): the Conductor tools master and the
-  // codex_review switch (Settings, General, Built-in tools) must be on,
+  // codex_review switch (the Agent tools page) must be on,
   // Codex must be enabled, and a Codex review must be preparable now (the
   // accounts service's reviewReady: the provider on and a reviewer account
   // ready). SSH sessions never reach this call, so the tool only ever

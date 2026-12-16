@@ -110,11 +110,11 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
   regions: { status: {}, sidebar: {}, header: {}, panels: {} },
 }
 
-/** Conductor MCP built-in tool toggles (onboarding p6 / Settings). Each key
- *  filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  hostTransfer (Host screenshots) has its switch on the Agent tools page's
- *  Vision row alone, no longer in Settings or onboarding; main reads it, so an
- *  off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
+/** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
+ *  key filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
+ *  hostTransfer (Host screenshots) has its switch on the Agent tools page
+ *  alone (a row of its own since 2.1.3-beta.39), no longer in Settings or
+ *  onboarding; main reads it, so an off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
  *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
 export interface ConductorToolsSettings {
   vision: boolean
@@ -786,8 +786,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
 
 /** One built-in tool's switch, written over the defaults from the store's
  *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
- *  Settings, General, Built-in Tools and the Agent tools page write each of
- *  the four keys through this one call (Agent Canvas has none, 2.1.3-beta.39). */
+ *  the Agent tools page writes each of the four keys through this one call
+ *  (onboarding's step writes the same shape itself; Agent Canvas has none,
+ *  2.1.3-beta.39). */
 export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
   const s = useSettingsStore.getState()
   return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })

@@ -1117,7 +1117,7 @@ export async function startMcpServer(
       { capabilities: {} }
     )
 
-    // Built-in tool gates (onboarding p6 / Settings): master + per-group flags.
+    // Built-in tool gates (onboarding / the Agent tools page): master + per-group flags.
     // Read fresh per client connection so a toggle applies to the next session
     // without an app restart. Absent keys mean ON (pre-upgrade configs). The
     // spawn paths also skip attaching the server entirely when the master is
@@ -1219,7 +1219,8 @@ export async function startMcpServer(
     // SSH sessions reach the MCP server via the existing reverse tunnel.
     // Under Host screenshots (hostTransfer), under the master: a saved off is
     // read, so the tool is not registered for that user. This is the gate;
-    // the Agent tools page's Vision row only writes the key (2.1.3-beta.38).
+    // its row on the Agent tools page only writes the key (a row of its own
+    // since 2.1.3-beta.39).
     if (toolOn('hostTransfer')) server.tool(
       'fetch_host_screenshot',
       'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. For a session on the usual SSH path the Conductor app saves an image paste or a Snap here for a short time, then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',

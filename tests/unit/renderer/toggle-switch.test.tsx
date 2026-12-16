@@ -25,6 +25,21 @@ describe('ToggleSwitch', () => {
     expect(sw.getAttribute('aria-label')).toBe('CI')
     r.unmount()
   })
+  // 2.1.3-beta.39 (Agent tools page v2): a switch beside a visible name is
+  // named by that element (aria-labelledby), not by a copy of its text.
+  it('labelledBy names the switch by an element on the page, and then carries no aria-label', () => {
+    const r = render(<div><span id="the-name">Vision</span><ToggleSwitch state="on" onToggle={() => {}} label="Vision" labelledBy="the-name" /></div>)
+    const sw = r.container.querySelector('[role="switch"]')!
+    expect(sw.getAttribute('aria-labelledby')).toBe('the-name')
+    expect(sw.hasAttribute('aria-label')).toBe(false)
+    r.unmount()
+    const plain = render(<ToggleSwitch state="on" onToggle={() => {}} label="CI" />)
+    const sw2 = plain.container.querySelector('[role="switch"]')!
+    expect(sw2.getAttribute('aria-label')).toBe('CI')
+    expect(sw2.hasAttribute('aria-labelledby')).toBe(false)
+    plain.unmount()
+  })
+
   it('mixed state exposes aria-checked="mixed"', () => {
     const r = render(<ToggleSwitch state="mixed" onToggle={() => {}} label="x" />)
     expect(r.container.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('mixed')

@@ -1,4 +1,4 @@
-// The built-in tools' per-group switches (Settings, General, Built-in Tools)
+// The built-in tools' per-group switches (the Agent tools page)
 // as the saved settings hold them, read by one rule: only true or false
 // counts, and anything else reads as absent, so that group is on (settings
 // saved before the switches existed keep them on).
