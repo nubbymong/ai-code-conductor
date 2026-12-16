@@ -218,6 +218,35 @@ describe('MACHINE: containers', () => {
     expect((n.ux('container-sudo')!.querySelector('input') as HTMLInputElement).checked).toBe(true)
   })
 
+  it('with no container rows in the tray, the Name row names the containers the machine keeps: they are offered on the Name input, and a name it keeps says On machine, the machine on its hover', async () => {
+    const box = buildBox({ containers: [{ name: 'claude-dev', engine: 'podman', sudo: true, mode: 'start', shell: 'sh' } as never, { name: 'review', engine: 'docker', sudo: false, mode: 'join', shell: 'bash' } as never] })
+    const n = await mount({ machines: [box], initial: remote() })
+    n.press('container-runs-container')
+    const input = n.ux('container-name')!.querySelector('input') as HTMLInputElement
+    const list = input.getAttribute('list')
+    expect(list).toBeTruthy()
+    const options = [...n.el.querySelectorAll(`datalist[id="${list}"] option`)].map((o) => o.getAttribute('value'))
+    expect(options).toEqual(['claude-dev', 'review'])
+    // A name the machine does not keep: no word. A name it keeps: the word, and the machine named on its hover.
+    expect(n.ux('container-name-state')).toBeNull()
+    n.type('container-name', 'claude-dev')
+    const state = n.ux('container-name-state')!
+    expect(state.textContent).toBe('On machine')
+    expect(state.title).toBe(BUILD_BOX.name)
+    expect(state.hasAttribute('data-tone')).toBe(false)
+    n.type('container-name', 'claude-dv')
+    expect(n.ux('container-name-state')).toBeNull()
+  })
+
+  it('a Runtime config on a machine that keeps its container opens with On machine on the Name row; a machine that keeps no containers has no list and no word', async () => {
+    const opened = await mount({ machines: [withContainers()], initial: remote({ runtime: stored }) })
+    expect(opened.ux('container-name-state')!.textContent).toBe('On machine')
+    m?.unmount()
+    const bare = await mount({ machines: [buildBox()], initial: remote({ runtime: stored }) })
+    expect(bare.ux('container-name-state')).toBeNull()
+    expect(bare.el.querySelector('datalist')).toBeNull()
+  })
+
   it('the seven rows set and save every field of a container: Runs on, Engine, Name, Mode, Directory, Shell and Needs sudo', async () => {
     const n = await mount({ machines: [buildBox()], initial: remote() })
     n.press('container-runs-container')

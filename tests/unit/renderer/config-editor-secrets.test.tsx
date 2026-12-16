@@ -11,6 +11,7 @@
  * This computer, deletes the matching entries; sudo is kept only while it is
  * warranted. The values are handed to the caller and never put in the config.
  */
+import { act } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { OPEN_MACHINES_EVENT } from '../../../src/renderer/components/machines/useMachineFocus'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, makeMachine, BUILD_BOX, type Mounted, type Bridge } from '../../helpers/config-editor'
@@ -222,6 +223,83 @@ describe('SECRETS: the sudo password row says what Save does with it (CFG39B)', 
     expect(n.ux('secret-sudo')).toBeNull()
     await n.save()
     expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(false)
+  })
+})
+
+describe('SECRETS: the password input takes focus from Add or Change only, and the buttons are named by their row (CFG39B review round)', () => {
+  const focused = () => document.activeElement
+  const input = (n: Mounted, id: string) => n.ux(id)!.querySelector('input') as HTMLInputElement
+  const focus = (el: HTMLElement) => act(() => { el.focus() })
+  const afterInput = (n: Mounted) => input(n, 'startup-after-connecting')
+
+  it('Add and Change put the cursor in the password input they open', async () => {
+    const fresh = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v' }) })
+    fresh.press('secret-sudo-add')
+    expect(focused()).toBe(fresh.ux('secret-sudo-input'))
+    m?.unmount()
+    const kept = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v', hasSudoPassword: true }) })
+    kept.press('secret-sudo-change')
+    expect(focused()).toBe(kept.ux('secret-sudo-input'))
+  })
+
+  it('a saved password with Change pressed: clearing and typing After connecting keeps the cursor in that command through Not needed and back', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v', hasSudoPassword: true }) })
+    n.press('secret-sudo-change')
+    expect(n.ux('secret-sudo-input')).not.toBeNull()
+    focus(afterInput(n))
+    n.type('startup-after-connecting', '')
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Not needed')
+    expect(n.ux('secret-sudo-input')).toBeNull()
+    n.type('startup-after-connecting', 's')
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Saved')
+    expect(n.ux('secret-sudo-input')).not.toBeNull()
+    expect(focused()).toBe(afterInput(n))
+  })
+
+  it('a saved password with Change pressed: switching Needs sudo off and on keeps the cursor on the switch', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasSudoPassword: true, runtime: { type: 'container', engine: 'docker', container: 'dev', mode: 'exec', sudo: true } }) })
+    n.press('secret-sudo-change')
+    const sw = input(n, 'container-sudo')
+    focus(sw)
+    n.press('container-sudo')
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Not needed')
+    n.press('container-sudo')
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Saved')
+    expect(n.ux('secret-sudo-input')).not.toBeNull()
+    expect(focused()).toBe(sw)
+  })
+
+  it('a typed password with none saved: the row coming back when a command needs it again does not take the cursor', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v' }) })
+    n.press('secret-sudo-add')
+    n.type('secret-sudo-input', 'hunter2')
+    focus(afterInput(n))
+    n.type('startup-after-connecting', '')
+    expect(n.ux('secret-sudo')).toBeNull()
+    n.type('startup-after-connecting', 's')
+    expect((n.ux('secret-sudo-input') as HTMLInputElement).value).toBe('hunter2')
+    expect(focused()).toBe(afterInput(n))
+  })
+
+  it('Change and Remove are named by their row, so the SSH password and the sudo password do not both offer a button called Remove', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v', hasPassword: true, hasSudoPassword: true }) })
+    expect(n.ux('secret-ssh-change')!.getAttribute('aria-label')).toBe('Change SSH password')
+    expect(n.ux('secret-ssh-remove')!.getAttribute('aria-label')).toBe('Remove SSH password')
+    expect(n.ux('secret-sudo-change')!.getAttribute('aria-label')).toBe('Change Sudo password')
+    expect(n.ux('secret-sudo-remove')!.getAttribute('aria-label')).toBe('Remove Sudo password')
+    // A password Save keeps has nothing to describe.
+    expect(n.ux('secret-sudo-remove')!.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('on a Not needed row the one control, Remove, is described by what Save does: the hover sentence is its description', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasSudoPassword: true }) })
+    const remove = n.ux('secret-sudo-remove')!
+    expect(remove.getAttribute('aria-label')).toBe('Remove Sudo password')
+    const id = remove.getAttribute('aria-describedby')
+    expect(id).toBeTruthy()
+    expect(n.el.querySelector(`[id="${id}"]`)!.textContent).toBe('Save removes the saved password')
+    // The state word keeps its own hover.
+    expect(n.ux('secret-sudo-state')!.title).toBe('Save removes the saved password')
   })
 })
 

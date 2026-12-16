@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
 /** Every introduction and showcase file under onboarding/, and the text files a user reads. */
@@ -84,5 +85,18 @@ describe('the surfaces say a container is set in the container rows (Runs on), n
     const tips = readFileSync(resolve(ROOT, 'src/renderer/tips-library.ts'), 'utf8')
     expect(knowledge).toContain('Runs on, under the Machine')
     expect(tips).toContain('**Runs on** row, under the Machine')
+  })
+})
+
+// A config that names a machine the user has not added shows it as its own row in the Machine tray. The row's state
+// word is the route's own (REMOTE_ROUTE_STATES.notAdded.state, "Needs helper"), the one the Machines page, the tab's toast and
+// What's New say; the Feature Guide (and so Ask Conductor) must say the same word.
+describe('the Feature Guide names the own machine row\'s state in the route\'s words', () => {
+  it('says Needs helper (REMOTE_ROUTE_STATES.notAdded.state) for a config\'s own row, and not Not added', () => {
+    const knowledge = readFileSync(resolve(ROOT, 'src/shared/app-knowledge.ts'), 'utf8')
+    const word = REMOTE_ROUTE_STATES.notAdded.state
+    expect(word).toBe('Needs helper')
+    expect(knowledge).toContain(`shows it as its own row, ${word})`)
+    expect(knowledge).not.toMatch(/its own row,\s*Not added/)
   })
 })
