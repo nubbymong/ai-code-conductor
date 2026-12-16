@@ -392,16 +392,18 @@ describe('transcripts-worker follow (LG1)', () => {
       return h
     }
 
-    it('40 MiB bound with follow off: the first pass at 60 s, the rest at 1 s each, then one pass a minute', () => {
+    it('40 MiB bound for the first time with follow off: the first pass at 1 s, the rest each second, then one pass a minute', () => {
       const f = synthetic(40 * MiB, LAST)
       const h = bindSynthetic(f)
-      pass(59_000)
-      expect(h.stored()).toBe(0)
-      pass(1_000) // the first pass reads 16 MiB and leaves more
+      const bound = f.stats()
+      pass(999)
+      expect(f.stats()).toBe(bound) // nothing before the first second
+      pass(1) // the first pass reads 16 MiB and leaves more: at once, not a minute after the bind
+      expect(f.stats()).toBe(bound + 1)
       expect(h.stored()).toBe(0)
       pass(1_000)
       expect(h.stored()).toBe(0)
-      pass(1_000) // the third reaches the end: 62 s, not 180 s
+      pass(1_000) // the third reaches the end: 3 s, not 62 s
       expect(h.stored()).toBe(1)
       const passes = f.stats()
       pass(59_000)
@@ -410,12 +412,23 @@ describe('transcripts-worker follow (LG1)', () => {
       expect(f.stats()).toBe(passes + 1)
     })
 
+    it('a worker that starts again over a transcript 40 MiB past its cursor reads it at the fast period from its start, not a minute after', () => {
+      const first = bindSynthetic(synthetic(2 * MiB, Buffer.alloc(0)))
+      pass(60_000) // the one pass reads the 2 MiB (records the app skips): the cursor is at its end
+      first.worker.stop() // the worker dies with the run open
+      const second = makeWorker(synthetic(40 * MiB, LAST).port)
+      second.send({ type: 'open', dbPath })
+      pass(2_000)
+      expect(second.stored()).toBe(0)
+      pass(1_000) // 16 MiB at 1 s, 16 MiB at 2 s, the rest and the last line at 3 s
+      expect(second.stored()).toBe(1)
+    })
+
     it('a trailing partial line is not a backlog: it does not hold the fast period', () => {
       const partial = Buffer.from('{"type":"user","timestamp":"2026-06-06T10:00:00.000Z","message":{"role":"user","content":"half a li')
       const f = synthetic(20 * MiB, partial)
       const h = bindSynthetic(f)
-      pass(60_000) // 16 MiB, more behind it
-      pass(1_000) // the rest up to the partial line
+      pass(2_000) // 16 MiB at 1 s, more behind it; the rest up to the partial line at 2 s
       const passes = f.stats()
       pass(59_000)
       expect(f.stats()).toBe(passes)
