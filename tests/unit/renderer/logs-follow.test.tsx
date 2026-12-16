@@ -309,14 +309,19 @@ describe('a session\'s Logs pane', () => {
         expect(emptyReason()).toBeUndefined()
       })
 
-      it('control: a first question that is rejected shows the empty state, and the bind\'s push (count 0) then brings the transcript', async () => {
-        answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), ...reads }
+      it('a first question that is rejected does not say there is no conversation: the transcript view reads for itself, and the bind\'s push (count 0) brings the messages', async () => {
+        let held: unknown[] = []
+        answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => held, 'logs2.turnSummary': () => [] }
         await show(pane(true))
-        expect(emptyReason()).toBe('no-transcript')
+        expect(emptyReason()).toBeUndefined()
+        expect(callsTo('logs2.readMessages')).toBe(1)
+        held = [{ runId: 1, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'the first line of the conversation', toolName: null, toolMeta: null }]
         await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
         await settle()
         expect(emptyReason()).toBeUndefined()
         expect(callsTo('logs2.ingestStatus')).toBe(1)
+        expect(callsTo('logs2.readMessages')).toBe(2)
+        expect(container.textContent).toContain('the first line of the conversation')
       })
     })
 
