@@ -92,6 +92,10 @@ const MACHINES = {
   linuxUnread: { record: { ...LINUX, logind: { kill: '', exclude: '', linger: '' } } },
   /** Linux, a record no Check of this build wrote (no logind read). */
   linuxUnknown: { record: { ...LINUX, logind: undefined } },
+  /** Linux, zsh as the login shell (2.1.3-beta.39, lane CPC39: a container config's command runs in it as a step). */
+  zsh: { record: { ...LINUX, shell: '/usr/bin/zsh' } },
+  /** Linux, ksh as the login shell. */
+  ksh: { record: { ...LINUX, shell: '/usr/bin/ksh' } },
   /** A login shell outside the sh family. */
   fish: { record: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false } },
   /** macOS. */
@@ -151,11 +155,13 @@ type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
 // ── The outcomes ────────────────────────────────────────────────────────────
 
 type Want =
-  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string }
+  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string; step?: string }
   | { via: 'today'; reason: Key }
   | { via: 'nothing'; reason: Key }
 
-const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string } = {}): Want => ({ via: 'helper', kind, ...more })
+const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string; step?: string } = {}): Want => ({ via: 'helper', kind, ...more })
+/** 2.1.3-beta.39 (lane CPC39): a tab in container `name` whose config's own command runs first on the machine, as a step in `shell` (`+anchored`: where logind ends processes at logout). */
+const STEP = (name: string, shell: string, more: { otherHelper?: true } = {}): Want => H('away', { container: name, step: shell, ...more })
 /** 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux, attached to through the helper, not kept. */
 const TMUX = (tmux: Key, more: { anchored?: true; otherHelper?: true } = {}): Want => H('away', { noReattach: true, tmux, ...more })
 const OLD = (reason: Key): Want => ({ via: 'today', reason })
@@ -320,16 +326,35 @@ const ROWS: Row[] = [
   r('runtime', 'terminal', 'winCmd', H('away', { container: 'web' })),
   r('runtime', 'second', 'winCmd', H('away', { container: 'web' })),
   r('runtime', 'signIn', 'linuxOff', H('away')),
-  // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): the usual path, which runs it so,
-  // until a later step runs it on the machine before the container; the other assistant's tab starts nothing; a partner terminal and a sign-in tab are the machine's.
-  r('runtimeCmd', 'cli', 'linuxOff', OLD('containerPostCommand')),
-  r('runtimeCmd', 'cli', 'mac', OLD('containerPostCommand')),
-  r('runtimeCmd', 'terminal', 'linuxOff', OLD('containerPostCommand')),
-  r('runtimeCmd', 'second', 'linuxOff', NONE('containerPostCommand')),
+  // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): 2.1.3-beta.39 (lane CPC39) runs it on the machine as a
+  // step of its own, in the machine's login shell, and the tab enters the container when it succeeds; the other assistant's tab takes the same route; a partner terminal and
+  // a sign-in tab are the machine's. Where logind ends processes at logout the step is anchored; the container's own holder never is. A machine with another helper file
+  // is updated first (the step runs through the machine's helper); a login shell outside the sh family has no step to run in.
+  r('runtimeCmd', 'cli', 'linuxOff', STEP('web', 'sh')),
+  r('runtimeCmd', 'cli', 'linuxOn', STEP('web', 'sh+anchored')),
+  r('runtimeCmd', 'cli', 'zsh', STEP('web', 'sh')),
+  r('runtimeCmd', 'cli', 'ksh', STEP('web', 'sh')),
+  r('runtimeCmd', 'cli', 'mac', STEP('web', 'sh')),
+  r('runtimeCmd', 'terminal', 'linuxOff', STEP('web', 'sh')),
+  r('runtimeCmd', 'terminal', 'zsh', STEP('web', 'sh')),
+  r('runtimeCmd', 'terminal', 'ksh', STEP('web', 'sh')),
+  r('runtimeCmd', 'second', 'linuxOff', STEP('web', 'sh')),
   r('runtimeCmd', 'partner', 'linuxOff', H('away')),
   r('runtimeCmd', 'signIn', 'linuxOff', H('away')),
   r('runtimeCmd', 'cli', 'none', NONE('notAdded')),
-  r('runtimeCmd', 'cli', 'winCmd', OLD('containerPostCommand')),
+  r('runtimeCmd', 'cli', 'failed', NONE('notChecked')),
+  r('runtimeCmd', 'cli', 'noBuild', NONE('noHelper')),
+  r('runtimeCmd', 'cli', 'otherHelper', STEP('web', 'sh', { otherHelper: true })),
+  r('runtimeCmd', 'cli', 'winCmd', STEP('web', 'cmd')),
+  r('runtimeCmd', 'cli', 'winPs', STEP('web', 'powershell')),
+  r('runtimeCmd', 'cli', 'winPwsh', STEP('web', 'pwsh')),
+  r('runtimeCmd', 'cli', 'winGitBash', STEP('web', 'git-bash')),
+  r('runtimeCmd', 'cli', 'winCmdOn', STEP('web', 'cmd+anchored')),
+  r('runtimeCmd', 'cli', 'winPwshOld', H('away', { readShell: true })),
+  r('runtimeCmd', 'cli', 'winPwshOldRead', NONE('windowsShell')),
+  r('runtimeCmd', 'cli', 'fish', OLD('postCommandShell')),
+  r('runtimeCmd', 'second', 'fish', NONE('postCommandShell')),
+  r('runtimeCmd', 'terminal', 'fish', OLD('postCommandShell')),
   r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
@@ -400,6 +425,7 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
       ...(route.readShell ? { readShell: true as const } : {}),
       ...(route.tmux ? { tmux: route.tmux.reason } : {}),
       ...(route.container ? { container: route.container.entry.name } : {}),
+      ...(route.step ? { step: `${route.step.shell}${route.step.anchored ? '+anchored' : ''}` } : {}),
     }
   }
   // 2.1.3-beta.38 (the remote cutover): the route carries its key; its words
@@ -425,12 +451,12 @@ const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}$
 // 2.1.3-beta.39: a container that is stopped, one the helper cannot run in and an engine that cannot be run are read at the START (container.ts),
 // not by a route rule; the one Not found row waits for a saved shape that writes a container name (the Add container page, PR 3), and
 // route-container-ref.test.ts has its rows.
-const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo']
+// 2.1.3-beta.39 (lane CPC39): `containerCommandFailed` is read at the START too: the step on the machine ended with a status other than 0, so the container is not entered.
+const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo', 'containerCommandFailed']
 
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  containerPostCommand: 'a container config with a command of its own (2.1.2\'s prep, run on the machine before the container step): containers PR 3 lifts it: it runs the command there, then the container step',
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
   password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
@@ -451,8 +477,9 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(4)
+    // 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(3)
+    expect(REMOTE_NOT_YET).toHaveLength(3)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)
@@ -461,12 +488,13 @@ describe('the closed lists', () => {
   })
 
   // The old path's deletion waits for the NOT-YET list to be empty, so each key names the PR that lifts it ("a later step" gives it no owner).
-  it('each container key on the NOT-YET list names the PR that lifts it, and containerPostCommand is lifted by containers PR 3', () => {
+  it('each container key on the NOT-YET list names the PR that lifts it; containerPostCommand is lifted (CPC39), and its replacement is a machine reason with a Retry', () => {
     for (const k of REMOTE_NOT_YET) {
       const lift = REMOTE_ROUTE_REASONS[k].lift ?? ''
       if (lift.startsWith('CON39:')) expect(lift, k).toMatch(/\bPR [0-9]+\b/)
     }
-    expect(REMOTE_ROUTE_REASONS.containerPostCommand.lift).toMatch(/^CON39: PR 3\b/)
+    expect(Object.keys(REMOTE_ROUTE_REASONS)).not.toContain('containerPostCommand')
+    expect(REMOTE_ROUTE_REASONS.containerCommandFailed).toMatchObject({ class: 'machine' })
   })
 
   it('a reason no rule gives is never a NOT-YET one; the three the old path once took are of the helper class', () => {

@@ -109,7 +109,6 @@ describe('every other rule still comes first', () => {
   })
 
   it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
-    expect(route({ ssh: { ...PERSISTENT, postCommand: 'cd work', runtime: { type: 'container', container: 'box' } } as SSHOptions })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
     expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
     expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
@@ -183,7 +182,11 @@ describe('a container config whose session an earlier build left under tmux: the
   it('the container rules that refuse still come first: a name its machine keeps no entry for, a name that does not read, a command kept on the usual path', () => {
     expect(route({ ssh: { ...PERSISTENT, containerRef: 'other-box' } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'nothing', reason: 'containerNotFound' })
     expect(route({ ssh: { ...PERSISTENT, containerRef: 'bad name' } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
-    expect(route({ ssh: { ...PERSISTENT, postCommand: 'cd work', runtime: { type: 'container', container: 'box' } } as SSHOptions, standing: OWN, machine: KEPT })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
+    // A container config with a command of its own under a tmux standing: the tmux attach, which runs no step (the session it left runs in the container, the attach is the machine's); the start after the none mark takes the container route and its step.
+    const withCommand = route({ ssh: { ...PERSISTENT, postCommand: 'cd work', runtime: { type: 'container', container: 'box' } } as SSHOptions, standing: OWN, machine: KEPT })
+    expect(withCommand).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux', containerConfig: true } })
+    expect(withCommand).not.toHaveProperty('step')
+    expect(withCommand).not.toHaveProperty('container')
     // A Windows machine has no tmux: a container config there takes the container route (2.1.3-beta.39, CON39 PR 4), never a tmux one.
     expect(route({ ssh: SHAPES[0][1], standing: OWN, machine: WINDOWS })).toMatchObject({ via: 'helper', kind: 'away', container: { entry: expect.anything() } })
     expect(route({ ssh: SHAPES[0][1], standing: OWN, machine: WINDOWS })).not.toHaveProperty('tmux')

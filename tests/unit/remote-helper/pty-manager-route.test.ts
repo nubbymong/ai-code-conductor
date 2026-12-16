@@ -49,7 +49,7 @@ import { submitPrompt } from '../../../src/main/session-input'
 import { registerProvider } from '../../../src/main/providers'
 import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, updateRemoteProgram, noteRestoredRemoteTabs, remoteHelperPty, remoteTabsOn, remoteTerminalEnv, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { MACHINE_STEP_WRAPPER, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../../src/main/remote-helper/session'
 import { result } from './fake-ssh'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -1259,9 +1259,11 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
   interface Box { state: string; placed: boolean; sessions: number; need: 'plain' | 'n' | 'stdin'; removed: boolean; noCli?: boolean }
 
   /** One tab against a machine that holds a container, and a container that holds the helper's holder. */
-  async function startInBox(id: string, tab: SSHOptions, o: { box?: Partial<Box>; shellOnly?: boolean; model?: string; entries?: unknown } = {}) {
+  async function startInBox(id: string, tab: SSHOptions, o: { box?: Partial<Box>; shellOnly?: boolean; model?: string; entries?: unknown; step?: true } = {}) {
     store = mkdtempSync(join(tmpdir(), 'rh-box-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
+    // 2.1.3-beta.39 (lane CPC39): the machine's own holder for the config's command, a step session of its own (`<tab id>:step`).
+    const step = o.step ? new FakeHolder(remoteSessionId(stepPtyId(id)), stepPtyId(id), store) : undefined
     const box: Box = { state: 'running', placed: false, sessions: 0, need: 'plain', removed: false, ...o.box }
     const machine = { findByTarget: () => MACHINE, get: () => MACHINE, installId: () => 'f'.repeat(32), containerDeps: () => ({ runner: ssh, installId: () => 'f'.repeat(32), bundled: async () => ({ ok: true as const, helpers: [BOX_HELPER] }), log: (m: string) => logs.push(m), readFile: async () => Buffer.from('12345'), sleep: async () => {} }) } as unknown as RemoteMachines
     plugIn(true, MACHINE, { settings: () => ({ theme: 'light' }), machines: machine })
@@ -1272,7 +1274,8 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
           if (box.need === 'stdin' && c.stdin.toString().split('\n')[0] !== BOX_SECRET) return { stdout: `AICC-RESULT ${n} end refused no-sudo\n` }
           return box.state === 'gone' ? { stdout: `AICC-RESULT ${n} end refused no-container\n` } : { stdout: result(n, { id: BOX_ID, state: box.state, platform: 'linux', sudo: box.need }) }
         }
-        // Everything else the tab asks of a machine reaches the container: a machine's own exec here would be a bug.
+        // The step's own hold, on the machine (CPC39); everything else the tab asks of a machine reaches the container: a machine's own exec here would be a bug.
+        if (!c.container && step && c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...step.record(), endpoint: `/tmp/aicc-0/${step.sid}-0123456789abcdef.sock` })}\n` }
         if (!c.container) return { code: 1, stderr: 'an exec on the machine itself' }
         switch (c.script) {
           case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/bash', path: '/usr/bin:/bin', 'il-path': '/usr/bin:/bin', ...(box.noCli ? {} : { 'il-claude': '/usr/local/bin/claude' }) }) }
@@ -1288,13 +1291,13 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
           default: return { code: 1 }
         }
       },
-      bridge: () => holder.connect(),
+      bridge: (call) => (step && call.container === undefined ? step.connect() : holder.connect()),
     }
     const sent: Array<[string, unknown]> = []
     const tabWin = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false } as never
     captured = null
     spawnPty(tabWin, id, { ssh: tab, cols: 100, rows: 30, ...(o.shellOnly ? { shellOnly: true } : {}), ...(o.model ? { model: o.model } : {}) })
-    return { holder, box, sent }
+    return { holder, box, sent, step }
   }
   const launchOf = (h: FakeHolder): { argv: string[]; cwd: string; env: Record<string, string> } => h.launch as { argv: string[]; cwd: string; env: Record<string, string> }
   const shown = (sent: Array<[string, unknown]>, id: string): string => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
@@ -1307,7 +1310,7 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     const launch = launchOf(holder)
     expect(launch.argv).toEqual(['/bin/bash', '-il'])
     expect(launch.cwd).toBe('/work')
-    // No command of the config's own (a config with one keeps the usual path: the row below), and no "Back on the machine" text.
+    // No command of the config's own (a config with one runs it on the machine first, as a step: the rows below), and no "Back on the machine" text.
     expect(launch.env[POST_CONNECT_ENV]).toBeUndefined()
     expect(JSON.stringify(launch)).not.toContain('Back on the machine')
     // The machine ran one thing, the read of the container; every other exec is the engine's by the container's id.
@@ -1392,14 +1395,190 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     killPty(two)
   })
 
-  it('a container config with a command of its own keeps the usual path, as 2.1.2 ran it (the command on the machine, then the container step): nothing is placed in the container, the usual path starts, and the line says why', async () => {
-    const id = 'route-box-held'
-    await expect(startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: 'cd /srv' }, { shellOnly: true })).rejects.toThrow('__spawn_captured__')
-    expect(captured).not.toBeNull()
-    // The helper never reached the machine or the container.
-    expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.containerPostCommand}`)
-    expect(isRemoteHelperTab(id)).toBe(false)
+  // 2.1.3-beta.39 (lane CPC39): a container config's own command runs on the MACHINE first, as a one-shot step session of the
+  // session helper (the step's own holder, sid of `<tab id>:step`); only exit status 0 lets the tab enter the container. The
+  // machine's helper runs the step (hold, bridge); nothing is read of the container until it ends well.
+  const CMD = 'cd /srv && docker compose up -d'
+  const stepOf = (h: FakeHolder | undefined): FakeHolder => { if (!h) throw new Error('no step holder'); return h }
+
+  it('ORDER: a container config with a command of its own runs it on the machine first, as a step of its own, and reads and enters the container only once it ended with status 0', async () => {
+    const id = 'route-box-step'
+    const { holder, step: stepHolder, sent, box } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: CMD }, { shellOnly: true, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    // The step is the machine's shell with the command in the variable, in the machine's own home; the container is not read, placed or entered.
+    const stepLaunch = launchOf(step)
+    expect(stepLaunch.argv).toEqual(['/bin/bash', '-il', '-c', MACHINE_STEP_WRAPPER, '/bin/bash'])
+    expect(stepLaunch.env[POST_CONNECT_ENV]).toBe(CMD)
+    expect(stepLaunch.cwd).toBe('/home/ops')
+    expect(ssh.scripts()).toEqual(['hold', 'bridge'])
+    expect(ssh.calls.every((c) => c.container === undefined)).toBe(true)
+    expect(holder.attached).toBeNull()
+    expect(box.placed).toBe(false)
+    expect(logs.some((l) => l.includes('a tab opens container'))).toBe(false)
+    // What the step prints is the tab's output, and what is typed meanwhile reaches the step.
+    step.output('Starting web\r\n')
+    await until(() => shown(sent, id).includes('Starting web'))
+    writePty(id, 'y\r')
+    await until(() => step.input.length > 0)
+    expect(Buffer.concat(step.input).toString()).toContain('y\r')
+    expect(holder.input).toEqual([])
+    // Status 0: the container is read, placed and entered, and its launch carries no command (it ran on the machine).
+    step.exitChild(0)
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const scripts = ssh.scripts()
+    expect(scripts.slice(0, 3)).toEqual(['hold', 'bridge', 'container'])
+    expect(scripts.indexOf('container')).toBeGreaterThan(scripts.indexOf('bridge'))
+    expect(scripts.filter((s) => s === 'container')).toHaveLength(1)
+    expect(ssh.calls.filter((c) => c.container === undefined).map((c) => c.script)).toEqual(['hold', 'bridge', 'container'])
+    const launch = launchOf(holder)
+    expect(launch.argv).toEqual(['/bin/bash', '-il'])
+    expect(launch.cwd).toBe('/work')
+    expect(launch.env[POST_CONNECT_ENV]).toBeUndefined()
+    expect(JSON.stringify(launch)).not.toContain('docker compose')
+    expect(box.placed).toBe(true)
+    expect(logs).toContain(`[remote-helper] ${id}: its post-connect command ended on the machine with exit status 0`)
+    const ended = logs.findIndex((l) => l.includes('its post-connect command ended on the machine'))
+    const opened = logs.findIndex((l) => l.includes('a tab opens container dev-box'))
+    expect(ended).toBeGreaterThanOrEqual(0)
+    expect(opened).toBeGreaterThan(ended)
+    expect(isRemoteHelperTab(id)).toBe(true)
+    // Input after the step reaches the container, and the step's holder has ended by itself.
+    writePty(id, 'ls\r')
+    await until(() => holder.input.length > 0)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it.each([
+    ['exit status 3', 3, 'ended with exit status 3 on the machine'],
+    ['exit status 1', 1, 'ended with exit status 1 on the machine'],
+    ['Ctrl-C (130)', 130, 'was stopped (Ctrl-C) on the machine'],
+  ] as const)('FAILURE, %s: Command failed with a Retry, the container is never read or entered, no shell of the machine opens, and the log says why', async (_name, code, words) => {
+    const id = `route-box-fail-${code}`
+    const { holder, step: stepHolder, sent, box } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: 'exit 3' }, { shellOnly: true, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    step.output('step output stays above\r\n')
+    step.exitChild(code)
+    await until(() => shown(sent, id).includes('Command failed'))
+    expect(shown(sent, id)).toContain('step output stays above')
+    expect(shown(sent, id)).toContain('Command failed: Retry')
+    // Nothing of the container was read, placed or entered; the machine ran the step's hold and bridge only.
+    expect(ssh.scripts()).toEqual(['hold', 'bridge'])
+    expect(holder.attached).toBeNull()
+    expect(box.placed).toBe(false)
+    const note = String(sent.find(([ch]) => ch === `pty:usualPathNote:${id}`)?.[1] ?? '')
+    expect(note).toMatch(/^containerCommandFailed: /)
+    expect(logs).toContain(`[remote-helper] ${id}: its post-connect command ended on the machine with exit status ${code}`)
+    expect(logs.some((l) => l.includes(`${id}: nothing started, because its config's post-connect command ${words}, so nothing was started in its container`))).toBe(true)
+    expect(logs.some((l) => l.includes('a tab opens container'))).toBe(false)
+    killPty(id)
+  })
+
+  it('FAILURE, an exit with no status: fail closed, the same state, nothing entered', async () => {
+    const id = 'route-box-fail-nocode'
+    const { holder, step: stepHolder, sent } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: CMD }, { shellOnly: true, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    // The holder's exit frame carries no status (the program was killed by a signal the holder could not read).
+    step.attached?.sendJson({ t: 'term.exit' })
+    await until(() => shown(sent, id).includes('Command failed'))
+    expect(shown(sent, id)).toContain('Command failed: Retry')
+    expect(ssh.scripts()).toEqual(['hold', 'bridge'])
+    expect(holder.attached).toBeNull()
+    expect(logs.some((l) => l.includes(`${id}: nothing started, because its config's post-connect command ended on the machine with no exit status, so nothing was started in its container`))).toBe(true)
+    killPty(id)
+  })
+
+  it('FAILURE, the link to the machine lost while the step ran: fail closed, the same state (never read as a success)', async () => {
+    const id = 'route-box-fail-lost'
+    const { holder, step: stepHolder, sent } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: CMD }, { shellOnly: true, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    step.vanish()
+    await until(() => shown(sent, id).includes('Command failed'), 30_000)
+    expect(shown(sent, id)).toContain('Command failed: Retry')
+    expect(holder.attached).toBeNull()
+    expect(ssh.scripts()).not.toContain('container')
+    expect(logs.some((l) => l.includes(`${id}: nothing started, because the link to the machine dropped while its config's post-connect command ran, so nothing was started in its container`))).toBe(true)
+    killPty(id)
+  }, 40_000)
+
+  it('CLOSED during the step: the step is ended on the machine, nothing of the container is read, and no state is left', async () => {
+    const id = 'route-box-step-closed'
+    const { holder, step: stepHolder, box } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: CMD }, { shellOnly: true, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    killPty(id)
+    await until(() => step.ended)
+    expect(ssh.scripts()).not.toContain('container')
+    expect(holder.attached).toBeNull()
+    expect(box.placed).toBe(false)
+    expect(logs.some((l) => l.includes('a tab opens container'))).toBe(false)
+  })
+
+  it('a Claude Code tab: the same step first (the command on the machine), then the container\'s own Claude Code, its launch with no command', async () => {
+    const id = 'route-box-step-cli'
+    const { holder, step: stepHolder } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, remotePath: '/work', postCommand: CMD }, { step: true, model: 'opus' })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    expect(launchOf(step).argv).toEqual(['/bin/bash', '-il', '-c', MACHINE_STEP_WRAPPER, '/bin/bash'])
+    expect(holder.attached).toBeNull()
+    step.exitChild(0)
+    await until(() => holder.attached !== null && holder.launch !== null)
+    const launch = launchOf(holder)
+    expect(launch.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', expect.stringContaining('exec "$0"'), '/usr/local/bin/claude'])
+    expect(launch.env[POST_CONNECT_ENV]).toBeUndefined()
+    expect(JSON.stringify(launch)).not.toContain('docker compose')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a config with no command of its own has no step: the container is read first, as before', async () => {
+    const id = 'route-box-no-step'
+    const { holder, step } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: '  ' }, { shellOnly: true, step: true })
+    await until(() => holder.attached !== null && holder.launch !== null)
+    expect(ssh.scripts()[0]).toBe('container')
+    expect(step?.attached).toBeNull()
+    expect(logs.some((l) => l.includes('post-connect command ended on the machine'))).toBe(false)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('SUDO: the saved sudo password never reaches the step (no argv, environment, line, file, input or variable of it); the engine\'s exec reads it as the first line of its input, once the step ended with 0', async () => {
+    const id = 'route-box-step-sudo'
+    const { holder, step: stepHolder } = await startInBox(id, { ...SSH_TAB, runtime: { type: 'container', container: 'dev-box', sudo: true }, sudoPassword: BOX_SECRET, postCommand: 'sudo -v && cd /srv' }, { shellOnly: true, box: { need: 'stdin' }, step: true })
+    const step = stepOf(stepHolder)
+    await until(() => step.attached !== null && step.launch !== null)
+    const stepLaunch = launchOf(step)
+    // The step has no sudo answer of its own: no token, no askpass, no variable; the holder is not offered the capability.
+    expect(JSON.stringify(stepLaunch)).not.toContain(BOX_SECRET)
+    expect(Object.keys(stepLaunch.env).filter((k) => k.startsWith('AICC_SUDO_') || k === 'SUDO_ASKPASS')).toEqual([])
+    expect(step.attached?.ackedCaps).not.toContain('sudo')
+    expect((stepLaunch as { files?: unknown }).files ?? []).toEqual([])
+    expect(stepLaunch.env[POST_CONNECT_ENV]).toBe('sudo -v && cd /srv')
+    // Every exec made so far (the machine's own hold and bridge) carries neither the password nor a line of it.
+    for (const c of ssh.calls) {
+      expect(c.stdin.toString()).not.toContain(BOX_SECRET)
+      expect(c.command ?? '').not.toContain(BOX_SECRET)
+      expect(c.args.join(' ')).not.toContain(BOX_SECRET)
+      expect(JSON.stringify(c.env ?? {})).not.toContain(BOX_SECRET)
+    }
+    expect(holder.attached).toBeNull()
+    step.exitChild(0)
+    await until(() => holder.attached !== null && holder.launch !== null)
+    // The engine ran under sudo -S by the saved password: the first line of the `container` exec's input, then each exec after it.
+    const containerCall = ssh.calls.find((c) => c.script === 'container')
+    expect(containerCall?.stdin.toString()).toBe(`${BOX_SECRET}\n`)
+    for (const c of ssh.calls.filter((x) => x.container !== undefined && x.script !== 'bridge')) expect(c.stdin.toString().startsWith(`${BOX_SECRET}\n`)).toBe(true)
+    // And only those: the step's own execs (before the container's read) never held it.
+    const firstContainer = ssh.calls.findIndex((c) => c.script === 'container')
+    for (const c of ssh.calls.slice(0, firstContainer)) expect(c.stdin.toString()).not.toContain(BOX_SECRET)
+    expect(JSON.stringify(launchOf(holder))).not.toContain(BOX_SECRET)
+    expect(logs.join('\n')).not.toContain(BOX_SECRET)
+    killPty(id)
+    await until(() => holder.ended)
   })
 
   it('the saved sudo password is the engine\'s: it reaches the machine\'s sudo as the first line of an exec\'s input, and never the container, a launch, an argv or the log; the tab gets no sudo answer of its own', async () => {

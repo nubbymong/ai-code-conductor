@@ -46,7 +46,7 @@ const WINDOWS: RemoteMachineRecord = {
 }
 
 /** Where the page left the machine. */
-const WHERE = { linux: LINUX, mac: MAC, windows: WINDOWS, fish: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, gitBash: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' }, pwshOld: { ...WINDOWS, outerShell: 'pwsh' }, notAdded: undefined } as const
+const WHERE = { linux: LINUX, mac: MAC, windows: WINDOWS, zsh: { ...LINUX, shell: '/usr/bin/zsh' }, ksh: { ...LINUX, shell: '/usr/bin/ksh' }, fish: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, gitBash: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' }, pwshOld: { ...WINDOWS, outerShell: 'pwsh' }, notAdded: undefined } as const
 type Where = keyof typeof WHERE
 
 /** The tab's standing: new; its config with a session left under tmux;
@@ -59,7 +59,8 @@ const STANDING: Record<'new' | 'leftUnderTmux' | 'restored' | 'thisRun', Persist
 }
 type Standing = keyof typeof STANDING
 type Kind = 'cli' | 'terminal' | 'second'
-type Outcome = 'helper' | 'readShell' | RemoteRouteReason
+/** `containerStep` (2.1.3-beta.39, lane CPC39): through the helper placed in a container, after the config's own command ran on the machine as a step of its own. */
+type Outcome = 'helper' | 'readShell' | 'containerStep' | RemoteRouteReason
 
 interface Row { shape: SavedName; kind: Kind; where: Where; want: Outcome; standing?: Standing; oldSsh?: true }
 const r = (shape: SavedName, kind: Kind, where: Where, want: Outcome, more: { standing?: Standing; oldSsh?: true } = {}): Row => ({ shape, kind, where, want, ...more })
@@ -79,9 +80,13 @@ const ROWS: Row[] = [
   r('docker', 'terminal', 'linux', 'helper'), r('dockerSudo', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
   r('runtime', 'second', 'linux', 'helper'), r('docker', 'cli', 'mac', 'helper'), r('runtime', 'cli', 'mac', 'helper'),
   r('runtime', 'terminal', 'windows', 'helper'), r('runtime', 'cli', 'windows', 'helper'),
-  // A container Runtime beside a command of its own (2.1.2's prep): the usual path, as it ran, on a Linux machine, a Mac and a Windows machine.
-  r('runtimeCmd', 'cli', 'linux', 'containerPostCommand'), r('runtimeCmd', 'terminal', 'linux', 'containerPostCommand'), r('runtimeCmd', 'second', 'linux', 'containerPostCommand'),
-  r('runtimeCmd', 'cli', 'mac', 'containerPostCommand'), r('runtimeCmd', 'cli', 'windows', 'containerPostCommand'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
+  // A container Runtime beside a command of its own (2.1.2's prep): through the helper placed in the container, the command first, on the machine, as a step of its own
+  // (2.1.3-beta.39, lane CPC39), on a Linux machine (its login shell bash, zsh or ksh), a Mac and a Windows machine.
+  r('runtimeCmd', 'cli', 'linux', 'containerStep'), r('runtimeCmd', 'terminal', 'linux', 'containerStep'), r('runtimeCmd', 'second', 'linux', 'containerStep'),
+  r('runtimeCmd', 'cli', 'zsh', 'containerStep'), r('runtimeCmd', 'cli', 'ksh', 'containerStep'),
+  r('runtimeCmd', 'cli', 'mac', 'containerStep'), r('runtimeCmd', 'cli', 'windows', 'containerStep'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
+  // A login shell outside the sh family has no step to run the command in: the usual path for a CLI tab, as for any command there.
+  r('runtimeCmd', 'cli', 'fish', 'postCommandShell'),
   r('cd', 'cli', 'fish', 'postCommandShell'),
   // 2.1.3-beta.39 (lane LEG39, PR 3): the four Windows post-connect shapes are lifted onto the helper. A record that names no ssh
   // shell this build runs a command in is read first (readShell), then the tab starts again; every other shape just starts.
@@ -121,7 +126,7 @@ function outcome(row: Row): Outcome {
     passwordSignIn: row.oldSsh ? ASKPASS_TEXT.oldSsh([8, 1]) : null,
   }
   const route = routeSshTab(input)
-  return route.via === 'helper' ? (route.tmux?.reason ?? (route.readShell ? 'readShell' : 'helper')) : route.reason
+  return route.via === 'helper' ? (route.tmux?.reason ?? (route.readShell ? 'readShell' : route.step ? 'containerStep' : 'helper')) : route.reason
 }
 
 describe('every config type after the page, by hand', () => {
@@ -146,7 +151,7 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['containerPostCommand', 'password', 'postCommandOpens', 'postCommandShell']
+    const notYet = ['password', 'postCommandOpens', 'postCommandShell']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

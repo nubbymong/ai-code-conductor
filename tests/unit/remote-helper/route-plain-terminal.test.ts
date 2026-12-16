@@ -126,8 +126,8 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     const notByName = AWAY
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(notByName)
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '/usr/bin/sudo -v', sudoPassword: 'pw' } })).toEqual(notByName)
-    // A container entered with no sudo, and a command of the config's own before it: the command ran on the machine in 2.1.2, so the config keeps the usual path (owner question 4).
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'containerPostCommand', why: ROUTE_WHY.containerPostCommand })
+    // A container entered with no sudo, and a command of the config's own before it: the command runs on the machine, as a step of its own, then the container (2.1.3-beta.39, lane CPC39).
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual({ ...IN('dev'), step: { shell: 'sh' } })
     // The recheck at the lane merge, F7: with no post-connect command of its
     // own, its one step is the app's composed entry, which calls sudo by name
     // or none (a docker exec with no sudo shows no sudo prompt, so the usual
@@ -136,7 +136,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ' ', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' } })).toEqual(IN('dev'))
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' }, sudoPassword: 'pw' } })).toEqual(IN('dev'))
     // The container's own sudo is the engine's (the machine's sudo, answered by the app from the saved password at the engine, never in the container).
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'containerPostCommand', why: ROUTE_WHY.containerPostCommand })
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ ...IN('dev'), step: { shell: 'sh' } })
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'cd /srv && sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
     // A partner terminal never enters the container: its ssh block has no Runtime (shared/multi-spawn-rule.ts), so it stays on the machine.
     expect(shellTab({ ssh: { ...PERSISTENT, sudoPassword: 'pw' } })).toEqual(AWAY)
@@ -254,10 +254,13 @@ describe('route: a Claude Code tab', () => {
     expect(HELPER_ONLY_STEP.postCommandShell).not.toMatch(/container/)
     expect(HELPER_ONLY_STEP.containerStopped).toMatch(/start its container/)
     expect(HELPER_ONLY_STEP.containerNotFound).toMatch(/container its machine keeps/)
-    // A container config's own command keeps the usual path (a lift of its own); a tab with no usual path says what mends it.
-    expect(ROUTE_WHY.containerPostCommand).toMatch(/container/)
-    expect(ROUTE_WHY.containerPostCommand).toMatch(/post-connect command/)
-    expect(HELPER_ONLY_STEP.containerPostCommand).toMatch(/post-connect command/)
+    // A container config's own command runs on the machine first (2.1.3-beta.39, lane CPC39): a command that did not succeed starts nothing in the container, and its words and its step name the command and what mends it.
+    expect(ROUTE_WHY.containerCommandFailed).toMatch(/container/)
+    expect(ROUTE_WHY.containerCommandFailed).toMatch(/post-connect command/)
+    expect(ROUTE_WHY.containerCommandFailed).toMatch(/on the machine/)
+    expect(HELPER_ONLY_STEP.containerCommandFailed).toMatch(/post-connect command/)
+    expect(HELPER_ONLY_STEP.containerCommandFailed).toMatch(/Restart/)
+    expect(Object.keys(ROUTE_WHY)).not.toContain('containerPostCommand')
     // A sudo password the engine needs: its why and its step name the config's saved sudo password.
     expect(ROUTE_WHY.containerSudo).toMatch(/sudo password/)
     expect(HELPER_ONLY_STEP.containerSudo).toMatch(/sudo password/)
