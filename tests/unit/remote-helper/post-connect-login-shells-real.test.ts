@@ -1,9 +1,12 @@
-// HOST QUARANTINE: starts real processes (fish, tcsh, csh and /bin/sh where present, as a machine's login shell; a stub program and a stub login shell) in temporary folders, and sends SIGINT to a process group. [CI] only -- never run on the owner's machine.
+// HOST QUARANTINE: starts real processes (fish, tcsh, Debian's csh and /bin/sh where present, as a machine's login shell; a stub program and a stub login shell) in temporary folders, on a pseudo-terminal (python3) where a Ctrl-C is sent. [CI] only -- never run on the owner's machine.
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2): a post-connect command on a login shell outside the sh family, run by the REAL shells of the CI
  * runners, started as the helper's holder starts a launch (the argv, the environment and the folder the launch specs give, in a
  * temporary home with empty start-up files; session.ts remoteLaunchSpec, remotePlainLaunchSpec, machineStepLaunchSpec). The shells
- * are the ones a runner has: fish (the Linux legs install it), tcsh and csh (installed on Linux; a Mac's /bin/csh and /bin/tcsh).
+ * are the ones a runner has: fish (the Linux legs install it), tcsh and csh. csh is named for what runs: on Linux `/bin/csh` is an
+ * alternative that answers as tcsh when tcsh is installed, so the rows under that name run tcsh; the Linux legs also install Debian's `csh`
+ * package (the Berkeley csh, `bsd-csh`), which a symlink named `csh` makes a login shell of the csh kind (the `bsd-csh` rows). A Mac's
+ * /bin/csh and /bin/tcsh are the Mac's own.
  * Each kind's block is registered where its shell is, so a run has no skipped row (scripts/ci/vitest-ran.mjs counts one as not
  * passed); the other kind's block runs everywhere with a stub login shell, a script that prints what it was started with.
  *
@@ -30,6 +33,7 @@ import { spawn, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { PYTHON, programPath, runOnPty } from './pty-driver'
 import {
   POST_CONNECT_ENV, POST_CONNECT_HAND_ENV, POST_CONNECT_TAIL_ENV, machineStepLaunchSpec, remoteLaunchSpec, remotePlainLaunchSpec, shWords,
 } from '../../../src/main/remote-helper/session'
@@ -39,12 +43,7 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
 
 /** The absolute path of a shell by name, or '' where this system has none. */
-function shellPath(name: string): string {
-  if (!POSIX) return ''
-  const r = spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8', timeout: 10_000 })
-  const p = r.status === 0 ? r.stdout.trim() : ''
-  return p.startsWith('/') ? p : ''
-}
+const shellPath = (name: string): string => (POSIX ? programPath(name) : '')
 
 /** What each login shell kind is written in: the command lines its tests run, in its own syntax. */
 interface Syntax {
@@ -58,6 +57,8 @@ interface Syntax {
   multi: string
   /** A loop over two words, a comment line, and an export of the mark `block-done`. */
   block: string
+  /** Commands whose LAST step is a builtin of the shell failing (a cd to a missing folder, an undefined variable): each ends the command with status 1. */
+  failing: readonly string[]
 }
 const FISH_SYNTAX: Syntax = {
   kind: 'fish',
@@ -65,6 +66,7 @@ const FISH_SYNTAX: Syntax = {
   envLine: 'env',
   multi: 'set -l x "a b"\necho "[$x]" \'c d\'\n\nset -gx AICC_E2E_MARK "$x"',
   block: 'for i in a b\n  echo "i=$i"\nend\n# a comment\nset -gx AICC_E2E_MARK block-done',
+  failing: ['echo before\ncd /aicc-no-such-folder'],
 }
 const CSH_SYNTAX: Syntax = {
   kind: 'csh',
@@ -72,6 +74,7 @@ const CSH_SYNTAX: Syntax = {
   envLine: 'env',
   multi: 'set x = "a b"\necho "[$x]" \'c d\'\n\nsetenv AICC_E2E_MARK "$x"',
   block: 'foreach i (a b)\n  echo "i=$i"\nend\n# a comment\nsetenv AICC_E2E_MARK block-done',
+  failing: ['echo before\ncd /aicc-no-such-folder', 'echo before\necho $aicc_no_such_variable'],
 }
 
 const SHA = 'a'.repeat(64)
@@ -96,6 +99,9 @@ beforeAll(() => {
   for (const f of ['.tcshrc', '.cshrc', '.login', '.profile']) fs.writeFileSync(path.join(base, f), '')
   fs.mkdirSync(path.join(base, '.config', 'fish'), { recursive: true })
   fs.writeFileSync(path.join(base, '.config', 'fish', 'config.fish'), '')
+  // Debian's Berkeley csh as a login shell of the csh kind: a symlink named csh (a login shell's kind is read from its file's own name).
+  const bsd = shellPath('bsd-csh')
+  if (bsd !== '') { fs.mkdirSync(path.join(base, 'bsd')); fs.symlinkSync(bsd, path.join(base, 'bsd', 'csh')) }
   // The stub CLI: prints where it is, what the command exported, what it was given and each argument in <>.
   program = path.join(base, 'cli.sh')
   fs.writeFileSync(program, '#!/bin/sh\nprintf \'CLI:%s:%s:%s:%s:%s:%s\\n\' "$(pwd)" "${AICC_E2E_MARK-unset}" "${AICC_POST_CONNECT-unset}" "${AICC_POST_CONNECT_TAIL-unset}${AICC_POST_CONNECT_HAND-unset}" "${aicc_status-unset}${aicc_hand-unset}${aicc_exec-unset}" "${PATH%%:*}"\nprintf \'ARGS:\'; printf \'<%s>\' "$@"; echo\n', { mode: 0o755 })
@@ -144,11 +150,25 @@ function cliSpec(m: RemoteMachineRecord, command: string): LaunchSpec {
   return remoteLaunchSpec(m, cliOf(true), TERMINAL, work, 100, 30, path.join(base, 'stand-in'), { command, name: 'Claude Code' })
 }
 
-for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh', CSH_SYNTAX]] as const) {
-  const shell = shellPath(name)
-  if (!POSIX || shell === '') continue
-  describe(`a post-connect command on ${name} (${shell}) as a login shell (LEG39 PR 2)`, () => {
-    const machine = (): RemoteMachineRecord => record(shell)
+/** The launch with the login shell its tail starts AGAIN swapped for the stub (the first start stays the real shell), so a row sees how that second start was made. */
+function withStubLogin(spec: LaunchSpec, shell: string): LaunchSpec {
+  const hand = spec.env[POST_CONNECT_HAND_ENV]
+  const head = shWords([shell])
+  expect(hand.startsWith(head), hand).toBe(true)
+  return { ...spec, env: { ...spec.env, [POST_CONNECT_HAND_ENV]: shWords([stub]) + hand.slice(head.length) } }
+}
+
+/** A launch on a pseudo-terminal: its argv, folder and environment as `run` gives them. */
+const onPty = (spec: LaunchSpec, steps: Parameters<typeof runOnPty>[1]) => runOnPty({ argv: spec.argv, cwd: spec.cwd, env: { ...spec.env, HOME: base, XDG_CONFIG_HOME: path.join(base, '.config'), XDG_DATA_HOME: path.join(base, '.local', 'share'), PATH: '/usr/bin:/bin' } }, steps)
+
+// bsd-csh: Debian's `csh` package (/bin/bsd-csh, the Berkeley csh), run through a symlink named csh. On the Linux legs /bin/csh itself is
+// tcsh (an alternative), so the `csh` rows are tcsh answering to that name and the `bsd-csh` rows are the csh that is not tcsh.
+for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh', CSH_SYNTAX], ['bsd-csh', CSH_SYNTAX]] as const) {
+  const found = shellPath(name)
+  if (!POSIX || found === '') continue
+  const shell = (): string => (name === 'bsd-csh' ? path.join(base, 'bsd', 'csh') : found)
+  describe(`a post-connect command on ${name} (${found}, which is ${path.basename(fs.realpathSync(found))}) as a login shell (LEG39 PR 2)`, () => {
+    const machine = (): RemoteMachineRecord => record(shell())
 
     it('a CLI tab: the command runs in its syntax, and the CLI starts in the session\'s folder with what the command exported, the stand-in first on PATH and every argument whole', async () => {
       const r = await run(cliSpec(machine(), syntax.leave))
@@ -201,11 +221,33 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
       expect(r.out, `${r.out} (code ${r.code}, signal ${r.signal})`).not.toContain('CLI:')
     }, 90_000)
 
+    it('a builtin of the shell that fails at the end of the command (a cd to a missing folder, an undefined variable) ends it with status 1: the line, no CLI, the login shell started again with -i', async () => {
+      for (const command of syntax.failing) {
+        const r = await run(withStubLogin(cliSpec(machine(), command), shell()))
+        expect(r.out, command).toContain('before')
+        expect(r.out, command).toContain('The post-connect command failed (exit status 1)')
+        expect(r.out, command).toContain('so Claude Code was not started')
+        expect(r.out, command).toContain('NU:-i:')
+        expect(r.out, command).not.toContain('CLI:')
+      }
+    }, 120_000)
+
+    if (PYTHON !== '') it('Ctrl-C at a terminal, with the command a job of its own (measured)', async () => {
+      const stop = 'sh -c \'echo ready; sleep 30\'\necho not-reached'
+      const cliStop = await onPty(withStubLogin(cliSpec(machine(), stop), shell()), [{ needle: 'ready', send: '\x03', after: 1 }])
+      console.log(`MEASURE ctrl-c cli ${name}: ${JSON.stringify(cliStop)}`)
+      expect(cliStop.out).not.toContain('not-reached')
+      expect(cliStop.out).not.toContain('CLI:')
+      const step = await onPty(machineStepLaunchSpec(machine(), stop, syntax.kind, TERMINAL, 100, 30).spec, [{ needle: 'ready', send: '\x03', after: 1 }])
+      console.log(`MEASURE ctrl-c step ${name}: ${JSON.stringify(step)}`)
+      expect(step.out).not.toContain('not-reached')
+    }, 120_000)
+
     it('a Terminal only tab: the login shell starts again, with `-i`, in the folder the command left and with what it exported', async () => {
       const spec = remotePlainLaunchSpec(machine(), { partner: false, postCommand: syntax.leave }, TERMINAL, work, 100, 30)
       // The second start is the stub (the real shell started the first and ran the command); its path is the hand-over's one word.
       const second = { ...spec, env: { ...spec.env, [POST_CONNECT_HAND_ENV]: shWords([stub]) } }
-      expect(spec.env[POST_CONNECT_HAND_ENV]).toBe(shWords([shell]))
+      expect(spec.env[POST_CONNECT_HAND_ENV]).toBe(shWords([shell()]))
       const r = await run(second)
       expect(r.code, r.out).toBe(0)
       expect(r.out).toContain('NU:-i:/:from-command\n')
