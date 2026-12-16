@@ -44,7 +44,8 @@ export const optionsKeyOf = (p: ProviderId): OptionsKey => `${p}Options`
 type SshBlock = NonNullable<TerminalConfig['sshConfig']>
 
 // A container is a row of the Machine tray (a pick names it: sshConfig.containerRef); its engine, mode, sudo and
-// shell are its entry's under the machine. A Runtime a config stored before that move is carried as stored.
+// shell are its entry's under the machine. A Runtime a config stored before that move is carried as stored, but for
+// its folder in the container, which Folder shows and sets (the start reads no other).
 const STORED_RUNTIME = carried('a container saved before containers moved under machines: kept as stored; its entry under the machine holds these now')
 const RUNTIME_PLACES: Record<keyof SshRuntime, Place> = {
   type: STORED_RUNTIME,
@@ -52,7 +53,7 @@ const RUNTIME_PLACES: Record<keyof SshRuntime, Place> = {
   container: STORED_RUNTIME,
   mode: STORED_RUNTIME,
   sudo: STORED_RUNTIME,
-  containerDir: STORED_RUNTIME,
+  containerDir: at('field-folder'),
   shell: STORED_RUNTIME,
 }
 
@@ -195,7 +196,15 @@ export function groupsFor(harness: Harness, where: Where): GroupId[] {
  *  once for each harness with an editor part); `account` one only a harness
  *  that takes an account has. Buttons, links and notes are not counted. Nothing
  *  is dropped. */
-export interface FieldSpec { name: string; row: string; each?: true; account?: true }
+export interface FieldSpec {
+  name: string
+  /** The row that sets it; none for `entry`. */
+  row: string | null
+  each?: true
+  account?: true
+  /** A container's own setting: it is its entry's under the machine (the Machines page keeps it), and no row of this editor sets it. */
+  entry?: true
+}
 
 export const FIELDS: readonly FieldSpec[] = [
   { name: 'Harness', row: 'harness' },
@@ -214,14 +223,15 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: 'Sudo password', row: 'secret-sudo' },
   { name: 'Sudo password save', row: 'secret-sudo' },
   { name: 'Secret argument', row: 'secret-arg' },
-  // The seven container fields are its entry's under the machine; the editor's place for them is the tray's `machine > container` row.
+  // The seven container fields of the old editor: choosing a container row is Runtime (a machine's own row is Host) and
+  // names it; Folder is its folder inside; its engine, mode, shell and sudo are its entry's under the machine.
   { name: 'Runtime', row: 'field-machine' },
-  { name: 'Engine', row: 'field-machine' },
+  { name: 'Engine', row: null, entry: true },
   { name: 'Container name', row: 'field-machine' },
-  { name: 'Container mode', row: 'field-machine' },
-  { name: 'Container directory', row: 'field-machine' },
-  { name: 'Container shell', row: 'field-machine' },
-  { name: 'Container needs sudo', row: 'field-machine' },
+  { name: 'Container mode', row: null, entry: true },
+  { name: 'Container directory', row: 'field-folder' },
+  { name: 'Container shell', row: null, entry: true },
+  { name: 'Container needs sudo', row: null, entry: true },
   { name: 'After connecting, run', row: 'startup-after-connecting' },
   { name: 'First-run command', row: 'startup-command' },
   { name: 'Terminal arguments', row: 'startup-arguments' },

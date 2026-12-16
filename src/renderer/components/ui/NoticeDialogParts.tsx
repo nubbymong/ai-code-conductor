@@ -98,6 +98,8 @@ export interface NdChoice<K extends string> {
   folded?: boolean
   /** Drawn under the row above it, indented (a container under its machine). */
   indent?: boolean
+  /** The row's whole name on a rest of the pointer, for a name its box cuts. */
+  title?: string
   uxId?: string
 }
 
@@ -148,6 +150,7 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
             tabIndex={c === stop ? 0 : -1}
             disabled={disabled}
             className={c.indent ? 'nd-row nd-row--sub focus-ring' : 'nd-row focus-ring'}
+            title={c.title}
             onClick={() => onPick(c.key)}
             data-choice={c.key}
             data-folded={c.folded ? '' : undefined}

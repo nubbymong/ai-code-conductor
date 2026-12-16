@@ -2954,6 +2954,10 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .ce-stamp { --mark-light: color-mix(in srgb, var(--surface-panel), #fff 18%); --mark-shade: color-mix(in srgb, var(--surface-panel), #000 70%); --mark-figure: color-mix(in srgb, var(--surface-panel), #fff 4.5%); display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 7px; border-radius: 6px; font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--text-secondary); background: var(--mark-figure); box-shadow: -1px -1px 0 var(--mark-light), 1px 1px 0 var(--mark-shade); }
 .ce-stamp svg { flex: none; }
 .nd-row--sub .nd-row-n .ce-parent { color: var(--text-muted); font-weight: 500; }
+/* Beyond the mockup's .nd-row--sub rules, which draw one short name: a long machine name must not hide the container's own, which is what tells two rows apart. The muted machine part gives way first and each part is cut with its own ellipsis. */
+.nd-row--sub .nd-row-n { display: flex; column-gap: 4px; }
+.nd-row--sub .nd-row-n .ce-parent { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nd-row--sub .nd-row-n .ce-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ce-here { width: 10px; height: 10px; color: var(--text-muted); }
 .ce-os { width: 12px; height: 12px; color: var(--text-muted); }
 .nd-row[aria-checked="true"] .ce-os { color: var(--text-secondary); }

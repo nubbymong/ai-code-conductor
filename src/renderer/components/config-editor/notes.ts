@@ -13,8 +13,13 @@ import { valuesOf, type Draft, type Problem } from './draft'
 /** A state's id slug: its word, lower case, with dashes. */
 export const slug = (word: string): string => word.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
-/** The notes of a draft, in the order they are said: the mode first, then the arguments' warnings. */
-export function notesOf(d: Draft, warnings: readonly ArgWarning[]): Problem[] {
+/** What the rest of the editor knows that a note reads: a container that needs sudo with no password saved or typed. */
+export interface NoteFacts {
+  sudoMissing?: boolean
+}
+
+/** The notes of a draft, in the order they are said: the mode first, then the arguments' warnings, then a sudo password a container needs and nobody has saved (a state, never a hold: the tab says what it needs when it starts). */
+export function notesOf(d: Draft, warnings: readonly ArgWarning[], facts: NoteFacts = {}): Problem[] {
   const out: Problem[] = []
   const values = valuesOf(d)
   if (d.harness !== 'terminal' && values) {
@@ -26,6 +31,9 @@ export function notesOf(d: Draft, warnings: readonly ArgWarning[]): Problem[] {
     if (seen.has(w.word)) continue
     seen.add(w.word)
     out.push({ row: 'startup-arguments', word: w.word, title: w.title, tone: 'danger' })
+  }
+  if (facts.sudoMissing) {
+    out.push({ row: 'secret-sudo', word: 'No sudo password', title: 'The container\u2019s engine needs sudo on its machine and no sudo password is saved for this config. Its tab says Needs sudo password when it starts.', tone: 'warn' })
   }
   return out
 }

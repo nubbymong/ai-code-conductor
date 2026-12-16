@@ -19,7 +19,7 @@ import { copiesShown, keepsPassword, keepsSudo, persistent, type Draft, type Pro
 import { argChips, joinChips } from './args'
 import { DOT, type LinePart } from './summaries'
 import { HINTS } from './hints'
-import { Pill, toneOf } from './Pill'
+import { Pill, stateId, toneOf } from './Pill'
 import { slug } from './notes'
 
 export interface GroupsProps {
@@ -66,7 +66,7 @@ function Line({ parts }: { parts: readonly LinePart[] }) {
 }
 
 /** A secret row's words and buttons: Saved or Next start; Add, Change, Remove; an input while one is typed. `used` is the row's token, for the one that stands in a command. */
-function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canAdd = true, title, used, isNew }: {
+function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, note, canAdd = true, title, used, isNew }: {
   name: string
   uxId: string
   stored: boolean
@@ -74,6 +74,8 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
   onTyped: (v: string) => void
   onRemove: () => void
   problem?: Problem
+  /** A state that is no refusal (nothing is held by it): said on the row, the input stays valid. */
+  note?: Problem
   canAdd?: boolean
   title?: string
   used?: { token: string; missing: boolean; hint: string }
@@ -102,7 +104,7 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
         />
       ) : undefined}
     >
-      <Pill problem={problem} />
+      <Pill problem={problem ?? note} />
       {used && (stored || typed) && (
         <>
           <span className="ce-word">used as</span>
@@ -291,6 +293,7 @@ export function Groups(p: GroupsProps) {
             typed={d.sudoPassword}
             onTyped={(v) => update((x) => ({ ...x, sudoPassword: v, saveSudo: true }))}
             onRemove={() => update((x) => ({ ...x, sudoPassword: '', storedSudo: false, saveSudo: false }))}
+            note={p.notes.find((n) => n.row === 'secret-sudo')}
             isNew={p.isNew}
           />
         )}
@@ -324,7 +327,7 @@ export function Groups(p: GroupsProps) {
         {only('startup-after-connecting') && (
           <MoreRow name="After connecting" uxId="startup-after-connecting" title={HINTS.afterConnecting}>
             <Pill problem={prob('startup-after-connecting')} />
-            <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting, run" placeholder="Command" aria-invalid={prob('startup-after-connecting') ? true : undefined} data-user-text data-testid="post-command" />
+            <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting" placeholder="Command" aria-invalid={prob('startup-after-connecting') ? true : undefined} aria-describedby={prob('startup-after-connecting') ? stateId('startup-after-connecting') : undefined} data-user-text data-testid="post-command" />
           </MoreRow>
         )}
       </>

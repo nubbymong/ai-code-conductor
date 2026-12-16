@@ -45,7 +45,7 @@ import { harnessTabs, firstChoosable } from './config-editor/harness'
 import { GROUP_NAMES, groupOf, groupsFor, rowsFor, type Harness } from './config-editor/places'
 import { holdsValue, summaryNames, summaryParts } from './config-editor/summaries'
 import {
-  argsProblem, containerNeedsSudo, entryNamed, hostOf, openDraft, persistent, problems, toConfig,
+  argsProblem, containerNeedsSudo, entryNamed, folderValue, hostOf, keepsSudo, openDraft, persistent, problems, toConfig, withFolder,
   type Draft, type Problem, type SaveCtx,
 } from './config-editor/draft'
 import { AccountField, useAccountView, type AccountAction } from './config-editor/AccountField'
@@ -128,7 +128,9 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const user = d.user.trim() || 'root'
   // The machine the config is on, when it is an added one, and the container it names there (its entry says whether it needs sudo).
   const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
-  const containerSudo = onMachine && containerNeedsSudo(d, entryNamed(matched, d), initial?.sshConfig?.runtime)
+  const containerSudo = onMachine && containerNeedsSudo(d, entryNamed(matched, d), initial?.sshConfig?.runtime, !!matched)
+  // A container that needs sudo with nothing saved or typed for it: said as a state (the tab says what it needs when it starts).
+  const sudoMissing = containerSudo && !keepsSudo(d) && d.sudoPassword.length === 0
 
   const rules = { registry, isEdit, initial, platform: window.electronPlatform, systems, account: account.holds }
   const probs = problems(d, rules)
@@ -149,7 +151,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const argsRefused = !!argsProblem(d, rules)
   const warnings = form && args && !argsRefused ? form.extraArgsWarnings(args, hostWords) : []
   // What the draft says that does not hold Save, and what one chip of the arguments says of itself.
-  const notes = notesOf(d, warnings)
+  const notes = notesOf(d, warnings, { sudoMissing })
   const chipNote = (chip: string): string | undefined => {
     if (!form) return undefined
     if (argsRefused) return form.extraArgsProblem(chip, hostWords) ?? undefined
@@ -211,7 +213,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
   const inGroups = said.find((p) => groupOf(p.row) !== null) ?? notes.find((p) => groupOf(p.row) !== null)
 
-  const folderValue = onMachine ? d.remotePath : d.folder
+  const folderText = folderValue(d)
 
   const browse = async () => {
     const path = await window.electronAPI.dialog.openFolder()
@@ -308,14 +310,14 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 problems={said}
               />
 
-              <div className="cb-field" data-ux-id="field-folder" title={onMachine ? HINTS.folderMachine : d.harness === 'terminal' ? HINTS.folderTerminal : HINTS.folderLocal}>
+              <div className="cb-field" data-ux-id="field-folder" title={onMachine ? (d.container ? HINTS.folderContainer : HINTS.folderMachine) : d.harness === 'terminal' ? HINTS.folderTerminal : HINTS.folderLocal}>
                 <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-folder">Folder</label></div>
                 <div className="ce-inrow">
                   <input
                     id="config-editor-folder"
                     className="cb-input cb-input--mono"
-                    value={folderValue}
-                    onChange={(e) => { const v = e.target.value; touch('field-folder'); update((x) => (x.where === 'machine' ? { ...x, remotePath: v } : { ...x, folder: v })) }}
+                    value={folderText}
+                    onChange={(e) => { const v = e.target.value; touch('field-folder'); update((x) => withFolder(x, v)) }}
                     onBlur={() => touch('field-folder')}
                     placeholder={onMachine ? '~' : undefined}
                     aria-invalid={refused('field-folder')}

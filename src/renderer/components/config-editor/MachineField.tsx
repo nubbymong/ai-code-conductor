@@ -17,10 +17,12 @@
 // (Needs helper, or Checking while the machines load), and saves unchanged;
 // so does one whose container the machine keeps no entry for: its container is
 // a row of its own, picked (Not found, or Checking while the machines load).
+// A name that does not read as a container's (the route says Runtime not valid)
+// is a row of its own with that state, and saves as stored.
 // Convert is the one thing under the tray: a docker exec line for a container
 // the machine keeps, turned into a pick of it. Add machine opens the Machines
 // page, after closing the editor.
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { MachineGlyph } from '../MachineMark'
 import { CardGlyph } from '../sidebar/Badges'
 import { AddButton, MoreRow } from '../ui/DialogFormParts'
@@ -106,25 +108,28 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   const pickedEntry = entryNamed(matched?.m, d)
   // The container the config names, which the machine keeps no entry for: a row of its own under the machine.
   const ownBox = named && !pickedEntry ? named : null
-  const storedEngine = initial?.sshConfig?.runtime?.engine
+  // A Runtime a config stored names its engine, or none: Docker, as every reader takes it.
+  const storedEngine = initial?.sshConfig?.runtime?.engine === 'podman' ? 'podman' : 'docker'
   const offer = onMachine ? convertOffer(d, (name) => kept.some((c) => c.name === name)) : null
+  const fieldRef = useRef<HTMLDivElement>(null)
   const ownBoxRow = (parent: string): NdChoice<string>[] => !ownBox ? [] : [{
     key: 'oc',
     name: (
       <>
         <span className="ce-parent" data-user-text>{`${parent} ${CONTAINER_SEPARATOR}`}</span>
-        {' '}
-        <span data-user-text>{ownBox.name.trim()}</span>
+        <span className="ce-child" data-user-text>{ownBox.name}</span>
       </>
     ),
     sub: '',
     mark: (
       <>
-        {ownBox.kind === 'runtime' && (storedEngine === 'docker' || storedEngine === 'podman') && <Stamp engine={storedEngine} />}
+        {ownBox.kind === 'runtime' && <Stamp engine={storedEngine} />}
         {ownBox.kind === 'ref' && (loading ? <State tone="none" word="Checking" plain /> : <State tone="amber" word={REMOTE_ROUTE_STATES.containerNotFound.state} />)}
+        {ownBox.kind === 'unread' && <State tone="red" word={REMOTE_ROUTE_STATES.containerUnread.state} />}
       </>
     ),
     indent: true,
+    title: `${parent} ${CONTAINER_SEPARATOR} ${ownBox.name}`,
     uxId: 'machine-own-container',
   }]
 
@@ -159,13 +164,13 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
           name: (
             <>
               <span className="ce-parent" data-user-text>{`${machineLabel(t.m)} ${CONTAINER_SEPARATOR}`}</span>
-              {' '}
-              <span data-user-text>{c.name}</span>
+              <span className="ce-child" data-user-text>{c.name}</span>
             </>
           ),
           sub: '',
           mark: <Stamp engine={c.engine} />,
           indent: true,
+          title: `${machineLabel(t.m)} ${CONTAINER_SEPARATOR} ${c.name}`,
           uxId: `machine-container-${t.m.did}-${c.name}`,
         })),
         ...(t === matched ? ownBoxRow(machineLabel(t.m)) : []),
@@ -177,7 +182,9 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
 
   const onPick = (key: string) => {
     if (key === 'this') { update(pickLocal); return }
-    if (key === 'own' || key === 'oc') return
+    // The machine that is not added: its own row is the machine itself, so it takes a container away and keeps the target.
+    if (key === 'own') { update((x) => (x.container ? { ...x, container: null } : x)); return }
+    if (key === 'oc') return
     const [kind, rest] = [key.slice(0, 1), key.slice(2)]
     const did = kind === 'c' ? rest.slice(0, rest.indexOf('/')) : rest
     const t = targets.find((x) => x.m.did === did)
@@ -189,8 +196,20 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
     update((x) => pickContainer(x.where === 'machine' && sameTarget(x, t) ? x : there(x, t), entry.name))
   }
 
+  // Convert takes its own row away: once the tray is redrawn the focus goes to the container it picked, not out of the tray.
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    fieldRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus()
+  })
+  const convert = () => {
+    refocus.current = true
+    update((x) => convertNow(x, (name) => kept.some((c) => c.name === name)))
+  }
+
   return (
-    <div className="cb-field" data-ux-id="field-machine">
+    <div className="cb-field" data-ux-id="field-machine" ref={fieldRef}>
       <div className="ce-labrow">
         <span className="cb-lab">Machine</span>
         <AddButton onClick={onAddMachine} disabled={held} title={held ? 'Save first' : undefined} uxId="btn-add-machine" testId="config-editor-add-machine">Add machine</AddButton>
@@ -201,7 +220,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
       {offer && (
         <div className="cb-tray" data-ux-id="container">
           <MoreRow name="Container command" uxId="container-convert-row">
-            <button type="button" className="cb-pick" onClick={() => update((x) => convertNow(x, (name) => kept.some((c) => c.name === name)))} data-ux-id="container-convert" data-testid="config-editor-convert">Convert</button>
+            <button type="button" className="cb-pick" onClick={convert} data-ux-id="container-convert" data-testid="config-editor-convert">Convert</button>
           </MoreRow>
         </div>
       )}
