@@ -237,7 +237,6 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       'SSH Persistent tabs are kept there after a disconnect, until you end them',
       'they are not kept (no re-attach)',
       'Git for Windows is not needed there',
-      'a cmd.exe post-connect command that holds %',
       'image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet',
       // L9 fix round (the review's MAJOR 1): no control sets a config's remote
       // OS, so Add asks as for a Linux machine or a Mac first, and the folder
@@ -324,12 +323,13 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
       // the terminal (the sudo entry), so it is no longer one of these tabs.
       'A config that saves a sudo password and has a post-connect command goes through the session helper all the same (from 2.1.3-beta.38), and its sudo asks in the terminal (Sudo asks in terminal; see the entry on the saved sudo password above).',
       'a config in a container',
-      'with a post-connect command when the machine\'s SSH shell is Git Bash, or, when it is cmd.exe, one whose command holds %, rem, if, for, a label or more than one line, or leaves a quote or bracket open',
+      // 2.1.3-beta.39 (lane LEG39, PR 3): the Git Bash and cmd.exe post-connect shapes went through the helper; the tail is what is left.
+      'A machine whose record does not hold its SSH shell yet is read at the start (the tab waits for one Check), and one whose SSH shell the session helper does not run through says Shell not supported.',
       'Workaround: do what the line says.',
-      'set the machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell; or press Check on the Machines page; then Restart the tab.',
+      'set the machine\'s OpenSSH DefaultShell to cmd.exe, PowerShell or Git Bash; or press Check on the Machines page; then Restart the tab.',
       // L9 fix round (the review's NIT 11): the Windows opens-a-shell reader
       // (post-connect-shape.ts windowsOpensShell) keeps the usual path too.
-      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), since the session helper starts the assistant only after that command ends;',
+      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), since the session helper starts the assistant only after that command ends.',
       'make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
     ]) expect(i, part).toContain(part)
     expect(i).not.toContain('the usual SSH path types the saved password')
@@ -543,7 +543,7 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     expect(adr).toContain('config to a Windows machine starts through the helper and showed its own sign-in screen on both Windows runners')
     // Each sentence as the code has it.
     const route = read('src/main/remote-helper/route.ts')
-    for (const key of ['windowsSudo', 'windowsCmdPercent', 'windowsPostCommandShell', 'windowsShell']) {
+    for (const key of ['windowsSudo', 'windowsShell']) {
       const said = new RegExp(`- \`${key}\`: "([^"]+)"`).exec(adr)?.[1]
       expect(said, key).toBeTruthy()
       expect(route, key).toContain(said!.replace(/'/g, '\\\''))

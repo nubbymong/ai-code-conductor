@@ -428,7 +428,7 @@ function readWindowsShell(): 'cmd' | 'powershell' | 'pwsh' {
   if (p === null || /\\cmd\.exe$/i.test(p)) return 'cmd'
   if (/\\powershell\.exe$/i.test(p)) return 'powershell'
   if (/\\pwsh\.exe$/i.test(p)) return 'pwsh'
-  throw new Error(`the machine's ssh shell is ${p}: a post-connect command before a CLI does not run through the session helper under it (route.ts windowsGitBashCli), so this run needs cmd.exe or a PowerShell`)
+  throw new Error(`the machine's ssh shell is ${p}: this run's post-connect command is written for cmd.exe and the PowerShells only (the live file's E13 round runs Git Bash's), so it needs one of them`)
 }
 
 /**

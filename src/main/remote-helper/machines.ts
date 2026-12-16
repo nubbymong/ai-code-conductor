@@ -2054,7 +2054,7 @@ export class RemoteMachines {
    * connection or Retry tries again. The answer is a state and its reason,
    * never a sentence for the user.
    */
-  async updateHelper(did: unknown, want: (m: RemoteMachineRecord) => string | null): Promise<HelperUpdateResult> {
+  async updateHelper(did: unknown, want: (m: RemoteMachineRecord) => string | null, readShell = false): Promise<HelperUpdateResult> {
     const first = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!first) return { ok: false, code: 'machine-not-listed' }
     const key = `${first.user}@${first.host}:${first.port}`
@@ -2065,7 +2065,8 @@ export class RemoteMachines {
     }
     const m = this.get(first.did)
     if (!m) return { ok: false, code: 'machine-not-listed' }
-    if (m.check.ok && m.helper.sha256 === want(m)) return { ok: true, installed: false }
+    // 2.1.3-beta.39 (lane LEG39, PR 3): `readShell`: a tab's post-connect command needs the ssh shell its record does not name; the Check reads it.
+    if (!readShell && m.check.ok && m.helper.sha256 === want(m)) return { ok: true, installed: false }
     if (this.busy.has(key)) return { ok: false, code: 'machine-busy' }
     let run: CheckRun
     try {

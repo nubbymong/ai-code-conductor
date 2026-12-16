@@ -77,7 +77,7 @@ import type { SSHOptions } from '../ssh-options'
 import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type ContainerRun, type PersistentStanding, type Route, type RouteReason } from './route'
 import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -90,7 +90,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
+import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -704,7 +704,7 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
 /** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
-function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number }): IPty {
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): IPty {
   // An update that put this build's helper there reads the machine's
   // accounts again, as a Check that passed does (remote-machines-handlers.ts).
   const onInstalled = (did: string): void => {
@@ -925,7 +925,9 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   const sudo = preLaunch && sudoToken ? sudoLaunchOf(helper, sudoToken) : undefined
   // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
   const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo, tmuxName)
-  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the file a Windows machine's post-connect command runs from.
+  const ownFiles = postConnectFilesOf(m, preLaunch?.command, false)
+  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec, ...(ownFiles.length > 0 ? { ownFiles } : {}) }
 }
 
 /**
@@ -1150,6 +1152,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // (the remote cutover): it starts nothing and says Helper update
       // failed, with Retry (its next start, which tries again).
       ...(machine !== undefined && !marked && !helperOnly && !retryPress && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
+      // 2.1.3-beta.39 (lane LEG39, PR 3): this run read its ssh shell already.
+      ...(machine !== undefined && shellReadThisRun(machine.did) ? { shellRead: true as const } : {}),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.launch)
@@ -1164,14 +1168,16 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // starts again by its own Restart (helper-update.ts), which attaches a kept
   // session again; a failed update says so, with Retry (2.1.3-beta.38: for
   // every tab, as for a kept one before).
-  if (route.otherHelper) {
+  // 2.1.3-beta.39 (lane LEG39, PR 3): so does a tab whose machine's record does not name its ssh shell
+  // (Route.readShell): the update's Check reads it, then the tab starts again.
+  if (route.otherHelper || route.readShell) {
     // Lane L15 review (MAJOR): the update's ssh may ask for a key passphrase
     // or a password as the tab's own start would (below): Retry is the
     // user's press (as Check), a tab the user opens (or re-attaches) opens
     // the asking window, and a restored one asks nothing.
     if (retryPress) retryPressOn(d, route.machine)
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows })
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}) })
   }
   const m = route.machine
   // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
@@ -1540,6 +1546,9 @@ export interface PlainTerminalLaunch {
   readonly sudo: { readonly token: string; readonly secret: string } | undefined
   /** Its launch (remotePlainLaunchSpec), with that answer's variables beside its command. */
   readonly spec: LaunchSpec
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): the session's own files its command runs from on a Windows machine
+   *  (session.ts postConnectFilesOf); none elsewhere. They go to the tab's session (RemoteSessionOptions.ownFiles). */
+  readonly files: ReturnType<typeof postConnectFilesOf>
 }
 
 /**
@@ -1566,8 +1575,9 @@ export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, '
   const plain = plainTerminalOf(sessionId, ssh)
   const sudo = sudoAnswerOf(ssh, plain.postCommand)
   const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
-  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch)
-  return { plain, sudo, spec }
+  const folder = remoteHelperCommands(m, remoteSessionId(sessionId)).folder
+  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch, folder)
+  return { plain, sudo, spec, files: postConnectFilesOf(m, plain.postCommand, true) }
 }
 
 /**
@@ -1602,12 +1612,13 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     plain = launch.plain
     sudo = launch.sudo
     const spec = launch.spec
+    const ownFiles = launch.files
     // A plain terminal whose folder there cannot be opened opens in the home
     // folder, as the usual path's failed cd line left it (review fix round;
     // 2.1.3-beta.37: a Terminal only tab's too, now opened in its folder).
     // From an exec kept open for it, on a machine whose logind ends a login's processes.
     const container = run ? containerStartOf(d, win, sessionId, host, run, ssh.sudoPassword, (mm) => ({ spec: plainTerminalLaunchOf(sessionId, sshHere, mm, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows).spec })) : undefined
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), ...(container ? { container } : {}), log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(ownFiles.length > 0 ? { ownFiles } : {}), ...(sudo ? { sudo } : {}), ...(container ? { container } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.launch)
   }
