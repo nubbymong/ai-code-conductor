@@ -17,7 +17,7 @@ const credSave = vi.fn((_key: string, _value: string): Promise<boolean> => Promi
 const credDelete = vi.fn((_key: string): Promise<boolean> => Promise.resolve(true))
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, credentials: { save: credSave, delete: credDelete } }
 
-const { saveConfigSecrets, tellSecretsNotSaved, secretFlagsOf, secretFlagsKept } = await import('../../../src/renderer/utils/configSecrets')
+const { saveConfigSecrets, tellSecretsNotSaved, tabToTell, secretFlagsOf, secretFlagsKept } = await import('../../../src/renderer/utils/configSecrets')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { SECRET_SAVE_WORDS } = await import('../../../src/renderer/lib/command-secret-save')
@@ -138,6 +138,15 @@ describe('tellSecretsNotSaved: the tab says it', () => {
   it('Secret not saved on the tab, once for the save', () => {
     tellSecretsNotSaved('s-1')
     expect(usePasteHintStore.getState().hints['s-1']).toBe(SECRET_SAVE_WORDS.notSaved)
+  })
+
+  it('an edit tells the tab in view, else a tab of the config, else any tab; none where no tab is open', () => {
+    const tabs = [{ id: 'a', configId: 'other' }, { id: 'b', configId: 'cfg-1' }]
+    expect(tabToTell('cfg-1', 'a', tabs)).toBe('a')
+    expect(tabToTell('cfg-1', null, tabs)).toBe('b')
+    expect(tabToTell('cfg-2', null, tabs)).toBe('a')
+    expect(tabToTell('cfg-1', 'gone', tabs)).toBe('b')
+    expect(tabToTell('cfg-1', null, [])).toBeNull()
   })
 
   it('no tab, no toast, no fault', () => {

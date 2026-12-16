@@ -62,7 +62,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
-import { saveConfigSecrets, secretFlagsOf, tellSecretsNotSaved } from '../utils/configSecrets'
+import { saveConfigSecrets, secretFlagsKept, tabToTell, tellSecretsNotSaved } from '../utils/configSecrets'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
@@ -555,7 +555,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleEditConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string) => {
     if (!editingConfig) return
-    const had = secretFlagsOf(editingConfig)
+    const had = secretFlagsKept(editingConfig, data)
     updateConfig(editingConfig.id, data)
     sessions.forEach((s) => {
       if (s.configId === editingConfig.id) {
@@ -564,7 +564,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     })
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
     const notSaved = await saveConfigSecrets(editingConfig.id, { password, sudoPassword, argSecret }, had)
-    if (notSaved.length) tellSecretsNotSaved(useSessionStore.getState().activeSessionId)
+    if (notSaved.length) tellSecretsNotSaved(tabToTell(editingConfig.id, useSessionStore.getState().activeSessionId, useSessionStore.getState().sessions))
     setEditingConfig(null)
   }
 
