@@ -38,6 +38,10 @@ const GONE: ReadonlyArray<readonly [RegExp, string]> = [
   [/After connecting, run/, 'After connecting'],
   [/(?:turn on|Mark it|Turn on) Allow Multi Spawn/, 'Multi spawn'],
   [/\bStarting model\b|\bStarting effort\b/, 'Model, Effort'],
+  // CFG39 PR 2: a container is a row of the Machine tray (machine > container); its engine, mode, sudo and shell are its entry's.
+  [/\bRuns on\b/, 'the machine > container row of the Machine tray'],
+  [/Exec into running|Start stopped/, 'the container\'s entry (its mode)'],
+  [/one-click Convert to the structured container rows/, 'Convert, which names the container under its machine'],
 ]
 
 describe('the surfaces name the config editor\'s own parts', () => {
