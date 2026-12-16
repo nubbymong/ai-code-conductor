@@ -32,6 +32,11 @@
  *    a `new-messages` post follows every non-empty batch.
  *  - Poison-message guard: the host handler NEVER throws; failures are posted
  *    as `error` (with the query id when one exists).
+ *
+ * WHAT RUNS (LG1): no interval for the life of the process. A tail timer exists
+ * only while a tail does (1 s while main says a Logs view is on screen, `follow`;
+ * once a minute otherwise), and health is posted when something changed, never
+ * on a clock. With no live session the worker has no timer and posts nothing.
  */
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
@@ -57,8 +62,16 @@ import type {
 // Tunables
 // ---------------------------------------------------------------------------
 
+/** LG1: how often live transcripts are read while a Logs view is on screen
+ *  (follow on), and while none is (follow off). A timer exists only while a tail
+ *  does: with no live session the worker has none. */
 const TAIL_INTERVAL_MS = 1000
-const HEALTH_INTERVAL_MS = 10_000
+const TAIL_IDLE_INTERVAL_MS = 60_000
+/** LG1: health has no interval. A beat is posted when the tail count changes,
+ *  after a pass that stored lines (at most one per this gap), and once more a gap
+ *  after the last such beat, so the throughput falls to 0 when the worker goes
+ *  quiet. A quiet worker posts nothing. */
+const HEALTH_GAP_MS = 10_000
 /** Per-transaction bounds: flush a batch at 512 messages or ~1 MiB consumed. */
 const MAX_BATCH_MSGS = 512
 const MAX_BATCH_BYTES = 1024 * 1024
@@ -144,9 +157,9 @@ interface TailState {
 }
 
 export interface TranscriptsWorker {
-  /** Run one tail tick now (the interval calls this; tests call it directly). */
+  /** Run one tail tick now (the timer calls this; tests call it directly). */
   tickNow(): void
-  /** Post one health beat now (tests). */
+  /** Post one health beat now (the clean-up and tests). */
   healthNow(): void
   /** LOG1: run one step of the one-time clean-up now (the timer calls this;
    *  tests call it directly). Puts a pending timer out first, so there is one
@@ -216,8 +229,20 @@ export function createTranscriptsWorker(
     const hash = prefixHash(path, cursor)
     return hash && hash.copy().digest('hex') === stored ? hash : undefined
   }
+  /** LG1: the tail timer exists only while a tail does, and its period is the
+   *  follow state's: 1 s while a Logs view is on screen, else once a minute.
+   *  `tailTimerMs` is the period it runs at (0: none). */
   let tailTimer: ReturnType<typeof setInterval> | null = null
-  let healthTimer: ReturnType<typeof setInterval> | null = null
+  let tailTimerMs = 0
+  /** LG1: whether a Logs view is on screen (main says so, and again at each start). */
+  let following = false
+  /** LG1: health. `healthOwed`: lines were stored or the tail count changed since
+   *  the last beat; `healthTimer`: the one-shot that posts it (or the quiet beat
+   *  after it); `healthTails`: the tail count the last beat reported. */
+  let healthTimer: ReturnType<typeof setTimeout> | null = null
+  let healthOwed = false
+  let healthLastAt = -Infinity
+  let healthTails = 0
   let ticking = false
   /** LOG1: the one-time clean-up's pending timer, whether it has ended for this
    *  worker life (finished, no room, or a step threw), and the rows it removed. */
@@ -242,6 +267,7 @@ export function createTranscriptsWorker(
     tail.cursor = newCursor
     if (msgs.length > 0) {
       messagesTotal += msgs.length
+      healthOwed = true
       post({ type: 'new-messages', sessionId: tail.sessionId, configId: tail.configId, count: msgs.length })
     }
   }
@@ -501,6 +527,7 @@ export function createTranscriptsWorker(
     } finally {
       ticking = false
     }
+    settle()
   }
 
   /** Final-drain + mark + stop every tail belonging to runId. */
@@ -595,7 +622,19 @@ export function createTranscriptsWorker(
   // Health
   // -------------------------------------------------------------------------
 
+  /** Post one beat now. When it carries something new (lines stored, a tail
+   *  started or ended since the last), one more is owed a gap later: it says
+   *  the worker is quiet (the same total, so the throughput falls to 0), or
+   *  carries what came in meanwhile. */
   function healthNow(): void {
+    if (healthTimer) {
+      clearTimeout(healthTimer)
+      healthTimer = null
+    }
+    const moved = healthOwed
+    healthOwed = false
+    healthLastAt = Date.now()
+    healthTails = tails.size
     let dbBytes = 0
     if (dbPath && dbPath !== ':memory:') {
       try {
@@ -605,6 +644,47 @@ export function createTranscriptsWorker(
       }
     }
     post({ type: 'health', inFlight: 0, tailing: tails.size, messagesTotal, dbBytes })
+    if (moved) armHealth(HEALTH_GAP_MS)
+  }
+
+  function armHealth(ms: number): void {
+    healthTimer = setTimeout(() => {
+      healthTimer = null
+      healthNow()
+    }, ms)
+    ;(healthTimer as { unref?: () => void }).unref?.()
+  }
+
+  // -------------------------------------------------------------------------
+  // LG1: what the worker keeps running, settled after every change
+  // -------------------------------------------------------------------------
+
+  /** The tail timer: none without a tail, else the follow state's period. */
+  function syncTailTimer(): void {
+    const want = db && tails.size > 0 ? (following ? TAIL_INTERVAL_MS : TAIL_IDLE_INTERVAL_MS) : 0
+    if (want === tailTimerMs) return
+    if (tailTimer) {
+      clearInterval(tailTimer)
+      tailTimer = null
+    }
+    tailTimerMs = want
+    if (want > 0) {
+      tailTimer = setInterval(tickNow, want)
+      ;(tailTimer as { unref?: () => void }).unref?.()
+    }
+  }
+
+  /** Called after every message, tick and open: the tail timer follows the
+   *  tails, and a beat goes out when one is owed and the gap since the last has
+   *  passed (else when it has). */
+  function settle(): void {
+    syncTailTimer()
+    if (!db) return
+    if (tails.size !== healthTails) healthOwed = true
+    if (!healthOwed || healthTimer) return
+    const wait = healthLastAt + HEALTH_GAP_MS - Date.now()
+    if (wait <= 0) healthNow()
+    else armHealth(wait)
   }
 
   // -------------------------------------------------------------------------
@@ -722,11 +802,14 @@ export function createTranscriptsWorker(
       })
     }
 
-    // 3. Timers (unref'd so they never keep a dying process alive).
-    tailTimer = setInterval(tickNow, TAIL_INTERVAL_MS)
-    ;(tailTimer as { unref?: () => void }).unref?.()
-    healthTimer = setInterval(healthNow, HEALTH_INTERVAL_MS)
-    ;(healthTimer as { unref?: () => void }).unref?.()
+    // 3. LG1: no interval is set here. The tail timer is armed by settle() for as
+    //    long as a tail exists (the resumed ones above), and health goes out once
+    //    now, so the Services row has the file's size and the tail count, and
+    //    then only when something changes.
+    healthOwed = false
+    healthLastAt = -Infinity
+    healthTails = 0
+    healthNow()
     // LOG1: the clean-up starts 10 s after ready, never at open.
     cleanupEnded = false
     cleanupRemoved = 0
@@ -761,10 +844,12 @@ export function createTranscriptsWorker(
       clearInterval(tailTimer)
       tailTimer = null
     }
+    tailTimerMs = 0
     if (healthTimer) {
-      clearInterval(healthTimer)
+      clearTimeout(healthTimer)
       healthTimer = null
     }
+    healthOwed = false
     if (cleanupTimer) {
       clearTimeout(cleanupTimer)
       cleanupTimer = null
@@ -897,6 +982,19 @@ export function createTranscriptsWorker(
         // heal any runs left open (status shows 'crashed' instead of 'exited'
         // until then).
         return
+    }
+
+    // LG1: a Logs view is on screen, or none is. Main sends it whenever that
+    // changes and again at every start, so it needs no open database: it is only
+    // kept. Turned on, one pass reads what the tails left since the last one (the
+    // catch-up), then the tail timer runs every second; turned off, once a
+    // minute. The same word again is nothing.
+    if (msg.type === 'follow') {
+      const on = msg.on === true
+      if (on === following) return
+      following = on
+      if (on) tickNow()
+      return
     }
 
     // Everything else requires an open DB.
@@ -1104,6 +1202,11 @@ export function createTranscriptsWorker(
       } catch {
         /* transport gone */
       }
+    }
+    try {
+      settle()
+    } catch {
+      /* never let the bookkeeping kill the worker */
     }
   })
 

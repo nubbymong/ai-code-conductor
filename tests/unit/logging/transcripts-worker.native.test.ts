@@ -749,7 +749,8 @@ describe('transcripts-worker', () => {
     h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
     h.worker.tickNow()
     h.worker.healthNow()
-    const health = h.out.find((m) => m.type === 'health') as Extract<FromTranscriptsWorker, { type: 'health' }>
+    // LG1: a beat is also posted at ready, and when the tail count changes; this one is the last.
+    const health = h.out.filter((m) => m.type === 'health').at(-1) as Extract<FromTranscriptsWorker, { type: 'health' }>
     expect(health).toBeDefined()
     expect(health.tailing).toBe(1)
     expect(health.messagesTotal).toBe(2)
@@ -908,6 +909,8 @@ describe('transcripts-worker', () => {
     const h = makeWorker()
     h.send({ type: 'open', dbPath })
     expect(cleanupState()).toBe('pending')
+    // LG1: the beat at ready is not the clean-up's; the clean-up's is the one after it.
+    const beatsAtOpen = h.out.filter((m) => m.type === 'health').length
     // Right after open nothing is removed: the first step waits.
     expect(unknownRows()).toBe(4500)
     h.worker.cleanupStepNow()
@@ -926,7 +929,7 @@ describe('transcripts-worker', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(/^\[cleanup\] removed 4500 records the app does not read; transcripts\.db [\d.]+ MiB -> [\d.]+ MiB$/)
     // One health beat followed it, carrying the smaller file.
-    const beats = h.out.filter((m) => m.type === 'health') as Extract<FromTranscriptsWorker, { type: 'health' }>[]
+    const beats = (h.out.filter((m) => m.type === 'health') as Extract<FromTranscriptsWorker, { type: 'health' }>[]).slice(beatsAtOpen)
     expect(beats).toHaveLength(1)
     expect(beats[0].dbBytes).toBe(statSync(dbPath).size)
     // Another call is a no-op once it is done.

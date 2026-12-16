@@ -75,6 +75,11 @@ export type ToTranscriptsWorker =
       updatedAt: number
     }
   | { type: 'query'; id: number; kind: string; args: Record<string, unknown> }
+  /** LG1: whether a Logs view is on screen (the Logs page, or a session's Logs
+   *  pane). On: the worker reads live transcripts once at once, then every
+   *  second; off: once a minute. State, not an event: main keeps it and sends it
+   *  again at every start, and it is never buffered with the lifecycle messages. */
+  | { type: 'follow'; on: boolean }
   | { type: 'shutdown' }
 
 /** Transcripts worker -> main */

@@ -105,7 +105,7 @@ describe('transcripts-worker follow (LG1)', () => {
       pass(5 * 60_000)
       h.send({ type: 'follow', on: false })
       expect(vi.getTimerCount()).toBe(0)
-      expect(h.beats).toHaveLength(1) // the one at ready
+      expect(h.beats).toHaveLength(2) // the one at ready, and the one after the clean-up's compaction
     })
   })
 
@@ -205,36 +205,37 @@ describe('transcripts-worker follow (LG1)', () => {
     it('is posted at ready, when the tail count changes, after a pass that stored lines (at most once per 10 s), and once more when quiet', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
-      pass(10_000)
-      expect(h.beats.map((b) => [b.tailing, b.messagesTotal])).toEqual([[0, 0]]) // ready, then silence
+      pass(25_000) // ready's beat, and the one the clean-up's compaction of a new file posts (at 10 s); then silence
+      const base = h.beats.length
+      expect(base).toBe(2)
       h.send({ type: 'follow', on: true })
-      expect(h.beats).toHaveLength(1)
+      expect(h.beats).toHaveLength(base)
 
       const t0 = Date.now()
       h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
       writeFileSync(tPath, jl('user', 'one') + jl('assistant', 'two'))
       h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
       // The tail count changed: a beat at once.
-      expect(h.beats.map((b) => [b.tailing, b.messagesTotal])).toEqual([[0, 0], [1, 0]])
+      expect(h.beats.slice(base).map((b) => [b.tailing, b.messagesTotal])).toEqual([[1, 0]])
 
       pass(1_000) // the pass stores two lines: owed, but not before 10 s after the last beat
       append('three')
       pass(1_000)
       append('four')
       pass(7_000)
-      expect(h.beats).toHaveLength(2)
+      expect(h.beats).toHaveLength(base + 1)
       pass(1_000) // 10 s after the beat at the bind
-      expect(h.beats).toHaveLength(3)
-      expect(h.beats[2]).toMatchObject({ tailing: 1, messagesTotal: 4 })
-      expect(h.beats[2].at - t0).toBe(10_000)
+      expect(h.beats).toHaveLength(base + 2)
+      expect(h.beats[base + 1]).toMatchObject({ tailing: 1, messagesTotal: 4 })
+      expect(h.beats[base + 1].at - t0).toBe(10_000)
 
       pass(10_000) // quiet: one more, the same total, so the throughput falls to 0
-      expect(h.beats).toHaveLength(4)
-      expect(h.beats[3].messagesTotal).toBe(4)
-      expect(h.beats[3].at - h.beats[2].at).toBe(10_000)
+      expect(h.beats).toHaveLength(base + 3)
+      expect(h.beats[base + 2].messagesTotal).toBe(4)
+      expect(h.beats[base + 2].at - h.beats[base + 1].at).toBe(10_000)
 
       pass(10 * 60_000) // and then nothing, while it goes on following
-      expect(h.beats).toHaveLength(4)
+      expect(h.beats).toHaveLength(base + 3)
     })
 
     it('a run that ends posts the fall in the tail count, and then it settles', () => {
