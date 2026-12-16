@@ -317,7 +317,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                     data-user-text
                     data-testid="config-editor-name"
                   />
-                  <Pill problem={problemOf('field-name')} />
+                  <Pill problem={problemOf('field-name')} over />
                 </div>
                 <div className="cb-field">
                   <div className="ce-labrow"><span className="cb-lab">Colour</span></div>
@@ -367,7 +367,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                   />
                   {!onMachine && <NdButton onClick={() => { void browse() }} data-ux-id="btn-browse" testId="config-editor-browse">Browse</NdButton>}
                 </div>
-                <Pill problem={problemOf('field-folder')} />
+                <Pill problem={problemOf('field-folder')} over />
               </div>
 
               <AccountField

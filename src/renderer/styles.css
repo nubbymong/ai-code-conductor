@@ -2997,6 +2997,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .ce-dlg .nd-state[data-tone="danger"] { color: var(--status-danger); }
 /* The mockup's .nd-state spaces its dot from its word (gap: 5px); the shared rule has none, so a state with a dot is set here for this dialog only. */
 .ce-dlg .nd-state { gap: 5px; }
+/* A value not given yet is said on the label row, out of the flow: it is said when a field is left, and a line added there would move the centred dialog under the click that left the field. */
+.ce-dlg .cb-field[data-ux-id="field-name"], .ce-dlg .cb-field[data-ux-id="field-folder"] { position: relative; }
+.ce-dlg .nd-state.ce-over { position: absolute; top: -1px; right: 0; }
 .ce-dlg .nd-state .nd-dot { margin-right: 0; }
 /* An argument chip that says something of itself: its refusal, or the warning of the option it holds (the hover is its sentence). */
 .ce-dlg .cb-arg[data-tone="danger"] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--ctl-line)); background: color-mix(in srgb, var(--status-danger) 8%, var(--surface-sunken)); }
