@@ -208,6 +208,16 @@ round-1 tip, and three failing surface checks), then the fixes.
   (the Feature Guide and Ask Conductor, README, user guide). The changelog's history
   keeps the old words; a test lists them with the other names the old dialog drew.
 - `providers/codex/index.ts` writes its options key as a literal again.
+- A value said on leaving a field is drawn out of the flow. The first CI dispatch of
+  this round (run 49719631720) failed both paste e2e legs: the first press on the
+  second harness's tab was lost. The Name field is focused on open; the press blurs it,
+  and the started rule now says Name needed and Folder needed at once, two lines in the
+  flow of a centred dialog, so the tabs moved about 23px between press and release.
+  Name and Folder's missing-value states now sit on the field's label row, absolutely
+  placed (`.ce-over`), so saying them adds no height; a refusal, said while typing,
+  stays in the flow. A unit case pair and a Snap-spec reading of the tab's position
+  hold it. The class: any state drawn from a blur. Only these two rows draw a missing
+  value from a blur (the container name's state is inline in its More row).
 
 Classes searched, by reading the code and with grep: a danger shown only as a hover
 (instances: the three argument warnings, the second harness's Auto and Unrestricted
