@@ -299,7 +299,8 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     spawnPty(partner.tabWin, 'cx-nothing-s1-partner', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30, ...CODEX, shellOnly: true })
     await until(() => partner.shown.length > 0)
     expect(captured).toBeNull()
-    expect(partner.shown.join('')).toContain(`cannot start now: ${ROUTE_WHY.password}`)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the password shape has its own state (a machine reason, with its step), so the terminal says it.
+    expect(partner.shown.join('')).toContain(routeStateLine('password'))
     expect(partner.flows).toEqual([NOTHING])
     expect(remoteHelperFlowState('cx-nothing-s1-partner')).toEqual(NOTHING)
     // The helper not plugged in (helperOnlyNotStarted), and a sign-in tab (signInNotStarted).

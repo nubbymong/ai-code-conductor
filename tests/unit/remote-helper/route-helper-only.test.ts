@@ -55,10 +55,10 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
 ]
 
 /** 2.1.3-beta.38 (the remote cutover): the reasons a Claude Code tab starts
- *  nothing for too (its machine is not ready, or the old path refuses it);
+ *  nothing for too (its machine is not ready, or the old path refuses it; the password shape's, from 2.1.3-beta.39, lane LEG39, PR 5);
  *  every other one here is on the NOT-YET list, and still takes the usual
  *  path. */
-const CLAUDE_STARTS_NOTHING = new Set<keyof typeof ROUTE_WHY>(['containerUnread', 'notAdded', 'notChecked', 'noHelper', 'oldHelper', 'cleanUpUnknown'])
+const CLAUDE_STARTS_NOTHING = new Set<keyof typeof ROUTE_WHY>(['containerUnread', 'password', 'notAdded', 'notChecked', 'noHelper', 'oldHelper', 'cleanUpUnknown'])
 
 describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   for (const [reason, over] of REASONS) {
@@ -66,7 +66,7 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
       // 2.1.3-beta.26: a password's reason names why its sign-in cannot run (here: none plugged in).
       const detail = reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''
       // The same tab of a provider with a usual path takes it, for a reason on the NOT-YET list; for any other it starts nothing too.
-      expect(claudeTab(over)).toEqual(CLAUDE_STARTS_NOTHING.has(reason) ? { via: 'nothing', reason, why: ROUTE_WHY[reason], step: HELPER_ONLY_STEP[reason] } : { via: 'today', reason, why: `${ROUTE_WHY[reason]}${detail}` })
+      expect(claudeTab(over)).toEqual(CLAUDE_STARTS_NOTHING.has(reason) ? { via: 'nothing', reason, why: `${ROUTE_WHY[reason]}${detail}`, step: HELPER_ONLY_STEP[reason] } : { via: 'today', reason, why: `${ROUTE_WHY[reason]}${detail}` })
       expect(codexTab(over)).toEqual({ via: 'nothing', reason, why: `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${detail}`, step: HELPER_ONLY_STEP[reason] })
     })
   }

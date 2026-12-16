@@ -124,14 +124,18 @@ describe('a tab that takes the usual SSH path while the switch is on says why on
     forgetRemoteHelperTab(id)
   })
 
-  it('a Terminal only tab that takes the usual path says why too', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a Terminal only tab that signs in with a password the app cannot run took the usual path until then, saying why; it starts nothing, and says its state.
+  it('a Terminal only tab that signs in with a password the app cannot run starts nothing and says its state, with the whole reason in the note', () => {
     const id = 'upn-shell'
     forgetRemoteHelperTab(id)
     plugIn(true, MACHINE)
     const why = `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`
-    expect(remoteHelperPty(win, id, { ssh: { ...SSH_TAB, password: 'pw' }, shellOnly: true }, 100, 30)).toBeNull()
-    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${why}`)
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, password: 'pw' }, shellOnly: true }, 100, 30)
+    expect(pty).not.toBeNull()
+    expect(logs).toContain(`[remote-helper] ${id}: nothing started, because ${why}`)
     expect(notes(id)).toEqual([routeNoteOf('password', why)])
+    expect(routeStateLine('password')).toBe('No password sign-in: Edit config')
+    pty?.kill()
     forgetRemoteHelperTab(id)
   })
 

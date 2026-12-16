@@ -296,7 +296,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     expect(spawnSsh('route-shell-password', { ...SSH_TAB, password: 'pw' }, { shellOnly: true })).toBeNull()
     expect(ssh.calls).toHaveLength(0)
     expect(logs).toContain(`[remote-helper] route-shell-password: nothing started, because ${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`)
-    expect(isRemoteHelperTab('route-shell-password')).toBe(false)
+    expect(logs.some((l) => l.includes('route-shell-password: the usual SSH path'))).toBe(false)
   })
 
   // 2.1.3-beta.38 (the remote cutover): the usual path until then (node-pty as with no helper); now nothing starts.
