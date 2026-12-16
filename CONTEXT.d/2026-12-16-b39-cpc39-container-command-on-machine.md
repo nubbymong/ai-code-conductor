@@ -144,3 +144,46 @@ fixed words. No file of the SSH blast radius is touched.
   tried on a real engine.
 - The macOS arm64 job has a known flake in `remote-app-machine.spec.ts` ("a saved
   password ..."); it did not show in the green run, and no file of that area is touched.
+
+### Review round 1 (an independent review of this lane; each change has a red test first)
+
+- The CLI start's route log said "its post-connect command first, on the machine, as a
+  step of its own" for any container tab whose `ssh.postCommand` was set, which a 2.1.2
+  docker exec line (the way in, consumed, never run) also leaves there. It now follows
+  `route.step` and the command the step carries, as the Terminal only start did. A
+  `pty-manager-route` row starts a docker-line config and reads the log.
+- A step's attach that finds the program already over, with no code in the reply, now
+  ends with the no-status exit (`noCodeExit`, as the exit frame does) and not 0. The
+  current helper always sends a code with `running:false`, so this fails closed by the
+  tab's own rule and not by how the helper answers. A `machine-step-phase` row drops the
+  link, leaves the program over with no status, and reads that the container is never
+  opened.
+- The `container` script's `mac` fact is set inside the folders step's own Darwin branch
+  (`mac=0` before it), so the fact and the folders come from one `uname -s` test. Pinned:
+  one `uname` and one `mac=1` in the script's text. The real-shell rows (CI only) are
+  unchanged in meaning.
+- A step that ends with `-1` is either a lost link or a status the holder could not read
+  (the holder reports `-1` for both): the tab's words and the log line name both causes.
+- A `RemoteHelperPty` made with a step and no container throws: the gate cannot be
+  skipped by an option set alone.
+- The Claude Code start gets its own sudo-boundary row (the step has no password, token
+  or `AICC_SUDO_` name; the engine's exec reads the password first), beside the Terminal
+  only one.
+- What's New: the Start stopped warning no longer promises "where it attaches as before"
+  (an attach in the command is a step that holds the tab until the container's main
+  process ends; a Ctrl-C there reads as Command failed); the After connecting warning
+  says a `containerRef` config's command runs on the machine too; the feature line (which
+  repeated the warning and carried test claims) and the Mac fix line (a path of this
+  beta fixed before it ships) are gone, `npm run changelog` run.
+- The Feature Guide's one known issue is three, each with its workaround: the order and
+  failure (with what the step ends that 2.1.2's machine shell kept, a process left in
+  the background, and cmd.exe's AutoRun), a sudo in the command (the Runtime tick, or
+  NOPASSWD, or type it), and what the command exports (`.zshenv`, or `.bashrc` above its
+  early return for a shell that is not interactive).
+- The ADR-054 amendment and this fragment no longer say `/d` matches the other cmd.exe
+  lines: a machine tab's plain and CLI lines run without it, so AutoRun runs there; the
+  step's does not (kept as the plan has it, and named in the known issue).
+- The end-tab test's title names a shape that still takes the usual path (a fish
+  machine).
+- Not changed: the c2433eaed header (124 characters, over commitlint's 120) cannot be
+  amended; the squash title of the pull request is the one that must pass commitlint.
