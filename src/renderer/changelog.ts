@@ -69,6 +69,8 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The Agent Canvas tools are always on while Agent tools are on. An Agent Canvas switch turned off in an earlier build no longer applies.' },
       { type: 'improvement', description: 'Turning Vision off now stops its browser, and turning it on starts it. Start browser in Services says when Vision or Agent tools is off.' },
       { type: 'improvement', description: 'An off switch on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel now has a thin ring, so it reads as off.' },
+      { type: 'fix', description: 'Logs no longer fills a transcript with grey unsupported entry rows. They were Claude Code\'s internal records, its copies of API requests among them, which the app never showed; they are no longer kept, and the first start after this update removes the ones already stored and compacts the index once, in the background (one 2.4 GB index became about 0.5 GB). No prompt, reply or tool call is removed.' },
+      { type: 'improvement', description: 'A Logs transcript opens at once: its newest page loads first, and the timeline rail reads a small summary instead of every row of the conversation, so a long one no longer takes over ten seconds or ends in couldn\'t load. Deleting a conversation or clearing all now gives the space back on disk.' },
     ],
   },
   {
