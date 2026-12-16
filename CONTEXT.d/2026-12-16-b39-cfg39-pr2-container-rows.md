@@ -64,7 +64,7 @@ container is an entry under its machine) is the model it reads and changes nothi
 
 ### Tests (red commit `7634e42a4`, green commit `ce83f0ac0`)
 
-`tests/unit/renderer/config-editor-containers.test.tsx` (new, 44 cases, one skipped
+`tests/unit/renderer/config-editor-containers.test.tsx` (new, 45 cases, one skipped
 by design: it runs only once the machine-first step exists) is red in `7634e42a4` for
 the stated reason (the seven rows still drawn, a pick still writing the Runtime and
 the entry, no own container row, no hold, Convert offered without an entry) and green
