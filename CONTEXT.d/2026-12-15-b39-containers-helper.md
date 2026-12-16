@@ -36,7 +36,7 @@ alpine container and a stopped one made for it). Run 49504329451 at
   Runtime container is the machine's entry of that name else an entry made
   from the Runtime, and a docker or podman exec line is read only when the
   config has no Runtime and is the way in, not a command (never run).
-- `routeSshTab` (`route.ts` :529; its rules are `routeOf` :543, the container's
+- `routeSshTab` (`route.ts` :539; its rules are `routeOf` :555, the container's
   return :697): a container tab is `via helper`, kind away
   (SSH Persistent CLI tab: `noReattach`), after the machine's own checks
   (added, checked, helper, password) and after the tmux return (a container
@@ -56,7 +56,7 @@ alpine container and a stopped one made for it). Run 49504329451 at
 
 ### The start
 
-- `openContainer` (`container.ts` :301): one lock for each container, one
+- `openContainer` (`container.ts` :304): one lock for each container, one
   machine-side read (the `container` script, `scripts.ts` :957), the engine's
   state (a container the entry only joins is not started; one it starts is),
   the container's own probe, the helper placed (install, hash against the
@@ -68,14 +68,14 @@ alpine container and a stopped one made for it). Run 49504329451 at
   script as `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`;
   the id is 64 hex the machine gave at that start, never a name or an image
   (`ssh-exec.ts` writes the password line first for the `stdin` policy).
-- `session.ts` `ContainerStart` :1645 and `openContainerTab` :2001: the tab
+- `session.ts` `ContainerStart` :1807 and `openContainerTab` :2165: the tab
   opens its container first, then runs from the container's own record; the
   launch is made again from it (`rebuild`). A refusal says its state on the tab
   and in a route note, and starts nothing (`NothingStartedError`).
-  `index.ts` `containerStartOf` :1502; the Terminal-only path is in
-  `plainTerminalPty` :1601. Container tabs skip the host's account choice,
+  `index.ts` `containerStartOf` :1519; the Terminal-only path is in
+  `plainTerminalPty` :1618. Container tabs skip the host's account choice,
   review-on-machine, journal carry and the sweep of earlier helpers.
-- Removal: `tabEnded` (`container.ts` :408). When the last tab ends: `list`
+- Removal: `tabEnded` (`container.ts` :411). When the last tab ends: `list`
   until none (1 s polls, 20 s at most), then `remove`. A container stopped or
   silent then is named as left (`leftoverContainers` :157, in memory), and
   `sweepContainers` :486 runs at a machine's Check and Remove

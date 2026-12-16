@@ -5,7 +5,7 @@ merged). Branch `feat/b39-container-post-command`.
 
 ### What it does
 
-A container config's own After connecting, run command used to keep the usual SSH
+A container config's own After connecting command used to keep the usual SSH
 path (the NOT-YET reason `containerPostCommand`), because a session helper placed
 in a container has no machine session to run it in. It now runs on the MACHINE
 first, as a one-shot step session of its own through the session helper, and the
@@ -60,9 +60,8 @@ tab enters the container only when the step ends with exit status 0.
 1. A failed command says Command failed, with Retry; its output stays above; no
    machine shell.
 2. A sudo in the step asks in the terminal; there is no tab state for it. The
-   Feature Guide has a known issue of its own with its workaround (tick The container
-   engine needs sudo in the Runtime where the command only needs sudo to reach the
-   engine; otherwise NOPASSWD for that command, or type the password).
+   Feature Guide has a known issue of its own with its workaround (turn on Needs sudo in
+   Runs on where the command only needs sudo to reach the engine; otherwise NOPASSWD for that command, or type the password).
 3. A `containerRef` config's command runs on the machine too.
 4. What the step exports is not carried into the engine (a `DOCKER_HOST`, say). Known
    issue of its own; workaround: where a command the app runs over ssh reads it
@@ -183,7 +182,7 @@ fixed words. No file of the SSH blast radius is touched.
   beta fixed before it ships) are gone, `npm run changelog` run.
 - The Feature Guide's one known issue is three, each with its workaround: the order and
   failure (with what the step ends that 2.1.2's machine shell kept, a process left in
-  the background, and cmd.exe's AutoRun), a sudo in the command (the Runtime tick, or
+  the background, and cmd.exe's AutoRun), a sudo in the command (the Needs sudo switch in Runs on, or
   NOPASSWD, or type it), and what the command exports (`.zshenv`, or `.bashrc` above its
   early return for a shell that is not interactive).
 - The ADR-054 amendment and this fragment no longer say `/d` matches the other cmd.exe

@@ -115,8 +115,8 @@ whole story":
   `agentTools.inUse` with the old row key `review` (:225-226) where the channel now
   answers `codexReview` and `claudeReview`. It does no harm (the page reads a key it
   does not find as nobody using the tool); PAGE39's owner can update it.
-- `docs/USER_GUIDE.md` :1237 ("turn Codex or the built-in tools off") and the
-  generic "built-in tools" mentions in the Feature Guide (:232, :443, :449) name the
+- `docs/USER_GUIDE.md` :1230 ("turn Codex or the built-in tools off") and the
+  generic "built-in tools" mentions in the Feature Guide (:232, :447, :453) name the
   master loosely and send nobody to Settings; left as they are.
 
 ### Tests

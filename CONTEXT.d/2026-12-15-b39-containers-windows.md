@@ -14,7 +14,7 @@ pieces: the facts script on the closed script list, and a fixed exec wrapper
 around the closed list's scripts (a fixed spec of its own beside the list):
 
 - The machine-side `container` script has a Windows row
-  (`scripts-windows.ts` :1637 `container`, its body :950): operation, engine,
+  (`scripts-windows.ts` :1638 `container`, its body :950): operation, engine,
   policy and name, each checked as the sh table checks them, the policy `plain`
   alone. The engine is found by name (`docker.exe`, `podman.exe`) in the
   absolute drive folders of `Path` and in Docker Desktop's own folder, never
@@ -22,10 +22,10 @@ around the closed list's scripts (a fixed spec of its own beside the list):
   `id`, `state`, `platform`, `sudo plain` and `end ok` lines, or `no-engine`,
   `no-container`, `cannot-start`. Measured length 2379 characters (2626 with a
   255 character name), under the 2900 budget.
-- The exec is one fixed PowerShell wrapper (:1667 `WINDOWS_CONTAINER_EXEC`,
+- The exec is one fixed PowerShell wrapper (:1668 `WINDOWS_CONTAINER_EXEC`,
   form 2 always, because form 1 does not escape a double quote under Windows
   PowerShell 5.1) that starts `<engine>.exe exec -i <id> /bin/sh -c
-  'IFS= read -r t; eval "$t"' aicc <values>` (:1648 `WINDOWS_CONTAINER_FRAME`). The sh scripts do not fit
+  'IFS= read -r t; eval "$t"' aicc <values>` (:1649 `WINDOWS_CONTAINER_FRAME`). The sh scripts do not fit
   a Windows command, so their text is the FIRST LINE of the exec's standard
   input (`stdinHead`, `host-scripts.ts` :116, in `hostScriptCommand` :100; written by `ssh-exec.ts` :830 and
   :1065), in the place the sudo password's line takes on a POSIX machine. The
