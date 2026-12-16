@@ -416,8 +416,9 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(execArgv(T, { version: [9, 5], password: true, acceptNew: true }, 'true')).toContain('StrictHostKeyChecking=yes')
   })
 
-  it('where the app cannot run its askpass (an ssh older than 8.4), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
-    const { b, asked } = broker()
+  // 2.1.3-beta.39 (lane LEG39, PR 5): the Windows rule (olderRule off); elsewhere an ssh older than 8.4 runs the askpass (askpass.test.ts).
+  it('where the app cannot run its askpass (an ssh older than 8.4 on Windows), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
+    const { b, asked } = broker(undefined, { olderRule: false })
     b.retry(T)
     // The recheck at the lane merge, F2: not null (a Permission denied would
     // then send the user to a Check that cannot ask), and not notSent (no

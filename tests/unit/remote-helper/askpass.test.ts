@@ -19,7 +19,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  ASKING_WINDOW_MS, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
+  ASKING_WINDOW_MS, ASKPASS_DISPLAY, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -334,8 +334,9 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
     // Probe P2 is the Windows ssh client's limit: the rule is switched on here, whatever host runs this (needsAsciiProgram).
     expect(await broker({ program: () => nonAscii, needsAsciiProgram: true }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
-    expect(await broker().b.lease(T, [8, 1])).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
-    expect(await broker().b.lease(T, [8, 4])).toHaveProperty('env')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the ssh's version is a problem only where the older askpass rule cannot run (Windows: olderRule off); below.
+    expect(await broker({ olderRule: false }).b.lease(T, [8, 1])).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
+    expect(await broker({ olderRule: false }).b.lease(T, [8, 4])).toHaveProperty('env')
   })
 
   it('an Add\'s first connection from a config that keeps no password: key sign-in as before, whatever another config of that machine keeps', async () => {
@@ -358,11 +359,13 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(broker({}, { none: true }).b.problem(T)).toBeNull()
     expect(broker({ exists: () => false }).b.problem()).toBe(ASKPASS_TEXT.noProgram)
     expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe`, needsAsciiProgram: true }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
-    const { b } = broker()
+    const { b } = broker({ olderRule: false })
     b.noteVersion([8, 1])
     expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+    expect(b.sshTooOld()).toBe(true)
     b.noteVersion([9, 5])
     expect(b.problem()).toBeNull()
+    expect(b.sshTooOld()).toBe(false)
   })
 
   it('a password longer than 1024 bytes, or holding a line break, which ssh\'s prompt cannot take', async () => {
@@ -433,10 +436,12 @@ describe('an askpass program in a folder whose name has a letter outside ASCII: 
       await b.warm()
       expect(looked, platform).toEqual([])
       expect(b.problem(), platform).toBeNull()
+      // 2.1.3-beta.39 (lane LEG39, PR 5): there an ssh older than 8.4 runs the askpass by the older rule (below), so it is no problem.
       b.noteVersion([8, 1])
-      expect(b.problem(), platform).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+      expect(b.problem(), platform).toBeNull()
+      expect(b.sshTooOld(), platform).toBe(false)
       // The words that blame Windows are never the reason there.
-      expect(await b.lease(T, [8, 1]), platform).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
+      expect(await b.lease(T, [8, 1]), platform).toHaveProperty('env')
     }
   })
 
@@ -460,6 +465,160 @@ describe('an askpass program in a folder whose name has a letter outside ASCII: 
     expect(on.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     await on.b.warm()
     expect(lookedOn).toEqual([UNIX_PROGRAM])
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 5). An ssh older than 8.4 ignores SSH_ASKPASS_REQUIRE; it runs its askpass program when no terminal is
+// attached to it and DISPLAY is set (probe, scripts/ci/askpass-older-ssh-probe.sh on OpenSSH 8.2: cases A to E). So its lease adds
+// DISPLAY, and says it needs no terminal (the app then starts that ssh with Node's detached: true, which gives it a session of its own).
+// Windows keeps the ssh's version as the app's problem: its ssh waits on its hidden console (probe P2), and its tab says Update ssh.
+describe('an ssh older than 8.4: the older askpass rule (macOS and Linux)', () => {
+  const OLD: [number, number] = [8, 2]
+
+  it('its lease adds DISPLAY and says it needs no terminal; the variables are the same as a newer ssh\'s', async () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      const { b } = broker({ platform })
+      const l = await leaseOf(b, T, OLD)
+      expect(l.env, platform).toMatchObject({ SSH_ASKPASS: PROGRAM, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: ASKPASS_DISPLAY })
+      expect(l.env[ASKPASS_ENDPOINT_ENV], platform).toBeTruthy()
+      expect(l.env[ASKPASS_TOKEN_ENV], platform).toMatch(/^[0-9a-f]{64}$/)
+      expect(l.noTerminal, platform).toBe(true)
+    }
+    expect(ASKPASS_DISPLAY).toMatch(/^[a-z-]+:0$/)
+  })
+
+  it('8.4 and newer, and a version not read: no DISPLAY, no noTerminal (SSH_ASKPASS_REQUIRE does it there)', async () => {
+    for (const version of [[8, 4], [9, 5], null] as Array<[number, number] | null>) {
+      const l = await leaseOf(broker({ platform: 'linux' }).b, T, version)
+      expect(l.env, String(version)).not.toHaveProperty('DISPLAY')
+      expect(l.noTerminal, String(version)).toBeUndefined()
+    }
+  })
+
+  it('the answer is the same: the password at ssh\'s own prompt, once; nothing secret goes in the lease', async () => {
+    const { b } = broker({ platform: 'linux' })
+    const l = await leaseOf(b, T, OLD)
+    expect(JSON.stringify({ ...l, end: undefined })).not.toContain(SECRET)
+    expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
+    expect(await ask(b, l, PROMPT)).toBe('no\n')
+  })
+
+  it('a key-only machine (no saved password, the user at it) gets the same: its passphrase prompt is answered by the older rule too', async () => {
+    const { b } = broker({ platform: 'linux', ask: async () => ({ answer: 'a phrase', keep: false }) }, { none: true })
+    b.retry(T)
+    const l = await leaseOf(b, T, OLD)
+    expect(l.env.DISPLAY).toBe(ASKPASS_DISPLAY)
+    expect(l.noTerminal).toBe(true)
+  })
+
+  it('where the rule cannot run (Windows: olderRule off) the ssh\'s version is the app\'s problem, said as the ssh\'s; with it on, it is none', async () => {
+    const off = broker({ platform: 'win32', olderRule: false })
+    off.b.noteVersion(OLD)
+    expect(off.b.problem()).toBe(ASKPASS_TEXT.oldSsh(OLD))
+    expect(off.b.sshTooOld()).toBe(true)
+    expect(await off.b.lease(T, OLD)).toEqual(keyOnly(ASKPASS_TEXT.oldSsh(OLD)))
+    const on = broker({ platform: 'win32', olderRule: true })
+    on.b.noteVersion(OLD)
+    expect(on.b.problem()).toBeNull()
+    expect(on.b.sshTooOld()).toBe(false)
+    // Not told what the ssh's version is: no problem, as before.
+    expect(broker({ olderRule: false }).b.sshTooOld()).toBe(false)
+    // The program's own problems come first, and none of them is the ssh's.
+    const gone = broker({ olderRule: false, exists: () => false })
+    gone.b.noteVersion(OLD)
+    expect(gone.b.problem()).toBe(ASKPASS_TEXT.noProgram)
+    expect(gone.b.sshTooOld()).toBe(false)
+  })
+
+  it('the rule follows the system by default: on off Windows, off on Windows', async () => {
+    const win = broker({ platform: 'win32' })
+    win.b.noteVersion(OLD)
+    expect(win.b.sshTooOld()).toBe(true)
+    for (const platform of ['linux', 'darwin'] as const) {
+      const other = broker({ platform })
+      other.b.noteVersion(OLD)
+      expect(other.b.sshTooOld(), platform).toBe(false)
+    }
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 5): the Windows ssh client cannot start a program from a folder whose name has a letter outside ASCII
+// (probe P2); with no short name for it, an owner-only copy of the program in a folder of plain ASCII is what ssh is given
+// (askpass-copy.ts), checked against its SHA-256 before each use. The copy is asked for only where the rule applies
+// (needsAsciiProgram) and the short name was none, so a Windows app in a plain folder, or one the short name takes, never makes one.
+describe('an askpass program in a folder whose name has a letter outside ASCII, with no short name: an owner-only copy', () => {
+  const NON_ASCII = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+  const COPY = 'C:\\ProgramData\\aicc-askpass-0123456789ab\\aicc-helper-aaaaaaaaaaaa.exe'
+  const copyOf = (check: () => Promise<boolean> = async () => true) => ({ path: COPY, check })
+  const base = { program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null }
+
+  it('is what ssh is given when the short name is none: no problem once looked up, and SSH_ASKPASS is the copy, never the program\'s own path', async () => {
+    const asked: string[] = []
+    const { b } = broker({ ...base, copyProgram: async (p) => { asked.push(p); return copyOf() } })
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    await b.warm()
+    expect(b.problem()).toBeNull()
+    expect(b.sshTooOld()).toBe(false)
+    expect(asked).toEqual([NON_ASCII])
+    const l = await leaseOf(b)
+    expect(l.env.SSH_ASKPASS).toBe(COPY)
+    expect(Object.values(l.env)).not.toContain(NON_ASCII)
+    // The copy is asked for once per program.
+    await leaseOf(b)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('is not asked for where the short name is found, where the program is plain ASCII, or off the Windows rule', async () => {
+    const asked: string[] = []
+    const copyProgram = async (p: string) => { asked.push(p); return copyOf() }
+    const short = broker({ ...base, shortPath: async () => 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE', copyProgram, exists: () => true })
+    await short.b.warm()
+    expect(short.b.problem()).toBeNull()
+    const plain = broker({ program: () => PROGRAM, needsAsciiProgram: true, copyProgram })
+    await plain.b.warm()
+    expect(plain.b.problem()).toBeNull()
+    const off = broker({ program: () => NON_ASCII, needsAsciiProgram: false, copyProgram })
+    await off.b.warm()
+    expect(off.b.problem()).toBeNull()
+    expect(asked).toEqual([])
+  })
+
+  it('none when it cannot be made (no copy, or one that throws): the folder\'s name is the problem, as before', async () => {
+    for (const copyProgram of [async () => null, async () => { throw new Error('the copy broke') }]) {
+      const { b } = broker({ ...base, copyProgram })
+      await b.warm()
+      expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+      expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+    }
+  })
+
+  it('is checked before each lease: one that no longer matches is not run, and ssh gets key sign-in with its note (never an endpoint for it)', async () => {
+    let ok = true
+    let checks = 0
+    const { b } = broker({ ...base, copyProgram: async () => copyOf(async () => { checks++; return ok }) })
+    await b.warm()
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
+    expect(checks).toBe(1)
+    ok = false
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.copyChanged))
+    expect(checks).toBe(2)
+    ok = true
+    const again = await b.lease(T, [9, 5])
+    expect(again).toHaveProperty('env')
+    expect(checks).toBe(3)
+  })
+
+  it('a copy that throws at its check is not run either', async () => {
+    const { b } = broker({ ...base, copyProgram: async () => copyOf(async () => { throw new Error('read failed') }) })
+    await b.warm()
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.copyChanged))
+  })
+
+  it('a short name is not checked: it is the program itself, the installer\'s own file', async () => {
+    const copyProgram = async () => copyOf(async () => { throw new Error('never asked') })
+    const { b } = broker({ ...base, shortPath: async () => 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE', copyProgram, exists: () => true })
+    await b.warm()
+    expect(await b.lease(T, [9, 5])).toHaveProperty('env')
   })
 })
 

@@ -33,6 +33,8 @@ export interface ExecCall {
   stdin: Buffer
   /** The environment ssh was started with (2.1.3-beta.26: the askpass variables). */
   env?: Record<string, string>
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): ssh was started detached, with no controlling terminal (an ssh older than 8.4 reads its askpass only then). */
+  detached?: true
   /** 2.1.3-beta.39 (containers under machines): the exec ran inside a container, through the engine's own exec: which engine, which id and how the machine runs it. Absent: on the machine itself. */
   container?: {
     engine: string
@@ -153,12 +155,12 @@ export class FakeSsh implements SshRunner {
   env(): Record<string, string> { return { PATH: 'C:\\Windows' } }
   scripts(): ScriptName[] { return this.calls.map((c) => c.script) }
 
-  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess => {
+  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string>; detached?: boolean }): ChildProcess => {
     const child = new FakeChild(this.nextPid++)
     this.children.push(child)
     const parsed = parseCommand(args[args.length - 1])
     const { script, values } = parsed
-    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), command: args[args.length - 1], ...(parsed.container ? { container: parsed.container } : {}), ...(opts?.env ? { env: { ...opts.env } } : {}) }
+    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), command: args[args.length - 1], ...(parsed.container ? { container: parsed.container } : {}), ...(opts?.env ? { env: { ...opts.env } } : {}), ...(opts?.detached ? { detached: true as const } : {}) }
     this.calls.push(call)
     if (script === 'bridge') {
       const nonce = values[0]
