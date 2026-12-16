@@ -58,3 +58,31 @@ describe('the surfaces name the config editor\'s own parts', () => {
     expect(text).not.toContain("screenshotFilename: 'step-terminal-configs.jpg'")
   })
 })
+
+// 2.1.3-beta.39 (lane CFG39B): a container has one place in this beta, the container rows under the Machine (Runs on,
+// Engine, Name, Mode, Directory, Shell, Needs sudo). The Machine tray draws machines and This computer only, so no
+// surface may say a container is a row of it. CFG39 PR 2 (held for beta.40) brings the rows back and lifts this.
+describe('the surfaces say a container is set in the container rows (Runs on), not picked in the Machine tray', () => {
+  const TRAY_CONTAINER: ReadonlyArray<RegExp> = [
+    /machine\s*(?:›|&rsaquo;|\\u203a)\s*container/i,
+    /(?:pick|choose|select)\w*\s+(?:a|the|its|your)\s+container\s+(?:in|from|under|on)\s+the\s+(?:Machine|tray)/i,
+    /containers?\s+(?:is|are)\s+(?:an?\s+)?(?:indented\s+)?rows?\s+(?:in|under|of)\s+(?:the\s+)?(?:Machine|tray)/i,
+  ]
+  for (const file of [...SURFACES, 'src/renderer/changelog.ts', 'CHANGELOG.md']) {
+    it(`${file} says no container is a row of the Machine tray`, () => {
+      const text = readFileSync(resolve(ROOT, file), 'utf8')
+      const hits = TRAY_CONTAINER.flatMap((re) => {
+        const m = re.exec(text)
+        return m ? [`"${m[0]}" near ${JSON.stringify(text.slice(Math.max(0, m.index - 30), m.index + 60))}`] : []
+      })
+      expect(hits).toEqual([])
+    })
+  }
+
+  it('the Feature Guide and the container tip put Runs on under the Machine, where the container rows are', () => {
+    const knowledge = readFileSync(resolve(ROOT, 'src/shared/app-knowledge.ts'), 'utf8')
+    const tips = readFileSync(resolve(ROOT, 'src/renderer/tips-library.ts'), 'utf8')
+    expect(knowledge).toContain('Runs on, under the Machine')
+    expect(tips).toContain('**Runs on** row, under the Machine')
+  })
+})

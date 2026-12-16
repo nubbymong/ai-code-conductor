@@ -167,6 +167,64 @@ describe('SECRETS: SSH and sudo passwords', () => {
   })
 })
 
+describe('SECRETS: the sudo password row says what Save does with it (CFG39B)', () => {
+  const line = (n: Mounted) => n.ux('group-secrets')!.querySelector('.ce-gs')!.textContent
+  const entryBox = () => buildBox({ containers: [{ name: 'dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash' } as never] })
+
+  it('a saved password that nothing needs now says Not needed, in no tone, with Save removes the saved password on its hover; Save does remove it', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo -v', hasSudoPassword: true }) })
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Saved')
+    expect(line(n)).toContain('Sudo password')
+    n.type('startup-after-connecting', '')
+    const state = n.ux('secret-sudo-state')!
+    expect(state.textContent).toBe('Not needed')
+    expect(state.hasAttribute('data-tone')).toBe(false)
+    expect(state.title).toBe('Save removes the saved password')
+    // The Secrets line names what Save keeps, as the row does.
+    expect(line(n)).not.toContain('Sudo password')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(false)
+    expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1_sudo')
+  })
+
+  it('a config that opens with a saved password and nothing that needs it says Not needed at once, and Saved again once something does', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasSudoPassword: true }) })
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Not needed')
+    n.type('startup-after-connecting', 'sudo -v')
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Saved')
+    expect(n.ux('secret-sudo-state')!.hasAttribute('title')).toBe(false)
+    expect(line(n)).toContain('Sudo password')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(true)
+  })
+
+  it('says Saved while a container that needs sudo keeps it, and Not needed once Needs sudo is switched off', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasSudoPassword: true, runtime: { type: 'container', engine: 'docker', container: 'dev', mode: 'exec', sudo: true } }) })
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Saved')
+    n.press('container-sudo')
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Not needed')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(false)
+  })
+
+  it('says Saved where the config\'s own runtime needs sudo though the machine\'s entry says none: Save keeps the password then, and the row says what Save does', async () => {
+    const n = await mount({ machines: [entryBox()], initial: remote({ hasSudoPassword: true, runtime: { type: 'container', engine: 'docker', container: 'dev', mode: 'exec', sudo: true } }) })
+    expect(n.ux('secret-sudo-state')!.textContent).toBe('Saved')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(true)
+    expect(bridge.credentialsDelete).not.toHaveBeenCalledWith('cfg-1_sudo')
+  })
+
+  it('a password typed for a row that is Not needed is not offered: Remove drops the row, and nothing typed is saved', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote({ hasSudoPassword: true }) })
+    expect(n.ux('secret-sudo-change')).toBeNull()
+    n.press('secret-sudo-remove')
+    expect(n.ux('secret-sudo')).toBeNull()
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.hasSudoPassword).toBe(false)
+  })
+})
+
 describe('SECRETS: machine secrets', () => {
   it('a muted line and a button named for the machine; with nothing changed it closes the editor and opens the Machines page', async () => {
     const opened = vi.fn()

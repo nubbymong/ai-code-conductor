@@ -6,8 +6,10 @@
  * saved config whose target is no added machine opens with its own target drawn
  * as a picked row ("Needs helper") and saves unchanged. The container fields
  * (Runs on, Engine, Name, Mode, Directory, Shell, Needs sudo and the Convert
- * offer) stay inside it with the old dialog's values and rules; a machine's
- * containers are rows under it that fill them.
+ * offer) stay inside it with the old dialog's values and rules. Beta.39 (lane
+ * CFG39B): a container has ONE place, those container rows; the tray draws
+ * machines and This computer only, and a machine's containers are no rows
+ * under it (CFG39 PR 2, held for beta.40, brings them back).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
@@ -108,6 +110,70 @@ describe('MACHINE: the tray', () => {
   })
 })
 
+describe('MACHINE: a target that is not added keeps its own row', () => {
+  const gone = () => savedConfig({
+    sessionType: 'ssh', workingDirectory: '~', machineName: 'Old box',
+    sshConfig: { host: 'old-host', port: 2222, username: 'root', remotePath: '~' },
+  } as never)
+  const lab = () => makeMachine({ did: 'dev-lab', target: 'ops@lab:2200', label: 'Lab' })
+  const arrow = (n: Mounted, key: string) => {
+    const group = n.el.querySelector('[aria-label="Machine"]')!
+    act(() => { group.querySelector('[aria-checked="true"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+  }
+  /** What an untouched Save writes for this config: the stored config, as the editor writes it. */
+  const untouched = async () => {
+    const n = await mount({ machines: [buildBox(), lab()], initial: gone() })
+    await n.save()
+    const out = n.onConfirm.mock.calls[0][0]
+    n.unmount()
+    return out
+  }
+
+  it('picking This computer or a listed machine leaves the config\'s own row in the tray, unchecked', async () => {
+    const n = await mount({ machines: [buildBox(), lab()], initial: gone() })
+    expect(n.ux('machine-own')!.getAttribute('aria-checked')).toBe('true')
+    n.press('machine-this')
+    expect(n.ux('machine-own'), 'the own row went with This computer').not.toBeNull()
+    expect(n.ux('machine-own')!.getAttribute('aria-checked')).toBe('false')
+    n.press(`machine-${BUILD_BOX.did}`)
+    expect(n.ux('machine-own'), 'the own row went with a listed machine').not.toBeNull()
+    expect(n.ux('machine-own')!.getAttribute('aria-checked')).toBe('false')
+    expect(n.ux(`machine-${BUILD_BOX.did}`)!.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('picking the own row restores host, port, user and machine name as stored: Save equals the stored config', async () => {
+    const stored = await untouched()
+    expect(stored.sshConfig).toMatchObject({ host: 'old-host', port: 2222, username: 'root' })
+    expect(stored.machineName).toBe('Old box')
+    const n = await mount({ machines: [buildBox(), lab()], initial: gone() })
+    n.press(`machine-${BUILD_BOX.did}`)
+    n.press('machine-own')
+    expect(n.ux('machine-own')!.getAttribute('aria-checked')).toBe('true')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0]).toEqual(stored)
+  })
+
+  it('from the own row, Arrow Up to This computer and Arrow Down checks the own row again, and Save equals the stored config', async () => {
+    const stored = await untouched()
+    const n = await mount({ machines: [buildBox(), lab()], initial: gone() })
+    arrow(n, 'ArrowUp')
+    expect(n.ux('machine-this')!.getAttribute('aria-checked')).toBe('true')
+    arrow(n, 'ArrowDown')
+    expect(n.ux('machine-own')!.getAttribute('aria-checked')).toBe('true')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0]).toEqual(stored)
+  })
+
+  it('a config on an added machine, and a new config, draw no own row', async () => {
+    const a = await mount({ machines: [buildBox()], initial: remote() })
+    a.press('machine-this')
+    expect(a.ux('machine-own')).toBeNull()
+    a.unmount()
+    const b = await mount({ machines: [buildBox()] })
+    expect(b.ux('machine-own')).toBeNull()
+  })
+})
+
 describe('MACHINE: Add machine', () => {
   it('with nothing changed, closes the editor and opens the Machines page', async () => {
     const opened = vi.fn()
@@ -131,15 +197,71 @@ describe('MACHINE: Add machine', () => {
 describe('MACHINE: containers', () => {
   const withContainers = () => buildBox({ containers: [{ name: 'claude-dev', engine: 'podman', sudo: true, mode: 'start', shell: 'sh' } as never] })
 
-  it('draws a machine\'s containers as rows under it; a pick of one fills Runs on, Name, Engine, Mode, Sudo and Shell', async () => {
+  const stored = { type: 'container', engine: 'podman', container: 'claude-dev', mode: 'start', sudo: true, shell: 'sh' }
+  const lab = () => makeMachine({ did: 'dev-lab', target: 'ops@lab:2200', label: 'Lab' })
+
+  it('the tray draws machines and This computer only: a machine that keeps containers has no row for them', async () => {
     const n = await mount({ machines: [withContainers()], initial: remote() })
-    const row = n.ux(`machine-container-${BUILD_BOX.did}-claude-dev`)!
-    expect(row).not.toBeNull()
-    act(() => { (row as HTMLElement).click() })
-    expect((n.ux('container-name')!.querySelector('input') as HTMLInputElement).value).toBe('claude-dev')
+    expect(n.uxIds().filter((id) => id.startsWith('machine-container-'))).toEqual([])
+    expect(n.ux('container-kind')).toBeNull()
+    expect(n.el.querySelector('[aria-label="Machine"] .nd-row--sub')).toBeNull()
+    const rows = [...n.el.querySelectorAll('[aria-label="Machine"] [role="radio"]')].map((r) => r.getAttribute('data-choice'))
+    expect(rows).toEqual(['this', `m:${BUILD_BOX.did}`])
+  })
+
+  it('a container is chosen by its Name in the container rows: a name the machine keeps fills Engine, Mode and Needs sudo from its entry', async () => {
+    const n = await mount({ machines: [withContainers()], initial: remote() })
+    n.press('container-runs-container')
+    n.type('container-name', 'claude-dev')
     expect((n.ux('container-engine')!.querySelector('select') as HTMLSelectElement).value).toBe('podman')
     expect((n.ux('container-mode')!.querySelector('select') as HTMLSelectElement).value).toBe('start')
     expect((n.ux('container-sudo')!.querySelector('input') as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('the seven rows set and save every field of a container: Runs on, Engine, Name, Mode, Directory, Shell and Needs sudo', async () => {
+    const n = await mount({ machines: [buildBox()], initial: remote() })
+    n.press('container-runs-container')
+    n.type('container-engine', 'podman')
+    n.type('container-name', 'review')
+    n.type('container-mode', 'exec')
+    n.type('container-directory', '/work')
+    n.type('container-shell', 'sh')
+    n.press('container-sudo')
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual({ type: 'container', engine: 'podman', container: 'review', mode: 'exec', sudo: true, containerDir: '/work', shell: 'sh' })
+    expect(bridge.saveContainer).toHaveBeenCalledWith(expect.objectContaining({ did: BUILD_BOX.did, name: 'review', engine: 'podman', mode: 'join', sudo: true, shell: 'sh' }))
+  })
+
+  it('a config saved with a Runtime opens with its container in the container rows and its machine picked, and an untouched Save writes it unchanged', async () => {
+    const n = await mount({ machines: [withContainers()], initial: remote({ runtime: stored }) })
+    expect(n.ux(`machine-${BUILD_BOX.did}`)!.getAttribute('aria-checked')).toBe('true')
+    expect(n.ux('container-runs-container')!.getAttribute('aria-checked')).toBe('true')
+    expect((n.ux('container-name')!.querySelector('input') as HTMLInputElement).value).toBe('claude-dev')
+    await n.save()
+    expect(bridge.saveContainer).not.toHaveBeenCalled()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig.runtime).toEqual(stored)
+  })
+
+  it('a config saved with a containerRef opens on its machine and an untouched Save writes the reference as it was', async () => {
+    const n = await mount({ machines: [withContainers()], initial: remote({ containerRef: 'claude-dev' }) })
+    expect(n.ux(`machine-${BUILD_BOX.did}`)!.getAttribute('aria-checked')).toBe('true')
+    await n.save()
+    expect(bridge.saveContainer).not.toHaveBeenCalled()
+    const ssh = n.onConfirm.mock.calls[0][0].sshConfig
+    expect(ssh.containerRef).toBe('claude-dev')
+    expect(ssh.runtime).toBeUndefined()
+  })
+
+  it('keyboard movement through the tray never lands on a container: it walks This computer and the machines', async () => {
+    const n = await mount({ machines: [withContainers(), lab()], initial: remote({ runtime: stored }) })
+    const group = n.el.querySelector('[aria-label="Machine"]')!
+    const seen: string[] = []
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+      act(() => { group.querySelector('[aria-checked="true"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+      seen.push(group.querySelector('[aria-checked="true"]')!.getAttribute('data-choice') ?? '')
+    }
+    expect(seen.every((k) => ['this', `m:${BUILD_BOX.did}`, 'm:dev-lab'].includes(k)), seen.join(' ')).toBe(true)
+    expect(new Set(seen)).toEqual(new Set(['this', `m:${BUILD_BOX.did}`, 'm:dev-lab']))
   })
 
   it('has no container rows on This computer: containers are over SSH only', async () => {
