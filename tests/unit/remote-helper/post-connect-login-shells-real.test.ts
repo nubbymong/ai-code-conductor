@@ -193,8 +193,11 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
 
     it('a SIGINT to the command\'s process group (Ctrl-C) runs nothing after it and starts no CLI', async () => {
       const r = await run(cliSpec(machine(), 'echo ready\nsleep 30\necho not-reached'), (pid) => signalGroup(pid, 'INT'))
-      console.log(`MEASURE SIGINT ${name}: ${JSON.stringify({ out: r.out, code: r.code, signal: r.signal })}`)
       expect(r.out).not.toContain('not-reached')
+      // Measured on the runners (the known issue says it): fish ends its whole `-c` text on a SIGINT, so the launch ends with 130 and
+      // nothing follows; csh and tcsh end the command only, so the status goes to the tail, which says it failed and starts the login shell.
+      if (name === 'fish') expect(r.code, r.out).toBe(130)
+      else expect(r.out, r.out).toContain('The post-connect command failed (exit status 1), so Claude Code was not started.')
       expect(r.out, `${r.out} (code ${r.code}, signal ${r.signal})`).not.toContain('CLI:')
     }, 90_000)
 

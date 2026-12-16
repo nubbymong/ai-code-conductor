@@ -78,13 +78,17 @@ not need.
 | Unit (any PC) | the route table for each kind of tab on each kind of shell; every launch form's argv, env and folder; each fixed text pinned; the document carries each text; `shWords` for awkward words; both mutants below |
 | CI Linux legs (fish, tcsh, csh from the apt line already in `ci.yml`; `/bin/sh`) | `post-connect-login-shells-real.test.ts` in the machine step's step and report (second file of the same vitest line) |
 | CI macOS legs | the same file with the Mac's `/bin/csh` and `/bin/tcsh` (fish is not installed there; its rows are not registered, so none is skipped) |
-| Not shown | fish, csh or tcsh on the Windows legs (no such login shell is added there); nu or xonsh as a real login shell (a stub script stands in); Ctrl-C inside the command on fish and csh as a user feels it (the rows assert no CLI start and no "not reached"); tcsh and csh reading a multi-line command in `eval`, which the CI rows are the proof of |
+| Not shown | fish, csh or tcsh on the Windows legs (no such login shell is added there); nu or xonsh as a real login shell (a stub script stands in); Ctrl-C inside the command as a user feels it in a real terminal (the rows signal the process group; a terminal's own job control is not shown); tcsh and csh reading a multi-line command in `eval`, which the CI rows are the proof of |
 
 The rows are real processes started as the holder starts a launch, in a temporary home with empty
 start-up files; the file's header is `HOST QUARANTINE`, so it never runs on the author's PC.
 
 ### Known gaps, named (and in the Feature Guide)
 
+- Ctrl-C while the command runs (measured on the runners' real shells, `post-connect-login-shells-real.test.ts`): fish ends
+  its whole `-c` text, so the launch ends with status 130 and the tab ends, with no line and no shell (Restart starts it again);
+  csh and tcsh end the command only, so the tail runs, the tab says "The post-connect command failed (exit status 1)" (not
+  "was stopped") and leaves the user at the login shell. Both are in the known issue.
 - A sudo in the command on fish, csh or tcsh asks for its password in the terminal; the saved sudo
   password is not answered there (SUDO_STEP is sh text and the command does not run in sh). The
   app still makes the token for that start; the launch carries none of it, so nothing is used.

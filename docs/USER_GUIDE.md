@@ -94,7 +94,8 @@ instance of it. You can run many sessions from the same config.
   (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are
   not) runs it through the machine's own sh; each starts your shell again when
   it ends. A sudo in the command on fish, csh or tcsh asks for its password in
-  the terminal.
+  the terminal, and Ctrl-C while the command runs ends the tab on fish (on csh
+  and tcsh it stops the command and leaves you at your shell).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
