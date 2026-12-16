@@ -595,7 +595,7 @@ export function createTranscriptsWorker(
     digest?: Hash
     /** P3.12 (Y3): or the stored one, checked when the tail next reads. */
     digestStored?: string | null
-  }): void {
+  }): { sessionId: string; configId: string | null } {
     const { sourceFormat, identity, digest, digestStored, ...state } = meta
     // Seed idx/ts continuity from what the run already stored.
     const seed = {
@@ -648,11 +648,17 @@ export function createTranscriptsWorker(
       ...(vouches && (digest || meta.cursor === 0) ? { digest: digest ?? createHash('sha256') } : {}),
       ...(vouches && !digest && meta.cursor > 0 && digestStored ? { digestStored } : {}),
     })
-    // LG1: say that this session's transcript is bound, with no line stored (count
-    // 0): a pane waiting for its conversation flips to it now, whether this is a
-    // new bind, a resumed conversation that binds at its saved cursor (nothing is
-    // stored until it writes again), or a tail the restarted worker took up again.
-    post({ type: 'new-messages', sessionId: meta.sessionId, configId: meta.configId, count: 0 })
+    return { sessionId: meta.sessionId, configId: meta.configId }
+  }
+
+  /** LG1: say that a session's transcript is bound, with no line stored (count 0): a
+   *  pane waiting for its conversation flips to it now, whether this is a new bind, a
+   *  resumed conversation that binds at its saved cursor (nothing is stored until it
+   *  writes again), or a tail the restarted worker took up again. The caller says it,
+   *  not startTail: open() says it after ready, since the supervisor answers no query
+   *  before then and a pane that flips at this reads at once. */
+  function announceTail(started: { sessionId: string; configId: string | null }): void {
+    post({ type: 'new-messages', sessionId: started.sessionId, configId: started.configId, count: 0 })
   }
 
   // -------------------------------------------------------------------------
@@ -819,6 +825,7 @@ export function createTranscriptsWorker(
     //    yet-respawned session looks up sessionToRun and would miss — the supervisor's
     //    ordered while-down buffer must replay run-start FIRST so the map is seeded
     //    before any such message is processed.
+    const resumed: Array<{ sessionId: string; configId: string | null }> = []
     for (const r of db.listResumableTranscripts()) {
       // P3.12 round 2 (W6): a Codex rollout without its claimed identity is
       // not read again.
@@ -830,7 +837,7 @@ export function createTranscriptsWorker(
       const scope = db.getRunScope(r.runId)
       if (!scope) continue
       db.reopenRun(r.runId)
-      startTail({
+      resumed.push(startTail({
         transcriptId: r.transcriptId,
         runId: r.runId,
         sessionId: scope.sessionId,
@@ -842,7 +849,7 @@ export function createTranscriptsWorker(
         // P3.12 (Y3): a resumed tail goes on vouching for what it read, its
         // stored digest checked when it next reads (P3.16 M1: Claude's too).
         digestStored: r.readDigest,
-      })
+      }))
     }
 
     // 3. LG1: no interval is set here. The tail timer is armed by settle() for as
@@ -859,6 +866,10 @@ export function createTranscriptsWorker(
     armCleanup(CLEANUP_START_MS)
 
     post({ type: 'ready' })
+    // LG1: the resumed tails say so after ready, not before it: main forwards the post at
+    // once, a pane that flips at it reads its first page, and the supervisor answers
+    // no query until it has handled ready.
+    for (const started of resumed) announceTail(started)
   }
 
   /**
@@ -1155,7 +1166,7 @@ export function createTranscriptsWorker(
         db.setTranscriptStatus(bound.transcriptId, 'tailing')
         if (!tails.has(bound.transcriptId)) {
           const scope = db.getRunScope(runId)
-          startTail({
+          announceTail(startTail({
             transcriptId: bound.transcriptId,
             runId,
             sessionId: msg.sessionId,
@@ -1166,7 +1177,7 @@ export function createTranscriptsWorker(
             identity: identity ?? null,
             ...(digest ? { digest } : {}),
             digestStored,
-          })
+          }))
         }
         return
       }
