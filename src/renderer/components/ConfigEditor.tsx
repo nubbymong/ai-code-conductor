@@ -46,7 +46,7 @@ import { harnessTabs, firstChoosable } from './config-editor/harness'
 import { GROUP_NAMES, groupOf, groupsFor, rowsFor, type Harness } from './config-editor/places'
 import { holdsValue, summaryNames, summaryParts } from './config-editor/summaries'
 import {
-  argsProblem, hostOf, openDraft, persistent, problems, runtimeFormOf, toConfig,
+  argsProblem, hostOf, openDraft, persistent, problems, runtimeFormOf, savesSudo, toConfig,
   type Draft, type Problem, type SaveCtx,
 } from './config-editor/draft'
 import { AccountField, useAccountView, type AccountAction } from './config-editor/AccountField'
@@ -246,8 +246,10 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
 
   const colourKey = d.colorKey
   const identityColour = resolveIdentityColor(colourKey, theme)
-  const lines = summaryParts(d, summaryNames())
-  const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
+  // Whether this save writes a sudo password: the Sudo password row and the Secrets line say Saved only then.
+  const sudoSaved = savesSudo(d, saveCtx)
+  const lines = summaryParts(d, { ...summaryNames(), sudoSaved })
+  const heldNames = groupIds.filter((g) => holdsValue(d, g, sudoSaved)).map((g) => GROUP_NAMES[g])
   const inGroups = said.find((p) => groupOf(p.row) !== null) ?? notes.find((p) => groupOf(p.row) !== null)
 
   const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
@@ -406,6 +408,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                   chipNote={chipNote}
                   isNew={!isEdit}
                   persistentReason={persistentReason}
+                  sudoSaved={sudoSaved}
                 />
               </MoreSection>
             </div>
