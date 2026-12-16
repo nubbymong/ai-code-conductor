@@ -108,6 +108,29 @@ export interface NewMessage {
 
 export type TranscriptScope = { configId: string } | { sessionId: string }
 
+/** LOG1: what one clean-up step answers. */
+export interface CleanupStepResult {
+  /** 'pending' while rows remain to look at, 'vacuum' when the rows are done
+   *  and the file is yet to be compacted, 'done' once it has been (or never
+   *  needed it). */
+  state: 'pending' | 'vacuum' | 'done'
+  /** The rows this step deleted. */
+  removed: number
+}
+
+/** LOG1: what reclaimSpace answers. */
+export interface ReclaimResult {
+  /** 'done' compacted now; 'no-room' the free-space check said no (nothing
+   *  changed, the state stays 'vacuum'); 'idle' nothing to compact (the state
+   *  is not 'vacuum'). */
+  state: 'done' | 'no-room' | 'idle'
+  /** The logical size of the file (pages x page size) before and after. */
+  bytesBefore: number
+  bytesAfter: number
+  /** What the check was asked for (0 when it was not asked). */
+  needBytes: number
+}
+
 export interface TranscriptsDb {
   /**
    * Insert a NEW run row and return its runId. ALWAYS a new row — CCC reuses
@@ -285,11 +308,38 @@ export interface TranscriptsDb {
   ): { transcripts: { path: string; status: string; ord: number }[]; messageCount: number } | null
 
   /**
-   * Force a WAL checkpoint (TRUNCATE mode) so the WAL file is flushed back into
-   * the main database file. Call after large deletes so that the reported file
-   * size reflects the freed space (mirrors log-db.ts checkpoint()).
+   * Hand free pages back to the file (a file that gives space back, see the
+   * schema's first line, from its first compaction on), then force a WAL
+   * checkpoint (TRUNCATE mode) so the WAL file is flushed back into the main
+   * database file. Call after large deletes so that the reported file size
+   * reflects the freed space (mirrors log-db.ts checkpoint()).
    */
   checkpoint(): void
+
+  /**
+   * LOG1: one step of the one-time clean-up of rows an earlier build stored for
+   * records the app does not read. Works only while the state is 'pending'
+   * (any other state: nothing is done and that state is returned). One
+   * transaction a call, over the ids [max(0, cursor - maxIds), cursor), newest
+   * first: (a) deletes the rows of kind 'unknown' with empty content and no tool
+   * fields (a fixed predicate; a row that carries anything is kept), (b)
+   * recounts, replacing and never adding, the rail_buckets rows of every
+   * (run, bucket) the range holds, (c) saves the cursor at the range's low end
+   * (at 0 the state becomes 'vacuum'). A step that throws changes nothing, and
+   * one repeated changes nothing more.
+   */
+  cleanupStep(maxIds: number): CleanupStepResult
+
+  /**
+   * LOG1: when the state is 'vacuum', give the freed pages back and mark the
+   * clean-up 'done'. A file already set to give space back (auto_vacuum 2) runs
+   * incremental_vacuum and asks for no room. Any other asks hasRoom(needBytes)
+   * first (needBytes = twice the kept data + 64 MiB, which a VACUUM needs next
+   * to the file, in the folder and in the temp folder), and with no room
+   * returns 'no-room' having changed nothing; with room it sets the mode,
+   * VACUUMs, marks 'done' and flushes the log (checkpoint TRUNCATE).
+   */
+  reclaimSpace(hasRoom: (needBytes: number) => boolean): ReclaimResult
 
   /**
    * One row per sessionId: lastActive = MAX(COALESCE(endedAt, startedAt)) across
@@ -336,6 +386,12 @@ export interface TranscriptsDb {
 // ---------------------------------------------------------------------------
 // Schema DDL (v1)
 // ---------------------------------------------------------------------------
+
+/** LOG1: what a VACUUM needs besides twice the kept data, in the database folder
+ *  and in the temp folder (a copy of the file, and its log). */
+const VACUUM_MARGIN_BYTES = 64 * 1024 * 1024
+
+const META_TABLE_DDL = 'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);'
 
 const DDL = `
 -- LOG1: first, before the file is initialised: a new file gives free pages back
@@ -441,10 +497,7 @@ BEGIN
     nClear     = nClear + excluded.nClear;
 END;
 
-CREATE TABLE IF NOT EXISTS meta (
-  key   TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
+${META_TABLE_DDL}
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schemaVersion', '1');
 
 -- #480: durable session -> conversation map. One row per AICC sessionId,
@@ -588,9 +641,29 @@ function sanitizeFtsQuery(query: string): string {
 export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const sqlite = new Database(dbPath)
 
+  // LOG1: a file with no rail table was made by an earlier build (or is new):
+  // mark the one-time clean-up pending, the cursor just above its newest row.
+  // Read BEFORE the schema runs, which creates the table. A file that already
+  // holds rows is marked first, so a crash between the two leaves it marked; a
+  // new file is marked after the schema (creating a table first would fix its
+  // auto_vacuum mode before the schema names it).
+  const tablePresent = (name: string): boolean =>
+    sqlite.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
+  const needsCleanup = !tablePresent('rail_buckets')
+  const holdsRows = needsCleanup && tablePresent('messages')
+  const markCleanupPending = sqlite.transaction(() => {
+    sqlite.exec(META_TABLE_DDL)
+    const top = tablePresent('messages') ? (sqlite.prepare('SELECT MAX(id) AS top FROM messages').get() as { top: number | null }).top : null
+    const put = sqlite.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)')
+    put.run('cleanup', 'pending')
+    put.run('cleanupCursor', String((top ?? 0) + 1))
+  })
+  if (holdsRows) markCleanupPending()
+
   // Apply PRAGMAs and create schema. exec() runs multiple semicolon-separated
   // statements so we can do this in one shot.
   sqlite.exec(DDL)
+  if (needsCleanup && !holdsRows) markCleanupPending()
   // P3.12 round 1: a Codex rollout's file identity, on a database made before it.
   const transcriptCols = new Set((sqlite.prepare('PRAGMA table_info(transcripts)').all() as Array<{ name: string }>).map((c) => c.name))
   if (!transcriptCols.has('sourceIdentity')) sqlite.exec('ALTER TABLE transcripts ADD COLUMN sourceIdentity TEXT')
@@ -978,6 +1051,49 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     `SELECT uuid, path, updatedAt FROM session_conversation WHERE sessionId = ?`,
   )
 
+  // ---- LOG1: the one-time clean-up ----
+  const stmtMetaGet: Statement = sqlite.prepare('SELECT value FROM meta WHERE key = ?')
+  const stmtMetaSet: Statement = sqlite.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)')
+  const metaValue = (key: string): string | undefined => (stmtMetaGet.get(key) as { value: string } | undefined)?.value
+  // The fixed predicate: kind unknown, nothing in content, no tool fields.
+  const stmtCleanupDelete: Statement = sqlite.prepare(`
+    DELETE FROM messages
+    WHERE id >= @lo AND id < @hi
+      AND kind = 'unknown' AND content = '' AND toolName IS NULL AND toolMeta IS NULL
+  `)
+  // Recount (replace, never add) every bucket the range still holds a row of,
+  // from the whole bucket: a bucket the trigger already touched, or one this
+  // step ran over before, comes out the same.
+  const stmtCleanupRecount: Statement = sqlite.prepare(`
+    WITH touched AS (
+      SELECT DISTINCT runId, idx >> 5 AS bucket FROM messages WHERE id >= @lo AND id < @hi
+    )
+    INSERT OR REPLACE INTO rail_buckets (runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear)
+    SELECT m.runId, t.bucket, MIN(m.idx), MIN(m.ts),
+           SUM(m.kind = 'message'), SUM(m.kind = 'tool_call'), SUM(m.kind = 'sidechain'), SUM(m.kind = 'clear')
+    FROM touched t
+    JOIN messages m ON m.runId = t.runId AND m.idx >= t.bucket * 32 AND m.idx < t.bucket * 32 + 32
+    WHERE m.kind <> 'unknown'
+    GROUP BY t.runId, t.bucket
+  `)
+  const runCleanupStep = sqlite.transaction((maxIds: number): CleanupStepResult => {
+    const hi = Number(metaValue('cleanupCursor') ?? 0)
+    const lo = Math.max(0, hi - Math.max(1, Math.floor(maxIds)))
+    const removed = Number(stmtCleanupDelete.run({ lo, hi }).changes)
+    stmtCleanupRecount.run({ lo, hi })
+    stmtMetaSet.run('cleanupCursor', String(lo))
+    if (lo > 0) return { state: 'pending', removed }
+    stmtMetaSet.run('cleanup', 'vacuum')
+    return { state: 'vacuum', removed }
+  })
+  /** The logical size, free pages and page size: pages x page size is the file. */
+  const fileShape = (): { bytes: number; keptBytes: number } => {
+    const pageSize = Number(sqlite.pragma('page_size', { simple: true }))
+    const pages = Number(sqlite.pragma('page_count', { simple: true }))
+    const free = Number(sqlite.pragma('freelist_count', { simple: true }))
+    return { bytes: pages * pageSize, keptBytes: (pages - free) * pageSize }
+  }
+
   // ---------------------------------------------------------------------------
   // TranscriptsDb implementation
   // ---------------------------------------------------------------------------
@@ -1174,7 +1290,34 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     checkpoint() {
+      // exec runs it to the end (pragma() would stop after one page).
+      sqlite.exec('PRAGMA incremental_vacuum')
       sqlite.pragma('wal_checkpoint(TRUNCATE)')
+    },
+
+    cleanupStep(maxIds) {
+      const state = metaValue('cleanup')
+      if (state !== 'pending') return { state: state === 'vacuum' ? 'vacuum' : 'done', removed: 0 }
+      return runCleanupStep(maxIds)
+    },
+
+    reclaimSpace(hasRoom) {
+      if (metaValue('cleanup') !== 'vacuum') return { state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 }
+      const before = fileShape()
+      let needBytes = 0
+      if (Number(sqlite.pragma('auto_vacuum', { simple: true })) === 2) {
+        // Already set to give space back: no copy of the file, no room to ask for.
+        sqlite.exec('PRAGMA incremental_vacuum')
+      } else {
+        needBytes = 2 * before.keptBytes + VACUUM_MARGIN_BYTES
+        if (!hasRoom(needBytes)) return { state: 'no-room', bytesBefore: before.bytes, bytesAfter: before.bytes, needBytes }
+        sqlite.exec('PRAGMA auto_vacuum = INCREMENTAL')
+        sqlite.exec('VACUUM')
+      }
+      // Marked before the log is flushed, so the flush leaves nothing behind it.
+      stmtMetaSet.run('cleanup', 'done')
+      sqlite.pragma('wal_checkpoint(TRUNCATE)')
+      return { state: 'done', bytesBefore: before.bytes, bytesAfter: fileShape().bytes, needBytes }
     },
 
     sessionActivity() {

@@ -36,6 +36,7 @@
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname } from 'path'
+import { tmpdir } from 'os'
 import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
 import { CODEX_FOLDER_KEY_PREFIX, codexFolderKey, codexSessionMetaCwd } from './codex-folder-key'
 import { readBoundedFirstLine } from './bounded-first-line'
@@ -70,6 +71,15 @@ const READ_BUF_SIZE = 256 * 1024
  *  meets a record it does not read (a transcript is untrusted text: a flood of
  *  novel names cannot flood the log). */
 const UNKNOWN_TYPES_LOGGED_MAX = 64
+/** LOG1: the one-time clean-up of rows an earlier build stored for records the
+ *  app does not read. The first step waits 10 s after ready (opening a transcript
+ *  and the first page come first), each step is one transaction over at most
+ *  CLEANUP_CHUNK_IDS ids, and the next is armed CLEANUP_PAUSE_MS after the last,
+ *  so a query posted meanwhile is answered between two steps. */
+const CLEANUP_START_MS = 10_000
+const CLEANUP_PAUSE_MS = 10
+const CLEANUP_CHUNK_IDS = 2048
+const MIB = 1024 * 1024
 
 // ---------------------------------------------------------------------------
 // Injectable fs surface (tests can substitute; defaults to node:fs)
@@ -82,6 +92,9 @@ export interface TranscriptsWorkerFs {
   closeSync(fd: number): void
   /** P3.12 round 1: an open file's identity, for a Codex tail. */
   fstatSync?(fd: number, opts: { bigint: true }): { dev: bigint; ino: bigint }
+  /** LOG1: free space of a folder's drive, for the one-time compaction. Absent
+   *  (or throwing) it answers: no room. */
+  statfsSync?(path: string): { bavail: number | bigint; bsize: number | bigint }
 }
 
 /** P3.12 round 1 (V2): the most of a carried copy compared with the rollout
@@ -135,6 +148,10 @@ export interface TranscriptsWorker {
   tickNow(): void
   /** Post one health beat now (tests). */
   healthNow(): void
+  /** LOG1: run one step of the one-time clean-up now (the timer calls this;
+   *  tests call it directly). Puts a pending timer out first, so there is one
+   *  chain of steps, never two. */
+  cleanupStepNow(): void
   /** Stop timers + close the DB (the shutdown path; also used by tests). */
   stop(): void
 }
@@ -202,6 +219,11 @@ export function createTranscriptsWorker(
   let tailTimer: ReturnType<typeof setInterval> | null = null
   let healthTimer: ReturnType<typeof setInterval> | null = null
   let ticking = false
+  /** LOG1: the one-time clean-up's pending timer, whether it has ended for this
+   *  worker life (finished, no room, or a step threw), and the rows it removed. */
+  let cleanupTimer: ReturnType<typeof setTimeout> | null = null
+  let cleanupEnded = false
+  let cleanupRemoved = 0
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
@@ -586,6 +608,67 @@ export function createTranscriptsWorker(
   }
 
   // -------------------------------------------------------------------------
+  // LOG1: the one-time clean-up
+  // -------------------------------------------------------------------------
+
+  function armCleanup(ms: number): void {
+    if (cleanupTimer) clearTimeout(cleanupTimer)
+    cleanupTimer = setTimeout(cleanupStepNow, ms)
+    ;(cleanupTimer as { unref?: () => void }).unref?.()
+  }
+
+  /** Room for a compaction: the database's folder AND the temp folder (SQLite
+   *  writes the rebuilt file in one and its log in the other) each hold needBytes.
+   *  No statfs, or one that throws, answers no. */
+  function hasRoom(needBytes: number): boolean {
+    const free = fsi.statfsSync
+    if (!free || !dbPath) return false
+    try {
+      for (const dir of [pathDirname(dbPath), tmpdir()]) {
+        const s = free.call(fsi, dir)
+        if (Number(s.bavail) * Number(s.bsize) < needBytes) return false
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function cleanupStepNow(): void {
+    if (cleanupTimer) {
+      clearTimeout(cleanupTimer)
+      cleanupTimer = null
+    }
+    if (!db || cleanupEnded) return
+    try {
+      const step = db.cleanupStep(CLEANUP_CHUNK_IDS)
+      cleanupRemoved += step.removed
+      if (step.state === 'pending') {
+        armCleanup(CLEANUP_PAUSE_MS)
+        return
+      }
+      cleanupEnded = true
+      if (step.state !== 'vacuum') return // already done: nothing to say
+      const r = db.reclaimSpace(hasRoom)
+      if (r.state === 'done') {
+        log(
+          'info',
+          `[cleanup] removed ${cleanupRemoved} records the app does not read; transcripts.db ${(r.bytesBefore / MIB).toFixed(1)} MiB -> ${(r.bytesAfter / MIB).toFixed(1)} MiB`,
+        )
+        healthNow() // the beat that reports the smaller file, at once
+      } else if (r.state === 'no-room') {
+        log(
+          'info',
+          `[cleanup] not enough free space to compact transcripts.db (needs ${(r.needBytes / MIB).toFixed(1)} MiB in its folder and in the temp folder); it stays as it is`,
+        )
+      }
+    } catch (err) {
+      cleanupEnded = true
+      log('warn', `[cleanup] stopped: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Lifecycle
   // -------------------------------------------------------------------------
 
@@ -640,6 +723,10 @@ export function createTranscriptsWorker(
     ;(tailTimer as { unref?: () => void }).unref?.()
     healthTimer = setInterval(healthNow, HEALTH_INTERVAL_MS)
     ;(healthTimer as { unref?: () => void }).unref?.()
+    // LOG1: the clean-up starts 10 s after ready, never at open.
+    cleanupEnded = false
+    cleanupRemoved = 0
+    armCleanup(CLEANUP_START_MS)
 
     post({ type: 'ready' })
   }
@@ -673,6 +760,10 @@ export function createTranscriptsWorker(
     if (healthTimer) {
       clearInterval(healthTimer)
       healthTimer = null
+    }
+    if (cleanupTimer) {
+      clearTimeout(cleanupTimer)
+      cleanupTimer = null
     }
     try {
       db?.close()
@@ -1012,7 +1103,7 @@ export function createTranscriptsWorker(
     }
   })
 
-  return { tickNow, healthNow, stop }
+  return { tickNow, healthNow, cleanupStepNow, stop }
 }
 
 // ---------------------------------------------------------------------------
