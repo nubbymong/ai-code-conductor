@@ -380,6 +380,21 @@ describe('a review that cannot run', () => {
     expect(container.textContent).not.toMatch(/can run reviews|not set up yet|Set it up/)
   })
 
+  it('with the master off a blocked review moves nothing: its position, its word, its reason and its disabled switch stay', async () => {
+    const reading = (id: string) => ({ checked: sw(id).getAttribute('aria-checked'), word: state(id), title: reasonOf(id), disabled: sw(id).disabled })
+    // The first provider off (a saved setting), the second not answered for.
+    const blocked = { [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false }
+    const unanswered = withProviders([claudeProvider, secondProvider({ preference: 'undecided' })])
+    setup(blocked, unanswered)
+    await render()
+    const before = [FIRST_ID, SECOND_ID].map(reading)
+    expect(before.map((r) => r.word)).toEqual([`${cap(DEFAULT_PROVIDER_ID)} off`, 'Not set up'])
+    expect(before.every((r) => r.checked === 'false' && r.disabled && !!r.title)).toBe(true)
+    setup({ ...blocked, conductorToolsEnabled: false }, unanswered)
+    await render()
+    expect([FIRST_ID, SECOND_ID].map(reading)).toEqual(before)
+  })
+
   it('the master off is no reason: the switches keep their position and are not marked as blocked', async () => {
     setup({ conductorToolsEnabled: false })
     await render()
