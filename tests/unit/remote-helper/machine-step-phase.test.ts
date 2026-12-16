@@ -151,7 +151,8 @@ describe('a container tab\'s step: the container is opened only when the command
     expect(stepFailureWhy(3)).toBe('its config\'s post-connect command ended with exit status 3 on the machine, so nothing was started in its container')
     expect(stepFailureWhy(1)).toContain('exit status 1')
     expect(stepFailureWhy(130)).toBe('its config\'s post-connect command was stopped (Ctrl-C) on the machine, so nothing was started in its container')
-    expect(stepFailureWhy(LOST_EXIT_CODE)).toBe('the link to the machine dropped while its config\'s post-connect command ran, so nothing was started in its container')
+    // -1 is the link's loss and also what the machine's holder reports when it cannot read a status: the words say both, never only the link.
+    expect(stepFailureWhy(LOST_EXIT_CODE)).toBe('its config\'s post-connect command did not end with a status on the machine (the link dropped, or no status could be read), so nothing was started in its container')
     expect(stepFailureWhy(NO_EXIT_CODE)).toBe('its config\'s post-connect command ended on the machine with no exit status, so nothing was started in its container')
     expect(NO_EXIT_CODE).not.toBe(0)
     expect(NO_EXIT_CODE).not.toBe(LOST_EXIT_CODE)
@@ -201,6 +202,15 @@ describe('a container tab\'s step: the container is opened only when the command
     await until(() => r.open.mock.calls.length === 1)
     r.pty.kill()
     await r.pty.ended
+  })
+
+  it('a step with no container to gate is refused when the tab is made: the gate cannot be skipped by an option set alone', () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-step-'))
+    const made = machineStepLaunchSpec(MACHINE, COMMAND, 'sh', {}, 80, 24)
+    const outer = machineStepLaunchSpec(MACHINE, 'true', 'sh', {}, 80, 24).spec
+    const ssh = new FakeSsh({ answer: () => ({ code: 1 }) })
+    expect(() => new RemoteHelperPty({ appPtyId: ID, machine: MACHINE, installId: 'f'.repeat(32), runner: ssh, spec: outer, log: () => {}, step: { spec: made.spec, machine: MACHINE } })).toThrow(/step/)
+    expect(ssh.calls).toEqual([])
   })
 
   it('the step is its own session: its id is the tab\'s with :step, its holder the away kind, and the tab\'s own session is not started by it', async () => {

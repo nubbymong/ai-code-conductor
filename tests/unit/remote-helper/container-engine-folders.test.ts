@@ -87,9 +87,13 @@ describe('the engine\'s usual folders', () => {
   it('open the machine-side container script behind a test that the machine says Darwin, and nothing else of it changes', () => {
     // The script is one text for every POSIX machine, and a Linux machine's execs do not carry the folders (hostScriptCommand): the facts
     // must not find an engine in a folder that the execs could not run it from.
-    expect(ENGINE_FOLDERS_STEP).toBe(`case "$(uname -s 2>/dev/null)" in Darwin) ${ENGINE_PATH_WORDS}; export PATH;; esac`)
+    // 2.1.3-beta.39 (lane CPC39): the same test says the machine is a Mac (the fact the execs' folders follow), so the fact and the folders cannot disagree.
+    expect(ENGINE_FOLDERS_STEP).toBe(`case "$(uname -s 2>/dev/null)" in Darwin) mac=1; ${ENGINE_PATH_WORDS}; export PATH;; esac`)
     const text = scriptText('container')
-    expect(text.startsWith(`${ENGINE_FOLDERS_STEP}; N=$1; `)).toBe(true)
+    expect(text.startsWith(`mac=0; ${ENGINE_FOLDERS_STEP}; N=$1; `)).toBe(true)
+    // One read of the kernel's name in the whole script: the folders step's own.
+    expect(text.match(/uname/g)).toHaveLength(1)
+    expect(text.match(/mac=1/g)).toHaveLength(1)
     // The folders are named once in the script, inside that test: no PATH change outside it.
     expect(text.split(ENGINE_PATH_WORDS)).toHaveLength(2)
     expect(text.replace(ENGINE_FOLDERS_STEP, '')).not.toMatch(/\bPATH=|export PATH/)
