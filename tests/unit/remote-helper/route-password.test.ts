@@ -4,8 +4,10 @@
  * the askpass (`passwordSignIn` null), it goes through the session helper on
  * the same checks as a key tab (each kind: Claude Code, Codex, a Terminal
  * only tab, a partner, SSH and SSH Persistent, a post-connect command);
- * where it cannot, it keeps the usual path (Codex: starts nothing) and the
- * reason names why; with no password sign-in plugged in at all, likewise.
+ * where it cannot, it starts nothing and says its state (2.1.3-beta.39, lane
+ * LEG39, PR 5: it was the usual path until then): No password sign-in with
+ * Edit config, or Update ssh with Check where the ssh is too old, and the
+ * reason names why; with no password sign-in plugged in at all, the first.
  * A container and a Windows host keep their own reasons first
  * (a sudo password for the command is no reason: the helper
  * answers its sudo). The Machines page's Add list offers such a
@@ -70,8 +72,8 @@ describe('route: a tab whose config\'s saved password cannot be used now (2.1.3-
     }
   })
 
-  it('the app\'s own problem comes first (the old path, which types the password itself); a key tab is asked neither', () => {
-    expect(tab({ passwordSignIn: ASKPASS_TEXT.nonAscii, savedPassword: ASKPASS_TEXT.notSaved })).toEqual({ via: 'today', reason: 'password', why: `${ROUTE_WHY.password}: ${ASKPASS_TEXT.nonAscii}` })
+  it('the app\'s own problem comes first (nothing starts, and the config is not asked about); a key tab is asked neither', () => {
+    expect(tab({ passwordSignIn: ASKPASS_TEXT.nonAscii, savedPassword: ASKPASS_TEXT.notSaved })).toEqual({ via: 'nothing', reason: 'password', why: `${ROUTE_WHY.password}: ${ASKPASS_TEXT.nonAscii}`, step: HELPER_ONLY_STEP.password })
     expect(tab({ ...CAN, savedPassword: ASKPASS_TEXT.notSaved, ssh: { ...PLAIN, password: undefined } })).toEqual(AWAY)
   })
 })
@@ -79,19 +81,20 @@ describe('route: a tab whose config\'s saved password cannot be used now (2.1.3-
 describe('route: a tab whose config keeps a password, where the app cannot run its sign-in now', () => {
   const why = (problem: string) => `${ROUTE_WHY.password}: ${problem}`
 
-  it('keeps the usual path, and the reason names why (the program, its folder\'s name, the ssh\'s version)', () => {
-    for (const problem of [ASKPASS_TEXT.noProgram, ASKPASS_TEXT.nonAscii, ASKPASS_TEXT.oldSsh([8, 1])]) {
-      expect(tab({ passwordSignIn: problem })).toEqual({ via: 'today', reason: 'password', why: why(problem) })
-      expect(tab({ passwordSignIn: problem, shellOnly: true })).toEqual({ via: 'today', reason: 'password', why: why(problem) })
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab of this shape takes the usual path: it starts nothing, for every kind, and says its state.
+  it('starts nothing, for every kind, and the reason names why (the program, its folder\'s name)', () => {
+    for (const problem of [ASKPASS_TEXT.noProgram, ASKPASS_TEXT.nonAscii]) {
+      expect(tab({ passwordSignIn: problem })).toEqual({ via: 'nothing', reason: 'password', why: why(problem), step: HELPER_ONLY_STEP.password })
+      expect(tab({ passwordSignIn: problem, shellOnly: true })).toEqual({ via: 'nothing', reason: 'password', why: why(problem), step: HELPER_ONLY_STEP.password })
     }
   })
 
   it('with no password sign-in plugged in, the same, naming that', () => {
-    expect(tab()).toEqual({ via: 'today', reason: 'password', why: why(PASSWORD_SIGN_IN_ABSENT) })
+    expect(tab()).toEqual({ via: 'nothing', reason: 'password', why: why(PASSWORD_SIGN_IN_ABSENT), step: HELPER_ONLY_STEP.password })
     expect(ROUTE_WHY.password).toBe('it signs in with a password, which the session helper cannot use from this app now')
   })
 
-  it('a Codex tab starts nothing and says the step; a kept tab starts nothing and says its own', () => {
+  it('a Codex tab and a plain tab say the step; a kept tab says its own', () => {
     expect(tab({ passwordSignIn: ASKPASS_TEXT.nonAscii, helperOnly: true })).toEqual({ via: 'nothing', reason: 'password', why: why(ASKPASS_TEXT.nonAscii), step: HELPER_ONLY_STEP.password })
     expect(HELPER_ONLY_STEP.password).toBe('set its config to sign in with a key, or mend what the note names, then Restart')
     expect(tab({ passwordSignIn: ASKPASS_TEXT.nonAscii, ssh: PERSISTENT, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', reason: 'password', why: why(ASKPASS_TEXT.nonAscii), step: MARKED_STEP.end })
@@ -99,6 +102,38 @@ describe('route: a tab whose config keeps a password, where the app cannot run i
 
   it('a key tab is not asked about it', () => {
     expect(tab({ passwordSignIn: ASKPASS_TEXT.nonAscii, ssh: { ...PLAIN, password: undefined } })).toEqual(AWAY)
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 where the older askpass rule cannot run (a Windows ssh waits on its
+// hidden console, probe P2): the tab says Update ssh, with Check, which reads the ssh again. The route is told it was the
+// ssh's version (RouteInput.oldSsh), never reads it from the sentence.
+describe('route: a tab whose config keeps a password, where this computer\'s ssh is too old for the app\'s askpass', () => {
+  const OLD = { passwordSignIn: ASKPASS_TEXT.oldSsh([8, 1]), oldSsh: true as const }
+  const why = `${ROUTE_WHY.oldSsh}: ${ASKPASS_TEXT.oldSsh([8, 1])}`
+
+  it('starts nothing, for every kind, with the key oldSsh', () => {
+    expect(tab(OLD)).toEqual({ via: 'nothing', reason: 'oldSsh', why, step: HELPER_ONLY_STEP.oldSsh })
+    expect(tab({ ...OLD, shellOnly: true })).toEqual({ via: 'nothing', reason: 'oldSsh', why, step: HELPER_ONLY_STEP.oldSsh })
+    expect(tab({ ...OLD, helperOnly: true })).toEqual({ via: 'nothing', reason: 'oldSsh', why, step: HELPER_ONLY_STEP.oldSsh })
+    expect(tab({ ...OLD, ssh: PERSISTENT })).toEqual({ via: 'nothing', reason: 'oldSsh', why, step: HELPER_ONLY_STEP.oldSsh })
+  })
+
+  it('a kept tab says Check, then Restart (End would end a session the update of ssh mends)', () => {
+    expect(tab({ ...OLD, ssh: PERSISTENT, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', reason: 'oldSsh', why, step: MARKED_STEP.check })
+  })
+
+  it('is the ssh\'s version only where the route is told so: the same words with no kind are the program\'s problem', () => {
+    expect(tab({ passwordSignIn: ASKPASS_TEXT.oldSsh([8, 1]) })).toMatchObject({ via: 'nothing', reason: 'password' })
+  })
+
+  it('a key tab is not asked about it', () => {
+    expect(tab({ ...OLD, ssh: { ...PLAIN, password: undefined } })).toEqual(AWAY)
+  })
+
+  it('names its fix in one place: update ssh to OpenSSH 8.4 or newer, then Check', () => {
+    expect(HELPER_ONLY_STEP.oldSsh).toBe('update the ssh on this computer to OpenSSH 8.4 or newer, press Check on the Machines page, then Restart')
+    expect(ROUTE_WHY.oldSsh).toBe('it signs in with a password, which the ssh on this computer is too old for')
   })
 })
 

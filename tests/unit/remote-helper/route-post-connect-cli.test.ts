@@ -134,7 +134,7 @@ describe('route: a CLI tab with a post-connect command goes through the session 
 
   it('a docker command typed as the post-connect command is the way into a container (not a command), and every other check is the tab\'s own', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } })).toMatchObject({ via: 'helper', container: { from: 'line', entry: { name: 'dev', sudo: true } } })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'today', reason: 'password', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}` })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'nothing', reason: 'password', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`, step: HELPER_ONLY_STEP.password })
     // 2.1.3-beta.26: with a password sign-in the app can run, the command goes through too.
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' }, passwordSignIn: null })).toEqual(AWAY)
     // 2.1.3-beta.38 (the remote cutover): the usual path until then; now nothing starts (Needs helper, Install).

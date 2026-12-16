@@ -544,20 +544,27 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     ['why it cannot run its sign-in now', () => 'the reason', 'the reason'],
     ['the message of a sign-in that throws', () => { throw new Error('it broke') }, 'it broke'],
   ]
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run started on the usual path until now; it starts nothing, and the tab says its state.
   for (const [name, problem, words] of cannot) {
-    it(`where it cannot: node-pty gets the same file, argv and options as with no remote helper, and the log names ${name}`, () => {
+    it(`where it cannot: nothing starts, node-pty is not reached, and the log names ${name}`, () => {
       forgetRemoteHelperTab('route-password-not')
-      setRemoteHelperDeps(null)
-      const before = spawnSsh('route-password-not', PASSWORD_TAB)
-      expect(before, 'the usual path reached node-pty').not.toBeNull()
       plugIn(true)
       ssh.signIn = signInOf(problem)
-      expect(spawnSsh('route-password-not', PASSWORD_TAB)).toEqual(before)
+      expect(spawnSsh('route-password-not', PASSWORD_TAB)).toBeNull()
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] route-password-not: the usual SSH path, because ${ROUTE_WHY.password}: ${words}`)
-      expect(isRemoteHelperTab('route-password-not')).toBe(false)
+      expect(logs).toContain(`[remote-helper] route-password-not: nothing started, because ${ROUTE_WHY.password}: ${words}`)
+      expect(logs.some((l) => l.includes('route-password-not: the usual SSH path'))).toBe(false)
     })
   }
+
+  it('where only its ssh is too old (the broker says so): nothing starts, and the log names the ssh\'s version, not the program', () => {
+    forgetRemoteHelperTab('route-password-old')
+    plugIn(true)
+    ssh.signIn = { ...signInOf(() => 'the ssh is older than 8.4'), sshTooOld: () => true }
+    expect(spawnSsh('route-password-old', PASSWORD_TAB)).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] route-password-old: nothing started, because ${ROUTE_WHY.oldSsh}: the ssh is older than 8.4`)
+  })
 
   it('a key tab is not asked about it', () => {
     forgetRemoteHelperTab('route-password-key')

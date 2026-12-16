@@ -111,7 +111,12 @@ describe('every other rule still comes first', () => {
   it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
     expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
     expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
-    expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing (it was a NOT-YET reason, on the usual path).
+  it('a password sign-in the app cannot run: nothing starts, with its own reason', () => {
+    expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'no program' })).toMatchObject({ via: 'nothing', reason: 'password' })
+    expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4', oldSsh: true })).toMatchObject({ via: 'nothing', reason: 'oldSsh' })
   })
 
   it('a saved password the app cannot use: nothing starts', () => {

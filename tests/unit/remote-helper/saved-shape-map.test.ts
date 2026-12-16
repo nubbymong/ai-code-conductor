@@ -147,10 +147,11 @@ const STANDINGS = {
 type StandingName = keyof typeof STANDINGS
 
 /** How the app can sign in with a saved password now: `ok` (it can),
- *  `app` (its own problem: an ssh older than 8.4), `config` (the saved
+ *  `app` (its own problem: no helper program), `oldSsh` (its ssh is older than
+ *  8.4 where the older askpass rule cannot run), `config` (the saved
  *  password's own: none saved on this computer), `absent` (no password
  *  sign-in plugged in at all). */
-type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
+type PasswordCase = 'ok' | 'app' | 'oldSsh' | 'config' | 'absent'
 
 // ── The outcomes ────────────────────────────────────────────────────────────
 
@@ -256,15 +257,20 @@ const ROWS: Row[] = [
 
   // Password sign-in.
   r('password', 'cli', 'linuxOff', H('away'), { password: 'ok' }),
-  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'app' }),
+  // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. The app's own problem starts nothing (No password sign-in), and the ssh's version has its own state (Update ssh).
+  r('password', 'cli', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'cli', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'cli', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
-  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'absent' }),
+  r('password', 'cli', 'linuxOff', NONE('password'), { password: 'absent' }),
   r('password', 'cli', 'none', NONE('notAdded'), { password: 'ok' }),
   r('password', 'second', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'second', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'second', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
-  r('password', 'terminal', 'linuxOff', OLD('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'terminal', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
   r('password', 'signIn', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'signIn', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
 
   // A post-connect command.
   r('cd', 'cli', 'linuxOff', H('away')),
@@ -378,10 +384,10 @@ const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)
 if (!SECOND) throw new Error('no second provider id')
 
 /** What the app's askpass answers for a target (askpass.ts SshSignIn.problem). */
-function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null } | undefined {
+function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null; sshTooOld: () => boolean } | undefined {
   if (p === 'absent') return undefined
-  const app = p === 'app' ? ASKPASS_TEXT.oldSsh([8, 1]) : null
-  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null) }
+  const app = p === 'oldSsh' ? ASKPASS_TEXT.oldSsh([8, 1]) : p === 'app' ? ASKPASS_TEXT.noProgram : null
+  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null), sshTooOld: () => p === 'oldSsh' }
 }
 
 /** The route input for a row, as remoteHelperPty (and, for a sign-in tab, signInPty) builds it. */
@@ -395,7 +401,7 @@ function inputOf(row: Row): RouteInput {
   // As index.ts passwordSignInOf asks it: the app's own problem (no target), then the saved password's (its target).
   const app = signIn?.problem() ?? null
   const saved = signIn && app === null ? signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) : null
-  const password = signIn ? { passwordSignIn: app, ...(saved !== null ? { savedPassword: saved } : {}) } : {}
+  const password = signIn ? { passwordSignIn: app, ...(app !== null && signIn.sshTooOld() ? { oldSsh: true as const } : {}), ...(saved !== null ? { savedPassword: saved } : {}) } : {}
   const common = { platform: 'win32' as const, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
   if (row.kind === 'signIn') {
     // signInPty: as a plain SSH tab, never its post-connect command, and on the machine itself: a sign-in is the machine's account, never a container's.
@@ -459,7 +465,6 @@ const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSud
 const NOT_YET_BY_HAND: Record<string, string> = {
   postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
-  password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
 }
 
 describe('the closed lists', () => {
@@ -477,9 +482,11 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(3)
-    expect(REMOTE_NOT_YET).toHaveLength(3)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): `password` left the list; a password sign-in the app cannot run starts nothing (`password`, or `oldSsh` for the ssh's version).
+    expect(REMOTE_NOT_YET).not.toContain('password')
+    // 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4. Then 3 (CPC39), and 2 with LEG39 PR 5 (`password`: its tab starts nothing and says No password sign-in, or Update ssh).
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(2)
+    expect(REMOTE_NOT_YET).toHaveLength(2)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)

@@ -76,7 +76,9 @@ describe('every reason key has a state and at most one action', () => {
       containerCommandFailed: ['Command failed', 'Retry'],
       postCommandShell: ['Usual SSH path', null],
       postCommandOpens: ['Usual SSH path', null],
-      password: ['Usual SSH path', null],
+      // 2.1.3-beta.39 (lane LEG39, PR 5): lifted; nothing starts, and the state names the one step.
+      password: ['No password sign-in', 'Edit config'],
+      oldSsh: ['Update ssh', 'Check'],
       sessionUnderTmux: ['Under tmux', 'End'],
       restoredUnmarked: ['Under tmux', 'End'],
       configUnderTmux: ['Under tmux', 'End'],
