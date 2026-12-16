@@ -210,13 +210,16 @@ describe('LEG39 PR 2: a CLI tab with a command (remoteLaunchSpec)', () => {
     }
   })
 
-  it('a session under tmux: the re-attach step runs in the machine\'s sh and ends the launch, so no command and no tail is carried', () => {
+  it('a session under tmux: the re-attach step runs in the machine\'s sh and ends the launch, so the command is never run and neither it nor the tail is carried (the sh family\'s wrapper keeps its own)', () => {
     for (const m of [FISH, TCSH, NU]) {
       const spec = remoteLaunchSpec(m, cli, env, '~/work', 100, 30, undefined, preLaunch, undefined, 'tab_1')
       expect(spec.argv, m.shell).toEqual(['/bin/sh', '-c', `${TMUX_REATTACH_STEP}; ${PLAIN_WRAPPER}`, '/usr/bin/claude', 'tab_1', '--model', 'opus', ...AWKWARD])
+      expect(spec.env, m.shell).not.toHaveProperty(POST_CONNECT_ENV)
       expect(spec.env, m.shell).not.toHaveProperty(POST_CONNECT_TAIL_ENV)
       expect(spec.env, m.shell).not.toHaveProperty(POST_CONNECT_HAND_ENV)
     }
+    const bash: RemoteMachineRecord = { ...BASE, shell: '/bin/bash', shellIsSh: true }
+    expect(remoteLaunchSpec(bash, cli, env, '~/work', 100, 30, undefined, preLaunch, undefined, 'tab_1').env, 'the sh family').toHaveProperty(POST_CONNECT_ENV, COMMAND)
   })
 
   it('the sh family\'s launch is as it was (its argv names no new variable)', () => {

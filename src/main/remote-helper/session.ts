@@ -505,7 +505,10 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
   const loginEnv: Record<string, string> = login !== undefined ? { [POST_CONNECT_TAIL_ENV]: LOGIN_CLI_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell, folder, bin ?? '', name, cli.program, ...cli.args]) } : {}
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}), ...loginEnv }
+  // 2.1.3-beta.39 (lane LEG39, PR 2): under tmux the step ends the launch, so a login shell outside the sh family (whose plain form
+  // follows the step) is given no command; the sh family's wrapper follows the step as it always did, and keeps its.
+  const carriesCommand = command !== undefined && fileStep === undefined && (wrapped || runsIn === 'sh')
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(carriesCommand ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}), ...loginEnv }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -919,6 +922,20 @@ const WRAPPER_VARIABLES = `aicc_post_connect aicc_status aicc_sh aicc_dir aicc_b
  *  CLI's name). */
 const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway.'
 
+/** The function a CLI tab's wrapper (and, from 2.1.3-beta.39, LOGIN_CLI_TAIL) ends in when the CLI cannot be started: one line saying why, then the login shell, interactive, in its place. */
+const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`
+
+/** What a CLI tab's wrapper does once its command has ended with `$aicc_status`: the status's answer, the session's folder, the stand-in on PATH, the CLI's arguments back, its own variables unset, and the CLI in its place. Shared with LOGIN_CLI_TAIL. */
+const CLI_AFTER_COMMAND: readonly string[] = [
+  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
+  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
+  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  'eval "set -- $aicc_exec"',
+  `unset ${WRAPPER_VARIABLES}`,
+  forgetOnBash('exit logout aicc_plain'),
+  'exec "$@"',
+]
+
 /**
  * 2.1.3-beta.26 (ADR-030 D8): the login shell's `-c` text for
  * a CLI tab (Claude Code, Codex) whose config has a post-connect command,
@@ -966,20 +983,6 @@ const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, en
  * soon as the command ends (SUDO_FORGET), before the CLI or a shell starts,
  * and its variables with the wrapper's own.
  */
-/** The function a CLI tab's wrapper (and, from 2.1.3-beta.39, LOGIN_CLI_TAIL) ends in when the CLI cannot be started: one line saying why, then the login shell, interactive, in its place. */
-const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`
-
-/** What a CLI tab's wrapper does once its command has ended with `$aicc_status`: the status's answer, the session's folder, the stand-in on PATH, the CLI's arguments back, its own variables unset, and the CLI in its place. Shared with LOGIN_CLI_TAIL. */
-const CLI_AFTER_COMMAND: readonly string[] = [
-  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
-  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
-  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
-  'eval "set -- $aicc_exec"',
-  `unset ${WRAPPER_VARIABLES}`,
-  forgetOnBash('exit logout aicc_plain'),
-  'exec "$@"',
-]
-
 export const POST_CONNECT_CLI_WRAPPER = [
   `aicc_post_connect=$${POST_CONNECT_ENV}`,
   `unset ${POST_CONNECT_ENV}`,
@@ -1058,7 +1061,7 @@ export const LOGIN_CLI_TAIL = [
 
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2): the login shell's `-c` text for a post-connect command on a fish login shell
- * (`<shell> -il -c FISH_POST_CONNECT`, in the home folder, as the sh family's wrappers run). After the rc files it takes the
+ * (`<shell> -il -c FISH_POST_CONNECT`, in the folder the launch gives it as the sh family's wrappers' are: the home folder for a CLI tab, the session's folder for a Terminal only tab). After the rc files it takes the
  * command from POST_CONNECT_ENV, erases that variable in the same `eval` (so no program the command starts is given it), runs the
  * command in fish's own syntax, and hands the command's status to the machine's sh (`exec /bin/sh -c "$TAIL" sh $status`): the tail
  * (LOGIN_PLAIN_TAIL, LOGIN_CLI_TAIL) is in POST_CONNECT_TAIL_ENV, the environment the command left goes on with the exec. `exit`
@@ -1695,8 +1698,9 @@ function stepEndLine(appPtyId: string, code: number): string {
  * It takes NO sudo parameter and makes no sudo answer: the step has no token and
  * no askpass, so a sudo in the command asks in the terminal, and the config's saved
  * sudo password is the container engine's alone. Nothing of the step's
- * does not keep). Throws for a shell it has no form for
- * (a Windows shell whose program the record does not keep), and for a `shell` that is not the machine's own kind.
+ * environment or folder is handed on. Throws for a shell it has no form for
+ * (a Windows shell whose program the record does not keep), and for a `shell`
+ * that is not the machine's own kind.
  */
 export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, shell: PostConnectShell, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number, stepFolder?: string): { spec: LaunchSpec; files: RemoteLaunch['files'] } {
   if (command.trim() === '') throw new Error('a step has a post-connect command to run')
