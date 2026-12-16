@@ -550,6 +550,10 @@ export interface ElectronAPI {
       messageCount: number
     } | null>
     sessionConfig: (args: { sessionId: string }) => Promise<{ configId: string | null } | null>
+    /** LG1: a Logs view is on screen (true) or none is (false): while one is, the
+     *  log worker reads live transcripts every second, else once a minute.
+     *  lib/logs-follow.ts counts the views; nothing else calls this. */
+    setFollow: (on: boolean) => Promise<void>
     /** Live push from the worker when a tailed transcript appends messages. */
     onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
   }
