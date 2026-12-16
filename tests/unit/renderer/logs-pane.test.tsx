@@ -37,6 +37,12 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => ({
 }))
 
 let ingestStatus = vi.fn().mockResolvedValue({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 })
+// LG1: the pane asks ingestStatus once when it shows and then listens for the first
+// stored line of its session (no 2 s poll), and holds the Logs follow while it is on
+// screen, so its bridge carries those two as well.
+const setFollow = vi.fn().mockResolvedValue(undefined)
+const onNewMessages = vi.fn(() => () => {})
+const bridge = () => { ;(globalThis as any).window.electronAPI = { logs2: { ingestStatus, setFollow, onNewMessages } } }
 
 beforeEach(() => {
   session = { id: 's1', status: 'working', label: 'APP', provider: 'claude', configId: 'c1', workingDirectory: 'C:/work' }
@@ -47,7 +53,9 @@ beforeEach(() => {
   // jsdom doesn't implement Element.scrollTo; the transcript view auto-sticks to
   // the bottom while following, so stub it.
   ;(HTMLElement.prototype as any).scrollTo = (HTMLElement.prototype as any).scrollTo ?? function () {}
-  ;(globalThis as any).window.electronAPI = { logs2: { ingestStatus } }
+  setFollow.mockClear()
+  onNewMessages.mockClear()
+  bridge()
 })
 
 import LogsPane from '../../../src/renderer/components/LogsPane'
@@ -139,7 +147,7 @@ describe('LogsPane (logs2)', () => {
     session = { ...session, provider: 'codex' }
     config = { ...config, provider: 'codex', codexOptions: { permissionsPreset: 'read-only' } }
     ingestStatus = vi.fn().mockResolvedValue({ transcripts: [], messageCount: 0 })
-    ;(globalThis as any).window.electronAPI = { logs2: { ingestStatus } }
+    bridge()
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(emptyReason(container)).toBe('no-transcript')
     expect(container.textContent).toMatch(/Codex's transcript/)
@@ -162,7 +170,7 @@ describe('LogsPane (logs2)', () => {
 
   it('no transcript detected shows the no-transcript state with the watched cwd', async () => {
     ingestStatus = vi.fn().mockResolvedValue({ transcripts: [], messageCount: 0 })
-    ;(globalThis as any).window.electronAPI = { logs2: { ingestStatus } }
+    bridge()
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(emptyReason(container)).toBe('no-transcript')
     expect(container.textContent).toMatch(/C:\/work/)

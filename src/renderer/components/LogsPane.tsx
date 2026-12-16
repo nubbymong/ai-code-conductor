@@ -7,6 +7,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { sessionCapabilities } from '../lib/session-capabilities'
 import { useConfigStore } from '../stores/configStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { acquireLogsFollow } from '../lib/logs-follow'
 
 interface Props {
   sessionId: string
@@ -66,31 +68,40 @@ export default function LogsPane({ sessionId }: Props) {
   // Only relevant when the session COULD index (no structural reason, logging on).
   const canIndex = !structuralReason && !loggingOff
   const [hasTranscript, setHasTranscript] = useState<boolean | null>(canIndex ? null : false)
+  // The pane works only while it is on screen (LG1): it holds the Logs follow, and it
+  // looks for its transcript. A tab left behind does neither.
+  const onScreen = useSurfaceOnScreen()
+
+  useEffect(() => (canIndex && onScreen ? acquireLogsFollow() : undefined), [canIndex, onScreen])
 
   useEffect(() => {
     if (!canIndex) { setHasTranscript(false); return }
+    if (!onScreen) return
     let active = true
-    let id: ReturnType<typeof setInterval> | null = null
-    const stop = () => { if (id !== null) { clearInterval(id); id = null } }
-    const check = async () => {
-      try {
-        const st = await window.electronAPI.logs2.ingestStatus({ sessionId })
+    let heard = false
+    let unsub: (() => void) | null = null
+    const stop = () => { unsub?.(); unsub = null }
+    // No clock. One question when the pane shows, then the first line stored for THIS
+    // session (the same push the transcript follows) flips the empty state to the
+    // transcript. Asked after subscribing, so a line stored while the question is
+    // being answered is not lost to the answer.
+    unsub = window.electronAPI.logs2.onNewMessages((e) => {
+      if (e.sessionId !== sessionId) return
+      heard = true
+      stop()
+      setHasTranscript(true)
+    })
+    window.electronAPI.logs2.ingestStatus({ sessionId })
+      .then((st) => {
         if (!active) return
         // A bound, non-empty transcript means there IS a conversation to render.
-        const detected = !!st && (st.transcripts.length > 0 || st.messageCount > 0)
-        setHasTranscript(detected)
-        // Once a transcript exists the live-follow hook takes over — stop polling.
+        const detected = heard || (!!st && (st.transcripts.length > 0 || st.messageCount > 0))
         if (detected) stop()
-      } catch {
-        if (active) setHasTranscript(false)
-      }
-    }
-    void check()
-    // Poll while no transcript is detected yet so the empty state flips to the
-    // transcript as soon as the first turn is ingested for a fresh session.
-    id = setInterval(() => { void check() }, 2000)
+        setHasTranscript(detected)
+      })
+      .catch(() => { if (active && !heard) setHasTranscript(false) })
     return () => { active = false; stop() }
-  }, [sessionId, canIndex])
+  }, [sessionId, canIndex, onScreen])
 
   const scope: Logs2Scope = useMemo(() => ({ sessionId }), [sessionId])
 

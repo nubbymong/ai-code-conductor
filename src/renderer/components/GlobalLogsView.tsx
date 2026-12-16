@@ -10,6 +10,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { orphanSessionId, slotKeyForSession } from './logs/slot-key'
+import { acquireLogsFollow } from '../lib/logs-follow'
 
 const logsIcon = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -130,6 +131,10 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   }, [])
 
   useEffect(() => { if (loggingEnabled !== false) void refresh() }, [loggingEnabled, refresh])
+
+  // The page follows live while it is on screen, and only then: the page host lets
+  // this effect go at a hide and sets it up again at a show (LG1).
+  useEffect(() => acquireLogsFollow(), [])
 
   const nameForAccount = useCallback(
     (email: string | null) => (email ? resolveAccountNameByEmail(email, profiles, accountAliases) : null),

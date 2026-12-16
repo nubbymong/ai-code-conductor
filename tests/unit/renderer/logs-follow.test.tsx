@@ -195,7 +195,7 @@ describe('a session\'s Logs pane', () => {
     })
 
     it('a pane mounted in a hidden tab holds nothing', async () => {
-      answers = { 'logs2.ingestStatus': () => NONE }
+      answers = { 'logs2.ingestStatus': () => NONE, 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
       await show(pane(false))
       expect(words()).toEqual([])
     })
