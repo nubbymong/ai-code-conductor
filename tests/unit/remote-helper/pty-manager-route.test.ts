@@ -176,8 +176,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // through the helper (below), and so does one with a sudo
     // password saved for it too; this one keeps the usual path.
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has).
-    ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
 
   // 2.1.3-beta.38 (the remote cutover): each reached node-pty as with no
@@ -193,7 +191,10 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine never
     // runs on the host on the usual path: nothing starts, where the helper does not enter it yet.
     ['a config that names a container its machine keeps no entry for', { ...SSH_TAB, containerRef: 'maps-dev' }, MACHINE, ROUTE_WHY.containerNotFound],
-    ['a config that names a container its machine keeps, with a saved password the app cannot sign in with', { ...SSH_TAB, containerRef: 'maps-dev', password: 'pw' }, { ...MACHINE, containers: [{ name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }] }, CONTAINER_REF_WHY],
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the password shape started on the usual path until now, so this one said its container's words; it starts nothing and says its own.
+    ['a config that names a container its machine keeps, with a saved password the app cannot sign in with', { ...SSH_TAB, containerRef: 'maps-dev', password: 'pw' }, { ...MACHINE, containers: [{ name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }] }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
+    // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has). 2.1.3-beta.39 (lane LEG39, PR 5): it started on the usual path until now.
+    ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a config that names a container whose name does not read', { ...SSH_TAB, containerRef: 'bad name' }, MACHINE, ROUTE_WHY.containerUnread],
     ['a machine not added', SSH_TAB, null, ROUTE_WHY.notAdded],
     ['a machine not checked', SSH_TAB, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
@@ -273,7 +274,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   // are gone.
   const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
     ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {
     it(`a Terminal only tab ${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
@@ -288,6 +288,16 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
       expect(isRemoteHelperTab('route-shell')).toBe(false)
     })
   }
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a Terminal only tab that signs in with a password the app cannot run started on the usual path until now.
+  it('a Terminal only tab that signs in with a password, with no password sign-in plugged in: nothing starts, and the log says why', () => {
+    forgetRemoteHelperTab('route-shell-password')
+    plugIn(true, MACHINE)
+    expect(spawnSsh('route-shell-password', { ...SSH_TAB, password: 'pw' }, { shellOnly: true })).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] route-shell-password: nothing started, because ${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`)
+    expect(isRemoteHelperTab('route-shell-password')).toBe(false)
+  })
 
   // 2.1.3-beta.38 (the remote cutover): the usual path until then (node-pty as with no helper); now nothing starts.
   it('the switch on and records that cannot be read: nothing starts, the log says why, and the records are not written over', () => {
