@@ -111,6 +111,15 @@ describe('GlobalLogsView (logs2)', () => {
     cleanup()
   })
 
+  it('LG1: each slot row carries a test hook, so the harness can time the page to its first row', async () => {
+    const { container, cleanup } = await mount(<GlobalLogsView />)
+    try {
+      expect(container.querySelectorAll('[data-testid="log-slot"]')).toHaveLength(slots.length)
+    } finally {
+      cleanup() // the page's follow count is the module's: a mount left behind would hide the next case's
+    }
+  })
+
   it('LG1: follows live while it is mounted, and lets go when it is not', async () => {
     const { cleanup } = await mount(<GlobalLogsView />)
     expect(setFollow.mock.calls).toEqual([[true]])
