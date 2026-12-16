@@ -1,8 +1,11 @@
-// 2.1.3-beta.39 (the harness definition, built-in list 10 to 8): Claude Code's
-// local start is its package's (providers/claude/local-launch.ts), as the second
-// harness's is. This file holds what the conformance table cannot: that the
-// session has the group, that the PTY manager names none of the builders the
-// start moved with, and that the group refuses a start nobody prepared.
+// 2.1.3-beta.39 (the harness definition, the launch move, part one): Claude
+// Code's local start is its package's (providers/claude/local-launch.ts), as the
+// second harness's is. The tab rows of the conformance table stay built in (the
+// prologue a tab shares with the start is still the manager's); this file holds
+// what that table cannot: that the session has the group, that the PTY manager
+// names none of the builders the start moved with, that the group refuses a
+// start nobody prepared, and that the start reaches the manager's records and
+// doors only through the core it is handed.
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,6 +42,13 @@ describe('Claude Code starts a local tab through its package', () => {
     const manager = text('src/main/pty-manager.ts')
     for (const name of ['claudeShellLine', 'claudeDirectStart', 'claudeStartWay', 'claudeAgentsObject', 'claudeLaunchProgram', 'recoverOrphanResumeLaunch', 'writeLocalSessionSettings', 'writeLocalSessionMcpConfig', 'injectHooks', 'startClaudePty']) {
       expect(manager.includes(name), `pty-manager.ts still names ${name}`).toBe(false)
+    }
+  })
+
+  it('the start reaches the manager\'s records and doors only through the core it is handed, never by importing them', () => {
+    const start = text('src/main/providers/claude/local-launch.ts')
+    for (const module of ['sessions/launch-bindings', 'sessions/process-gone', 'ipc/setup-handlers']) {
+      expect(start.includes(`/${module}'`), `local-launch.ts imports ${module}`).toBe(false)
     }
   })
 

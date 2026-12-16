@@ -52,3 +52,7 @@ export function stripSpoofableText(raw: string, max = 500): string {
   const points = Array.from(clean)
   return points.length <= max ? clean : points.slice(0, max).join('')
 }
+
+/** A user-chosen path as a log line names it: the same strip, cut at 300 characters. The one rule for the PTY
+ *  manager and for each harness's local launch. */
+export const describePathForLog = (p: string): string => stripSpoofableText(p, 300)

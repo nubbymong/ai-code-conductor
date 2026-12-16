@@ -242,12 +242,13 @@ let SID = ''
 let caseNumber = 0
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as Parameters<typeof spawnPty>[0]
 
-function register(): void {
+function register(over: Rec = {}): void {
   const claude = createClaudePackage()
   // The real session, with the binary and its telemetry stood in: nothing is looked for on this machine, and no file is watched.
   const claudeSession = standIn(claude.session, {
     resolveBinary: () => ({ cmd: h.bin, args: [] }),
     ingestSessionTelemetry: (sid: string) => { rec('telemetry', { sid }); return { stop: () => { rec('telemetry stop', sid) } } },
+    ...over,
   })
   _resetProviderRegistryForTest()
   registerProviderPackage({ ...claude, session: claudeSession })
@@ -447,5 +448,17 @@ describe.skipIf(process.platform !== 'win32')('a local Claude Code launch, its a
   it('the record holds exactly these cases', () => {
     if (recording) return
     expect(Object.keys(recorded).sort()).toEqual(cases.map((c) => `launch: ${c.name}`).sort())
+  })
+  // Not a case of the record (the record is what the launch did before its start moved; the manager had no group to ask then):
+  // a Claude Code package with no local launch group is no way to start it, and the manager says so itself.
+  it('a Claude Code package that has no local launch group is refused with the manager\'s own sentence, and nothing is started', async () => {
+    if (recording) return
+    h.bin = NATIVE(); readingInHand()
+    register({ localLaunch: undefined })
+    let threw = ''
+    try { spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: project() } as never) } catch (e) { threw = (e as Error).message }
+    await tick(50)
+    expect(threw).toMatch(/is not one this app can start\. Nothing was started\./)
+    expect(h.journal.filter(([what]) => what === 'spawn' || what === 'spawn args')).toEqual([])
   })
 })

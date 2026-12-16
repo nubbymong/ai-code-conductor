@@ -653,7 +653,8 @@ export interface LocalLaunchOptions {
  *  provider, the one the launch builds through), the saved options, the
  *  configured folder resolved, and the terminal's size. */
 export interface LocalLaunchRequest {
-  /** What the manager prepared, for a start in the shell it built (Claude Code's); Codex's start does not read it. */
+  /** What the manager prepared, for a start in the shell it built (Claude Code's); Codex's start does not read it.
+   *  The options it reads there (LocalLaunchShellOptions) are this request's own `options`, passed once. */
   readonly prepared?: LocalLaunchPrepared
   readonly win: BrowserWindow
   readonly sessionId: string
@@ -754,6 +755,16 @@ export interface LocalLaunchCore extends LifecycleCore {
   spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions & { useConpty?: boolean }): IPty
   noteAgentRunFolder(proc: IPty, sessionId: string, folder: string): void
   watchBundledConptyEarlyExit(sessionId: string, proc: IPty): void
+  /** The per-run files (settings, tool config) and the gateway token a start took, given back: for a start that
+   *  failed after taking them, and for the session's end. */
+  releaseRunFiles(sessionId: string): void
+  releaseRunToken(sessionId: string): void
+  removeFailedLaunchFiles(sessionId: string): void
+  /** The conversation a Restart or an account switch captured for the tab, taken once and never for a later
+   *  start (sessions/launch-bindings.ts). */
+  resumeTargetTaken(sessionId: string): { uuid: string; cwd: string } | undefined
+  /** The folder the app keeps its own files in. */
+  resourcesDirectory(): string
 }
 
 /** One side process a launch owns beside the tab's terminal (a private server
@@ -782,11 +793,13 @@ export interface LocalLaunchStarted {
   readonly ptyProcess: IPty
   readonly launchedAt: number
   readonly sideProcess?: LaunchSideProcess
-  /** Claude Code's start only: the folder it launched in, the conversation it resumes (or null), and the launch
-   *  line the PTY manager types into the shell after its short wait, while the run is still the registered one
-   *  (absent: Claude Code was started directly). */
+  /** A start in the shell the PTY manager prepared (Claude Code's) always answers the first two: the folder it
+   *  launched in, and the conversation it resumes (or null). A start that does not move the folder answers
+   *  neither, and the manager reads the folder it gave. */
   readonly launchCwd?: string
   readonly conversation?: string | null
+  /** The launch line the manager types into that shell after its short wait, while the run is still the registered
+   *  one (absent: the program was started directly, and nothing is typed). */
   readonly typedLine?: string
 }
 
@@ -804,7 +817,6 @@ export interface LocalLaunchShellOptions extends LocalLaunchOptions {
 }
 
 export interface LocalLaunchPrepared {
-  readonly options: LocalLaunchShellOptions | undefined
   readonly spawnCmd: string
   readonly spawnArgs: string[]
   readonly finalSpawnEnv: Record<string, string>
@@ -815,15 +827,14 @@ export interface LocalLaunchPrepared {
   recordUnverifiedDirectory(directory: string): void
   /** Called once the process is started, so a failure after it ends it. */
   started(proc: IPty): void
-  /** The manager's own steps the start asks for: which Claude Code it runs (and the version it is pinned to),
+  /** The manager's own steps the start asks for: which program it runs (and the version it is pinned to),
    *  where the resume list's script is, the check that a folder it launches in is one the project settings
    *  check covered, and the environment of an Ask Conductor launch inside its git ceiling. */
-  resolveClaudeForPty(legacyVersion?: { enabled: boolean; version: string }): { cmd: string; args: string[] }
+  resolveProgram(legacyVersion?: { enabled: boolean; version: string }): { cmd: string; args: string[] }
   getResumePickerPath(forResumeList: boolean): string | null
   assertGatedDirectory(options: unknown, actual: string, what: string, record: (directory: string) => void): void
   askGitEnvironment(env: NodeJS.ProcessEnv, ceiling: string, platform: NodeJS.Platform): NodeJS.ProcessEnv
 }
-
 
 /** 2.1.3-beta.19 section 2: how a provider whose CLI is
  *  the terminal's own program starts a local session (a `direct` launch,

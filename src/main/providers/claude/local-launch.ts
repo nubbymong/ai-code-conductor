@@ -9,10 +9,7 @@ import { ensureCanvasPlugin } from '../../canvas/canvas-plugin'
 import { getGateway } from '../../hooks'
 import { injectHooks } from '../../hooks/session-hooks-writer'
 import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
-import { getResourcesDirectory } from '../../ipc/setup-handlers'
 import { takeKey } from '../../sessions/session-directory'
-import { releaseRunFiles, releaseRunToken, removeFailedLaunchFiles, resumeTargetTaken } from '../../sessions/launch-bindings'
-import { holdRunFolder } from '../../sessions/process-gone'
 import { resumableTarget } from '../../restart-resume-target'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 import { getTranscriptBinder } from '../../logging/logging-service'
@@ -21,30 +18,29 @@ import { claudeProjectDirName } from '../../logging/transcript-discovery'
 import { AGENTS_ENV, agentsEnvValue, agentsRef } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
-import { stripSpoofableText } from '../../../shared/safe-text'
-import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
+import { describePathForLog } from '../../../shared/safe-text'
+import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
 import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveResumeLaunch } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from '../../claude-direct-launch'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
 const OWN_ID = 'claude'
 
-/** A path as a log line names it (the PTY manager's own rule). */
-const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
-
 export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const request = localLaunch.prepared
   if (!request) throw new Error('Claude Code starts in the shell the PTY manager prepared for it.')
   const { sessionId, resolvedCwd, cols, rows, provider } = localLaunch
-  const { options, spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory } = request
+  // The manager's own options, passed once: the shared request types the part every start reads, this start the rest.
+  const options = localLaunch.options as LocalLaunchShellOptions | undefined
+  const { spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory } = request
   let ptyProcess: pty.IPty
-  let claudeLaunchedAt: number | undefined
+  let claudeLaunchedAt = 0
   let effectiveLaunchCwd = resolvedCwd
   let resumeUuidForBind: string | null = null
   let typedLine: string | undefined
-  const { spawnAgentPty, noteGatewayToken, dropGatewayToken, askLaunchFolderHolds } = core
-  const { resolveClaudeForPty, getResumePickerPath, assertGatedDirectory, askGitEnvironment } = request
-  const lifecycleCore = (): LocalLaunchCore => core
+  const { spawnAgentPty, noteGatewayToken, dropGatewayToken, askLaunchFolderHolds, noteAgentRunFolder } = core
+  const { releaseRunFiles, releaseRunToken, removeFailedLaunchFiles, resumeTargetTaken, resourcesDirectory } = core
+  const { resolveProgram, getResumePickerPath, assertGatedDirectory, askGitEnvironment } = request
   let localStarted: pty.IPty | undefined
   // Launch Claude Code interactive mode.
   // Spawn a shell first, explicitly cd to the project directory, then run claude.
@@ -54,7 +50,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   //   3. Spawning claude.cmd directly via pty.spawn fails to propagate cwd on Windows
   // Without the explicit cd, conversations get stored under the wrong project hash
   // and won't appear when the user tries to /resume.
-  const { cmd } = resolveClaudeForPty(options?.legacyVersion)
+  const { cmd } = resolveProgram(options?.legacyVersion)
 
   // T8b (bug #5): EXACT-CONVERSATION RESUME.
   //
@@ -223,11 +219,11 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
       useConpty: true
     })
     localStarted = started
-      request.started(started)
+    request.started(started)
     // ADR-009 round 1 (PR 4): where this run works, until it has ended.
-    holdRunFolder(started, sessionId, claudeCwd)
+    noteAgentRunFolder(started, sessionId, claudeCwd)
     // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
-    provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, lifecycleCore())
+    provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, core)
     return started
   }
   // The shell now, its line typed below, as before; a direct start (#556) once its options are built.
@@ -288,7 +284,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     const statusLineOn = appSettings?.statusLineEnabled !== false
     const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
       disableWorkflows,
-      resourcesDir: statusLineOn ? getResourcesDirectory() : undefined,
+      resourcesDir: statusLineOn ? resourcesDirectory() : undefined,
       // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
       // the render->review loop doesn't stall in approval prompts (the VM
       // transcript lost 11 minutes to one). Additive allow only — a user
@@ -418,7 +414,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // The 300 ms wait and its guard (the run still the registered one) are the manager's: it holds the run.
     typedLine = escapedCmd
   }
-  return { ptyProcess, launchedAt: claudeLaunchedAt as number, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
+  return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
 }
 
 /** Claude Code's local launch group (SessionProvider.localLaunch). */

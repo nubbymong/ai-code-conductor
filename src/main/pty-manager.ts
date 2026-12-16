@@ -13,7 +13,10 @@ import type { AccountLease } from './providers/core'
 export type { TmuxDetectionClass } from './ssh-sentinel-parsers'
 export { parseTmuxSentinel, parseSetupAccountSentinel, parseTmuxStageSentinel } from './ssh-sentinel-parsers'
 import { randomId } from '../shared/id'
-import { composeRuntimeCommand, composeContainerEntryCommand, parseDockerPostCommand, isContainerRuntime, isProvableContainerEntry, parseEntrySentinels, buildEntryGuardCommand, readContainerName } from '../shared/container-command'
+import {
+  composeRuntimeCommand, composeContainerEntryCommand, parseDockerPostCommand, isContainerRuntime,
+  isProvableContainerEntry, parseEntrySentinels, buildEntryGuardCommand, readContainerName,
+} from '../shared/container-command'
 import { SSH_ENTRY, type SshEntryFailureReason } from '../shared/ssh-entry'
 import type { SshRuntime, DetachedRemoteLiveness, SshEndRemoteOutcome, SshEndRemoteResult } from '../shared/types'
 import { isProviderId, type RealmOwnership, type ProviderId } from '../shared/providers'
@@ -34,8 +37,7 @@ import { getCodexLogBinder } from './logging/codex-log-binder'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
-import { resolveResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
-
+import { buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logDebug, logError, logWarn } from './debug-logger'
 import { checkDeployedScript } from './script-folders'
@@ -62,14 +64,10 @@ export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-workt
 import { sshProgram } from './ssh-program'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
-
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
-
-
 import { unregisterCodexReviewSession, releaseMcpSessionProvider } from './conductor-mcp-server'
-
 import { designatedWorktreeDir } from './canvas/canvas-worktree'
 import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
 import { forgetSessionForCanvas, setCanvasCodexConversationLookup } from './canvas/canvas-session-link'
@@ -77,7 +75,7 @@ import { disposeSession as disposeCodexReviewUsage } from './codex-review-usage'
 import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL, refusalSentenceOrMessage } from './account-profiles'
 export { withProfileHome } from './account-profiles'
 import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
-import { stripSpoofableText } from '../shared/safe-text'
+import { stripSpoofableText, describePathForLog } from '../shared/safe-text'
 import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
@@ -95,7 +93,7 @@ import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropR
 import { repeatOf } from './sessions/run-input'
 import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
-import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
+import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
 import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -1684,10 +1682,6 @@ export function writeDeferredSpawnFailureReason(
  *  told (no id, no path): it starts nothing rather than run on another one. */
 export const REMOVED_ACCOUNT_REFUSAL = 'This session\'s Claude account is no longer set up here. Choose an account for it and start it again.'
 
-/** A user-chosen path as it may go into a log line: the same strip as the
- *  terminal message above, for the same reason (see ../shared/safe-text.ts). */
-const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
-
 /**
  * The directories a managed spawn of `sessionId` may end up running in, for
  * the project gate: the configured one, plus -- for an interactive Claude
@@ -1796,13 +1790,18 @@ function assertGatedDirectory(
  * `direct` runs the provider's CLI as the PTY's own program (it owns its
  * screen), from the launch pty:spawn prepared for it, by the provider's own
  * package: its local launch group (SessionProvider.localLaunch, 2.1.3-beta.19
- * section 2). A provider whose registered package has that group is direct.
+ * section 2). A provider whose registered package has that group and no row
+ * here is direct.
  *
  * `claude-shell` is Claude Code's own launch and no other provider's: a shell
- * is opened and Claude Code's launch line is typed into it, by code that is
- * Claude Code's throughout (its accounts, its resume rules, its resume list).
- * The name says so, and a row of this style under any other id is not a way
- * to start that id (launchStyleOf).
+ * is opened and Claude Code's launch line is typed into it. Claude Code's
+ * package has the local launch group too (its start, providers/claude/
+ * local-launch.ts, which the branch below calls), and it keeps its row: the
+ * prologue is still the manager's (the account the session runs under, the
+ * deferrals, the profile home's variables, the shell it builds), so the
+ * conformance table names that as its tab row until the prologue moves. A row
+ * of this style under any other id is not a way to start that id
+ * (launchStyleOf).
  */
 export type LocalLaunchStyle = 'direct' | 'claude-shell'
 
@@ -5900,12 +5899,14 @@ function spawnPtyResolved(
     } else {
       // Claude Code's start: its package's local launch group (providers/claude/local-launch.ts), given the shell and
       // the variables this branch prepared above; it answers what it launched and the line to type after its wait.
-      const started = provider.localLaunch!.start({
+      // A package that has no such group is no way to start it: refused, nothing started.
+      if (!provider.localLaunch) throw notStartable(provider.id)
+      const started = provider.localLaunch.start({
         win, sessionId, id: provider.id, provider, options, resolvedCwd, cols, rows,
         prepared: {
-          options, spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory,
+          spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory,
           started: (proc) => { localStarted = proc },
-          resolveClaudeForPty, getResumePickerPath, assertGatedDirectory, askGitEnvironment,
+          resolveProgram: resolveClaudeForPty, getResumePickerPath, assertGatedDirectory, askGitEnvironment,
         },
       }, localLaunchCore)
       ptyProcess = started.ptyProcess
@@ -6159,6 +6160,10 @@ setLaunchBindingPorts({
 const localLaunchCore: LocalLaunchCore = {
   ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
   closeRunScreens, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
+  // What Claude Code's start takes back and reads (providers/claude/local-launch.ts). Each is read when it is called, so
+  // a test that stands in for one of these modules is touched only by a launch that asks.
+  releaseRunFiles: (id) => releaseRunFiles(id), releaseRunToken: (id) => releaseRunToken(id), removeFailedLaunchFiles: (id) => removeFailedLaunchFiles(id),
+  resumeTargetTaken: (id) => resumeTargetTaken(id), resourcesDirectory: () => getResourcesDirectory(),
 }
 
 export function writePty(sessionId: string, data: string): void {
