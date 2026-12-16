@@ -592,8 +592,8 @@ checks, \`vision_setViewport\` first (the default viewport is small, ~800x600).
   \`vision_tab\`. \`vision_eval\` runs JavaScript when a selector can't reach it.
 
 \`vision_status\` first if unsure the browser is up. If the vision_* tools are
-not available at all, Vision is toggled off — tell the user it lives in
-Settings → General → Built-in Tools, don't guess at workarounds.
+not available at all, Vision is toggled off — tell the user its switch is on
+the Agent tools page, don't guess at workarounds.
 
 ## Boundaries
 

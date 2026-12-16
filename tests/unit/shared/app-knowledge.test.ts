@@ -1251,7 +1251,7 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
 
   it('the known issue for Codex review on the sign-in already on this computer says where the app explains it, and keeps its workaround', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/Until you add a Codex account, Claude sessions have no Codex review\. The Codex review row in Settings, General, Built-in Tools says why, and so does Settings, Accounts, under Code reviews, with the next step\./)
+    expect(k).toMatch(/Until you add a Codex account, Claude sessions have no Codex review\. The Codex review row on the Agent tools page says why, and so does Settings, Accounts, under Code reviews, with the next step\./)
     expect(k).not.toMatch(/so does the Codex section of Settings, Accounts, under Code reviews use, with the next step\./)
     expect(k).toMatch(/The workaround: add a Codex account on the Accounts page \(Add account\), then choose Make reviewer in its details' menu if the sign-in already on this computer is still your default\./)
   })
@@ -2921,9 +2921,9 @@ describe('the 2.1.3-beta.11 sweep', () => {
     expect(codexNewConfigModel(reg)).toBe('gpt-6-astra')
   })
 
-  it('the Code review section names Codex\'s own sign-in and the Accounts link', () => {
-    // The link opens the Accounts page (App.tsx's app:openAccounts).
-    expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off: Codex's own sign-in on this computer cannot run reviews, so the row says to add a Codex account, and its Accounts link opens the Accounts page, where Add account adds one.")
+  it('the Code review section names Codex\'s own sign-in and where a Codex account is added', () => {
+    // 2.1.3-beta.39 (page v2): the row says No account; its fix is Add account on the Accounts page.
+    expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off and reads No account: Codex's own sign-in on this computer cannot run reviews, so add a Codex account with Add account on the Accounts page.")
   })
 
   // beta.11 shipped a known issue for a held session's tools after a dropped
@@ -3261,7 +3261,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Workaround: press Check on the Machines page after an update, so the machine has the new session helper. On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
   })
 
-  it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
+  it('the Agent tools card no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
     const tools = body('tools')
     expect(tools).not.toContain('Code review runs in local sessions only')
     expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, and a Codex session through it for a Claude review, each run on that machine (see Code review between Claude and Codex).')
@@ -3927,7 +3927,7 @@ describe('the Accounts page sweep', () => {
       // hold its sign-ins and its menu.
       'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
       "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
-      'its Accounts link opens the Accounts page, where Add account adds one.',
+      'so add a Codex account with Add account on the Accounts page.',
       // 2.1.3-beta.36 (lane SVS): one Account for each assistant under Sentinel.
       'or to add a Codex account with Add account on the Accounts page and choose it there.',
       'the Accounts page lists your Codex accounts and whether each is signed in',
@@ -4849,11 +4849,19 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
   // What's New say where it is, and nothing says it has none.
   it('the tools card names the page, its rows and its switches, and where Host screenshots\' switch is', () => {
     const t = body('tools')
-    expect(t).toContain('The Agent tools page (the spanner on the rail) has one row each for Vision, the Agent Canvas and Code review')
-    // 2.1.3-beta.39: the Agent Canvas is always on while Agent tools are on, so its row has no switch.
-    expect(t).toContain('then its switch, except the Agent Canvas, which is always on while Agent tools are on and has none;')
-    expect(t).toContain('The switch in its header turns all of them on or off.')
-    expect(t).toContain('The Vision row also has the Host screenshots switch, for the host screenshot tool; it is on this page only.')
+    // 2.1.3-beta.39 (page v2): one tray, the master in its top row, five rows.
+    expect(t).toContain('The Agent tools page (the spanner on the rail) is one tray. Its top row has the master switch, which turns all of them on or off, with On or Off beside it.')
+    expect(t).toContain('Under it are five rows: Vision, the Agent Canvas, Codex review, Claude review and Host screenshots.')
+    // The Agent Canvas is always on while Agent tools are on, so its row has no switch.
+    expect(t).toContain('except the Agent Canvas, which is always on while Agent tools are on, reads Always on and has no switch.')
+    // A chip is the machine's mark and name; the count is in its hover.
+    expect(t).toContain("each a chip with the machine's mark and name, This computer for this one; point at one for how many sessions")
+    expect(t).toContain('A review switch that cannot be on reads why in one word (Checking, Codex off, Claude off, Not set up, No account or Unavailable), and pointing at it says the whole reason.')
+    expect(t).toContain('Host screenshots has its own row, for the host screenshot tool.')
+    // One home for every switch: none is left in Settings.
+    expect(t).toContain('These switches are on this page alone: Settings, General has none of them.')
+    expect(t).not.toContain('Settings, General, Built-in Tools')
+    expect(t).not.toContain('each with the count of its sessions there')
     expect(t).not.toContain('Host screenshots has no switch')
     expect(t).not.toContain('Toggle them in Settings')
     const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
@@ -4906,7 +4914,7 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
 
   it('the rail pages list names Agent tools and what it shows', () => {
     const p = body('pages')
-    expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch (the Agent Canvas is always on and has none).')
+    expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review, Claude review and Host screenshots: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
     expect(p).not.toContain('browser connection')
   })
 })

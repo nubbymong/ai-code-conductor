@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Agent Canvas tools are always on while Agent tools are on. An Agent Canvas switch turned off in an earlier build no longer applies.
 - Turning Vision off now stops its browser, and turning it on starts it. Start browser in Services says when Vision or Agent tools is off.
 - An off switch on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel now has a thin ring, so it reads as off.
+- The Agent tools page is one tray: a top row with the master switch, then Vision, the Agent Canvas, Codex review, Claude review and Host screenshots. Each row has its name, the machines using it (a chip with the machine's name; point at it for how many sessions), its state and its switch. A review that cannot run says why in one word, and pointing at the switch says the whole reason. It reads its sessions once when you open it and again when the window gets focus, no longer every 10 seconds.
+- Settings, General no longer has a Built-in Tools section: every switch is on the Agent tools page, one home each. Setup's Built-in Tools step is now called Agent tools.
 - A Logs transcript opens at once: its newest page loads first, and the timeline rail reads a small summary instead of every row of the conversation, so a long one no longer takes over ten seconds or ends in couldn't load. Deleting a conversation or clearing all now gives the space back on disk.
 
 ### Fixed

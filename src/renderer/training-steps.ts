@@ -354,8 +354,8 @@ export const trainingSteps: TrainingStep[] = [
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
-    // WP2 (2.1.1): code review in both directions, and the Built-in Tools
-    // switch for each. Pinned at 2.1.1 for the reason given on the Providers
+    // WP2 (2.1.1): code review in both directions, and a switch for each
+    // (on the Agent tools page since 2.1.3-beta.39). Pinned at 2.1.1 for the reason given on the Providers
     // and Accounts card above.
     id: 'code-review',
     title: 'Code Review, Both Ways',
@@ -370,7 +370,7 @@ export const trainingSteps: TrainingStep[] = [
       'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**',
       'The session that asks can choose the **model** and the **effort** from what that reviewer offers, and a choice it does not offer is refused with the list. Every review ends with a line naming the model and effort it ran on, and where each came from',
       'Reviews use the **reviewer default**, or the default account when none is set -- choose it with **Make reviewer** in the account\'s menu on the Accounts page',
-      'Each direction has **its own switch** in Settings, General, Built-in Tools, naming the account reviews will use and, when a review cannot run, why',
+      'Each direction has **its own switch** on the Agent tools page; when a review cannot run, its row says why in one word, and pointing at the switch says the whole reason',
       'Codex reviews run on a Codex account added in this app; a sign-in that must be confirmed at each launch cannot review',
       'Offered only while a review could run, and skipped when the working directory is missing or is your home folder',
       'A Claude Code tab through the session helper on a Linux machine (a preview) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; so can a Codex session there ask for a Claude review, on that machine\'s own Claude Code sign-in. Linux x86-64 machines so far (a Mac or a Windows machine refuses it), and the last line names the machine',
@@ -378,7 +378,7 @@ export const trainingSteps: TrainingStep[] = [
     ],
     howToTrigger: [
       { label: 'Ask', value: 'In a session: "get a Codex review" or "get a Claude review"' },
-      { label: 'Switches', value: 'Settings, General -> Built-in Tools -> Code review' },
+      { label: 'Switches', value: 'Sidebar -> Agent tools (the spanner)' },
       { label: 'Reviewer', value: 'The Accounts page -> an account\'s menu -> Make reviewer' },
     ],
     proTip:
@@ -386,11 +386,11 @@ export const trainingSteps: TrainingStep[] = [
     bullets: [
       '**Codex review** from Claude sessions, **Claude review** from Codex sessions',
       'A separate **read-only** reviewer on your **reviewer account**',
-      'One **switch per direction** in Settings, General, Built-in Tools',
+      'One **switch per direction** on the Agent tools page',
     ],
     // No dedicated capture of the Code review switches exists yet; the shell
     // shot is the same neutral stand-in the Ask Conductor card uses. (Future
-    // capture: step-code-review.jpg / Settings, General, Built-in Tools.)
+    // capture: step-code-review.jpg / the Agent tools page.)
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -399,13 +399,13 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch (the Agent Canvas has none: it is always on while Agent tools are on). Vision on runs its browser and off stops it. Vision works over SSH too via automatic reverse tunnels.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. Vision works over SSH too via automatic reverse tunnels.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
       'Reverse tunnel auto-injected on SSH connect (-R <port>) -- remote sessions reach the local Conductor MCP server',
-      'Each row names the machines using that tool now, with the count of their sessions there; one switch in the header turns every tool on or off',
-      'The Vision row also has the **Host screenshots** switch, for the tool that pulls pictures from this computer into a session',
+      'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
+      'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the spanner (Agent tools) in the sidebar nav' },
@@ -425,12 +425,12 @@ export const trainingSteps: TrainingStep[] = [
     // lines go.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch (the Agent Canvas has none: it is always on while Agent tools are on). Vision on runs its browser and off stops it.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
-        'Each row names the machines using that tool now, with the count of their sessions there; one switch in the header turns every tool on or off',
-        'The Vision row also has the **Host screenshots** switch, for the tool that pulls pictures from this computer into a session',
+        'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
+        'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
