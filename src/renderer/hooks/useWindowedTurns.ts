@@ -18,6 +18,7 @@
 // `messages` is the mounted pages flattened in (run.startedAt, idx) order with
 // (runId, idx) dedup so a boundary message is never double-rendered.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /** One stitched transcript message (shape mirrors `logs2:readMessages`). */
 export interface Logs2Message {
@@ -155,6 +156,9 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       .then((tail) => {
         if (genRef.current !== myGen) return
         if (!followRef.current) return
+        // A read that succeeded is what the view reports, with rows or none: an
+        // earlier read's failure (the first one, while the log worker started) is over.
+        setError(null)
         setPages((prev) => {
           const next = new Map(prev)
           next.set(0, tail)
@@ -175,8 +179,14 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   // the window the reader had is kept (older pages loaded, a jump's window,
   // where they are) and a reader still following has the tail read again.
   const loadedKey = useRef<string | null>(null)
+  // Did the surface this hook draws in leave the screen since it last followed? A
+  // session's Logs pane stays mounted in its tab while another tab shows (a page is
+  // let go by its host instead); it hears nothing while off screen, so it is behind
+  // when it returns.
+  const missed = useRef(false)
   useEffect(() => {
     if (loadedKey.current === sk) {
+      missed.current = false
       if (followRef.current) refreshTail()
       return
     }
@@ -217,15 +227,26 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   }, [read]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Live follow: subscribe to LOGS2_NEW_MESSAGES ------------------------
+  // Only while on screen (LG1): a Logs pane in a tab that is not shown hears
+  // nothing and reads nothing, and the log worker follows live only for a view that
+  // is on screen. Back on screen, a reader who follows reads the tail page once
+  // (the init effect above did already when a page host set this up again).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) { missed.current = true; return }
+    if (missed.current) {
+      missed.current = false
+      if (followRef.current) refreshTail()
+    }
     const unsub = window.electronAPI.logs2.onNewMessages((e) => {
       if (!pushMatchesScope(scopeRef.current, e)) return
       if (!followRef.current) return // scrolled up — don't yank the user down
       refreshTail()
     })
     return unsub
-    // Re-subscribe only when the scope key changes (via the stable `read`).
-  }, [read, refreshTail])
+    // Re-subscribe when the scope key changes (via the stable `read`) and when the
+    // surface comes on or goes off screen.
+  }, [read, refreshTail, onScreen])
 
   // ---- Scroll-top: load the next OLDER page --------------------------------
   const loadOlder = useCallback(async () => {

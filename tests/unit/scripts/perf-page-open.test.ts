@@ -7,6 +7,10 @@
  * run on the VM can say what opening the Tokenomics page costs and what the
  * app does while it is closed. These cases drive the function with a stand-in
  * CDP session: nothing is started or connected to, and nothing is written.
+ *
+ * LG1 (2.1.3-beta.39): `--press <selector>` presses another element than the rail's
+ * button, so a session's Logs pane can be timed from its Logs button (the view is
+ * then the one the part is in, sessions).
  */
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
@@ -17,7 +21,7 @@ const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'cdp-sample.cjs'))
 type Rec = Record<string, any>
 const Cs = req('./cdp-sample.cjs') as {
-  pageOpen: (view: string, selector: string, o: { timeoutSec?: number }, p: number, ops: { open: () => Promise<unknown> }) => Promise<Rec>
+  pageOpen: (view: string, selector: string, o: { timeoutSec?: number; press?: string }, p: number, ops: { open: () => Promise<unknown> }) => Promise<Rec>
 }
 
 /** A stand-in CDP session on the page: what is sent to it, and what an evaluation answers. */
@@ -82,6 +86,44 @@ describe('opening a page, read over CDP', () => {
     expect(opens).toBe(0)
   })
 
+  describe('--press: what is clicked (LG1)', () => {
+    const LOGS_BUTTON = "[data-testid='logs-toggle']"
+    const clicks = (s: ReturnType<typeof session>) => evaluations(s).filter((e) => e.includes('.click()'))
+
+    it('is the rail button of the page when nothing else is named', async () => {
+      const s = session(() => ({ found: true, ms: 3 }))
+      const r = await Cs.pageOpen('logs', "[data-testid='log-slot']", {}, 0, opened(s))
+      expect(clicks(s)).toHaveLength(1)
+      expect(clicks(s)[0]).toContain(JSON.stringify('[data-tour="nav-logs"]'))
+      expect(r.press).toBe('[data-tour="nav-logs"]')
+    })
+
+    it('is the element named, clicked once, instead of the rail button', async () => {
+      const s = session(() => ({ found: true, ms: 40 }))
+      const r = await Cs.pageOpen('sessions', "[data-testid='chat-transcript']", { press: LOGS_BUTTON }, 0, opened(s))
+      expect(clicks(s)).toHaveLength(1)
+      expect(clicks(s)[0]).toContain(JSON.stringify(LOGS_BUTTON))
+      expect(clicks(s)[0]).not.toContain('nav-sessions')
+      expect(r).toMatchObject({ kind: 'page-open', view: 'sessions', press: LOGS_BUTTON, found: true, ms: 40 })
+    })
+
+    it('is quoted into the page as data, like the selector', async () => {
+      const s = session(() => ({ found: false, ms: 1 }))
+      const odd = '[data-x="a\\"); window.__x = 1; (\\""]'
+      await Cs.pageOpen('sessions', '#a', { press: odd }, 0, opened(s))
+      expect(clicks(s)[0]).toContain(JSON.stringify(odd))
+    })
+
+    it('is refused when it is not 1 to 200 characters of text, before any session opens', async () => {
+      let opens = 0
+      const ops = { open: async () => { opens++; return session(() => null).cdp } }
+      for (const press of ['', 'p'.repeat(201), 42 as unknown as string, {} as unknown as string]) {
+        await expect(Cs.pageOpen('sessions', '#a', { press }, 0, ops), JSON.stringify(press)).rejects.toThrow(/press/)
+      }
+      expect(opens).toBe(0)
+    })
+  })
+
   it('touches no emulation and no focus: it reads and clicks as a person would', async () => {
     const s = session(() => ({ found: true, ms: 1 }))
     await Cs.pageOpen('tokenomics', '#a', {}, 0, opened(s))
@@ -108,5 +150,14 @@ describe('the command is written down', () => {
   it('is in the README, with how to read what the app does while a page is closed', () => {
     expect(readme).toMatch(/cdp-sample\.cjs page <view> <selector> <out\.json>/)
     expect(readme).toMatch(/closed page/i)
+  })
+
+  it('--press is in the header, the usage line, the argument parsing and the README (LG1)', () => {
+    expect(cdp).toMatch(/page <view> <selector> <out\.json>\s+\[--press <selector>\]/)
+    expect(cdp).toMatch(/usage: node cdp-sample\.cjs [^']*page <view> <selector> <out> \[--press <selector>\]/)
+    expect(cdp).toMatch(/argv\.indexOf\('--press'\)/)
+    expect(readme).toMatch(/--press <selector>/)
+    expect(readme).toMatch(/logs-toggle/)
+    expect(readme).toMatch(/log-slot/)
   })
 })

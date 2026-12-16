@@ -497,6 +497,7 @@ export interface ElectronAPI {
       messageCount: number
     } | null>
     sessionConfig: (args: { sessionId: string }) => Promise<{ configId: string | null } | null>
+    setFollow: (on: boolean) => Promise<void>
     onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
@@ -1434,6 +1435,7 @@ const electronAPI: ElectronAPI = {
     clearAll: () => ipcRenderer.invoke(IPC.LOGS2_CLEAR_ALL),
     ingestStatus: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_INGEST_STATUS, args),
     sessionConfig: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_SESSION_CONFIG, args),
+    setFollow: (on: boolean) => ipcRenderer.invoke(IPC.LOGS2_FOLLOW, { on }),
     onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) =>
       onChannel(IPC.LOGS2_NEW_MESSAGES, cb),
   },

@@ -65,6 +65,7 @@ export default function LogTree({
     return (
       <div
         key={s.slotKey}
+        data-testid="log-slot"
         className={`group/row w-full flex items-stretch rounded-md transition-all ${active ? 'bg-surface0/70 border-l-2 border-l-mauve' : 'hover:bg-surface0/30 border-l-2 border-l-transparent'}`}
       >
         <button onClick={() => onSelect(s)} className="flex-1 min-w-0 text-left px-2.5 py-2">

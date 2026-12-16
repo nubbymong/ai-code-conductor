@@ -1256,6 +1256,13 @@ chat-style transcript viewer with search and a timeline. Slots are labeled by
 the session's work name (or config label), so a renamed session is easy to
 find later.
 
+Logs follows a running conversation live only while a Logs view is on screen,
+the Logs tab or a session's Logs pane. With none on screen the app reads a
+running session's transcript about once a minute, and a view that opens catches
+up, so a conversation can trail by up to a minute until then. A session on
+another machine is not read: its Logs pane says the machine's name over
+**Not read**.
+
 **Index conversation logs** (Settings, General, or one saved config's own
 setting) turns indexing off at once, for sessions already running too; turning
 it on applies to sessions started after. What a session writes while indexing
