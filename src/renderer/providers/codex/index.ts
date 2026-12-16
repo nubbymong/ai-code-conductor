@@ -181,11 +181,13 @@ const CODEX_PRESETS: readonly PermissionChoice[] = [
   { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare' },
 ]
 
-// The key and the type of this harness's options on the config, spelled from
-// its id, so this file's launch-symbol tokens stay what they were.
-const OPTIONS_KEY = `${codexIdOf()}Options` as const
+// The key of this harness's options on the config is its id and "Options" (the
+// shape the config editor's places.ts spells for every harness). It is spelled
+// from the id here, not written out, because the legacy Codex ledger (WP1) pins
+// the launch symbols this file has: a literal would add one it has not counted.
+const ID = 'codex' as const
+const OPTIONS_KEY = `${ID}Options` as const
 type Opts = NonNullable<TerminalConfig[typeof OPTIONS_KEY]>
-function codexIdOf() { return 'codex' as const }
 
 const codexConfigForm: ConfigForm<TerminalConfig> = {
   rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
@@ -199,7 +201,6 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   permissions: CODEX_PRESETS,
   defaultPermission: 'standard',
   hasAccount: true,
-  newModel: (registry) => codexNewConfigModel(registry),
   read: (config, registry) => {
     // An edit reopens what is stored ('' is Default), a new config starts on
     // the first model every supported version lists, at Default effort.

@@ -49,7 +49,6 @@ export const claudeConfigForm: ConfigForm<TerminalConfig> = {
   permissions: PERMISSIONS,
   defaultPermission: 'default',
   hasAccount: false,
-  newModel: () => 'opus',
   read: (config, registry): FormValues => {
     const o = config?.claudeOptions
     // An edit reopens what is stored ('' is Default), never the new-config model.

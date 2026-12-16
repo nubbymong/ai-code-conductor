@@ -63,8 +63,6 @@ export interface ConfigForm<Cfg> {
   readonly defaultPermission: string
   /** The harness takes an account the config names (a row, "Account"). */
   readonly hasAccount: boolean
-  /** The model a NEW config starts on. */
-  readonly newModel: (registry: ModelRegistry) => string
   /** The values of the config's options for this harness; none (undefined) is a new config. */
   readonly read: (config: Partial<Cfg> | undefined, registry: ModelRegistry) => FormValues
   /** Can `model` run `effort`? '' (Default) always can; a model the registry does not place runs every level. */
