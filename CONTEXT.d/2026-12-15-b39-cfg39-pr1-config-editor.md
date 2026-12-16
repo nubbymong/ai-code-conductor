@@ -167,8 +167,12 @@ new commit (never a re-run):
   tagline and the tip title say Multi spawn (the startup page keeps its name).
 - The Snap spec expected the Session line of a default config on a machine to
   say Persistent; it says Default now (Persistent only when it is off).
+- The 1280 by 720 Snap test read a body that scrolls with Startup open; the
+  review round's editor is shorter and fits (the dialog drew 681 of 688 pixels),
+  so the test opens Session as well. `config-editor-spec-flows.test.tsx` runs the
+  spec's Terminal secret and remote-by-machine flows at unit level.
 - The paste e2e's Codex config helper found no Account row on the macOS runner
-  only. The same flow passed on Linux and the Snap spec's Codex tab test passed on
+  only (the next dispatch passed on the same code). The same flow passed on Linux and the Snap spec's Codex tab test passed on
   Windows, and the cause is not known from the logs: the helper now throws what the
   editor drew (the tabs, the ux ids, any page error), so a repeat names it.
 
