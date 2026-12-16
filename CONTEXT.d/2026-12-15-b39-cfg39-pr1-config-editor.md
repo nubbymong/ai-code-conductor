@@ -75,9 +75,11 @@ the `settings.defaultModel` setting that nothing read.
 1. None colour: drawn in the muted NO_COLOUR ink, in PR 3.
 2. Browse: This computer only. On a machine the Folder field stands alone and
    is typed (a known-issues entry says so, with its workaround).
-3. Add machine, a machine's secrets and Duplicate with unsaved changes are held,
-   Save first on the hover; with nothing changed the press closes the editor and
-   opens that place.
+3. Add machine, a machine's secrets, the account's action and Duplicate are held
+   on an edit with a change not saved yet, Save first on the hover; with nothing
+   changed the press closes the editor and opens that place (Add machine on a
+   NEW config is never held: what was typed there is not kept, and Add machine
+   opens the Machines page on its empty Add panel). Duplicate opens the copy.
 4. The Claude Code Account row: PR 3.
 5. A named secret as an argument value: PR 4.
 6. Watchdog On/Off: PR 3.
@@ -103,25 +105,92 @@ the snap-e2e job test and every test that reads the changed surfaces. The new
 are NOT run here (Playwright needs the built app and a display); the dispatched
 Snap e2e job runs them.
 
+### Review round (an independent review of the 29-commit build; every finding handled)
+
+Red commit first (`config-editor-review.test.tsx`, 46 cases failing on the
+build), then the fixes. The frame is the shared overlay, so the browser and
+account panes stay hidden under the editor. A state is a word under its field;
+a value not given yet is said only once its field was touched, in one tone; what
+holds Save is its hover and a quiet status node, and a refusal inside a shut
+group is on the group's line and on More's. Arguments are chips by flag (a flag
+and the words after it). Model, Effort, Engine, Mode, Shell, Group and Section
+draw their caret; Permissions is one row, Mode, a native select with the hint
+on each option and a red state for a choice that turns prompts off. The secret
+row says what it is used as ({secret}) and No token when nothing uses it, and
+the Save switch is gone (a typed value is saved on Save, Remove drops it). The
+account state has its action (Open Accounts, closing the editor first). A new
+Terminal config on a machine with the first harness off opens with Persistent
+off and held. Copies is the mockup's stepper. The Machine tray is the shared
+choices part (one tab stop, arrow keys): the SSH chip is green only for a config
+that is Persistent on a machine that keeps it, the system's mark follows it, a
+container is an indented "machine › container" row with its engine stamp, and a
+saved target that is not added says Checking while the machines load. The help
+hints the old dialog drew under its fields are hovers on their rows
+(`config-editor/hints.ts`).
+
+Credentials: a refused write after the machine was changed restored the old
+flag, which now named a password the keychain holds for the earlier machine. The
+flag is only kept for the same host, port and user (`secretFlagsKept`), and a
+refused write at a changed endpoint deletes the entry it may have left; a failed
+write on an edit with no tab in view is told on a tab of that config, else any
+tab (`tabToTell`), and not at all with no tab open (open point).
+
+Also: Duplicate opens the copy through the edit chokepoint; the Delete button is
+quiet and takes two presses; the summary lines mark only the user's own text as
+data; the colour shadow a save writes is the dark theme's again; the group lines
+say Persistent only when it is off; `GROUP_ORDER`, `ConfigForm.newModel` and the
+unused CSS are gone; the hooks file exports one honest hook
+(`usePersistentHeldReason`) in place of an alias and a re-export.
+
+Surfaces swept again (the first sweep missed these): the Codex introduction and
+its art, the multi spawn page's location, five tips, the training step, the user
+guide, the README, Ask Conductor's Codex line, and What's New (it said Not added
+where the row says Needs helper). `config-editor-surfaces.test.ts` reads those
+files for the names of the old dialog's screens and rows.
+
+Files this lane touches that are not the editor's, each for one reason:
+`machines/useMachineFocus.ts` and `MachinesPage.tsx` (the machine's own panel by
+`did`, and the empty Add panel by `add`: the brief names `useMachineFocus` as the
+door, and only a window event reaches it from the sidebar), `shared/remote-machines.ts`
+(route-point wording only: "its Runtime" became "Runs on set to Container"; the
+state words are unchanged). `main/pty-manager.ts` is back to the base text: the
+earlier comment edit was in the SSH statusline blast radius and is reverted.
+
 ### ADR-009 note
 
 Security-sensitive paths touched, for the pre-stable round (betas skip the
-adversarial pass): window-side credential and keychain code only. The editor
-and the three callers write and delete config secrets (an SSH password, a sudo
+adversarial pass): window-side credential and keychain code. The editor and the
+three callers write and delete config secrets (an SSH password, a sudo
 password, a Terminal secret argument) through the existing credentials
-channels. No channel is added, no main-process code changes and nothing is read
-back. One helper replaces the three callers' unchecked writes and now checks
-each result. The Codex launch confirmation moves with its rule unchanged. No IPC
-channel, preload line, PTY argument, updater path, Electron `webPreferences` or
-dependency is touched.
+channels. No channel is added and nothing is read back. One helper replaces the
+three callers' unchecked writes and checks each result; it keeps a stored flag
+only for the machine it was given for and, after a refused write at a changed
+machine, deletes the entry that machine's earlier save left. The renderer-side
+window event that opens the Machines page carries a saved config's id or a
+machine's device id, each read against the saved-id shape before use. No
+main-process code changes (the one comment edit in `pty-manager.ts` is
+reverted), no IPC channel, preload line, PTY argument, updater path, Electron
+`webPreferences` or dependency is touched. The Codex launch confirmation moves
+with its rule unchanged.
 
 ### Open points
 
 - The walkthrough pictures `step-session-options.jpg` (and `-mac`) and
-  `step-terminal-configs.jpg` (and `-mac`) show the old dialog. They cannot be
-  remade without launching the app; `scripts/capture-training-screenshots.ts`
-  now drives the editor and a CI capture run replaces them. No caption says
-  more than the picture shows.
+  `step-terminal-configs.jpg` (and `-mac`) show the old dialog and cannot be
+  remade without launching the app. The Session configuration step now shows the
+  app's own hero picture instead, so no step pairs the editor's words with the
+  old dialog; `scripts/capture-training-screenshots.ts` drives the editor, and a
+  CI capture run replaces the pictures (the files stay: the release
+  qualification record names them).
+- `main/remote-helper/session.ts` still tells a tab "After connecting, run" in
+  three typed lines; the editor's row is After connecting (its input is named
+  After connecting, run). Main-process text, left to the helper's owner.
+- A failed secret write on an edit with no tab open on this computer has nowhere
+  in the window to be told: it is not told.
+- `providers/codex/index.ts` spells its options key from the harness id: a
+  literal `codexOptions` adds the launch-symbol predicate P07 to the file, which
+  the orchestrator-owned ledger pins as absent. Say so when the ledger is
+  re-skeletoned; the constant can then be a literal.
 - The WP1 ledger and manifest still name the removed files; the orchestrator
   owns both. The gate's own lines: MANIFEST DRIFT (ledger bound to 0bd4059f,
   tree yields 4a9846cd), EVIDENCE PATH MISSING for the cited
