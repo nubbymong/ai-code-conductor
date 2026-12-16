@@ -1057,17 +1057,43 @@ plain shell" after the error; there is no button to press). A failed
 command's line also says to end the command with `; true` when it can fail
 for a harmless reason, because Restart runs it again, where the usual path
 asks whether to launch anyway. `exit` in the command ends the tab with its
-status. A command on a login shell outside the sh family, and one the app
-reads as opening
-a shell or a session of its own (`src/shared/post-connect-shape.ts`: su,
-sudo -i, ssh on, a tmux attach, a container's or a development environment's
-shell, `exec`), which the CLI would wait behind until that shell ends, keep
-the usual SSH path for a Claude Code tab (it starts the CLI inside that
-shell), and start nothing for a Codex tab, which says what to change. Two
+status. A command on a login shell outside the sh family keeps the usual SSH
+path for a Claude Code tab and starts nothing for a Codex tab, which says what
+to change. A command the app reads as opening a shell or a session of its own
+(`src/shared/post-connect-shape.ts`: su, sudo -i, ssh on, a tmux attach, a
+container's or a development environment's shell, `exec`), which the CLI would
+wait behind until that shell ends, is no step: from 2.1.3-beta.39 (lane LEG39,
+PR 4) it is the **opens wrapper's** (below) if it ends in a shell of the closed
+table, and refused (`postCommandOpens`, Opens a shell) otherwise. Two
 deviations from D8's text: "the folder carries over" holds for the variables the
 command exports, not for its folder, because the usual path's setup line
 also goes to the session's folder after the command; and the plain shell is
 opened, not offered (ADR-030, the D8 note of 2026-12-02).
+
+**A post-connect command that opens a shell** (from 2.1.3-beta.39, lane LEG39, PR 4).
+A CLI tab's command that ends in a shell of the same user on the same machine
+of a closed table (`nix develop`, `nix-shell`, `poetry shell`, `pipenv shell`,
+`scl enable <collections> bash`, a plain `bash`, `zsh` or `sh`) has the CLI made
+that shell's own command, so it runs inside the shell as the usual path typed
+it in. `postCommandOpensRewrite` (`src/shared/post-connect-shape.ts`) reads the
+LAST simple command of the text, which must be the only one that opens a shell,
+with nothing after it but blanks, `;` and a comment, no redirection and no pipe
+into it, the program by its own name (not through `env`, `exec`, `sudo`,
+`command`, `time`, `nohup` or a path), and rewrites that command: `nix develop
+... -c sh -c <start>`, `nix-shell ... --run <start>`, `poetry run sh -c <start>`
+(`pipenv` too), `scl enable <collections> -- sh -c <start>`, `bash -lc <start>`.
+The `<start>` is single-quoted text: `cd -- <folder> || exit 1`, the clipboard
+stand-in's folder first on `PATH` where there is one, and `exec` of the CLI's
+program and arguments, each in single quotes. The login shell's `-c` text is the
+fixed `POST_CONNECT_OPENS_WRAPPER` (`src/main/remote-helper/session.ts`): the
+rewritten command from `AICC_POST_CONNECT` (unset first), `SUDO_STEP`, the stop
+guard with an rc file's `set -a` off while its functions are made, `eval` of the
+command with no positional parameters, then `exit` with its status. Nothing
+starts after the command, so the CLI's status is the tab's, a failed command
+ends the tab with its status, and Ctrl-C ends it with 130. Any other command that
+opens a shell is refused, in the route (`postCommandOpens`, class `refused`,
+Opens a shell, Edit config) and again at the launch. A Windows machine's are all
+refused: the table is the POSIX shells'.
 
 **Sudo in a post-connect command** (ADR-030 parity row Containers and sudo;
 from 2.1.3-beta.26; a Terminal only tab's container, which this section once

@@ -153,7 +153,10 @@ describe('no switch: the remote sessions switch an earlier build saved changes n
   }
   const shapes: Array<[string, SSHOptions, RemoteMachineRecord | undefined, string]> = [
     ['a ready machine', PLAIN, MACHINE, 'helper'],
-    ['a config whose command opens a shell (NOT YET)', { ...PLAIN, postCommand: 'su -' }, MACHINE, 'old path'],
+    ['a config with a saved password the app cannot sign in with (NOT YET)', { ...PLAIN, password: 'pw' }, MACHINE, 'old path'],
+    // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing; one the table takes goes through the helper.
+    ['a config whose command opens a shell the table does not take', { ...PLAIN, postCommand: 'su -' }, MACHINE, 'nothing'],
+    ['a config whose command opens a shell of the table', { ...PLAIN, postCommand: 'nix develop' }, MACHINE, 'helper'],
     ['a machine not added', PLAIN, undefined, 'nothing'],
   ]
   for (const [name, ssh, machine, want] of shapes) {

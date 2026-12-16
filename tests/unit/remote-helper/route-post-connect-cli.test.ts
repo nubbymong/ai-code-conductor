@@ -23,7 +23,7 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_OPENS_WRAPPER, POST_CONNECT_WRAPPER, SUDO_STEP, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
@@ -272,6 +272,17 @@ describe('remoteLaunchOf: the config\'s post-connect command reaches the launch,
     expect(plan.spec.argv[3]).toBe(POST_CONNECT_CLI_WRAPPER)
     expect(plan.spec.argv[8]).toBe(plan.first.program)
     expect(plan.spec.env[POST_CONNECT_ENV]).toBe(COMMAND)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that ends in a shell of the table has the CLI made that shell's own command, for this provider too.
+  it('a Codex tab whose command ends in a shell of the table: the opens wrapper, its program the shell\'s command', () => {
+    const plan = remoteLaunchOf(codexRemoteLaunch, MACHINE, { provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' }, ssh: { ...PLAIN, postCommand: 'cd /srv && nix develop' } }, null, () => true, sid, 100, 30)
+    expect(plan.spec.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
+    const command = plan.spec.env[POST_CONNECT_ENV] ?? ''
+    expect(command.startsWith('cd /srv && nix develop -c sh -c ')).toBe(true)
+    // The CLI's start, in single quotes inside the shell's own quoted text (a quote in the first is written '\'' in the second).
+    expect(command).toContain("exec '\\''" + plan.first.program + "'\\''")
+    expect(command).toContain('cd -- ')
   })
 
   it('a config with no command, or one of spaces only, is launched as before', () => {
