@@ -631,6 +631,11 @@ export function createTranscriptsWorker(
       ...(vouches && (digest || meta.cursor === 0) ? { digest: digest ?? createHash('sha256') } : {}),
       ...(vouches && !digest && meta.cursor > 0 && digestStored ? { digestStored } : {}),
     })
+    // LG1: say that this session's transcript is bound, with no line stored (count
+    // 0): a pane waiting for its conversation flips to it now, whether this is a
+    // new bind, a resumed conversation that binds at its saved cursor (nothing is
+    // stored until it writes again), or a tail the restarted worker took up again.
+    post({ type: 'new-messages', sessionId: meta.sessionId, configId: meta.configId, count: 0 })
   }
 
   // -------------------------------------------------------------------------
