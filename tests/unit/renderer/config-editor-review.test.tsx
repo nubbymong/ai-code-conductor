@@ -380,13 +380,11 @@ describe('REVIEW MACHINE: the tray', () => {
     expect(os.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('a container is an indented row "machine \u203a container" with its engine stamp', async () => {
+  it('a container is no row of the tray in this beta (CFG39B): no "machine \u203a container" row, no engine stamp, nothing indented', async () => {
     const n = await mount({ machines: [withBox()], initial: remote() })
-    const row = n.ux(`machine-container-${BUILD_BOX.did}-maps-dev`)!
-    expect(row.className).toContain('nd-row--sub')
-    expect(row.querySelector('.ce-parent')!.textContent).toBe('Build box \u203a')
-    expect(row.querySelector('.nd-row-n')!.textContent).toContain('maps-dev')
-    expect(row.querySelector('[data-ux-id="container-kind"]')!.textContent).toBe('Docker')
+    expect(n.ux(`machine-container-${BUILD_BOX.did}-maps-dev`)).toBeNull()
+    expect(n.el.querySelector('[aria-label="Machine"] .ce-parent, [aria-label="Machine"] [data-ux-id="container-kind"], [aria-label="Machine"] .nd-row--sub')).toBeNull()
+    expect(n.ux('container-runs')).not.toBeNull()
   })
 
   it('the tray is one tab stop and the arrow keys move the pick', async () => {

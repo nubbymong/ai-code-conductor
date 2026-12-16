@@ -6,7 +6,7 @@
 // are hover titles on their rows (hints.ts), never a line on the editor. A
 // group whose rows hold a refusal says its state on its own line, so it is
 // found with the group shut.
-import React, { useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { AddButton, ArgChip, InlineAdd, MoreRow, NativeSelect, Switch } from '../ui/DialogFormParts'
 import { getRendererProvider } from '../../providers/core'
 import { useConfigStore } from '../../stores/configStore'
@@ -45,9 +45,14 @@ export interface GroupsProps {
   isNew: boolean
   /** Why a Terminal config on a machine cannot choose Persistent now; undefined when it can. */
   persistentReason: string | undefined
+  /** This save writes a sudo password (draft.ts savesSudo): a stored one is Saved only then, else Not needed. */
+  sudoSaved: boolean
 }
 
 const WIN_NOTE = HINTS.secretArgWindows
+
+/** The hover of a stored secret row that says Not needed: what Save does with it. */
+const DROPPED_TITLE = 'Save removes the saved password'
 
 /** One group line: its parts between dots, each part its own piece of text, the user's own text marked as data. */
 function Line({ parts }: { parts: readonly LinePart[] }) {
@@ -64,7 +69,7 @@ function Line({ parts }: { parts: readonly LinePart[] }) {
 }
 
 /** A secret row's words and buttons: Saved or Next start; Add, Change, Remove; an input while one is typed. `used` is the row's token, for the one that stands in a command. */
-function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canAdd = true, title, used, isNew }: {
+function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canAdd = true, title, used, isNew, dropped = false }: {
   name: string
   uxId: string
   stored: boolean
@@ -77,10 +82,17 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
   used?: { token: string; missing: boolean; hint: string }
   /** A value typed on a config that is not saved yet is New: it has no start to wait for. */
   isNew: boolean
+  /** Save will remove the stored value: nothing needs it now. The row says Not needed, offers no Change and takes no typing. */
+  dropped?: boolean
 }) {
   const [typing, setTyping] = useState(false)
-  const open = typing || !!typed
-  const state = typed ? (isNew ? 'New' : 'Next start') : stored ? 'Saved' : null
+  const field = useRef<HTMLInputElement>(null)
+  const why = useId()
+  const open = !dropped && (typing || !!typed)
+  const state = dropped ? 'Not needed' : typed ? (isNew ? 'New' : 'Next start') : stored ? 'Saved' : null
+  // The cursor goes into the input from a press of Add or Change, never because the input mounted: it mounts again when
+  // the row returns from Not needed, or when a typed password's row comes back, and the user is typing somewhere else then.
+  useEffect(() => { if (typing) field.current?.focus() }, [typing])
   return (
     <MoreRow
       name={name}
@@ -90,7 +102,7 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
         <input
           type="password"
           autoComplete="off"
-          autoFocus
+          ref={field}
           className="cb-input"
           value={typed}
           onChange={(e) => onTyped(e.target.value)}
@@ -108,10 +120,12 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
           {used.missing && <Pill problem={{ row: `${uxId}-token`, word: 'No token', title: used.hint }} />}
         </>
       )}
-      {state && <span className="nd-state" data-ux-id={`${uxId}-state`}>{state}</span>}
+      {state && <span className="nd-state" title={dropped ? DROPPED_TITLE : undefined} data-ux-id={`${uxId}-state`}>{state}</span>}
+      {/* The hover sentence for a keyboard or screen reader: the one control left on a Not needed row, Remove, is described by it. */}
+      {dropped && <span id={why} hidden>{DROPPED_TITLE}</span>}
       {!state && canAdd && <AddButton onClick={() => setTyping(true)} testId={`${uxId}-add`} uxId={`${uxId}-add`}>Add</AddButton>}
-      {stored && !open && <button type="button" className="cb-pick" onClick={() => setTyping(true)} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
-      {(stored || typed) && <button type="button" className="cb-pick" onClick={() => { setTyping(false); onRemove() }} data-testid={`${uxId}-remove`} data-ux-id={`${uxId}-remove`}>Remove</button>}
+      {stored && !open && !dropped && <button type="button" className="cb-pick" onClick={() => setTyping(true)} aria-label={`Change ${name}`} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
+      {(stored || typed) && <button type="button" className="cb-pick" onClick={() => { setTyping(false); onRemove() }} aria-label={`Remove ${name}`} aria-describedby={dropped ? why : undefined} data-testid={`${uxId}-remove`} data-ux-id={`${uxId}-remove`}>Remove</button>}
     </MoreRow>
   )
 }
@@ -290,6 +304,7 @@ export function Groups(p: GroupsProps) {
             onTyped={(v) => update((x) => ({ ...x, sudoPassword: v, saveSudo: true }))}
             onRemove={() => update((x) => ({ ...x, sudoPassword: '', storedSudo: false, saveSudo: false }))}
             isNew={p.isNew}
+            dropped={keepsSudo(d) && !p.sudoSaved}
           />
         )}
         {only('secret-machine') && (

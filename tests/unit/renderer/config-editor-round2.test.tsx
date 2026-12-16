@@ -282,4 +282,7 @@ describe('R2 STYLES: the rules the review pictures asked for', () => {
     expect(has(/\.ce-dlg \.nd-state \{[^}]*gap: 5px/), String(/\.ce-dlg \.nd-state \{[^}]*gap: 5px/)).toBe(true)
     expect(has(/\.ce-dlg \.nd-state \.nd-dot \{[^}]*margin-right: 0/), String(/\.ce-dlg \.nd-state \.nd-dot \{[^}]*margin-right: 0/)).toBe(true)
   })
+  it('an input with a list (the Name row\'s kept container names) hides Chromium\'s picker arrow, which the app\'s dark theme does not style', () => {
+    expect(has(/\.cb-input\[list\]::-webkit-calendar-picker-indicator \{[^}]*display: none/), String(/\.cb-input\[list\]::-webkit-calendar-picker-indicator \{ display: none/)).toBe(true)
+  })
 })
