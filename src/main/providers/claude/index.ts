@@ -1,7 +1,7 @@
 // Claude provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey } from '../types'
+import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
@@ -10,6 +10,7 @@ import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
+import { CLAUDE_LOCAL_LAUNCH } from './local-launch'
 import {
   getRemoteSetupCommand, remoteSessionSettingsPath, remoteSessionMcpConfigPath,
   buildRemoteSessionCleanupCommand, buildWindowsRemoteSessionCleanupCommand, buildTmuxBinPatchCommand, buildRemoteTmuxKillCommand, buildContainerKillCommand,
@@ -210,6 +211,8 @@ export class ClaudeProvider implements SshCapableProvider {
    *  holder takes with no `hookKinds` in its launch; its connections report
    *  these kinds only. */
   readonly heldHookKinds: readonly string[] = HELPER_HOOK_KINDS
+  /** Its local launch: the start of a tab on this computer, in the shell the PTY manager prepared (local-launch.ts). */
+  readonly localLaunch: ProviderLocalLaunch = CLAUDE_LOCAL_LAUNCH
   remoteSessionCleanupCommand(sessionId: string): string {
     return buildRemoteSessionCleanupCommand(sessionId)
   }
@@ -368,20 +371,23 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
 /** S2.7.3, the harness contract: what Claude Code owes the app, against the one
  *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
  *  place: this package's own members (and its window's, `descriptor.<path>`), or
- *  a built-in row where the app's own code still does it for Claude Code (its
- *  local launch, hooks, account folders, weekly usage, journal carry, status and
- *  Sentinel check, until the launch move brings them here; S2.10 moved none), or
+ *  a built-in row where the app's own code still does it for Claude Code (the
+ *  prologue of its local tab, its launch line, hooks, account folders and
+ *  status, until the launch move brings them here), or
  *  a known gap by name. An item added to the checklist after those rows were
  *  written carries no built-in row: where the app's own code does it and this
  *  package has no member yet, its cell is the one seam gap, `doneInAppCode`
  *  (the conformance test pins the list, and it only shrinks). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
-/** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
- *  has members for a held session (heldHookKinds, lifecycle.takeOver and serveUnseen), but they adopt and serve a
- *  session already held; the start itself is the app's, and so is the tool relay a held session gets
- *  (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which only Codex gives), so the
- *  cell is a built-in row, not those members. */
+/** The tab on this computer, and the tab this computer's session helper holds: both are started by spawnPty. The start
+ *  itself is this package's (local-launch.ts, the group's start, which agentTools at the local place names). What a tab
+ *  shares with it is still the manager's: the account the session runs under, the deferrals for a profile refresh and
+ *  the project settings check, the profile home's variables, the shell it builds and the line typed into it after its
+ *  wait (the claude-shell row of LOCAL_LAUNCH_STYLE). The package has members for a held session (heldHookKinds,
+ *  lifecycle.takeOver and serveUnseen), but they adopt and serve a session already held, and the tool relay a held
+ *  session gets is the app's (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which
+ *  only Codex gives), so the cell is a built-in row, not those members, until that prologue moves. */
 const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
 const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
 const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
@@ -398,11 +404,10 @@ const CLAUDE_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detect
 const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline', 'session.statuslineSetting', 'session.statusPostUrl'] }
 const CLAUDE_RESUME: HarnessCell = { members: ['session.lifecycle.keepResumeTarget', 'session.lifecycle.resumeTarget', 'session.resumeCommand', 'session.listHistorySessions'] }
 /** The seam gap: the app's own code does it, and this package has no member that does. Options: the config
- *  editor's rows and the launch's fields are the app's. Tokenomics: the price table is the app's (its token counts
- *  are read by the app's one reader). The tool config of a local tab and of a held one: written by the app's own
- *  PTY manager (hooks/per-session-settings.ts writeLocalSessionMcpConfig) and the session helper's wiring
- *  (session-helper/app-wiring.ts useRelayConfig); this package's configureMcpServer is a documented no-op, so it is
- *  not named as the member that does it. */
+ *  editor's rows and the launch's fields are the app's. The tool relay a held tab gets: the session helper's wiring
+ *  (session-helper/app-wiring.ts useRelayConfig; the tool config of a tab on this computer is written by this
+ *  package's own start); this package's configureMcpServer is a documented no-op, so it is not named as the member
+ *  that does it. */
 const CLAUDE_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place
  *  (a run on another machine answers the harness's own picker). */
@@ -432,7 +437,8 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
     modelEffort: { local: CLAUDE_MODEL_EFFORT, helperHere: CLAUDE_MODEL_EFFORT, helperThere: CLAUDE_MODEL_EFFORT },
     imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE_ON_MACHINE },
-    agentTools: { local: CLAUDE_IN_APP_CODE, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
+    // Its tool config of a tab on this computer is written by its own start (local-launch.ts); the relay a held tab gets is the app's.
+    agentTools: { local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] }, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },

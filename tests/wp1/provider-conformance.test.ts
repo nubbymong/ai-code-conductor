@@ -427,12 +427,15 @@ describe('the harness contract: each registered package claims a level, and is h
 
   /** THE CLOSED BUILT-IN LIST: each row a part of the app's own code that does
    *  an item for a first-party harness today (harness, item, place, file,
-   *  export). It only shrinks: the later launch move empties it (S2.10 moved no row), and a
-   *  row added here is a step backwards that needs an owner decision. The
-   *  ceiling below is the count today and must equal it, as the provider-name
-   *  ceilings do: a row added to this list and to a claim in one change raises
-   *  the number, and a row taken out lowers it in the same change, so a freed
-   *  row can never be added back without a changed number in review. */
+   *  export). It only shrinks, and a row added here is a step backwards that
+   *  needs an owner decision. The ceiling below is the count today and must
+   *  equal it, as the provider-name ceilings do: a row taken out lowers it in
+   *  the same change, so a freed row can never be added back without a changed
+   *  number in review. The launch move's first part moved Claude Code's start
+   *  into its package (providers/claude/local-launch.ts) and took no row: the
+   *  tab rows stay while the prologue a tab shares with it (the account, the
+   *  deferrals, the profile home's variables, the shell) is still the
+   *  manager's. A later part of the move takes the rows. */
   const BUILT_IN_CEILING = 10
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
@@ -498,17 +501,13 @@ describe('the harness contract: each registered package claims a level, and is h
    *  - options, both harnesses: the config editor's rows and the launch's
    *    fields live in the app (until the options move into each harness's
    *    window descriptor).
-   *  - agentTools, Claude Code at the local and held places: its per-session
-   *    tool config is written by the app's own PTY manager
-   *    (hooks/per-session-settings.ts writeLocalSessionMcpConfig, called at
-   *    pty-manager.ts) and the tool relay a held session gets by
-   *    session-helper/app-wiring.ts useRelayConfig; the package's
-   *    configureMcpServer is a documented no-op, so naming it would claim a
-   *    member that does nothing. */
-  const SEAM_GAP_CEILING = 4
+   *  - agentTools, Claude Code at the held place: the tool relay a held tab gets
+   *    is the app's (session-helper/app-wiring.ts useRelayConfig; this package
+   *    has no heldToolLaunch, which only Codex gives). At the local place its
+   *    tool config is written by its own start (providers/claude/local-launch.ts). */
+  const SEAM_GAP_CEILING = 3
   const SEAM_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'options', null, SEAM],
-    ['claude', 'agentTools', 'local', SEAM],
     ['claude', 'agentTools', 'helperHere', SEAM],
     ['codex', 'options', null, SEAM],
   ]

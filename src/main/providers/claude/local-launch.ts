@@ -1,0 +1,421 @@
+import type * as pty from 'node-pty'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { logError, logInfo, logWarn } from '../../debug-logger'
+import { readConfig } from '../../config-manager'
+import { conductorToolsMasterOn } from '../../conductor-tools-switch'
+import { ensureCanvasPlugin } from '../../canvas/canvas-plugin'
+import { getGateway } from '../../hooks'
+import { injectHooks } from '../../hooks/session-hooks-writer'
+import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
+import { takeKey } from '../../sessions/session-directory'
+import { resumableTarget } from '../../restart-resume-target'
+import { resumeUnlessFresh } from '../../fresh-conversation'
+import { getTranscriptBinder } from '../../logging/logging-service'
+import { ensureCompanionDir, nodeFsCompanionDeps } from '../../logging/companion-dir'
+import { claudeProjectDirName } from '../../logging/transcript-discovery'
+import { AGENTS_ENV, agentsEnvValue, agentsRef } from '../../terminal-launch-line'
+import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
+import { isHomeOrAncestor } from '../../path-utils'
+import { describePathForLog } from '../../../shared/safe-text'
+import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
+import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveResumeLaunch } from '../../spawn-claude-command'
+import { claudeDirectStart, claudeShellLine, claudeStartWay } from '../../claude-direct-launch'
+
+/** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
+const OWN_ID = 'claude'
+
+export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
+  const request = localLaunch.prepared
+  if (!request) throw new Error('Claude Code starts in the shell the PTY manager prepared for it.')
+  const { sessionId, resolvedCwd, cols, rows, provider } = localLaunch
+  // The manager's own options, passed once: the shared request types the part every start reads, this start the rest.
+  const options = localLaunch.options as LocalLaunchShellOptions | undefined
+  const { spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory } = request
+  let ptyProcess: pty.IPty
+  let claudeLaunchedAt = 0
+  let effectiveLaunchCwd = resolvedCwd
+  let resumeUuidForBind: string | null = null
+  let typedLine: string | undefined
+  const { spawnAgentPty, noteGatewayToken, dropGatewayToken, askLaunchFolderHolds, noteAgentRunFolder } = core
+  const { releaseRunFiles, releaseRunToken, removeFailedLaunchFiles, resumeTargetTaken, resourcesDirectory } = core
+  const { resolveProgram, getResumePickerPath, assertGatedDirectory, askGitEnvironment } = request
+  let localStarted: pty.IPty | undefined
+  // Launch Claude Code interactive mode.
+  // Spawn a shell first, explicitly cd to the project directory, then run claude.
+  // We must cd explicitly because:
+  //   1. PowerShell profiles can change the working directory before our command runs
+  //   2. WinPTY may not always propagate cwd correctly
+  //   3. Spawning claude.cmd directly via pty.spawn fails to propagate cwd on Windows
+  // Without the explicit cd, conversations get stored under the wrong project hash
+  // and won't appear when the user tries to /resume.
+  const { cmd } = resolveProgram(options?.legacyVersion)
+
+  // T8b (bug #5): EXACT-CONVERSATION RESUME.
+  //
+  // `claude --resume <uuid>` is cwd-SCOPED: it only resolves a conversation
+  // from the LAUNCH cwd's mangled ~/.claude/projects/<mangled> folder, and
+  // needs both <uuid>.jsonl AND a same-name companion dir there. The CLI only
+  // creates that companion dir LAZILY (first subagent/workflow), so a
+  // direct-work conversation lacks one — CCC therefore ENSURES it on demand
+  // (see below) rather than requiring it. The default resume-picker /
+  // newest-in-folder behaviour can also pick a STALE conversation when the
+  // live one ran under a DIFFERENT cwd (e.g. a git worktree). So we must do
+  // BOTH: pass --resume <uuid> AND override the launch cwd to the directory
+  // the conversation actually ran in (read out of the JSONL — the mangled
+  // folder name is lossy and not reversible).
+  //
+  // Effective target precedence (all fail-open):
+  //   options.resume          (app-relaunch: persisted on the restored session)
+  //   resumeTargetTaken       (in-session Restart / Switch-account: self-captured)
+  //
+  // The whole override is gated by the pure resolveResumeLaunch() helper:
+  // transcript file present AND the RAW target cwd is a real directory
+  // (stat'd directly — NOT via the homedir-fallback resolveCwd). A missing
+  // companion dir is NO LONGER a gate — the helper creates it best-effort so
+  // a direct-work conversation stays resumable. ANY OTHER miss → drop resume
+  // entirely and fall back to existing behaviour. We never launch --resume
+  // from os.homedir() (a deleted worktree therefore falls back, it does not
+  // silently retarget home).
+  let resumeUuid: string | undefined = undefined
+  let claudeCwd = resolvedCwd
+  // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
+  // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
+  const persistedTarget = options?.resume
+  const selfCapturedTarget = resumeTargetTaken(sessionId)
+  const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // never a conversation another live tab is on
+  // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
+  // self-captured path — that path's target ORIGINATES from the binder, so
+  // without it there is nothing to capture. The app-relaunch path uses the
+  // PERSISTED options.resume + on-disk file checks and needs no binder, so
+  // logging-off users still get exact-resume on relaunch. (When the target
+  // is self-captured the binder is inherently present anyway.)
+  const usingPersisted = !!persistedTarget
+  const discoveryOn = usingPersisted || !!getTranscriptBinder()
+  if (effectiveTarget && (options?.provider ?? OWN_ID) === OWN_ID && discoveryOn) {
+    // FIX 1 + FIX 2: the cwd/path existence gate lives in the pure, tested
+    // resolveResumeLaunch() helper. It stats the RAW captured cwd directly
+    // (no homedir-fallback resolver), so a DELETED worktree → null → fall
+    // back to picker/direct. We never launch --resume from os.homedir().
+    const launch = resolveResumeLaunch(effectiveTarget, {
+      existsSync: fs.existsSync,
+      statSync: (p) => fs.statSync(p),
+      homedir: os.homedir,
+      // P3.16a round 2 (Q1): the folder Claude Code names (its real path,
+      // on Windows too since fixer 3, F6; past 200 characters, cut with
+      // the folder's hash).
+      mangleCwdToProjectDir: (cwd) => claudeProjectDirName(cwd),
+      projectsRoot: path.join(os.homedir(), '.claude', 'projects'),
+      // Best-effort: ensure a direct-work conversation (no subagent/workflow,
+      // hence no companion dir from the CLI) is resumable. Never throws.
+      ensureCompanionDir: (projectDir, uuid) => { ensureCompanionDir(projectDir, uuid, nodeFsCompanionDeps) },
+    })
+    if (launch) {
+      resumeUuid = launch.resumeUuid
+      claudeCwd = launch.claudeCwd
+      // FIX 4: propagate the override to function scope so the subsequent
+      // runStart/registerRun stamp + scan the folder Claude actually ran in.
+      effectiveLaunchCwd = claudeCwd
+      // Part A: capture the resume uuid at function scope so the registerRun
+      // site can bind the exact transcript IMMEDIATELY (deterministic
+      // resume-bind), independent of the hooks/statusline/heuristic race.
+      resumeUuidForBind = launch.resumeUuid
+      logInfo(`[pty] T8b exact resume for ${sessionId}: uuid=${resumeUuid} cwd=${describePathForLog(claudeCwd)} (was ${describePathForLog(resolvedCwd)})`)
+    } else {
+      // #535: the exact gate failed. When the ONLY reason is a deleted
+      // worktree cwd, the conversation transcript still exists under the
+      // worktree's mangled project folder — relocate it into the surviving
+      // configured cwd's folder and resume there rather than opening fresh.
+      const recovered = recoverOrphanResumeLaunch(effectiveTarget, resolvedCwd, {
+        existsSync: fs.existsSync,
+        statSync: (p) => fs.statSync(p),
+        mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true }) },
+        renameFile: (src, dst) => { fs.renameSync(src, dst) },
+        copyFile: (src, dst) => { fs.copyFileSync(src, dst) },
+        removeFile: (p) => { fs.rmSync(p, { force: true }) },
+        pid: () => process.pid,
+        warn: (msg) => { logWarn(msg) },
+        homedir: os.homedir,
+        mangleCwdToProjectDir: (cwd) => claudeProjectDirName(cwd),
+        projectsRoot: path.join(os.homedir(), '.claude', 'projects'),
+        isHomeOrAncestor,
+        ensureCompanionDir: (projectDir, uuid) => { ensureCompanionDir(projectDir, uuid, nodeFsCompanionDeps) },
+      })
+      if (recovered) {
+        resumeUuid = recovered.resumeUuid
+        claudeCwd = recovered.claudeCwd
+        effectiveLaunchCwd = claudeCwd
+        resumeUuidForBind = recovered.resumeUuid
+        logInfo(`[pty] T8b ORPHAN-RECOVERED resume for ${sessionId}: uuid=${resumeUuid} relocated to cwd=${describePathForLog(claudeCwd)} (dead worktree was ${describePathForLog(effectiveTarget.cwd)})`)
+      } else {
+        logInfo(`[pty] T8b resume target dropped for ${sessionId} (fail-open existence check; no orphan recovery) — uuid=${effectiveTarget.uuid} cwd=${describePathForLog(effectiveTarget.cwd)}`)
+      }
+    }
+  }
+
+  // P4.3 review RASK-1: an Ask launch runs in the help folder just
+  // rebuilt; a conversation that ran in another folder is not resumed
+  // (claude --resume finds a conversation only from its own folder).
+  // Checked for every resume, the same spelling included (PR 4 final VM
+  // run): the folder holds by its real path, as the second harness's local launch does.
+  if (options?.isAsk === true && (resumeUuid !== undefined || claudeCwd !== resolvedCwd)) {
+    if (resumeUuid !== undefined && !askLaunchFolderHolds(claudeCwd, resolvedCwd)) {
+      logInfo(`[pty] Ask ${sessionId}: its conversation ran in another folder; started afresh in the help folder`)
+      resumeUuid = undefined
+      resumeUuidForBind = null
+    }
+    claudeCwd = resolvedCwd
+    effectiveLaunchCwd = resolvedCwd
+  }
+
+  // The directory the CLI will actually run in, after the resume decision.
+  assertGatedDirectory(options, claudeCwd, 'resume directory', recordUnverifiedDirectory)
+  // Asked once: the launch line below starts the picker exactly when this
+  // spawn's agent templates were written for it.
+  const pickerScript = getResumePickerPath(!!options?.useResumePicker)
+  // Read the app settings ONCE for this spawn: the way it starts, and the
+  // settings, MCP and canvas-plugin blocks below, all key off them, and
+  // reading fresh per spawn is what lets a Settings toggle apply to the
+  // next session without an app restart.
+  const appSettings = readConfig<{ disableClaudeWorkflows?: boolean; statusLineEnabled?: boolean; startClaudeInPowerShell?: boolean }>('settings')
+  // #556: on Windows a native claude.exe starts directly, with no PowerShell under the tab (claude-direct-launch.ts).
+  const startWay = claudeStartWay({ platform: os.platform(), claudeBin: cmd, startInPowerShell: appSettings?.startClaudeInPowerShell === true, sessionId })
+  // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
+  logInfo(`[pty-manager] Launching Claude ${startWay.direct ? 'directly in PTY:' : `via shell in PTY: ${spawnCmd} ->`} ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
+  // This session's agent templates, as the one object keyed by name that
+  // Claude Code's --agents takes; a set it would not take is refused here,
+  // before anything starts (claudeAgentsObject). Windows: they ride the
+  // session's environment, written for the program the launch line starts
+  // (agentsEnvValue), and the line names the variable only, so Claude Code
+  // gets the JSON whole. Elsewhere they stay on the line (agentsFlag
+  // below), single-quoted for the sh family. A direct start (#556): one argument.
+  const agentTemplates = options?.agentsConfig && options.agentsConfig.length > 0 ? claudeAgentsObject(options.agentsConfig) : null
+  if (agentTemplates && os.platform() === 'win32' && !startWay.direct) {
+    finalSpawnEnv[AGENTS_ENV] = agentsEnvValue(agentTemplates, claudeLaunchProgram({
+      claudeBin: cmd, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
+    }))
+  }
+  // 2.1.3-beta.34 (lane NS): the tab's name, handed to Claude Code at every
+  // start (a fresh one, a Restart, a resume, a carried conversation, an
+  // account switch), never typed into a running session
+  // (session-name-launch.ts). A direct start (#556): its own argument. A
+  // line typed into the shell: only a reference to the session's
+  // variable, set here before the shell starts.
+  const sessionName = launchSessionName(options)
+  if (sessionName !== null && !startWay.direct) {
+    const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32')
+    if (nameValue !== null) finalSpawnEnv[SESSION_NAME_ENV] = nameValue
+  }
+
+  const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
+    claudeLaunchedAt = Date.now()
+    const started = spawnAgentPty({ sessionId, kind: 'claude' }, file, args, {
+      name: 'xterm-256color',
+      cols,
+      rows,
+      cwd: claudeCwd,
+      env,
+      useConpty: true
+    })
+    localStarted = started
+    request.started(started)
+    // ADR-009 round 1 (PR 4): where this run works, until it has ended.
+    noteAgentRunFolder(started, sessionId, claudeCwd)
+    // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
+    provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, core)
+    return started
+  }
+  // The shell now, its line typed below, as before; a direct start (#556) once its options are built.
+  const shellPty = startWay.direct ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
+
+  // Explicitly cd to the project directory, then launch Claude.
+  // The cd is critical — it ensures Claude sees the correct project directory
+  // regardless of PowerShell profile scripts or PTY cwd propagation issues.
+  // The command string + cwd escaping is built by the pure
+  // buildClaudeLaunchCommand() helper (claudeShellLine below); it uses `claudeCwd` (the
+  // resume-target override when active, else resolvedCwd).
+
+  // Build extra CLI flags (--effort, --settings). The tab's name is not
+  // one of them: it goes on as `--name` through the variable set above
+  // (or as its own argument on a direct start), never as text on this
+  // line. Claude Code takes it at its start (2.1.332: its prompt box's
+  // border and its terminal title, capture runs 48125486280 and
+  // 48139820044); the v1.3.2 split was the line's quoting, not the option.
+  let extraFlags = ''
+  if (options?.effortLevel) {
+    extraFlags += ` --effort ${options.effortLevel}`
+  }
+  // MUST be quoted (#144): 1M-context ids contain brackets (`opus[1m]`),
+  // which zsh treats as a glob class and aborts the whole launch line.
+  // modelFlag builds the entire flag so this site cannot interpolate the
+  // raw value by accident. (--effort / --permission-mode need no quoting:
+  // their IPC guards — a `^[a-zA-Z0-9_-]+$` charset and a fixed enum —
+  // exclude every glob and shell metacharacter.)
+  const mFlag = modelFlag(options?.model, os.platform() === 'win32')
+  if (mFlag) extraFlags += ` ${mFlag}`
+  // Per-config permission mode. 'default'/'' => no flag (Claude's own default).
+  if (options?.permissionMode && options.permissionMode !== 'default') {
+    extraFlags += ` --permission-mode ${options.permissionMode}`
+  }
+  // The user's extra CLI args are placed LAST, after the app's own options
+  // (below, after --plugin-dir).
+
+  // P7.7.2: seed a per-session settings file for hooks/statusLine
+  // overrides. P7.7.3: also seed a per-session MCP config file
+  // (--mcp-config), because claude.exe ignores mcpServers in --settings
+  // and reads it ONLY from --mcp-config or ~/.claude.json (appSettings: read once, above).
+  // Built-in tools master (onboarding p6 / Settings): also gates the
+  // canvas workflow plugin + pre-allowed canvas tools — without the
+  // conductor MCP entry there is nothing for either to talk to. Read
+  // through the one checked read: off while the settings cannot be read
+  // (conductor-tools-switch.ts).
+  const conductorOn = conductorToolsMasterOn()
+  try {
+    // v1.5.12: thread the CCC AppSettings.disableClaudeWorkflows flag
+    // through so Claude Code's dynamic-workflow feature can be killed
+    // at the per-session level without the user hand-editing
+    // ~/.claude/settings.json.
+    const disableWorkflows = !!appSettings?.disableClaudeWorkflows
+    // Master status-line switch (onboarding p4 / Settings -> Status line):
+    // absent means ON (pre-upgrade configs). Off = no resourcesDir, so the
+    // per-session clone gets no statusLine key and Claude runs without the
+    // bundled script. Sessions already running keep theirs until restarted.
+    const statusLineOn = appSettings?.statusLineEnabled !== false
+    const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
+      disableWorkflows,
+      resourcesDir: statusLineOn ? resourcesDirectory() : undefined,
+      // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
+      // the render->review loop doesn't stall in approval prompts (the VM
+      // transcript lost 11 minutes to one). Additive allow only — a user
+      // deny still wins under Claude's permission semantics.
+      allowCanvasTools: conductorOn,
+    }), () => releaseRunFiles(sessionId))
+    // injectHooks rewrites the per-session settings file to point Claude's
+    // hook events at our local gateway, which drives the session attention
+    // pulse, statusline ingest, and conversation logging. Skipped only when
+    // the gateway is down (port-bind failure, etc.) so Claude still spawns
+    // cleanly.
+    const gw = getGateway()
+    const gwStatus = gw?.status()
+    if (gw && gwStatus?.listening && gwStatus.port) {
+      try {
+        const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
+        // P3.10 round 1 (B1): this token is a Claude launch's.
+        noteGatewayToken(sessionId, false)
+        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd })
+      } catch (err) {
+        logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
+      }
+    }
+    // Only pass --settings if the file was actually written. The per-session
+    // writers fail closed now (no insecure fallback), so a transient write
+    // failure can leave no file -- and claude exits 1 on a missing --settings
+    // path. Omit the flag instead so the session still launches on defaults.
+    if (fs.existsSync(sesPath)) {
+      extraFlags += ` --settings ${quoteArgForShell(sesPath, os.platform() === 'win32')}`
+    } else {
+      logWarn(`[pty] per-session settings not written for ${sessionId}; launching without --settings`)
+    }
+  } catch (err) {
+    logError(`[pty] Failed to seed per-session settings for ${sessionId}: ${(err as Error)?.message ?? err}`)
+  }
+  try {
+    const mcpCfgPath = writeLocalSessionMcpConfig(sessionId, conductorOn)
+    // Only pass --mcp-config if the file exists: the writer fails closed, and
+    // claude exits 1 on a missing --mcp-config path. Omit it on a write
+    // failure so the session still launches (without built-in conductor tools).
+    if (fs.existsSync(mcpCfgPath)) {
+      extraFlags += ` --mcp-config ${quoteArgForShell(mcpCfgPath, os.platform() === 'win32')}`
+    } else {
+      logWarn(`[pty] per-session MCP config not written for ${sessionId}; launching without --mcp-config`)
+    }
+  } catch (err) {
+    logError(`[pty] Failed to seed per-session MCP config for ${sessionId}: ${(err as Error)?.message ?? err}`)
+  }
+
+  // Agent Canvas workflow plugin (P6 seed): the skill that drives the
+  // render->review loop so the user never has to know a tool name.
+  // Session-scoped via --plugin-dir (nothing written to ~/.claude).
+  // Every session runs the installed Claude Code (a version pinned in an
+  // older release is not used, 2.1.1-beta.3), so a config that still
+  // carries a pin gets the flag too, as any other does.
+  if (conductorOn) {
+    try {
+      // existsSync for the same reason --settings and --mcp-config check:
+      // a flag pointing at a missing path is at best ignored and at worst
+      // exits the CLI, and this one is appended to every session.
+      const pluginDir = ensureCanvasPlugin()
+      if (pluginDir && fs.existsSync(pluginDir)) {
+        extraFlags += ` --plugin-dir ${quoteArgForShell(pluginDir, os.platform() === 'win32')}`
+      }
+    } catch (err) {
+      logWarn(`[pty] canvas plugin unavailable for ${sessionId}: ${(err as Error)?.message ?? err}`)
+    }
+  }
+
+  // Advanced escape hatch: extra CLI args (IPC-charset-guarded, no shell
+  // metacharacters, CCC-managed flags rejected at the IPC seam), placed by
+  // the launch builder AFTER every option of the app's own (--settings,
+  // --mcp-config, --plugin-dir): an option among them that takes a value
+  // can never take one of the app's options as that value, and one left
+  // without a value makes Claude Code stop and say so. On Windows each word
+  // is single-quoted there, so PowerShell hands each one to Claude Code as
+  // written (claudeUserArgsOnLine). An Ask Conductor launch carries none:
+  // its `-- <question>` stays the last thing on the line.
+  let userArgs: string | undefined
+  if (options?.extraArgs && options.extraArgs.trim()) {
+    if (options?.isAsk === true) logWarn(`[pty] ${sessionId}: an Ask Conductor launch carries no extra CLI arguments; they were not placed`)
+    else userArgs = options.extraArgs.trim()
+  }
+
+  // The agent templates: on Windows by reference to the variable set before
+  // the spawn, read off the env this spawn actually got (as askPrompt
+  // below), so the line names the variable exactly when it is set.
+  const agentsFromEnv = os.platform() === 'win32' && finalSpawnEnv[AGENTS_ENV] !== undefined
+  let agentsFlag = ''
+  if (agentsFromEnv) {
+    logInfo(`[pty] Agents for ${sessionId}: --agents ${agentsRef()} (${finalSpawnEnv[AGENTS_ENV].length} characters in the session environment)`)
+  } else if (agentTemplates && !startWay.direct) {
+    const agentsJson = JSON.stringify(agentTemplates)
+    // Through the shared helper. Agent templates are free text a user
+    // types (and JSON from the resources dir), so a curly apostrophe in a
+    // description is ORDINARY PROSE — it broke launches by accident long
+    // before anyone crafted one deliberately. The old hand-inlined
+    // doubling escaped U+0027 only, and this value is concatenated
+    // straight into the same launch line the quoting fix hardened.
+    agentsFlag = ` --agents ${quoteArgForShell(agentsJson, os.platform() === 'win32')}`
+    logInfo(`[pty] Agents flag for ${sessionId}: ${agentsFlag.slice(0, 200)}...`)
+  }
+
+  // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code
+  // itself, once its options are built, with nothing typed and so nothing
+  // held (the end of spawnPty releases the input hold); a refusal before it
+  // started takes back what this launch set up for it, as the catch below
+  // does once a process started. Otherwise the line typed into the shell.
+  if (shellPty === null) {
+    try {
+      const direct = claudeDirectStart({
+        way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, name: sessionName, sessionId,
+        useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
+        askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
+      })
+      ptyProcess = startClaudePty(direct.file, direct.args, direct.env)
+    } catch (err) {
+      if (!localStarted) { dropGatewayToken(sessionId); removeFailedLaunchFiles(sessionId) }
+      throw err
+    }
+  } else {
+    ptyProcess = shellPty
+    const escapedCmd = claudeShellLine({
+      platform: os.platform(), cwd: claudeCwd, claudeBin: cmd, extraFlags, agentsFlag, agentsFromEnv, env: finalSpawnEnv,
+      userArgs, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid, sessionId,
+    })
+    // The 300 ms wait and its guard (the run still the registered one) are the manager's: it holds the run.
+    typedLine = escapedCmd
+  }
+  return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
+}
+
+/** Claude Code's local launch group (SessionProvider.localLaunch). */
+export const CLAUDE_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startClaudeLocalLaunch })

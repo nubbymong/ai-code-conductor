@@ -11,7 +11,8 @@ import { resolve } from 'path'
 import { DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 const page = readFileSync(resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-const pty = readFileSync(resolve(__dirname, '../../../src/main/pty-manager.ts'), 'utf8')
+// The local Claude Code start is in its package (the manager hands it the shell it prepared).
+const pty = readFileSync(resolve(__dirname, '../../../src/main/providers/claude/local-launch.ts'), 'utf8')
 
 describe('the Start in PowerShell switch', () => {
   it('is off by default', () => {

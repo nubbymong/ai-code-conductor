@@ -18,16 +18,13 @@ import { readConfig } from '../../config-manager'
 import { askConductorProjectDocMaxBytes } from '../../help-workspace'
 import { bundledConptyChoice, bundledConptyFailed, SYSTEM_CONPTY_OPTIONS, type ConptySpawnOptions } from '../../bundled-conpty'
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
-import { stripSpoofableText } from '../../../shared/safe-text'
+import { describePathForLog } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexWindowsSandboxFactsFor } from './discovery'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
-
-/** A path as a log line names it (pty-manager.ts's own rule). */
-const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 
 function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const { win, sessionId, options, resolvedCwd, cols, rows } = localLaunch

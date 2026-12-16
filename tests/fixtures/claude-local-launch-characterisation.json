@@ -1,0 +1,5097 @@
+{
+  "launch: a native claude.exe with the profile read: it starts directly, nothing typed": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a native claude.exe, the agent templates: one argument": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "log",
+        "[pty] Agents for <sid>: --agents on the command line (83 characters)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--agents \"{/\"reviewer/\":{/\"description/\":/\"Reviews ///\"it///\"/\",/\"prompt/\":/\"O'Neil's 100% & C://temp/////\"}}\" --settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a native claude.exe with no profile read: PowerShell and the line typed": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: Start in PowerShell on: PowerShell and the line typed": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Start in PowerShell is on"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; & '<root>/bin/claude.exe' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: an npm install: PowerShell and the line typed": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the agent templates on the PowerShell line ride the environment": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_AGENTS": "\"{\"\"reviewer\"\":{\"\"description\"\":\"\"Reviews /u0022it/u0022\"\",\"\"prompt\"\":\"\"O'Neil's 100/u0025 & C://temp/u005c\"\"}}\"",
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "log",
+        "[pty] Agents for <sid>: --agents ${env:CCC_AGENTS} (112 characters in the session environment)"
+      ],
+      [
+        "write",
+        "$PSNativeCommandArgumentPassing = 'Legacy'; Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --agents ${env:CCC_AGENTS} --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: model, effort, permission mode and extra arguments": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--effort high --model opus[1m] --permission-mode plan --settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json --verbose --add-dir C:/x",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: model, effort and extra arguments on the PowerShell line": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --effort high --model 'opus[1m]' --permission-mode acceptEdits --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json' '--verbose' '--add-dir' 'C:/x'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the resume list (\"Restart and pick\"): its script not ready": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=true, pickerScript=not ready, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the resume list with its script ready": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] the scripts folder in the resources folder was not made this user's alone in this run; the resume list is skipped and Claude Code starts directly"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=true, pickerScript=not ready, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: exact resume of a restored tab's conversation, its transcript there": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty] T8b exact resume for <sid>: uuid=0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b cwd=<root>/elsewhere (was <root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/elsewhere (resumePicker=false, resume=0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/elsewhere",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/elsewhere'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --resume 0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/elsewhere",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: exact resume whose transcript is not there: dropped, the launch goes on": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty] T8b resume target dropped for <sid> (fail-open existence check; no orphan recovery) — uuid=0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b cwd=<root>/no-such-folder"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a launch in the home folder: started, and registered for no code review": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/home)"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/home",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/home (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/home",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "log",
+        "[pty] canvas serving root NOT registered for <sid>: the configured project directory resolves to (or above) the home directory (workingDirectory is '.', empty, a stale path, or points at home)."
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/home'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: Ask Conductor with its opening question": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json -- \"How do I add a machine? \"",
+          "env": {
+            "CCC_ASK_PROMPT": "How do I add a machine? ",
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "GIT_CEILING_DIRECTORIES": "<root>",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: an opening question on a launch that is not Ask Conductor's": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid>: an opening question on a launch that is not Ask Conductor's is ignored"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: Ask Conductor carries no extra arguments": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "log",
+        "[pty] <sid>: an Ask Conductor launch carries no extra CLI arguments; they were not placed"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "GIT_CEILING_DIRECTORIES": "<root>",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: classic copy and paste off": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: clickable questions on": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: background tasks left on": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: all three flags at their other settings, on the PowerShell line": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the dark and the light theme tell Claude Code its colours": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "0;15",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the hooks gateway on and listening, the built-in tools on and served": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": true,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": true,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "ensureCanvasPlugin",
+        null
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json --plugin-dir \"<root>/plugin dir\"",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the hooks gateway on, the status line off, workflows off": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": true,
+          "resourcesDir": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the per-session settings file not written: no --settings": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "log",
+        "[pty] per-session settings not written for <sid>; launching without --settings"
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the per-session tool config not written: no --mcp-config": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "log",
+        "[pty] per-session MCP config not written for <sid>; launching without --mcp-config"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: held by the session helper": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "held claude",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a named account, set up here: its home, its identity, its gate": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "log",
+        "[profiles] session <sid>: checking the project settings in <root>/Zoë O'Neil [proj] (1) before the managed launch"
+      ],
+      [
+        "project gate",
+        [
+          "<root>/Zoë O'Neil [proj] (1)"
+        ]
+      ],
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "setupProfileLinks",
+        "prof-1"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": "<root>/profiles/prof-1",
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": {
+            "status": "clean"
+          }
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=prof-1 resolvedProfileId=prof-1 shellOnly=undefined USERPROFILE=<root>/profiles/prof-1"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CCC_GATED_DIRS": "[\"<root>//Zoë O'Neil [proj] (1)\"]",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/profiles/prof-1",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/profiles/prof-1"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": "prof-1",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": "prof-1",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a named account that is not set up here: refused, nothing started": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "log",
+        "[profiles] session <sid>: the account it names is not set up here (folder missing, or not an account id); the session is not started"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": "This session's Claude account is no longer set up here. Choose an account for it and start it again.",
+    "unbound": [
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a named account that is inactive: refused, nothing started": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": "inactive account prof-1",
+    "unbound": [
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a sign-in tab on a named account: Claude Code started by the shell line": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "log",
+        "[profiles] session <sid>: checking the project settings in <root>/Zoë O'Neil [proj] (1) before the managed launch"
+      ],
+      [
+        "project gate",
+        [
+          "<root>/Zoë O'Neil [proj] (1)"
+        ]
+      ],
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "setupProfileLinks",
+        "prof-1"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": "<root>/profiles/prof-1",
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": {
+            "status": "clean"
+          }
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=prof-1 resolvedProfileId=prof-1 shellOnly=true USERPROFILE=<root>/profiles/prof-1"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching shell-only PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe  cwd=<root>/Zoë O'Neil [proj] (1)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CCC_GATED_DIRS": "[\"<root>//Zoë O'Neil [proj] (1)\"]",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/profiles/prof-1",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/profiles/prof-1"
+          }
+        }
+      ],
+      [
+        "log",
+        "[pty-manager] sign-in tab <sid>: starting Claude Code so the account can sign in"
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; & '<root>/bin/claude.exe'; exit\r"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a sign-in tab that names no account: refused": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "log",
+        "[profiles] session <sid>: a sign-in tab names no account; Claude Code is not started"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": "This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again on the Accounts page.",
+    "unbound": [
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a plain terminal tab": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=true, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=true USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching shell-only PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe  cwd=<root>/Zoë O'Neil [proj] (1)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'\r"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: the agent templates too long for the direct start: refused, what it set up taken back": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway drop",
+        "<sid>"
+      ],
+      [
+        "remove settings file",
+        "<sid>"
+      ],
+      [
+        "remove mcp file",
+        "<sid>"
+      ],
+      [
+        "remove status-url file",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": "Cannot start Claude Code with these agent templates: they make Claude Code's command line about <n> characters long, and Windows allows 32766 there. Shorten the templates.",
+    "unbound": [
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: its own exit (natural end)": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts directly, with no PowerShell under the tab"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude directly in PTY: <root>/bin/claude.exe cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "gateway token",
+        "<sid>"
+      ],
+      [
+        "token file written",
+        {
+          "content": {
+            "hooks": {
+              "Notification": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PostToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "PreToolUse": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SessionStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "Stop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "StopFailure": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStart": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "SubagentStop": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ],
+              "UserPromptSubmit": [
+                {
+                  "hooks": [
+                    {
+                      "headers": {
+                        "X-CCC-Hook-Token": "secret-<sid>"
+                      },
+                      "type": "http",
+                      "url": "http://localhost:4545/hook/<sid>"
+                    }
+                  ],
+                  "matcher": ""
+                }
+              ]
+            }
+          },
+          "file": "settings-<sid>.json",
+          "holdsSecret": true
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<root>/bin/claude.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "HTTPS_PROXY": "http://profile-proxy",
+            "MY_TOKEN": "sk-made-up-profile-value-91c2",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] PTY exited for session <sid> with code 0"
+      ],
+      [
+        "gateway drop",
+        "<sid>"
+      ],
+      [
+        "remove settings file",
+        "<sid>"
+      ],
+      [
+        "remove mcp file",
+        "<sid>"
+      ],
+      [
+        "remove status-url file",
+        "<sid>"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "clearClaudeAccount",
+        "<sid>"
+      ],
+      [
+        "stopWatchingAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a Restart: the tab's earlier run replaced, the conversation it was on kept": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/Zoë O'Neil [proj] (1))"
+      ],
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/Zoë O'Neil [proj] (1) (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/Zoë O'Neil [proj] (1)",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
+      ]
+    ],
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        2
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  }
+}
