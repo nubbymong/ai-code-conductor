@@ -8,7 +8,9 @@
  *   password; a provider's launch may not set them; a token that is not 64
  *   lower-case hex is refused.
  * - The answer (sudoAnswerOf): only for a config that saves a sudo password
- *   that can be passed on, beside a command.
+ *   that can be passed on, beside a command; and (sudoAnswerFor, 2.1.3-beta.39,
+ *   lane LEG39, PR 2) only on a machine whose command runs in sh text, so a
+ *   fish, csh or Windows launch makes no token and keeps no secret.
  * - The wrappers' step (SUDO_STEP): fixed text, pinned below; the real
  *   shells run it in CI's live job (tests/live/remote-sudo.live.ts).
  * - The driver (RemoteDriver.answerSudo, watchSudo): the first ask carrying
@@ -22,7 +24,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { RemoteDriver, SUDO_ANSWER_WINDOW_MS, SUDO_ENV, SUDO_STEP, newSudoToken, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, sudoLaunchEnv, type SudoLaunch } from '../../../src/main/remote-helper/session'
-import { remoteLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../../src/main/remote-helper'
+import { plainTerminalLaunchOf, remoteLaunchOf, sudoAnswerFor, sudoAnswerOf, sudoLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { HolderError } from '../../../src/main/session-helper/connection'
 import { readRecord, type SudoAskFrame } from '../../../src/main/session-helper/protocol'
@@ -100,6 +102,45 @@ describe('the launch: the sudo answer\'s variables beside a post-connect command
     expect(JSON.stringify(plan.spec)).not.toContain(SECRET)
     expect(sudoKeys(remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { ...ssh, postCommand: undefined } }, null, () => true, SID, 100, 30, false, false, {}, TOKEN).spec.env)).toEqual([])
     expect(sudoKeys(remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh }, null, () => true, SID, 100, 30).spec.env)).toEqual([])
+  })
+})
+
+const WINDOWS_MACHINE: RemoteMachineRecord = {
+  ...MACHINE, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+  claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', lang: null, logind: undefined, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
+}
+
+describe('sudoAnswerFor (LEG39 PR 2, review fix): a saved sudo password is answered only where the command runs in sh text', () => {
+  const ssh = { sudoPassword: SECRET }
+  const on = (shell: string, shellIsSh: boolean): RemoteMachineRecord => ({ ...MACHINE, shell, shellIsSh })
+
+  it('the sh family, and a login shell the machine\'s own sh runs the command for: the answer sudoAnswerOf makes', () => {
+    for (const m of [on('/bin/bash', true), on('/usr/bin/zsh', true), on('/usr/bin/nu', false)]) {
+      expect(sudoAnswerFor(m, ssh, 'sudo -v', () => TOKEN), m.shell).toEqual({ token: TOKEN, secret: SECRET })
+    }
+  })
+
+  it('fish, csh, tcsh and the Windows shells: none, and no token is made, so no secret is held for that start', () => {
+    let made = 0
+    const token = (): string => { made += 1; return TOKEN }
+    for (const m of [on('/usr/bin/fish', false), on('/bin/csh', false), on('/bin/tcsh', false), WINDOWS_MACHINE, { ...WINDOWS_MACHINE, outerShell: 'powershell' as const }]) {
+      expect(sudoAnswerFor(m, ssh, 'sudo -v', token), `${m.shell} ${m.outerShell ?? ''}`).toBeUndefined()
+    }
+    expect(made).toBe(0)
+  })
+
+  it('a Terminal only tab: the answer follows its machine\'s shell, and the launch never holds the password', () => {
+    const tab = { postCommand: 'sudo -v', sudoPassword: SECRET, remotePath: '~/work' }
+    for (const shell of ['/usr/bin/fish', '/bin/tcsh']) {
+      const launch = plainTerminalLaunchOf('tab', tab, on(shell, false), ENV, 100, 30)
+      expect(launch.sudo, shell).toBeUndefined()
+      expect(sudoKeys(launch.spec.env), shell).toEqual([])
+      expect(JSON.stringify(launch.spec), shell).not.toContain(SECRET)
+    }
+    const bash = plainTerminalLaunchOf('tab', tab, MACHINE, ENV, 100, 30)
+    expect(bash.sudo?.secret).toBe(SECRET)
+    expect(bash.sudo?.token).toMatch(/^[0-9a-f]{64}$/)
+    expect(sudoKeys(bash.spec.env)).toHaveLength(4)
   })
 })
 
