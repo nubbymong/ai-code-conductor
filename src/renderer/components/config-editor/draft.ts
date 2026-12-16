@@ -410,6 +410,26 @@ export interface SaveOut {
 
 export const runtimeFormOf = (d: Draft): RuntimeForm => ({ engine: d.runtime.engine, mode: d.runtime.mode, sudo: d.runtime.sudo, shell: d.runtime.shell })
 
+/** The runtime a save writes for a container config whose machine keeps an entry for it: the config's own runtime with what the form changed of the entry's four applied; null where there is none. */
+function keptRuntime(d: Draft, c: Pick<SaveCtx, 'initial' | 'entry'>): SshRuntime | null {
+  const own = d.converted ?? c.initial?.sshConfig?.runtime
+  return c.entry && own?.type === 'container' && own.container === d.runtime.container.trim()
+    ? mirrorRuntime({ ...own, containerDir: d.runtime.dir.trim() || undefined }, c.entry, runtimeFormOf(d))
+    : null
+}
+
+/**
+ * Whether this save writes a sudo password: the one place that says it. Sudo is warranted by a container runtime that
+ * needs it (the form's, or the config's own runtime that the entry's four did not move) or by a prep command; a typed or
+ * stored password is then kept while the machine is the one it was given for. The Sudo password row says Saved only
+ * where this is true, and Not needed where a stored password is true to be dropped by it.
+ */
+export function savesSudo(d: Draft, c: Pick<SaveCtx, 'initial' | 'entry'>): boolean {
+  const kept = keptRuntime(d, c)
+  const warranted = (d.runtime.type === 'container' && (d.runtime.sudo || kept?.sudo === true)) || d.postCommand.trim().length > 0
+  return d.where === 'machine' && warranted && d.saveSudo && (d.sudoPassword.length > 0 || keepsSudo(d))
+}
+
 /** A config off a Terminal config on This computer keeps what the Terminal config held, but not the flag of a secret whose entry the same save deletes. */
 function withoutSecretFlag(o: TerminalConfig['terminalOptions']): TerminalConfig['terminalOptions'] {
   if (!o) return o
@@ -453,16 +473,9 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
   // A stored secret is endpoint-specific: a changed host, port or user does not carry it.
   const prev = initial?.sshConfig
   const keepPw = keepsPassword(d)
-  const keepSudo = keepsSudo(d)
   const passwordSaved = isSsh && d.savePassword && (d.sshPassword.length > 0 || keepPw)
-  // Sudo is warranted by a container runtime that needs it, or a prep command.
-  const initialRuntime = prev?.runtime
-  const own = d.converted ?? initialRuntime
-  const kept = c.entry && own?.type === 'container' && own.container === d.runtime.container.trim()
-    ? mirrorRuntime({ ...own, containerDir: d.runtime.dir.trim() || undefined }, c.entry, runtimeFormOf(d))
-    : null
-  const sudoWarranted = (d.runtime.type === 'container' && (d.runtime.sudo || kept?.sudo === true)) || d.postCommand.trim().length > 0
-  const sudoSaved = isSsh && sudoWarranted && d.saveSudo && (d.sudoPassword.length > 0 || keepSudo)
+  const kept = keptRuntime(d, c)
+  const sudoSaved = savesSudo(d, c)
 
   const form = tryGetRendererProvider(provider)?.configForm
   const hasAccount = !terminal && !!form?.hasAccount

@@ -30,6 +30,8 @@ export interface SummaryInput {
   /** Group and section names, by id. */
   groupName: (id: string) => string | undefined
   sectionName: (id: string) => string | undefined
+  /** This save writes a sudo password (draft.ts savesSudo): the Secrets line names it only then. Not given, a stored or typed one counts. */
+  sudoSaved?: boolean
 }
 
 /** The names of the saved groups and sections, read from the store. */
@@ -48,11 +50,11 @@ function permissions(d: Draft): LinePart[] {
   return [[choices.find((c) => c.value === v.permission)?.label ?? v.permission]]
 }
 
-function secrets(d: Draft): LinePart[] {
+function secrets(d: Draft, sudoSaved?: boolean): LinePart[] {
   const out: LinePart[] = []
   if (d.harness === 'terminal' && d.where === 'local' && (d.storedSecret || d.secretArg)) out.push(['Secret'])
   if (d.where === 'machine' && (keepsPassword(d) || d.sshPassword)) out.push(['SSH password'])
-  if (d.where === 'machine' && (keepsSudo(d) || d.sudoPassword)) out.push(['Sudo password'])
+  if (d.where === 'machine' && (sudoSaved ?? (keepsSudo(d) || d.sudoPassword))) out.push(['Sudo password'])
   return out.length ? out : [['None']]
 }
 
@@ -91,7 +93,7 @@ const text = (parts: readonly LinePart[]): string => parts.map((p) => p.map((x) 
 export function summaryParts(d: Draft, n: SummaryInput = summaryNames()): Record<GroupId, LinePart[]> {
   return {
     permissions: permissions(d),
-    secrets: secrets(d),
+    secrets: secrets(d, n.sudoSaved),
     startup: startup(d),
     session: session(d),
     organise: organise(d, n),
@@ -105,11 +107,11 @@ export function summaries(d: Draft, n: SummaryInput = summaryNames()): Record<Gr
 }
 
 /** Does the group hold a value that is not the default (the More line, shut, names it)? */
-export function holdsValue(d: Draft, g: GroupId): boolean {
+export function holdsValue(d: Draft, g: GroupId, sudoSaved?: boolean): boolean {
   const v = valuesOf(d)
   switch (g) {
     case 'permissions': return d.harness === 'terminal' ? d.termElevated : !!v && v.permission !== getRendererProvider(d.harness).configForm?.defaultPermission
-    case 'secrets': return text(secrets(d)) !== 'None'
+    case 'secrets': return text(secrets(d, sudoSaved)) !== 'None'
     case 'startup': return text(startup(d)) !== 'Default'
     case 'session': return d.multi || d.pinned || (!!v && (!v.logging || !v.autoMemory)) || (d.where === 'machine' && !persistent(d).on)
     case 'organise': return !!d.groupId || !!d.sectionId
