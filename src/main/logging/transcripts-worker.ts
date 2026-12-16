@@ -29,9 +29,19 @@
  *    db.appendBatch — a crash between batches can never duplicate or skip
  *    messages on resume.
  *  - Bounded batches (<=512 msgs or ~1 MiB of consumed bytes per transaction);
- *    a `new-messages` post follows every non-empty batch.
+ *    a `new-messages` post follows every non-empty batch (count = the rows it
+ *    stored), and one with count 0 says a tail started: nothing stored, the
+ *    session's transcript is bound (the bind says it at once; the tails a restarted
+ *    worker takes up again say it after ready).
  *  - Poison-message guard: the host handler NEVER throws; failures are posted
  *    as `error` (with the query id when one exists).
+ *
+ * WHAT RUNS (LG1): no interval for the life of the process. A tail timer exists
+ * only while a tail does: 1 s while main says a Logs view is on screen (`follow`)
+ * or while a tail is behind its file (it started, or a pass stopped at its bound,
+ * with more than one pass's bytes unread, until it has caught up); once a minute
+ * otherwise. Health is posted when something changed, never on a clock. With no
+ * live session the worker has no timer and posts nothing.
  */
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
@@ -57,8 +67,17 @@ import type {
 // Tunables
 // ---------------------------------------------------------------------------
 
+/** LG1: how often live transcripts are read while a Logs view is on screen
+ *  (follow on) or while a tail is behind its file (a backlog, until it has caught
+ *  up), and otherwise (follow off, no backlog). A timer exists only while a tail
+ *  does: with no live session the worker has none. */
 const TAIL_INTERVAL_MS = 1000
-const HEALTH_INTERVAL_MS = 10_000
+const TAIL_IDLE_INTERVAL_MS = 60_000
+/** LG1: health has no interval. A beat is posted when the tail count changes,
+ *  after a pass that stored lines (at most one per this gap), and once more a gap
+ *  after the last such beat, so the throughput falls to 0 when the worker goes
+ *  quiet. A quiet worker posts nothing. */
+const HEALTH_GAP_MS = 10_000
 /** Per-transaction bounds: flush a batch at 512 messages or ~1 MiB consumed. */
 const MAX_BATCH_MSGS = 512
 const MAX_BATCH_BYTES = 1024 * 1024
@@ -141,12 +160,20 @@ interface TailState {
   /** Fixer 8b: whether the log said once that this unseen file could not be
    *  read for another reason than not being written yet. */
   waitNoted?: boolean
+  /** LG1: more than one pass's bytes of the file are unread: the tail started
+   *  that way (startTail: a big file bound for the first time, a resumed tail well
+   *  past its cursor), or the last pass stopped at its MAX_TICK_BYTES bound with
+   *  more unread and moved the cursor. The next pass is due at the fast period, not
+   *  the idle one: a backlog is read at a pass a second until it has caught up. A
+   *  trailing partial line is not a backlog, and neither is a line the bound cannot
+   *  move past. */
+  behind?: boolean
 }
 
 export interface TranscriptsWorker {
-  /** Run one tail tick now (the interval calls this; tests call it directly). */
+  /** Run one tail tick now (the timer calls this; tests call it directly). */
   tickNow(): void
-  /** Post one health beat now (tests). */
+  /** Post one health beat now (the clean-up and tests). */
   healthNow(): void
   /** LOG1: run one step of the one-time clean-up now (the timer calls this;
    *  tests call it directly). Puts a pending timer out first, so there is one
@@ -216,8 +243,21 @@ export function createTranscriptsWorker(
     const hash = prefixHash(path, cursor)
     return hash && hash.copy().digest('hex') === stored ? hash : undefined
   }
+  /** LG1: the tail timer exists only while a tail does, and its period is the
+   *  follow state's: 1 s while a Logs view is on screen or a tail is behind its file,
+   *  else once a minute.
+   *  `tailTimerMs` is the period it runs at (0: none). */
   let tailTimer: ReturnType<typeof setInterval> | null = null
-  let healthTimer: ReturnType<typeof setInterval> | null = null
+  let tailTimerMs = 0
+  /** LG1: whether a Logs view is on screen (main says so, and again at each start). */
+  let following = false
+  /** LG1: health. `healthOwed`: lines were stored or the tail count changed since
+   *  the last beat; `healthTimer`: the one-shot that posts it (or the quiet beat
+   *  after it); `healthTails`: the tail count the last beat reported. */
+  let healthTimer: ReturnType<typeof setTimeout> | null = null
+  let healthOwed = false
+  let healthLastAt = -Infinity
+  let healthTails = 0
   let ticking = false
   /** LOG1: the one-time clean-up's pending timer, whether it has ended for this
    *  worker life (finished, no room, or a step threw), and the rows it removed. */
@@ -242,6 +282,7 @@ export function createTranscriptsWorker(
     tail.cursor = newCursor
     if (msgs.length > 0) {
       messagesTotal += msgs.length
+      healthOwed = true
       post({ type: 'new-messages', sessionId: tail.sessionId, configId: tail.configId, count: msgs.length })
     }
   }
@@ -292,7 +333,10 @@ export function createTranscriptsWorker(
       tails.delete(tail.transcriptId)
       return 'shrank'
     }
-    if (size === tail.cursor) return 'ok' // normal no-op: nothing new appended
+    if (size === tail.cursor) {
+      tail.behind = false
+      return 'ok' // normal no-op: nothing new appended
+    }
     // P3.12 (Y3): the running digest of what was read, built when the tail
     // next reads (never at the worker's start).
     if (tail.digestStored !== undefined) {
@@ -300,7 +344,8 @@ export function createTranscriptsWorker(
       tail.digestStored = undefined
     }
 
-    const end = Math.min(size, tail.cursor + MAX_TICK_BYTES)
+    const startCursor = tail.cursor
+    const end = Math.min(size, startCursor + MAX_TICK_BYTES)
     const fd = fsi.openSync(tail.path, 'r')
     try {
       if (tail.identity !== undefined && !sameFile(fd, tail.identity)) {
@@ -369,6 +414,7 @@ export function createTranscriptsWorker(
         unknownTypesLogged.add(name)
         log('info', `[normalize] skipped a record type it does not read: ${name}`)
       }
+      tail.behind = end < size && tail.cursor > startCursor
       return 'ok'
     } catch (err) {
       // A drain that failed part-way: its digest no longer matches the cursor.
@@ -380,6 +426,27 @@ export function createTranscriptsWorker(
       } catch {
         /* best-effort */
       }
+    }
+  }
+
+  /**
+   * LG1: the final drain, to the file's end. A tick reads at most MAX_TICK_BYTES
+   * of a transcript and leaves the rest for the next, but a run that has ended
+   * has no next tick; so this asks again while a read moved the cursor, and a
+   * read that moves nothing (the end of the file, or a trailing partial line,
+   * which stays unconsumed) ends it. Each step is bounded as a tick's is.
+   *
+   * One limit is kept, as a tick has it: a single line longer than MAX_TICK_BYTES
+   * is never read. A read that holds no whole line moves nothing, so the drain stops
+   * there and what follows that line stays unread. Reading on to its newline would
+   * hold the whole line in memory and copy it again at every chunk, for a record
+   * Claude Code does not write (its lines are far shorter), so the bound stands.
+   */
+  function drainTailToEnd(tail: TailState): ReturnType<typeof drainTail> {
+    for (;;) {
+      const before = tail.cursor
+      const res = drainTail(tail)
+      if (res !== 'ok' || tail.cursor === before) return res
     }
   }
 
@@ -439,13 +506,19 @@ export function createTranscriptsWorker(
    * the transcript continues from its cursor, as a Claude tail does across a
    * worker restart.
    */
-  function continuationStart(runId: number, sessionId: string, path: string, format: 'claude-jsonl' | 'codex-rollout', identity?: string): { cursor: number; digest?: Hash } {
+  function continuationStart(runId: number, sessionId: string, path: string, format: 'claude-jsonl' | 'codex-rollout', identity?: string): { cursor: number; digest?: Hash; size?: number } {
     let size: number
     try {
       size = fsi.statSync(path).size
     } catch {
       return { cursor: 0 }
     }
+    // LG1: the file's size goes back with the answer, so the tail that starts on it
+    // knows how much is unread without a second stat.
+    return { ...continuationFrom(size, runId, sessionId, path, format, identity), size }
+  }
+
+  function continuationFrom(size: number, runId: number, sessionId: string, path: string, format: 'claude-jsonl' | 'codex-rollout', identity?: string): { cursor: number; digest?: Hash } {
     for (const prior of db!.priorBindings(runId, pathBasename(path), sessionId, format)) {
       const at = prior.ingestCursor
       if (prior.path === path) {
@@ -501,6 +574,7 @@ export function createTranscriptsWorker(
     } finally {
       ticking = false
     }
+    settle()
   }
 
   /** Final-drain + mark + stop every tail belonging to runId. */
@@ -508,7 +582,7 @@ export function createTranscriptsWorker(
     for (const tail of [...tails.values()]) {
       if (tail.runId !== runId || tail.transcriptId === exceptTranscriptId) continue
       try {
-        drainTail(tail) // pick up any lines written just before the run ended
+        drainTailToEnd(tail) // pick up everything written before the run ended
       } catch {
         /* best-effort final drain */
       }
@@ -536,8 +610,20 @@ export function createTranscriptsWorker(
     digest?: Hash
     /** P3.12 (Y3): or the stored one, checked when the tail next reads. */
     digestStored?: string | null
-  }): void {
-    const { sourceFormat, identity, digest, digestStored, ...state } = meta
+    /** LG1: the file's size, when the caller has it (a new bind's continuationStart
+     *  stat); else it is read here. */
+    size?: number
+  }): { sessionId: string; configId: string | null } {
+    const { sourceFormat, identity, digest, digestStored, size: knownSize, ...state } = meta
+    // LG1: a tail that starts with more than one pass's bytes unread (a big file bound
+    // for the first time, one a restarted worker takes up again well past its cursor,
+    // one bound again after it grew) is read at the fast period from the start, as a
+    // tail that falls behind is, not a minute after. A file that cannot be read yet is
+    // not a backlog.
+    let size = knownSize
+    if (size === undefined) {
+      try { size = fsi.statSync(meta.path).size } catch { size = 0 }
+    }
     // Seed idx/ts continuity from what the run already stored.
     const seed = {
       startIdx: db!.nextIdx(meta.runId),
@@ -583,19 +669,43 @@ export function createTranscriptsWorker(
       // D1: a tail that read some of its file, or a Codex rollout its watcher
       // claimed, has seen it; any other waits for its file to be written.
       seen: codex || meta.cursor > 0,
+      behind: size - meta.cursor > MAX_TICK_BYTES,
       // P3.12 (X4): a tail from the file's start reads it all; one that goes
       // on from a cursor vouches for its bytes only with the digest of what
       // was read before it.
       ...(vouches && (digest || meta.cursor === 0) ? { digest: digest ?? createHash('sha256') } : {}),
       ...(vouches && !digest && meta.cursor > 0 && digestStored ? { digestStored } : {}),
     })
+    return { sessionId: meta.sessionId, configId: meta.configId }
+  }
+
+  /** LG1: say that a session's transcript is bound, with no line stored (count 0): a
+   *  pane waiting for its conversation flips to it now, whether this is a new bind, a
+   *  resumed conversation that binds at its saved cursor (nothing is stored until it
+   *  writes again), or a tail the restarted worker took up again. The caller says it,
+   *  not startTail: open() says it after ready, since the supervisor answers no query
+   *  before then and a pane that flips at this reads at once. */
+  function announceTail(started: { sessionId: string; configId: string | null }): void {
+    post({ type: 'new-messages', sessionId: started.sessionId, configId: started.configId, count: 0 })
   }
 
   // -------------------------------------------------------------------------
   // Health
   // -------------------------------------------------------------------------
 
+  /** Post one beat now. When it carries something new (lines stored, a tail
+   *  started or ended since the last), one more is owed a gap later: it says
+   *  the worker is quiet (the same total, so the throughput falls to 0), or
+   *  carries what came in meanwhile. */
   function healthNow(): void {
+    if (healthTimer) {
+      clearTimeout(healthTimer)
+      healthTimer = null
+    }
+    const moved = healthOwed
+    healthOwed = false
+    healthLastAt = Date.now()
+    healthTails = tails.size
     let dbBytes = 0
     if (dbPath && dbPath !== ':memory:') {
       try {
@@ -605,6 +715,53 @@ export function createTranscriptsWorker(
       }
     }
     post({ type: 'health', inFlight: 0, tailing: tails.size, messagesTotal, dbBytes })
+    if (moved) armHealth(HEALTH_GAP_MS)
+  }
+
+  function armHealth(ms: number): void {
+    healthTimer = setTimeout(() => {
+      healthTimer = null
+      healthNow()
+    }, ms)
+    ;(healthTimer as { unref?: () => void }).unref?.()
+  }
+
+  // -------------------------------------------------------------------------
+  // LG1: what the worker keeps running, settled after every change
+  // -------------------------------------------------------------------------
+
+  /** The tail timer: none without a tail, else the fast period while a Logs view is
+   *  on screen or a tail is behind (a pass stopped at its bound with more unread, so
+   *  a big backlog is not read at 16 MiB a minute), else the idle one. */
+  function syncTailTimer(): void {
+    let fast = following
+    if (!fast) for (const t of tails.values()) if (t.behind) { fast = true; break }
+    const want = db && tails.size > 0 ? (fast ? TAIL_INTERVAL_MS : TAIL_IDLE_INTERVAL_MS) : 0
+    if (want === tailTimerMs) return
+    if (tailTimer) {
+      clearInterval(tailTimer)
+      tailTimer = null
+    }
+    tailTimerMs = want
+    if (want > 0) {
+      tailTimer = setInterval(tickNow, want)
+      ;(tailTimer as { unref?: () => void }).unref?.()
+    }
+  }
+
+  /** Called after every message, tick and open: the tail timer follows the
+   *  tails, and a beat goes out when one is owed and the gap since the last has
+   *  passed (else when it has). */
+  function settle(): void {
+    syncTailTimer()
+    if (!db) return
+    if (tails.size !== healthTails) healthOwed = true
+    if (!healthOwed || healthTimer) return
+    // Never longer than the gap: a clock set back must not push the next beat out by
+    // the amount it was set back (the old interval did not read the clock).
+    const wait = Math.min(HEALTH_GAP_MS, healthLastAt + HEALTH_GAP_MS - Date.now())
+    if (wait <= 0) healthNow()
+    else armHealth(wait)
   }
 
   // -------------------------------------------------------------------------
@@ -696,6 +853,7 @@ export function createTranscriptsWorker(
     //    yet-respawned session looks up sessionToRun and would miss — the supervisor's
     //    ordered while-down buffer must replay run-start FIRST so the map is seeded
     //    before any such message is processed.
+    const resumed: Array<{ sessionId: string; configId: string | null }> = []
     for (const r of db.listResumableTranscripts()) {
       // P3.12 round 2 (W6): a Codex rollout without its claimed identity is
       // not read again.
@@ -707,7 +865,7 @@ export function createTranscriptsWorker(
       const scope = db.getRunScope(r.runId)
       if (!scope) continue
       db.reopenRun(r.runId)
-      startTail({
+      resumed.push(startTail({
         transcriptId: r.transcriptId,
         runId: r.runId,
         sessionId: scope.sessionId,
@@ -719,20 +877,27 @@ export function createTranscriptsWorker(
         // P3.12 (Y3): a resumed tail goes on vouching for what it read, its
         // stored digest checked when it next reads (P3.16 M1: Claude's too).
         digestStored: r.readDigest,
-      })
+      }))
     }
 
-    // 3. Timers (unref'd so they never keep a dying process alive).
-    tailTimer = setInterval(tickNow, TAIL_INTERVAL_MS)
-    ;(tailTimer as { unref?: () => void }).unref?.()
-    healthTimer = setInterval(healthNow, HEALTH_INTERVAL_MS)
-    ;(healthTimer as { unref?: () => void }).unref?.()
+    // 3. LG1: no interval is set here. The tail timer is armed by settle() for as
+    //    long as a tail exists (the resumed ones above), and health goes out once
+    //    now, so the Services row has the file's size and the tail count, and
+    //    then only when something changes.
+    healthOwed = false
+    healthLastAt = -Infinity
+    healthTails = 0
+    healthNow()
     // LOG1: the clean-up starts 10 s after ready, never at open.
     cleanupEnded = false
     cleanupRemoved = 0
     armCleanup(CLEANUP_START_MS)
 
     post({ type: 'ready' })
+    // LG1: the resumed tails say so after ready, not before it: main forwards the post at
+    // once, a pane that flips at it reads its first page, and the supervisor answers
+    // no query until it has handled ready.
+    for (const started of resumed) announceTail(started)
   }
 
   /**
@@ -761,10 +926,12 @@ export function createTranscriptsWorker(
       clearInterval(tailTimer)
       tailTimer = null
     }
+    tailTimerMs = 0
     if (healthTimer) {
-      clearInterval(healthTimer)
+      clearTimeout(healthTimer)
       healthTimer = null
     }
+    healthOwed = false
     if (cleanupTimer) {
       clearTimeout(cleanupTimer)
       cleanupTimer = null
@@ -830,12 +997,14 @@ export function createTranscriptsWorker(
       case 'delete-slot': {
         const res = db!.deleteSlot(scopeFromArgs(args))
         db!.checkpoint() // honest dbBytes after a delete
+        healthOwed = true // settle() posts the smaller size: no interval beats any more
         rows = [res]
         break
       }
       case 'clear-all': {
         const res = db!.clearAll()
         db!.checkpoint()
+        healthOwed = true // settle() posts the smaller size: no interval beats any more
         rows = [res]
         break
       }
@@ -897,6 +1066,20 @@ export function createTranscriptsWorker(
         // heal any runs left open (status shows 'crashed' instead of 'exited'
         // until then).
         return
+    }
+
+    // LG1: a Logs view is on screen, or none is. Main sends it whenever that
+    // changes and again at every start, so it needs no open database: it is only
+    // kept. Turned on, one pass reads what the tails left since the last one (the
+    // catch-up), then the tail timer runs every second; turned off, once a
+    // minute (syncTailTimer: a tail that is behind its file keeps the second). The
+    // same word again is nothing.
+    if (msg.type === 'follow') {
+      const on = msg.on === true
+      if (on === following) return
+      following = on
+      if (on) tickNow()
+      return
     }
 
     // Everything else requires an open DB.
@@ -980,6 +1163,7 @@ export function createTranscriptsWorker(
         // P3.16 (M1): a Claude transcript's too.
         let digest: Hash | undefined
         let digestStored: string | null = null
+        let size: number | undefined
         // A rotation within a run: a new transcript (e.g. /clear), or (round 1,
         // Q2) going back to one the run held before (A, B, A), or another file
         // now at a Codex rollout's path. Retire the other tails FIRST (final
@@ -994,6 +1178,7 @@ export function createTranscriptsWorker(
             cursor = start.cursor
           }
           digest = start.digest
+          size = start.size
         } else {
           // A re-bind that (re)starts the tail goes on from its cursor,
           // vouching for what it read (checked when it next reads).
@@ -1012,7 +1197,7 @@ export function createTranscriptsWorker(
         db.setTranscriptStatus(bound.transcriptId, 'tailing')
         if (!tails.has(bound.transcriptId)) {
           const scope = db.getRunScope(runId)
-          startTail({
+          announceTail(startTail({
             transcriptId: bound.transcriptId,
             runId,
             sessionId: msg.sessionId,
@@ -1023,7 +1208,8 @@ export function createTranscriptsWorker(
             identity: identity ?? null,
             ...(digest ? { digest } : {}),
             digestStored,
-          })
+            ...(size !== undefined ? { size } : {}),
+          }))
         }
         return
       }
@@ -1053,7 +1239,7 @@ export function createTranscriptsWorker(
         const tail = tails.get(found.transcriptId)
         if (tail) {
           try {
-            drainTail(tail)
+            drainTailToEnd(tail)
           } catch {
             /* best-effort final drain */
           }
@@ -1104,6 +1290,11 @@ export function createTranscriptsWorker(
       } catch {
         /* transport gone */
       }
+    }
+    try {
+      settle()
+    } catch {
+      /* never let the bookkeeping kill the worker */
     }
   })
 

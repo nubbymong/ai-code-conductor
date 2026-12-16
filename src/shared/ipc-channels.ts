@@ -154,6 +154,11 @@ export const IPC = {
   LOGS2_INGEST_STATUS: 'logs2:ingestStatus',
   LOGS2_NEW_MESSAGES: 'logs2:newMessages',   // push: main -> renderer
   LOGS2_SESSION_CONFIG: 'logs2:sessionConfig',
+  // 2.1.3-beta.39 (LG1): a Logs view is on screen (the Logs page, or a session's
+  // Logs pane) or none is. main: { on: boolean } (strict), only from the app
+  // window's main frame; true makes the log worker read live transcripts every
+  // second, false once a minute. The renderer leaving sends false for itself.
+  LOGS2_FOLLOW: 'logs2:follow',
 
   // Updates
   UPDATE_CHECK: 'update:check',
