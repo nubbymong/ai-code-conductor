@@ -154,6 +154,12 @@ interface TailState {
   /** Fixer 8b: whether the log said once that this unseen file could not be
    *  read for another reason than not being written yet. */
   waitNoted?: boolean
+  /** LG1: the last pass stopped at its MAX_TICK_BYTES bound with more of the file
+   *  unread, and moved the cursor. The next pass is due at the fast period, not the
+   *  idle one: a backlog is read at a pass a second until it has caught up. A
+   *  trailing partial line is not a backlog, and neither is a line the bound cannot
+   *  move past. */
+  behind?: boolean
 }
 
 export interface TranscriptsWorker {
@@ -318,7 +324,10 @@ export function createTranscriptsWorker(
       tails.delete(tail.transcriptId)
       return 'shrank'
     }
-    if (size === tail.cursor) return 'ok' // normal no-op: nothing new appended
+    if (size === tail.cursor) {
+      tail.behind = false
+      return 'ok' // normal no-op: nothing new appended
+    }
     // P3.12 (Y3): the running digest of what was read, built when the tail
     // next reads (never at the worker's start).
     if (tail.digestStored !== undefined) {
@@ -326,7 +335,8 @@ export function createTranscriptsWorker(
       tail.digestStored = undefined
     }
 
-    const end = Math.min(size, tail.cursor + MAX_TICK_BYTES)
+    const startCursor = tail.cursor
+    const end = Math.min(size, startCursor + MAX_TICK_BYTES)
     const fd = fsi.openSync(tail.path, 'r')
     try {
       if (tail.identity !== undefined && !sameFile(fd, tail.identity)) {
@@ -395,6 +405,7 @@ export function createTranscriptsWorker(
         unknownTypesLogged.add(name)
         log('info', `[normalize] skipped a record type it does not read: ${name}`)
       }
+      tail.behind = end < size && tail.cursor > startCursor
       return 'ok'
     } catch (err) {
       // A drain that failed part-way: its digest no longer matches the cursor.
@@ -679,9 +690,13 @@ export function createTranscriptsWorker(
   // LG1: what the worker keeps running, settled after every change
   // -------------------------------------------------------------------------
 
-  /** The tail timer: none without a tail, else the follow state's period. */
+  /** The tail timer: none without a tail, else the fast period while a Logs view is
+   *  on screen or a tail is behind (a pass stopped at its bound with more unread, so
+   *  a big backlog is not read at 16 MiB a minute), else the idle one. */
   function syncTailTimer(): void {
-    const want = db && tails.size > 0 ? (following ? TAIL_INTERVAL_MS : TAIL_IDLE_INTERVAL_MS) : 0
+    let fast = following
+    if (!fast) for (const t of tails.values()) if (t.behind) { fast = true; break }
+    const want = db && tails.size > 0 ? (fast ? TAIL_INTERVAL_MS : TAIL_IDLE_INTERVAL_MS) : 0
     if (want === tailTimerMs) return
     if (tailTimer) {
       clearInterval(tailTimer)
