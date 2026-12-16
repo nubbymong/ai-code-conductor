@@ -6,10 +6,11 @@
 // read (the registry, the added machines' systems, this computer's platform).
 //
 // Every rule here is the old session dialog's, carried as it was: the
-// spread-preserve of stored fields, the credential drops, the effort clamp,
-// the tri-state Multi Spawn and the container entry's save door. A harness is
-// never named: its own options go through its descriptor's `configForm`
-// member (providers/core/config-form.ts), looked up by id.
+// spread-preserve of stored fields, the credential drops, the effort clamp
+// and the tri-state Multi Spawn. A container is the machine record's: a config
+// names it under its machine and holds none of its settings (ADR-054). A
+// harness is never named: its own options go through its descriptor's
+// `configForm` member (providers/core/config-form.ts), looked up by id.
 import type { TerminalConfig } from '../../stores/configStore'
 import type { ProviderId, SshRuntime } from '../../../shared/types'
 import type { ModelRegistry } from '../../../shared/model-registry'
@@ -18,22 +19,25 @@ import { getRendererProvider, tryGetRendererProvider, type FormValues } from '..
 import { bucketLegacyColorToKey, resolveIdentityColor, type IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveAllowMultiSpawnOnSave, resolveMultiSpawnCount, MULTI_SPAWN_DEFAULT_COUNT } from '../../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../../shared/command-secret'
-import { CONTAINER_NAME_MAX } from '../../../shared/container-entries'
 import { parseDockerPostCommand } from '../../../shared/container-command'
+import type { ContainerEntryView } from '../../../shared/container-entries'
+import { remoteFolderRefusal } from '../../../shared/remote-names'
+import { REMOTE_ROUTE_REASONS } from '../../../shared/remote-machines'
 import { configFolderRefusal, type MachineSystem } from '../../../shared/remote-os'
-import { mirrorRuntime, type EntryFound, type RuntimeForm } from './container-entry'
 import type { Harness, Where } from './places'
 
 export type { Harness, Where }
 
-export interface DraftRuntime {
-  type: 'host' | 'container'
-  engine: 'docker' | 'podman'
-  container: string
-  mode: 'exec' | 'start'
-  sudo: boolean
-  dir: string
-  shell: 'bash' | 'sh'
+/**
+ * The container a config runs in, as the draft holds it. `ref`: it names the
+ * container under its machine (`sshConfig.containerRef`), the machine record's
+ * model: the name and nothing else. `runtime`: a Runtime a config saved before
+ * that move stores; no row sets its leaves, so it is carried as stored until
+ * another row is picked.
+ */
+export interface DraftContainer {
+  kind: 'ref' | 'runtime'
+  name: string
 }
 
 /** One machine a config can run on: what a pick writes. */
@@ -61,9 +65,8 @@ export interface Draft {
   postCommand: string
   /** SSH Persistent: only an explicit false turns it off. */
   detachable: boolean
-  runtime: DraftRuntime
-  /** The runtime a Convert read from the config's own docker line. */
-  converted: SshRuntime | null
+  /** The container the config runs in (a machine only), or none: the machine itself. */
+  container: DraftContainer | null
   /** Each harness's own option values, by provider id. */
   values: Record<string, FormValues>
   termCommand: string
@@ -116,6 +119,7 @@ const providerOf = (h: Harness): ProviderId => (h === 'terminal' ? DEFAULT_PROVI
 export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenInput): Draft {
   const ssh = initial?.sshConfig
   const rt = ssh?.runtime
+  const named = ssh?.containerRef
   const values: Record<string, FormValues> = {}
   for (const id of PROVIDER_IDS) {
     const form = tryGetRendererProvider(id)?.configForm
@@ -135,16 +139,7 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     machineName: initial?.machineName ?? '',
     postCommand: ssh?.postCommand ?? '',
     detachable: ssh?.detachable !== false,
-    runtime: {
-      type: rt?.type ?? 'host',
-      engine: rt?.engine ?? 'docker',
-      container: rt?.container ?? '',
-      mode: rt?.mode ?? 'exec',
-      sudo: rt?.sudo ?? false,
-      dir: rt?.containerDir ?? '',
-      shell: rt?.shell === 'sh' ? 'sh' : 'bash',
-    },
-    converted: null,
+    container: named !== undefined ? { kind: 'ref', name: typeof named === 'string' ? named : '' } : rt?.type === 'container' ? { kind: 'runtime', name: rt.container ?? '' } : null,
     values,
     termCommand: initial?.terminalOptions?.command ?? '',
     termArgs: initial?.terminalOptions?.args ?? '',
@@ -206,7 +201,7 @@ export function setValues(d: Draft, registry: ModelRegistry, patch: Partial<Form
   return { ...d, values: { ...d.values, [d.harness]: next } }
 }
 
-/** A pick of the machine: its address goes to the SSH block. A new config takes the machine's name too; an edit keeps its stored one while it stays on the same machine. */
+/** A pick of the machine: its address goes to the SSH block, and no container comes along (a container is a machine's own). A new config takes the machine's name too; an edit keeps its stored one while it stays on the same machine. */
 export function pickMachine(d: Draft, m: MachineTarget, isNew: boolean, initial?: Partial<TerminalConfig>): Draft {
   const was = initial?.sshConfig
   const same = !!was && was.host === m.host && was.port === m.port && (was.username || 'root') === m.user
@@ -217,52 +212,47 @@ export function pickMachine(d: Draft, m: MachineTarget, isNew: boolean, initial?
     port: m.port,
     user: m.user,
     machineName: isNew || !same ? m.name : (initial?.machineName ?? d.machineName),
+    container: null,
     accountPick: null,
     machineAccountPick: null,
   }
 }
 
 /** A pick of this computer. */
-export const pickLocal = (d: Draft): Draft => ({ ...d, where: 'local', accountPick: null, machineAccountPick: null })
+export const pickLocal = (d: Draft): Draft => ({ ...d, where: 'local', container: null, accountPick: null, machineAccountPick: null })
 
-/** A pick of a container under the machine: the runtime fills from its entry. */
-export function pickContainer(d: Draft, name: string, form: RuntimeForm): Draft {
-  return { ...d, runtime: { ...d.runtime, type: 'container', container: name, engine: form.engine, mode: form.mode, sudo: form.sudo, shell: form.shell } }
+/** A pick of a container under the machine: the config names it and holds nothing of its own. The row it already shows is no change: a Runtime stored before the move stays as stored. */
+export const pickContainer = (d: Draft, name: string): Draft => (d.container?.name.trim() === name ? d : { ...d, container: { kind: 'ref', name } })
+
+/** The entry the machine keeps for the container the draft names, or none. */
+export function entryNamed(machine: { containers?: readonly ContainerEntryView[] } | undefined, d: Pick<Draft, 'container'>): ContainerEntryView | undefined {
+  const name = d.container?.name.trim()
+  return name ? machine?.containers?.find((c) => c.name === name) : undefined
 }
 
-/** The machine's own host, as a pick of "Runs on host". */
-export const pickHost = (d: Draft): Draft => ({ ...d, runtime: { ...d.runtime, type: 'host' } })
-
-/** Convert: a docker-shaped "after connecting" line becomes the structured runtime, and the line goes. */
-export function convertOffer(d: Draft): SshRuntime | null {
-  return d.runtime.type === 'host' ? parseDockerPostCommand(d.postCommand) : null
+/**
+ * Whether the container the draft names needs sudo: its entry says (the machine's record is what a start
+ * reads); a Runtime stored before the move with no entry for it says it itself. The saved sudo password
+ * is the config's own, kept under its own key, and only while this or an After connecting command wants it.
+ */
+export function containerNeedsSudo(d: Pick<Draft, 'container'>, entry: Pick<ContainerEntryView, 'sudo'> | undefined, stored: SshRuntime | undefined): boolean {
+  if (!d.container) return false
+  if (entry) return entry.sudo
+  return d.container.kind === 'runtime' && stored?.sudo === true
 }
 
-export function convertNow(d: Draft): Draft {
-  const parsed = convertOffer(d)
-  if (!parsed) return d
-  return {
-    ...d,
-    converted: {
-      type: 'container',
-      engine: parsed.engine ?? 'docker',
-      container: parsed.container ?? '',
-      mode: parsed.mode ?? 'exec',
-      ...(parsed.sudo ? { sudo: true } : {}),
-      ...(parsed.containerDir ? { containerDir: parsed.containerDir } : {}),
-      ...(parsed.shell === 'sh' ? { shell: 'sh' as const } : {}),
-    },
-    runtime: {
-      type: 'container',
-      engine: parsed.engine ?? 'docker',
-      container: parsed.container ?? '',
-      mode: parsed.mode ?? 'exec',
-      sudo: Boolean(parsed.sudo),
-      dir: parsed.containerDir ?? '',
-      shell: parsed.shell === 'sh' ? 'sh' : 'bash',
-    },
-    postCommand: '',
-  }
+/** A docker exec line in After connecting, for a container the machine keeps: Convert turns it into a pick of that container. */
+export function convertOffer(d: Draft, keeps: (name: string) => boolean): SshRuntime | null {
+  if (d.container) return null
+  const parsed = parseDockerPostCommand(d.postCommand)
+  return parsed?.container && keeps(parsed.container) ? parsed : null
+}
+
+/** Convert: the config names the container, its folder is the line's -w folder (the container's home without one: the machine's folder was never the container's), and the line goes. */
+export function convertNow(d: Draft, keeps: (name: string) => boolean): Draft {
+  const parsed = convertOffer(d, keeps)
+  if (!parsed?.container) return d
+  return { ...d, container: { kind: 'ref', name: parsed.container }, remotePath: parsed.containerDir ?? '~', postCommand: '' }
 }
 
 // ── What holds Save ────────────────────────────────────────────────────────
@@ -325,6 +315,24 @@ export function argsProblem(d: Draft, c: Pick<RulesCtx, 'initial' | 'platform' |
   return getRendererProvider(d.harness).configForm?.extraArgsProblem(v.extraArgs.trim(), hostOf(d, c)) ?? null
 }
 
+/**
+ * A command of its own beside a container runs on the machine first, then in the container, on the path a stored
+ * Runtime takes. A container named under its machine has no such step yet: its command would run inside the
+ * container instead, a move of the command with no word. Until the step exists (the route's own
+ * `containerPostCommand` hold is the sign, and goes with it) the editor does not write that move.
+ */
+const COMMAND_FIRST_MISSING = 'containerPostCommand' in REMOTE_ROUTE_REASONS
+const CONTAINER_COMMAND_HELD: Problem = {
+  row: 'startup-after-connecting',
+  word: 'Not with a container',
+  title: 'A command of its own would run inside the container, not on the machine first as it does for a config that stores its container. Take the command out, or pick the machine itself.',
+  tone: 'warn',
+}
+
+/** The move is the user's: the container or the command is not the one the config was saved with (a config saved as it is stays savable). */
+const commandOrContainerChanged = (d: Draft, initial: Partial<TerminalConfig> | undefined): boolean =>
+  initial?.sshConfig?.containerRef !== d.container?.name || (initial?.sshConfig?.postCommand ?? '').trim() !== d.postCommand.trim()
+
 /** Every state that holds Save, Name first (the first field drawn), then in the order the old dialog said them: the first is the one Save's hover names. */
 export function problems(d: Draft, c: RulesCtx): Problem[] {
   const out: Problem[] = []
@@ -344,18 +352,12 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
   }
   if (!local && !d.host.trim()) out.push({ row: 'field-machine', word: 'Machine needed', tone: 'danger' })
   if (!local && d.remotePath.trim()) {
-    const r = configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)
-    if (r) out.push({ row: 'field-folder', word: c.systems === null ? 'Checking' : 'Folder refused', title: r })
+    // A container named under its machine starts in a folder inside the container, a Linux one on every machine.
+    const inBox = d.container?.kind === 'ref'
+    const r = inBox ? remoteFolderRefusal(d.remotePath.trim(), false) : configFolderRefusal(d.remotePath.trim(), sshFields(d, c.initial), c.systems)
+    if (r) out.push({ row: 'field-folder', word: !inBox && c.systems === null ? 'Checking' : 'Folder refused', title: r })
   }
-  if (!local && d.runtime.type === 'container') {
-    const name = d.runtime.container.trim()
-    if (!name) out.push({ row: 'container-name', word: 'Name needed', missing: true })
-    else if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name)) out.push({ row: 'container-name', word: 'Name refused', title: 'A container name can only use letters, numbers and _ . -' })
-    else if (name.length > CONTAINER_NAME_MAX) out.push({ row: 'container-name', word: 'Name too long', title: `A container name is ${CONTAINER_NAME_MAX} characters at most` })
-    if (d.runtime.dir.trim() && !/^[A-Za-z0-9_./~-]+$/.test(d.runtime.dir.trim())) {
-      out.push({ row: 'container-directory', word: 'Directory refused', title: 'A container directory can only use letters, numbers and _ . / - ~' })
-    }
-  }
+  if (!local && d.container?.kind === 'ref' && d.postCommand.trim() && COMMAND_FIRST_MISSING && commandOrContainerChanged(d, c.initial)) out.push(CONTAINER_COMMAND_HELD)
   if (c.account) out.push(c.account)
   const ap = argsProblem(d, c)
   if (ap) out.push({ row: 'startup-arguments', word: 'Argument refused', title: ap, tone: 'danger' })
@@ -368,8 +370,8 @@ export interface SaveCtx extends RulesCtx {
   /** The account the row shows on this computer, and on the machine. */
   accountId: string
   machineAccountId: string
-  /** The entry the config's machine keeps for the container named, and the machine's id where there is none. */
-  entry: EntryFound | null
+  /** The container the draft names needs sudo (containerNeedsSudo). */
+  containerSudo: boolean
   /** The per-launch confirmation covers this launch. */
   ackAccountId: string | undefined
 }
@@ -382,8 +384,6 @@ export interface SaveOut {
   /** The keychain entries to remove at a save of an existing config (a value not saved). */
   drop: { password: boolean; sudo: boolean; argSecret: boolean }
 }
-
-export const runtimeFormOf = (d: Draft): RuntimeForm => ({ engine: d.runtime.engine, mode: d.runtime.mode, sudo: d.runtime.sudo, shell: d.runtime.shell })
 
 /** A config off a Terminal config on This computer keeps what the Terminal config held, but not the flag of a secret whose entry the same save deletes. */
 function withoutSecretFlag(o: TerminalConfig['terminalOptions']): TerminalConfig['terminalOptions'] {
@@ -430,13 +430,9 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
   const keepPw = keepsPassword(d)
   const keepSudo = keepsSudo(d)
   const passwordSaved = isSsh && d.savePassword && (d.sshPassword.length > 0 || keepPw)
-  // Sudo is warranted by a container runtime that needs it, or a prep command.
-  const initialRuntime = prev?.runtime
-  const own = d.converted ?? initialRuntime
-  const kept = c.entry && own?.type === 'container' && own.container === d.runtime.container.trim()
-    ? mirrorRuntime({ ...own, containerDir: d.runtime.dir.trim() || undefined }, c.entry, runtimeFormOf(d))
-    : null
-  const sudoWarranted = (d.runtime.type === 'container' && (d.runtime.sudo || kept?.sudo === true)) || d.postCommand.trim().length > 0
+  // Sudo is warranted by a container that needs it, or a prep command.
+  const container = isSsh ? d.container : null
+  const sudoWarranted = (container !== null && c.containerSudo) || d.postCommand.trim().length > 0
   const sudoSaved = isSsh && sudoWarranted && d.saveSudo && (d.sudoPassword.length > 0 || keepSudo)
 
   const form = tryGetRendererProvider(provider)?.configForm
@@ -461,7 +457,7 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
     groupId: d.groupId,
     sectionId: d.groupId ? undefined : d.sectionId,
     sshConfig: isSsh ? {
-      // The spread keeps what the editor does not set (dockerContainer, containerRef, remoteOs).
+      // The spread keeps what the editor does not set (dockerContainer, remoteOs).
       ...prev,
       host: d.host.trim(),
       port: d.port,
@@ -470,15 +466,9 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
       hasPassword: passwordSaved,
       postCommand: d.postCommand.trim() || undefined,
       hasSudoPassword: sudoSaved,
-      runtime: d.runtime.type === 'container' ? kept ?? {
-        type: 'container',
-        engine: d.runtime.engine,
-        container: d.runtime.container.trim(),
-        mode: d.runtime.mode,
-        sudo: d.runtime.sudo || undefined,
-        containerDir: d.runtime.dir.trim() || undefined,
-        shell: d.runtime.shell === 'sh' ? 'sh' : undefined,
-      } : undefined,
+      // A container is named, or a Runtime stored before the move is carried as stored; no other row writes either.
+      containerRef: container?.kind === 'ref' ? container.name : undefined,
+      runtime: container?.kind === 'runtime' ? prev?.runtime : undefined,
       // Only the opt-out is stored.
       detachable: persistent(d).on ? undefined : false,
     } : undefined,

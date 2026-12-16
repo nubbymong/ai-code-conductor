@@ -1,12 +1,12 @@
 // The Machine field of the config editor (2.1.3-beta.39; the approved
 // mockup's "Machine"): This computer and each added machine as one tray of
 // radio rows (the choices part the Start and Close dialogs draw, with its
-// arrow keys and its one tab stop), each machine's containers as indented
-// "machine › container" rows under it, and, for a machine, the runtime fields
-// the old dialog's Runtime section had (Runs on, Engine, Name, Mode,
-// Directory, Shell, Needs sudo and the Convert offer) with the same values and
-// rules. It replaces the three connection cards and the free-text host, port,
-// user and machine name: a pick writes them (draft.ts pickMachine).
+// arrow keys and its one tab stop) and each machine's containers as indented
+// "machine › container" rows under it. It replaces the three connection cards
+// and the free-text host, port, user and machine name: a pick writes them
+// (draft.ts pickMachine). A container is chosen here and nowhere else: a pick
+// names it (draft.ts pickContainer) and the config holds nothing of its engine,
+// mode, sudo or shell, which are its entry's under the machine.
 //
 // A machine's row says what the Machines page says of it: its host line, the
 // SSH chip (green when this config is Persistent and the machine keeps it),
@@ -14,12 +14,16 @@
 // Machines page's plate; the editor knows no container's run state and never
 // guesses one. A saved config whose target is no added machine opens with its
 // own target drawn as a picked row, in the Machines page's own state for it
-// (Needs helper, or Checking while the machines load), and saves unchanged.
-// Add machine opens the Machines page, after closing the editor.
+// (Needs helper, or Checking while the machines load), and saves unchanged;
+// so does one whose container the machine keeps no entry for: its container is
+// a row of its own, picked (Not found, or Checking while the machines load).
+// Convert is the one thing under the tray: a docker exec line for a container
+// the machine keeps, turned into a pick of it. Add machine opens the Machines
+// page, after closing the editor.
 import React from 'react'
 import { MachineGlyph } from '../MachineMark'
 import { CardGlyph } from '../sidebar/Badges'
-import { AddButton, MoreRow, NativeSelect, Switch } from '../ui/DialogFormParts'
+import { AddButton, MoreRow } from '../ui/DialogFormParts'
 import { ConnChip, NdChoices, whereConn, type NdChoice } from '../ui/NoticeDialogParts'
 import { ToolGlyph } from '../machines/parts'
 import { remoteState, REMOTE_STATE_TONES, REMOTE_STATE_WORDS, type DotTone } from '../machines/model'
@@ -28,9 +32,7 @@ import { REMOTE_ROUTE_STATES } from '../../../shared/remote-machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { CONTAINER_SEPARATOR } from '../../../shared/container-rows'
 import type { TerminalConfig } from '../../stores/configStore'
-import { formOfEntry } from './container-entry'
-import { convertNow, convertOffer, pickContainer, pickHost, pickLocal, pickMachine, type Draft, type Problem } from './draft'
-import { HINTS } from './hints'
+import { convertNow, convertOffer, entryNamed, pickContainer, pickLocal, pickMachine, type Draft, type Problem } from './draft'
 import { Pill } from './Pill'
 
 interface Target { m: RemoteMachineView; host: string; port: number; user: string }
@@ -68,7 +70,17 @@ function State({ tone, word, plain = false }: { tone: DotTone; word: string; pla
 
 const ENGINE_WORDS = { docker: 'Docker', podman: 'Podman' } as const
 
-export function MachineField({ d, update, machines, isNew, initial, held, loading, persistentOn, onAddMachine, onTouch, problems }: {
+/** A container's engine on the Machines page's plate. */
+function Stamp({ engine }: { engine: 'docker' | 'podman' }) {
+  return (
+    <span className="ce-stamp" data-ux-id="container-kind" title={ENGINE_WORDS[engine]}>
+      <ToolGlyph tool={engine} />
+      {ENGINE_WORDS[engine]}
+    </span>
+  )
+}
+
+export function MachineField({ d, update, machines, isNew, initial, held, loading, persistentOn, onAddMachine, problems }: {
   d: Draft
   update: (f: (d: Draft) => Draft) => void
   machines: readonly RemoteMachineView[]
@@ -81,8 +93,6 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   /** This config is Persistent (the Session behaviour switch): the SSH chip is green on a machine that keeps it. */
   persistentOn: boolean
   onAddMachine: () => void
-  /** The user has been in this field (a value not given yet is said from then on). */
-  onTouch: (row: string) => void
   problems: readonly Problem[]
 }) {
   const targets = targetsOf(machines)
@@ -90,9 +100,33 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   const matched = onMachine ? targets.find((t) => sameTarget(d, t)) : undefined
   const own = onMachine && d.host.trim() && !matched
   const problem = (row: string) => problems.find((p) => p.row === row)
-  const offer = convertOffer(d)
   const there = (x: Draft, t: Target): Draft => pickMachine(x, { host: t.host, port: t.port, user: t.user, name: machineLabel(t.m) }, isNew, initial)
-  const entryNamed = (t: Target, name: string) => (t.m.containers ?? []).some((c) => c.name === name.trim())
+  const kept = matched?.m.containers ?? []
+  const named = onMachine ? d.container : null
+  const pickedEntry = entryNamed(matched?.m, d)
+  // The container the config names, which the machine keeps no entry for: a row of its own under the machine.
+  const ownBox = named && !pickedEntry ? named : null
+  const storedEngine = initial?.sshConfig?.runtime?.engine
+  const offer = onMachine ? convertOffer(d, (name) => kept.some((c) => c.name === name)) : null
+  const ownBoxRow = (parent: string): NdChoice<string>[] => !ownBox ? [] : [{
+    key: 'oc',
+    name: (
+      <>
+        <span className="ce-parent" data-user-text>{`${parent} ${CONTAINER_SEPARATOR}`}</span>
+        {' '}
+        <span data-user-text>{ownBox.name.trim()}</span>
+      </>
+    ),
+    sub: '',
+    mark: (
+      <>
+        {ownBox.kind === 'runtime' && (storedEngine === 'docker' || storedEngine === 'podman') && <Stamp engine={storedEngine} />}
+        {ownBox.kind === 'ref' && (loading ? <State tone="none" word="Checking" plain /> : <State tone="amber" word={REMOTE_ROUTE_STATES.containerNotFound.state} />)}
+      </>
+    ),
+    indent: true,
+    uxId: 'machine-own-container',
+  }]
 
   const choices: NdChoice<string>[] = [
     { key: 'this', name: 'This computer', sub: '', mark: <CardGlyph name="here" className="ce-here" />, uxId: 'machine-this' },
@@ -102,7 +136,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
       sub: <span className="ce-hostline" data-user-text>{`${d.port}`}</span>,
       mark: loading ? <State tone="none" word="Checking" plain /> : <State tone="amber" word={REMOTE_ROUTE_STATES.notAdded.state} />,
       uxId: 'machine-own',
-    }] : []),
+    }, ...ownBoxRow(`${d.user.trim() || 'root'}@${d.host.trim()}`)] : []),
     ...targets.flatMap((t): NdChoice<string>[] => {
       const conn = whereConn({ sessionType: 'ssh', sshTmuxPersistent: persistentOn && !t.m.persistentNote })
       const st = remoteState(t.m)
@@ -130,40 +164,29 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
             </>
           ),
           sub: '',
-          mark: (
-            <span className="ce-stamp" data-ux-id="container-kind" title={ENGINE_WORDS[c.engine]}>
-              <ToolGlyph tool={c.engine} />
-              {ENGINE_WORDS[c.engine]}
-            </span>
-          ),
+          mark: <Stamp engine={c.engine} />,
           indent: true,
           uxId: `machine-container-${t.m.did}-${c.name}`,
         })),
+        ...(t === matched ? ownBoxRow(machineLabel(t.m)) : []),
       ]
     }),
   ]
 
-  const pickedContainer = matched && d.runtime.type === 'container' ? (matched.m.containers ?? []).find((c) => c.name === d.runtime.container) : undefined
-  const value = !onMachine ? 'this' : pickedContainer ? `c:${matched!.m.did}/${pickedContainer.name}` : matched ? `m:${matched.m.did}` : 'own'
+  const value = !onMachine ? 'this' : named ? (pickedEntry && matched ? `c:${matched.m.did}/${pickedEntry.name}` : 'oc') : matched ? `m:${matched.m.did}` : 'own'
 
   const onPick = (key: string) => {
     if (key === 'this') { update(pickLocal); return }
-    if (key === 'own') return
+    if (key === 'own' || key === 'oc') return
     const [kind, rest] = [key.slice(0, 1), key.slice(2)]
     const did = kind === 'c' ? rest.slice(0, rest.indexOf('/')) : rest
     const t = targets.find((x) => x.m.did === did)
     if (!t) return
-    if (kind === 'm') {
-      // A machine's own row is the machine itself: from one of its container rows it goes back to its host.
-      update((x) => {
-        const moved = there(x, t)
-        return x.where === 'machine' && sameTarget(x, t) && x.runtime.type === 'container' && entryNamed(t, x.runtime.container) ? pickHost(moved) : moved
-      })
-      return
-    }
+    // A machine's own row is the machine itself: no container comes with it.
+    if (kind === 'm') { update((x) => there(x, t)); return }
     const entry = (t.m.containers ?? []).find((c) => c.name === rest.slice(rest.indexOf('/') + 1))
     if (!entry) return
-    update((x) => pickContainer(x.where === 'machine' && sameTarget(x, t) ? x : there(x, t), entry.name, formOfEntry(entry)))
+    update((x) => pickContainer(x.where === 'machine' && sameTarget(x, t) ? x : there(x, t), entry.name))
   }
 
   return (
@@ -175,54 +198,11 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
       <NdChoices label="Machine" choices={choices} value={value} onPick={onPick} />
       <Pill problem={problem('field-machine')} />
 
-      {onMachine && (
+      {offer && (
         <div className="cb-tray" data-ux-id="container">
-          <MoreRow name="Runs on" uxId="container-runs">
-            <span className="cb-sw2 cb-sw2--two" role="radiogroup" aria-label="Runs on" data-v={d.runtime.type === 'container' ? '2' : '1'}>
-              <button type="button" role="radio" aria-checked={d.runtime.type === 'host'} onClick={() => update(pickHost)} data-ux-id="container-runs-host">Host</button>
-              <button type="button" role="radio" aria-checked={d.runtime.type === 'container'} onClick={() => update((x) => ({ ...x, runtime: { ...x.runtime, type: 'container' } }))} data-ux-id="container-runs-container">Container</button>
-            </span>
+          <MoreRow name="Container command" uxId="container-convert-row">
+            <button type="button" className="cb-pick" onClick={() => update((x) => convertNow(x, (name) => kept.some((c) => c.name === name)))} data-ux-id="container-convert" data-testid="config-editor-convert">Convert</button>
           </MoreRow>
-          {offer && (
-            <MoreRow name="Container command" uxId="container-convert-row">
-              <button type="button" className="cb-pick" onClick={() => update(convertNow)} data-ux-id="container-convert" data-testid="runtime-convert-offer">Convert</button>
-            </MoreRow>
-          )}
-          {d.runtime.type === 'container' && (
-            <>
-              <MoreRow name="Engine" uxId="container-engine">
-                <NativeSelect value={d.runtime.engine} onChange={(v) => update((x) => ({ ...x, runtime: { ...x.runtime, engine: v as 'docker' | 'podman' } }))} label="Engine" testId="runtime-engine">
-                  <option value="docker">docker</option>
-                  <option value="podman">podman</option>
-                </NativeSelect>
-              </MoreRow>
-              <MoreRow name="Name" uxId="container-name">
-                <Pill problem={problem('container-name')} />
-                <input className="cb-input cb-input--mono" value={d.runtime.container} onChange={(e) => { onTouch('container-name'); update((x) => ({ ...x, runtime: { ...x.runtime, container: e.target.value } })) }} onBlur={() => onTouch('container-name')} placeholder="claude-dev" aria-label="Container name" aria-invalid={problem('container-name') && !problem('container-name')!.missing ? true : undefined} data-testid="runtime-container-name" data-user-text />
-              </MoreRow>
-              <MoreRow name="Mode" uxId="container-mode">
-                <NativeSelect value={d.runtime.mode} onChange={(v) => update((x) => ({ ...x, runtime: { ...x.runtime, mode: v as 'exec' | 'start' } }))} label="Mode" testId="runtime-mode">
-                  <option value="exec">Exec into running</option>
-                  <option value="start">Start stopped</option>
-                </NativeSelect>
-              </MoreRow>
-              <MoreRow name="Directory" uxId="container-directory" title={HINTS.containerDirectory}>
-                <Pill problem={problem('container-directory')} />
-                <input className="cb-input cb-input--mono" value={d.runtime.dir} onChange={(e) => update((x) => ({ ...x, runtime: { ...x.runtime, dir: e.target.value } }))} placeholder="Default" aria-label="Container directory" data-testid="runtime-directory" data-user-text />
-              </MoreRow>
-              {d.runtime.mode !== 'start' && (
-                <MoreRow name="Shell" uxId="container-shell">
-                  <NativeSelect value={d.runtime.shell} onChange={(v) => update((x) => ({ ...x, runtime: { ...x.runtime, shell: v as 'bash' | 'sh' } }))} label="Shell" testId="runtime-shell">
-                    <option value="bash">bash</option>
-                    <option value="sh">sh</option>
-                  </NativeSelect>
-                </MoreRow>
-              )}
-              <MoreRow name="Needs sudo" uxId="container-sudo">
-                <Switch label="Needs sudo" checked={d.runtime.sudo} onChange={(on) => update((x) => ({ ...x, runtime: { ...x.runtime, sudo: on } }))} testId="runtime-sudo" />
-              </MoreRow>
-            </>
-          )}
         </div>
       )}
     </div>

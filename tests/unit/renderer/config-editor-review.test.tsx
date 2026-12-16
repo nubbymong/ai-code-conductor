@@ -139,16 +139,6 @@ describe('REVIEW SELECTS: every dropdown draws its caret', () => {
     })
   }
 
-  it('Engine, Mode and Shell are the button dialog\'s native select, with its caret', async () => {
-    const n = await mount({ machines: [buildBox()], initial: remote({ runtime: { type: 'container', engine: 'docker', container: 'dev', mode: 'exec' } }) })
-    for (const row of ['container-engine', 'container-mode', 'container-shell']) {
-      const sel = n.ux(row)!.querySelector('select')!
-      expect(sel.className, row).toContain('cb-select')
-      expect(sel.parentElement!.className, row).toContain('cb-select-at')
-      expect(sel.parentElement!.querySelector('.cb-caret'), row).not.toBeNull()
-    }
-  })
-
   it('Effort takes its colour from its level, and Default has none', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
     const eff = n.ux('field-effort')!.querySelector('button')!

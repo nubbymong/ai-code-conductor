@@ -67,7 +67,7 @@ describe('FIELDS (a): every field of a saved config has a place', () => {
 
   it('a harness and a carried field are never dropped: the retired ones are named carried', () => {
     const carried = [...placeTable()].filter(([, p]) => 'carried' in p).map(([k]) => k)
-    for (const k of ['partnerTerminalPath', 'partnerElevated', 'legacyColor', 'sshConfig.remoteOs', 'sshConfig.containerRef', 'profileId']) expect(carried, k).toContain(k)
+    for (const k of ['partnerTerminalPath', 'partnerElevated', 'legacyColor', 'sshConfig.remoteOs', 'sshConfig.runtime.container', 'profileId']) expect(carried, k).toContain(k)
   })
 })
 
@@ -98,9 +98,9 @@ describe('FIELDS (c): the rows and groups each harness draws on each place', () 
     }
   })
 
-  it('the container rows, the SSH secrets and After connecting are machine-only; the Terminal secret argument is this computer only', () => {
+  it('the SSH secrets and After connecting are machine-only; the Terminal secret argument is this computer only', () => {
     for (const h of HARNESSES) {
-      for (const r of ['container-runs', 'container-sudo', 'secret-ssh', 'secret-sudo', 'startup-after-connecting', 'session-persistent']) {
+      for (const r of ['secret-ssh', 'secret-sudo', 'startup-after-connecting', 'session-persistent']) {
         expect(rowsFor(h, 'local').has(r), `${h} local ${r}`).toBe(false)
         expect(rowsFor(h, 'machine').has(r), `${h} machine ${r}`).toBe(true)
       }

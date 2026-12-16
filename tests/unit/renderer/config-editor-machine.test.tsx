@@ -4,10 +4,9 @@
  * added machine as one radio tray, replacing the three connection cards and the
  * free-text host, port, user and machine name. A pick writes the SSH block; a
  * saved config whose target is no added machine opens with its own target drawn
- * as a picked row ("Needs helper") and saves unchanged. The container fields
- * (Runs on, Engine, Name, Mode, Directory, Shell, Needs sudo and the Convert
- * offer) stay inside it with the old dialog's values and rules; a machine's
- * containers are rows under it that fill them.
+ * as a picked row ("Needs helper") and saves unchanged. A machine's containers
+ * are rows under it (config-editor-containers.test.tsx holds what a pick of
+ * one writes).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
@@ -125,58 +124,6 @@ describe('MACHINE: Add machine', () => {
     const b = n.ux('btn-add-machine') as HTMLButtonElement
     expect(b.disabled).toBe(true)
     expect(b.title).toBe('Save first')
-  })
-})
-
-describe('MACHINE: containers', () => {
-  const withContainers = () => buildBox({ containers: [{ name: 'claude-dev', engine: 'podman', sudo: true, mode: 'start', shell: 'sh' } as never] })
-
-  it('draws a machine\'s containers as rows under it; a pick of one fills Runs on, Name, Engine, Mode, Sudo and Shell', async () => {
-    const n = await mount({ machines: [withContainers()], initial: remote() })
-    const row = n.ux(`machine-container-${BUILD_BOX.did}-claude-dev`)!
-    expect(row).not.toBeNull()
-    act(() => { (row as HTMLElement).click() })
-    expect((n.ux('container-name')!.querySelector('input') as HTMLInputElement).value).toBe('claude-dev')
-    expect((n.ux('container-engine')!.querySelector('select') as HTMLSelectElement).value).toBe('podman')
-    expect((n.ux('container-mode')!.querySelector('select') as HTMLSelectElement).value).toBe('start')
-    expect((n.ux('container-sudo')!.querySelector('input') as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('has no container rows on This computer: containers are over SSH only', async () => {
-    const n = await mount({ machines: [withContainers()] })
-    expect(n.ux('container-runs')).toBeNull()
-    expect(n.ux('container-name')).toBeNull()
-  })
-
-  it('Runs on: Container opens its fields, Host closes them; the container saves as the runtime, bash being the default shell', async () => {
-    const n = await mount({ machines: [buildBox()], initial: remote() })
-    expect(n.ux('container-name')).toBeNull()
-    n.press('container-runs-container')
-    n.type('container-name', 'review')
-    await n.save()
-    const runtime = n.onConfirm.mock.calls[0][0].sshConfig.runtime
-    expect(runtime).toMatchObject({ type: 'container', engine: 'docker', container: 'review', mode: 'exec' })
-    expect(runtime.shell).toBeUndefined()
-  })
-
-  it('a container name that cannot be one holds Save under the name, and so does none', async () => {
-    const n = await mount({ machines: [buildBox()], initial: remote({ runtime: { type: 'container', engine: 'docker', container: 'ok', mode: 'exec' } }) })
-    n.type('container-name', '')
-    expect(n.state('container-name')).toBe('Name needed')
-    n.type('container-name', 'bad name!')
-    expect(n.state('container-name')).toBe('Name refused')
-    await n.save()
-    expect(n.onConfirm).not.toHaveBeenCalled()
-  })
-
-  it('offers Convert for an "after connecting" line that is a docker exec, and Convert fills the runtime and clears the line', async () => {
-    const n = await mount({ machines: [buildBox()], initial: remote({ postCommand: 'sudo docker exec -it -w /work review sh' }) })
-    n.press('container-convert')
-    expect((n.ux('container-name')!.querySelector('input') as HTMLInputElement).value).toBe('review')
-    await n.save()
-    const ssh = n.onConfirm.mock.calls[0][0].sshConfig
-    expect(ssh.postCommand).toBeUndefined()
-    expect(ssh.runtime).toMatchObject({ type: 'container', container: 'review', sudo: true, containerDir: '/work', shell: 'sh' })
   })
 })
 

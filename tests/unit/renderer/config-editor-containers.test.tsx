@@ -15,7 +15,7 @@
  * unchanged: its stored Runtime is carried as it was until the user picks
  * another row. Nothing here reaches a machine.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { REMOTE_ROUTE_REASONS } from '../../../src/shared/remote-machines'
@@ -55,14 +55,12 @@ describe('CONTAINERS: the tray draws each container under its machine', () => {
     expect(n.ux(rowId('maps-dev'))!.querySelector('[data-ux-id="container-kind"]')!.textContent).toBe('Docker')
   })
 
-  it('is drawn on every harness tab, Terminal included, and on no tab for This computer', async () => {
+  it('is drawn on every harness tab, Terminal included', async () => {
     for (const key of [...PROVIDER_IDS, 'terminal'] as const) {
       const n = await mount({ machines: [withBoxes(MAPS)], initial: remote({}, { provider: key === 'terminal' ? undefined : key, shellOnly: key === 'terminal' }) })
       expect(n.ux(rowId('maps-dev')), key).not.toBeNull()
       n.unmount(); m = null
     }
-    const local = await mount({ machines: [withBoxes(MAPS)] })
-    expect(local.ux(rowId('maps-dev'))).toBeNull()
   })
 
   it('never says a container is running or stopped: the editor knows no run state', async () => {
@@ -209,6 +207,7 @@ describe('CONTAINERS: a config that names its container opens with it picked and
   })
 
   it('while the machines load the same row says Checking, never Not found', async () => {
+    ;(window as unknown as { electronAPI: { machines: { remote: { accounts: unknown } } } }).electronAPI.machines.remote.accounts = vi.fn(() => new Promise(() => undefined))
     const n = await mount({ machines: [], loaded: false, initial: remote({ containerRef: 'gone-box' }) })
     const row = n.ux('machine-own-container')!
     expect(row.textContent).toContain('Checking')
@@ -304,6 +303,15 @@ describe('CONTAINERS: a command of its own beside a container', () => {
     expect(n.state('startup-after-connecting')).toBeNull()
     await n.save()
     expect(n.onConfirm.mock.calls[0][0].sshConfig).toMatchObject({ runtime: STORED, postCommand: 'source env.sh' })
+  })
+
+  it.skipIf(machineFirstBuilt)('a config saved with both holds nothing back until one of them is changed', async () => {
+    const n = await mount({ machines: [withBoxes(MAPS)], initial: remote({ containerRef: 'maps-dev', postCommand: 'source env.sh' }) })
+    expect(n.state('startup-after-connecting')).toBeNull()
+    await n.save()
+    expect(n.onConfirm.mock.calls[0][0].sshConfig).toMatchObject({ containerRef: 'maps-dev', postCommand: 'source env.sh' })
+    n.type('startup-after-connecting', 'source other.sh')
+    expect(n.state('startup-after-connecting')).toBe('Not with a container')
   })
 
   it.skipIf(!machineFirstBuilt)('once the command runs on the machine first, a container picked by name takes a command with no hold', async () => {

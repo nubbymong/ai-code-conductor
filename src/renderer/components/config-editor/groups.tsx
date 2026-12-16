@@ -34,6 +34,8 @@ export interface GroupsProps {
   machine: RemoteMachineView | undefined
   /** The target as a name, for a machine that is not added. */
   target: string
+  /** The container the config names needs sudo (draft.ts containerNeedsSudo): the sudo password row is wanted. */
+  containerSudo: boolean
   /** An edit with a change not saved yet: the doors that leave the editor are held. */
   held: boolean
   onOpenMachine: (did: string | undefined) => void
@@ -224,7 +226,7 @@ export function Groups(p: GroupsProps) {
   const values = d.harness === 'terminal' ? undefined : d.values[d.harness]
   const prob = (row: string) => problems.find((x) => x.row === row)
   const setValue = (patch: Partial<NonNullable<typeof values>>) => update((x) => (x.harness === 'terminal' ? x : { ...x, values: { ...x.values, [x.harness]: { ...x.values[x.harness], ...patch } } }))
-  const sudoNeeded = (d.runtime.type === 'container' && d.runtime.sudo) || d.postCommand.trim().length > 0
+  const sudoNeeded = p.containerSudo || d.postCommand.trim().length > 0
   const only = (id: string) => rows.has(id)
   const persist = persistent(d)
   const platformIsWindows = window.electronPlatform === 'win32'
@@ -321,7 +323,8 @@ export function Groups(p: GroupsProps) {
         {only('startup-arguments') && <ArgsRow d={d} update={update} problem={prob('startup-arguments')} notes={p.notes} chipNote={p.chipNote} />}
         {only('startup-after-connecting') && (
           <MoreRow name="After connecting" uxId="startup-after-connecting" title={HINTS.afterConnecting}>
-            <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting, run" placeholder="Command" data-user-text data-testid="post-command" />
+            <Pill problem={prob('startup-after-connecting')} />
+            <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting, run" placeholder="Command" aria-invalid={prob('startup-after-connecting') ? true : undefined} data-user-text data-testid="post-command" />
           </MoreRow>
         )}
       </>

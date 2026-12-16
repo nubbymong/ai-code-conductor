@@ -43,14 +43,17 @@ export const optionsKeyOf = (p: ProviderId): OptionsKey => `${p}Options`
 
 type SshBlock = NonNullable<TerminalConfig['sshConfig']>
 
+// A container is a row of the Machine tray (a pick names it: sshConfig.containerRef); its engine, mode, sudo and
+// shell are its entry's under the machine. A Runtime a config stored before that move is carried as stored.
+const STORED_RUNTIME = carried('a container saved before containers moved under machines: kept as stored; its entry under the machine holds these now')
 const RUNTIME_PLACES: Record<keyof SshRuntime, Place> = {
-  type: at('container-runs'),
-  engine: at('container-engine'),
-  container: at('container-name'),
-  mode: at('container-mode'),
-  sudo: at('container-sudo'),
-  containerDir: at('container-directory'),
-  shell: at('container-shell'),
+  type: STORED_RUNTIME,
+  engine: STORED_RUNTIME,
+  container: STORED_RUNTIME,
+  mode: STORED_RUNTIME,
+  sudo: STORED_RUNTIME,
+  containerDir: STORED_RUNTIME,
+  shell: STORED_RUNTIME,
 }
 
 const SSH_PLACES: Record<Exclude<keyof SshBlock, 'runtime'>, Place> = {
@@ -62,7 +65,7 @@ const SSH_PLACES: Record<Exclude<keyof SshBlock, 'runtime'>, Place> = {
   postCommand: at('startup-after-connecting'),
   hasSudoPassword: at('secret-sudo'),
   dockerContainer: carried('read by the sidebar and the screenshot copy; no screen sets it'),
-  containerRef: carried('a container under the machine, kept as stored; a later step sets it'),
+  containerRef: at('field-machine'),
   remoteOs: carried('worked out from the machine added on the Machines page'),
   detachable: at('session-persistent'),
 }
@@ -138,13 +141,6 @@ export const ROWS: Readonly<Record<string, RowSpec>> = {
   'field-name': { agent: 'both', terminal: 'both' },
   'field-colour': { agent: 'both', terminal: 'both' },
   'field-machine': { agent: 'both', terminal: 'both' },
-  'container-runs': { agent: 'machine', terminal: 'machine' },
-  'container-engine': { agent: 'machine', terminal: 'machine' },
-  'container-name': { agent: 'machine', terminal: 'machine' },
-  'container-mode': { agent: 'machine', terminal: 'machine' },
-  'container-directory': { agent: 'machine', terminal: 'machine' },
-  'container-shell': { agent: 'machine', terminal: 'machine' },
-  'container-sudo': { agent: 'machine', terminal: 'machine' },
   'field-folder': { agent: 'both', terminal: 'both' },
   'field-account': {},
   'account-confirm': {},
@@ -218,13 +214,14 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: 'Sudo password', row: 'secret-sudo' },
   { name: 'Sudo password save', row: 'secret-sudo' },
   { name: 'Secret argument', row: 'secret-arg' },
-  { name: 'Runtime', row: 'container-runs' },
-  { name: 'Engine', row: 'container-engine' },
-  { name: 'Container name', row: 'container-name' },
-  { name: 'Container mode', row: 'container-mode' },
-  { name: 'Container directory', row: 'container-directory' },
-  { name: 'Container shell', row: 'container-shell' },
-  { name: 'Container needs sudo', row: 'container-sudo' },
+  // The seven container fields are its entry's under the machine; the editor's place for them is the tray's `machine > container` row.
+  { name: 'Runtime', row: 'field-machine' },
+  { name: 'Engine', row: 'field-machine' },
+  { name: 'Container name', row: 'field-machine' },
+  { name: 'Container mode', row: 'field-machine' },
+  { name: 'Container directory', row: 'field-machine' },
+  { name: 'Container shell', row: 'field-machine' },
+  { name: 'Container needs sudo', row: 'field-machine' },
   { name: 'After connecting, run', row: 'startup-after-connecting' },
   { name: 'First-run command', row: 'startup-command' },
   { name: 'Terminal arguments', row: 'startup-arguments' },

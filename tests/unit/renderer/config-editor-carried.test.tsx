@@ -589,37 +589,7 @@ describe('CARRIED: the frame', () => {
   })
 })
 
-describe('CARRIED: the shell inside the container, the Terminal options, the copy count', () => {
-  const containerConfig = (rt: Record<string, unknown>) => savedConfig({
-    id: 'cfgC', sessionType: 'ssh', workingDirectory: '~', machineName: 'Build box',
-    sshConfig: { host: BUILD_BOX.host, port: 22, username: BUILD_BOX.user, remotePath: '~', runtime: { type: 'container', engine: 'docker', container: 'review', mode: 'exec', ...rt } } as never,
-  })
-  const shellOf = (n: Mounted) => n.ux('container-shell')?.querySelector('select') as HTMLSelectElement | null
-
-  it('shows the saved sh, and switching back to bash persists no shell (bash is the default)', async () => {
-    const n = await mount({ initial: containerConfig({ shell: 'sh' }) })
-    expect(shellOf(n)!.value).toBe('sh')
-    n.type('container-shell', 'bash')
-    await n.save()
-    const [config] = n.onConfirm.mock.calls[0]
-    expect(config.sshConfig.runtime.container).toBe('review')
-    expect(config.sshConfig.runtime.shell).toBeUndefined()
-  })
-
-  it('defaults to bash and persists sh when chosen', async () => {
-    const n = await mount({ initial: containerConfig({}) })
-    expect(shellOf(n)!.value).toBe('bash')
-    n.type('container-shell', 'sh')
-    await n.save()
-    expect(n.onConfirm.mock.calls[0][0].sshConfig.runtime.shell).toBe('sh')
-  })
-
-  it('is hidden for Start mode, where the attach runs no shell', async () => {
-    const n = await mount({ initial: containerConfig({ mode: 'start', shell: 'sh' }) })
-    expect(n.ux('container-shell')).toBeNull()
-    expect(n.ux('container-name')).not.toBeNull()
-  })
-
+describe('CARRIED: the Terminal options, the copy count', () => {
   it('a Terminal config on this computer saves its command, arguments and elevation as the terminal options', async () => {
     const n = await mount({ initial: savedConfig({ shellOnly: true, provider: undefined, label: 'T', workingDirectory: 'C:\\proj' }) })
     n.type('startup-command', 'npm run dev')

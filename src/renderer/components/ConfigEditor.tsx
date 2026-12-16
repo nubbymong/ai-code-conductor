@@ -41,12 +41,11 @@ import { DELETE_WHILE_RUNNING_REASON } from './sidebar/sessionsPanelState'
 import { OPEN_MACHINES_EVENT, type OpenMachinesDetail } from './machines/useMachineFocus'
 import { openAccountsFor } from '../utils/launchAccount'
 import { notesOf } from './config-editor/notes'
-import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt } from './config-editor/container-entry'
 import { harnessTabs, firstChoosable } from './config-editor/harness'
 import { GROUP_NAMES, groupOf, groupsFor, rowsFor, type Harness } from './config-editor/places'
 import { holdsValue, summaryNames, summaryParts } from './config-editor/summaries'
 import {
-  argsProblem, hostOf, openDraft, persistent, problems, runtimeFormOf, toConfig,
+  argsProblem, containerNeedsSudo, entryNamed, hostOf, openDraft, persistent, problems, toConfig,
   type Draft, type Problem, type SaveCtx,
 } from './config-editor/draft'
 import { AccountField, useAccountView, type AccountAction } from './config-editor/AccountField'
@@ -107,8 +106,6 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const touch = (row: string) => setTouched((t) => (t.has(row) ? t : new Set(t).add(row)))
   // Delete takes two presses: the first asks, the second deletes.
   const [sure, setSure] = useState(false)
-  const saving = useRef(false)
-  const [refusal, setRefusal] = useState<Problem | null>(null)
 
   // The added machines: the Machines page's own store is read here when this opens, and the folder rule
   // says Checking until that read has answered (a read that fails ends the wait too).
@@ -128,24 +125,10 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const accountProvider: ProviderId | null = d.harness !== 'terminal' && form?.hasAccount ? d.harness : null
   const account = useAccountView(d, accountProvider, isEdit, initial)
 
-  // The entry the config's machine keeps for the container named: where there is one the four settings follow it
-  // and a save writes what changed to it (the one save door); where the machine keeps none, the save makes it.
   const user = d.user.trim() || 'root'
-  const entryFound = onMachine && d.runtime.type === 'container' ? entryOnMachine(machines, d.host.trim(), d.port, user, d.runtime.container) : null
-  const machineHere = onMachine && d.runtime.type === 'container' && !entryFound ? machineAt(machines, d.host.trim(), d.port, user) : null
-  const entryKey = entryFound ? JSON.stringify([entryFound.did, entryFound.entry]) : ''
-  useEffect(() => {
-    if (!entryFound) return
-    const f = formOfEntry(entryFound.entry)
-    setD((x) => {
-      const next = { ...x, runtime: { ...x.runtime, engine: f.engine, mode: f.mode, sudo: f.sudo, shell: f.shell } }
-      // What the entry's own values moved is not a change the user made.
-      if (JSON.stringify(x) === baseline.current) baseline.current = JSON.stringify(next)
-      return next
-    })
-    // The entry's own change is what moves the four; the form's edits do not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryKey])
+  // The machine the config is on, when it is an added one, and the container it names there (its entry says whether it needs sudo).
+  const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
+  const containerSudo = onMachine && containerNeedsSudo(d, entryNamed(matched, d), initial?.sshConfig?.runtime)
 
   const rules = { registry, isEdit, initial, platform: window.electronPlatform, systems, account: account.holds }
   const probs = problems(d, rules)
@@ -174,7 +157,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     return w.length ? w.map((x) => x.title).join(' ') : undefined
   }
 
-  const saveCtx: SaveCtx = { ...rules, accountId: account.accountId, machineAccountId: account.machineAccountId, entry: entryFound, ackAccountId: undefined }
+  const saveCtx: SaveCtx = { ...rules, accountId: account.accountId, machineAccountId: account.machineAccountId, containerSudo, ackAccountId: undefined }
   // The draft as a record that has not started, for the Model and Effort menus.
   const record = useMemo(() => {
     if (d.harness === 'terminal') return null
@@ -193,31 +176,9 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     openAccountsFor(a.where)
   }
 
-  const submit = (e: React.FormEvent, entrySaved = false) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (held) return
-    // What the form changed of a container entry's four goes to the entry first, through the one save door
-    // (an entry the added machine lacks is made by it); the config is saved after it, and not at all where the
-    // door refuses a CHANGE. A MAKE the door refuses leaves the config to save as it always did.
-    const runtime = runtimeFormOf(d)
-    const change = entrySaved ? null
-      : entryFound ? entryChange(entryFound, runtime)
-      : machineHere ? entryMake(machineHere, d.runtime.container.trim(), runtime)
-      : null
-    if (change) {
-      if (saving.current) return
-      saving.current = true
-      setRefusal(null)
-      void window.electronAPI.machines.remote.saveContainer(change)
-        .then((r) => {
-          if (r.ok) { void Promise.resolve(useHostAccountsStore.getState().load({ force: true })).catch(() => undefined); submit(e, true) }
-          else if (!entryFound) submit(e, true)
-          else setRefusal({ row: 'container-save', word: 'Not saved', title: r.message || undefined })
-        })
-        .catch(() => setRefusal({ row: 'container-save', word: 'Not saved' }))
-        .finally(() => { saving.current = false })
-      return
-    }
 
     const out = toConfig(d, { ...saveCtx, ackAccountId: account.askAck && account.acked ? account.accountId : undefined })
     // Both gate a tip's "you have already found this" variant: recorded on save, not on every keystroke.
@@ -250,7 +211,6 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
   const inGroups = said.find((p) => groupOf(p.row) !== null) ?? notes.find((p) => groupOf(p.row) !== null)
 
-  const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
   const folderValue = onMachine ? d.remotePath : d.folder
 
   const browse = async () => {
@@ -345,10 +305,8 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 loading={loading}
                 persistentOn={persistent(d).on}
                 onAddMachine={() => openMachines({ add: true })}
-                onTouch={touch}
                 problems={said}
               />
-              {refusal && <Pill problem={refusal} tone="danger" />}
 
               <div className="cb-field" data-ux-id="field-folder" title={onMachine ? HINTS.folderMachine : d.harness === 'terminal' ? HINTS.folderTerminal : HINTS.folderLocal}>
                 <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-folder">Folder</label></div>
@@ -400,6 +358,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                   problems={said}
                   machine={matched}
                   target={`${user}@${d.host.trim()}`}
+                  containerSudo={containerSudo}
                   held={doorsHeld}
                   onOpenMachine={(did) => openMachines(did ? { did } : {})}
                   notes={notes}
