@@ -254,7 +254,8 @@ function normal(v: unknown, own: boolean = false): unknown {
       for (const f of [from, from.replace(/\\/g, '/'), from.replace(/\\/g, '\\\\')]) s = s.split(f).join(to)
     }
     // The system folder is spelled by the machine (C:\WINDOWS on one, C:\Windows on another).
-    return s.replace(/\\/g, '/').replace(/[A-Za-z]:\/windows\//gi, '<sysroot>/')
+    // The length of a refused command line is the length of the test's own folders' spelling, which a machine chooses.
+    return s.replace(/\\/g, '/').replace(/[A-Za-z]:\/windows\//gi, '<sysroot>/').replace(/about \d+ characters long/, 'about <n> characters long')
   }
   if (v === undefined) return '<undefined>'
   if (typeof v === 'number') return v > 1e12 ? '<t>' : v

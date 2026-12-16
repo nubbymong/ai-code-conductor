@@ -4204,7 +4204,7 @@
         "<sid>"
       ]
     ],
-    "threw": "Cannot start Claude Code with these agent templates: they make Claude Code's command line about 40451 characters long, and Windows allows 32766 there. Shorten the templates.",
+    "threw": "Cannot start Claude Code with these agent templates: they make Claude Code's command line about <n> characters long, and Windows allows 32766 there. Shorten the templates.",
     "unbound": [
       [
         "releaseMcpSessionProvider",
