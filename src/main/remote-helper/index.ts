@@ -1319,8 +1319,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // A start's run has reported no model yet (tabModels).
   statusModels.delete(sessionId)
   openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log, win)
-  // 2.1.3-beta.26: whether its post-connect command runs first; never the command.
-  const preStep = options.ssh?.postCommand?.trim() ? (run ? ', its post-connect command first, on the machine, as a step of its own' : ', its post-connect command first') : ''
+  // 2.1.3-beta.26: whether its post-connect command runs first; never the command. A container tab's is the step's (route.step,
+  // the test that builds it): a 2.1.2 docker exec line stays in ssh.postCommand as the way in, is never run, and is no step.
+  const stepRuns = run !== undefined && route.step !== undefined && run.postCommand !== undefined
+  const preStep = run ? (stepRuns ? ', its post-connect command first, on the machine, as a step of its own' : '') : options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
   // What holds it on a machine whose logind ends a login's
   // processes; review (MAJOR): a helper-only tab on one whose logind gave
   // the Check no answer is not kept either, on the one-shot hold.

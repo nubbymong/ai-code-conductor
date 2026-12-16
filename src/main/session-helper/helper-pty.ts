@@ -1152,7 +1152,7 @@ export class HelperPty implements IPty {
     if (reply.running === false) {
       // Over before this attach: the replay follows the reply, then nothing.
       const end = typeof reply.ring_end === 'number' ? reply.ring_end : this.offset
-      const code = typeof reply.code === 'number' ? reply.code : 0
+      const code = typeof reply.code === 'number' ? reply.code : this.noCodeExit
       this.exitAfterReplay(conn, end, code)
       return
     }
