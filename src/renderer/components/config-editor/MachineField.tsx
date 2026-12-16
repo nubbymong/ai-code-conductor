@@ -18,7 +18,7 @@
 // load); picking it puts host, port, user and machine name back as stored, and
 // a Save with nothing changed writes the config unchanged.
 // Add machine opens the Machines page, after closing the editor.
-import React from 'react'
+import React, { useId } from 'react'
 import { MachineGlyph } from '../MachineMark'
 import { CardGlyph } from '../sidebar/Badges'
 import { AddButton, MoreRow, NativeSelect, Switch } from '../ui/DialogFormParts'
@@ -75,7 +75,9 @@ const ENGINE_WORDS = { docker: 'Docker', podman: 'Podman' } as const
  * a container is chosen, created and changed in the container rows below it (Runs on, Engine, Name, Mode, Directory,
  * Shell, Needs sudo), so it is drawn once. CFG39 PR 2 (held for beta.40, to merge with or after CON39 PR 3's Add
  * container page) brings the indented "machine › container" rows back and removes those seven rows: set this true then.
- * Three lines read it: the rows below, the value that says which row is picked, and the machine row's step back to host.
+ * Four things read it: the rows below, the value that says which row is picked, the machine row's step back to host, and
+ * the Name row's help (the machine's kept names on the input, and On machine for one it keeps), which the tray's own
+ * container rows replace.
  */
 const TRAY_DRAWS_CONTAINERS: boolean = false
 
@@ -104,6 +106,11 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   const offer = convertOffer(d)
   const there = (x: Draft, t: Target): Draft => pickMachine(x, { host: t.host, port: t.port, user: t.user, name: machineLabel(t.m) }, isNew, initial)
   const entryNamed = (t: Target, name: string) => (t.m.containers ?? []).some((c) => c.name === name.trim())
+  // With no container rows in the tray (TRAY_DRAWS_CONTAINERS), the Name row is where a user finds what the machine
+  // keeps: its names are offered on the input, and a name it keeps says so (that is why Engine, Mode, Needs sudo and Shell moved).
+  const keptNames = useId()
+  const kept = TRAY_DRAWS_CONTAINERS ? [] : matched?.m.containers ?? []
+  const nameKept = !!matched && kept.length > 0 && entryNamed(matched, d.runtime.container)
 
   // The config's own target stays a choice while it is no added machine: drawn from the draft while the draft is on it,
   // else from the saved config, so a pick of This computer or a listed machine does not take it away (picking it puts it back).
@@ -220,7 +227,9 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
               </MoreRow>
               <MoreRow name="Name" uxId="container-name">
                 <Pill problem={problem('container-name')} />
-                <input className="cb-input cb-input--mono" value={d.runtime.container} onChange={(e) => { onTouch('container-name'); update((x) => ({ ...x, runtime: { ...x.runtime, container: e.target.value } })) }} onBlur={() => onTouch('container-name')} placeholder="claude-dev" aria-label="Container name" aria-invalid={problem('container-name') && !problem('container-name')!.missing ? true : undefined} data-testid="runtime-container-name" data-user-text />
+                {nameKept && <span className="nd-state" title={machineLabel(matched!.m)} data-ux-id="container-name-state">On machine</span>}
+                <input className="cb-input cb-input--mono" list={kept.length > 0 ? keptNames : undefined} value={d.runtime.container} onChange={(e) => { onTouch('container-name'); update((x) => ({ ...x, runtime: { ...x.runtime, container: e.target.value } })) }} onBlur={() => onTouch('container-name')} placeholder="claude-dev" aria-label="Container name" aria-invalid={problem('container-name') && !problem('container-name')!.missing ? true : undefined} data-testid="runtime-container-name" data-user-text />
+                {kept.length > 0 && <datalist id={keptNames}>{kept.map((c) => <option key={c.name} value={c.name} />)}</datalist>}
               </MoreRow>
               <MoreRow name="Mode" uxId="container-mode">
                 <NativeSelect value={d.runtime.mode} onChange={(v) => update((x) => ({ ...x, runtime: { ...x.runtime, mode: v as 'exec' | 'start' } }))} label="Mode" testId="runtime-mode">
