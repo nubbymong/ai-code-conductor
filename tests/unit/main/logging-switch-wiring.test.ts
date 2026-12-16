@@ -10,7 +10,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import indexSource from '../../../src/main/index.ts?raw'
 import loggingServiceSource from '../../../src/main/logging/logging-service.ts?raw'
 import settingsPageSource from '../../../src/renderer/components/SettingsPage.tsx?raw'
-import sessionDialogSource from '../../../src/renderer/components/config-editor/groups.tsx?raw'
+import editorGroupsSource from '../../../src/renderer/components/config-editor/groups.tsx?raw'
+import editorHintsSource from '../../../src/renderer/components/config-editor/hints.ts?raw'
 import consentSource from '../../../src/renderer/components/LoggingConsentPrompt.tsx?raw'
 import logIndexTextSource from '../../../src/renderer/lib/log-index-text.ts?raw'
 import knowledgeSource from '../../../src/shared/app-knowledge.ts?raw'
@@ -80,10 +81,11 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
 
   it('P3.12 round 2 (W4): every text about the switch says off stops indexing at once and on applies to sessions started after it', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
-    for (const [name, src] of Object.entries({ settingsPageSource, sessionDialogSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
+    // The config editor's hover on the Index logs row lives in its hints table.
+    for (const [name, src] of Object.entries({ settingsPageSource, editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
       expect(flat(src), name).toMatch(/sessions started after/)
     }
-    expect(flat(sessionDialogSource)).not.toMatch(/They keep the settings they launched with; your edits apply/)
+    expect(flat(editorGroupsSource + editorHintsSource)).not.toMatch(/They keep the settings they launched with; your edits apply/)
   })
 
   it('P3.16a (U2): no text says the conversation index powers Tokenomics; the Tokenomics cost index is its own, which the switch does not stop', () => {
