@@ -10,6 +10,10 @@
  *  - Health has no interval: it is posted when the tail count changes, after a
  *    pass that stored lines (at most once per 10 s), and once more when the
  *    worker goes quiet, so the throughput falls to 0. A quiet worker posts nothing.
+ *  - A tail that starts says so (a new-messages with count 0), so a pane waiting
+ *    for its conversation finds it at the bind, however the bind came about.
+ *  - A transcript with more than one pass's bytes unread is read at the fast period
+ *    until it has caught up, then once a minute again.
  */
 import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'fs'
 import * as nodeFs from 'fs'
@@ -57,7 +61,7 @@ describe('transcripts-worker follow (LG1)', () => {
     statfsSync: nodeFs.statfsSync as TranscriptsWorkerFs['statfsSync'],
   }
 
-  function makeWorker() {
+  function makeWorker(port: TranscriptsWorkerFs = countingFs) {
     const fake = new FakeTranscriptsWorkerTransport()
     const out: FromTranscriptsWorker[] = []
     const beats: Beat[] = []
@@ -65,11 +69,14 @@ describe('transcripts-worker follow (LG1)', () => {
       out.push(m)
       if (m.type === 'health') beats.push({ ...m, at: Date.now() })
     })
-    const worker = createTranscriptsWorker(fake.asWorkerSide(), countingFs)
+    const worker = createTranscriptsWorker(fake.asWorkerSide(), port)
     live.push(worker)
     const send = (m: ToTranscriptsWorker | { type: 'follow'; on: boolean }): void => fake.post(m as ToTranscriptsWorker)
-    const stored = (): number => out.filter((m) => m.type === 'new-messages').length
-    return { worker, out, beats, send, stored }
+    /** The posts that stored lines (a tail that starts posts one too, with count 0). */
+    const stored = (): number => out.filter((m) => m.type === 'new-messages' && m.count > 0).length
+    const starts = (): Extract<FromTranscriptsWorker, { type: 'new-messages' }>[] =>
+      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0)
+    return { worker, out, beats, send, stored, starts }
   }
   type H = ReturnType<typeof makeWorker>
 
@@ -249,6 +256,171 @@ describe('transcripts-worker follow (LG1)', () => {
       const settled = h.beats.length
       pass(30 * 60_000)
       expect(h.beats.length).toBe(settled)
+    })
+
+    it('a clock set back does not stretch the gap: the beat owed after a bind comes within 10 s', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      pass(25_000)
+      const base = h.beats.length
+      vi.setSystemTime(Date.now() - 60 * 60_000)
+      h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      writeFileSync(tPath, jl('user', 'one'))
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      pass(10_000)
+      expect(h.beats.length).toBeGreaterThan(base)
+      expect(h.beats[base]).toMatchObject({ tailing: 1 })
+    })
+
+    it.each([
+      ['a deleted conversation', { type: 'query' as const, id: 1, kind: 'delete-slot', args: { sessionId: 'nope' } }],
+      ['clear all', { type: 'query' as const, id: 1, kind: 'clear-all', args: {} }],
+    ])('%s posts one beat with no live session, so the file size is not left as it was', (_name, query) => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      pass(25_000)
+      const base = h.beats.length
+      h.send(query)
+      expect(h.out.some((m) => m.type === 'query-result' && m.id === 1)).toBe(true)
+      expect(h.beats.length).toBe(base + 1)
+      pass(10 * 60_000)
+      expect(h.beats.length).toBeLessThanOrEqual(base + 2) // and the one quiet beat after it
+    })
+  })
+  describe('a tail that starts says so', () => {
+    const start = (h: H): void => {
+      h.send({ type: 'open', dbPath })
+      h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+    }
+
+    it('a bind posts a new-messages for its session with count 0, before any line is stored', () => {
+      const h = makeWorker()
+      start(h)
+      expect(h.starts()).toEqual([])
+      writeFileSync(tPath, jl('user', 'one'))
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      expect(h.starts()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 0 }])
+      expect(h.stored()).toBe(0)
+    })
+
+    it('a resumed conversation binds at its saved cursor, stores nothing, and still says so', () => {
+      const h = makeWorker()
+      start(h)
+      writeFileSync(tPath, jl('user', 'one') + jl('assistant', 'two'))
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      h.send({ type: 'follow', on: true }) // the catch-up stores the two lines
+      expect(h.stored()).toBe(1)
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      const before = h.starts().length
+      // The session restarts: a new run for the same session binds the same file.
+      h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 300 } })
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      pass(5_000)
+      expect(h.stored()).toBe(1) // nothing new was written, so nothing was stored
+      expect(h.starts()).toHaveLength(before + 1)
+      expect(h.starts().at(-1)).toEqual({ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 0 })
+    })
+
+    it('a worker that starts again and resumes a tail says so for that session', () => {
+      const first = makeWorker()
+      start(first)
+      writeFileSync(tPath, jl('user', 'one'))
+      first.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      first.worker.stop() // the worker dies: no run-end, no shutdown
+      const second = makeWorker()
+      second.send({ type: 'open', dbPath })
+      expect(second.starts()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 0 }])
+    })
+  })
+
+  describe('a transcript with a backlog is read at the fast period until it has caught up', () => {
+    const MiB = 1024 * 1024
+    const PAD = Buffer.from(JSON.stringify({ type: 'progress', pad: 'x'.repeat(64_000) }) + '\n')
+    const LAST = Buffer.from(jl('user', 'the last line'))
+    /** An in-memory transcript: records the app skips, then the given end. */
+    function synthetic(bodyBytes: number, end: Buffer): { port: TranscriptsWorkerFs; path: string; stats: () => number } {
+      const body = Math.ceil(bodyBytes / PAD.length) * PAD.length
+      const path = join(dir, 'synthetic.jsonl')
+      let stats = 0
+      const port: TranscriptsWorkerFs = {
+        statSync: (p) => {
+          if (p !== path) return nodeFs.statSync(p)
+          stats++
+          return { size: body + end.length } as ReturnType<TranscriptsWorkerFs['statSync']>
+        },
+        openSync: (p, flags) => (p === path ? 9999 : nodeFs.openSync(p, flags)),
+        readSync: (fd, buf, offset, length, position) => {
+          if (fd !== 9999) return nodeFs.readSync(fd, buf, offset, length, position)
+          const total = body + end.length
+          const n = Math.max(0, Math.min(length, total - position))
+          let done = 0
+          while (done < n) {
+            const at = position + done
+            if (at < body) {
+              const from = at % PAD.length
+              const take = Math.min(n - done, PAD.length - from, body - at)
+              PAD.copy(buf, offset + done, from, from + take)
+              done += take
+            } else {
+              const take = n - done
+              end.copy(buf, offset + done, at - body, at - body + take)
+              done += take
+            }
+          }
+          return n
+        },
+        closeSync: (fd) => { if (fd !== 9999) nodeFs.closeSync(fd) },
+      }
+      return { port, path, stats: () => stats }
+    }
+    function bindSynthetic(f: ReturnType<typeof synthetic>): H {
+      const h = makeWorker(f.port)
+      h.send({ type: 'open', dbPath })
+      h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: f.path, confidence: 'exact' })
+      return h
+    }
+
+    it('40 MiB bound with follow off: the first pass at 60 s, the rest at 1 s each, then one pass a minute', () => {
+      const f = synthetic(40 * MiB, LAST)
+      const h = bindSynthetic(f)
+      pass(59_000)
+      expect(h.stored()).toBe(0)
+      pass(1_000) // the first pass reads 16 MiB and leaves more
+      expect(h.stored()).toBe(0)
+      pass(1_000)
+      expect(h.stored()).toBe(0)
+      pass(1_000) // the third reaches the end: 62 s, not 180 s
+      expect(h.stored()).toBe(1)
+      const passes = f.stats()
+      pass(59_000)
+      expect(f.stats()).toBe(passes) // caught up: back to once a minute
+      pass(1_000)
+      expect(f.stats()).toBe(passes + 1)
+    })
+
+    it('a trailing partial line is not a backlog: it does not hold the fast period', () => {
+      const partial = Buffer.from('{"type":"user","timestamp":"2026-06-06T10:00:00.000Z","message":{"role":"user","content":"half a li')
+      const f = synthetic(20 * MiB, partial)
+      const h = bindSynthetic(f)
+      pass(60_000) // 16 MiB, more behind it
+      pass(1_000) // the rest up to the partial line
+      const passes = f.stats()
+      pass(59_000)
+      expect(f.stats()).toBe(passes)
+      pass(1_000)
+      expect(f.stats()).toBe(passes + 1)
+      expect(h.stored()).toBe(0)
+    })
+
+    it('a file that fits in one pass never leaves the once-a-minute period', () => {
+      const f = synthetic(2 * MiB, LAST)
+      const h = bindSynthetic(f)
+      pass(60_000)
+      expect(h.stored()).toBe(1)
+      const passes = f.stats()
+      pass(59_000)
+      expect(f.stats()).toBe(passes)
     })
   })
 })

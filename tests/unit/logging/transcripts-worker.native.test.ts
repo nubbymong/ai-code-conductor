@@ -32,7 +32,7 @@ interface Harness {
   worker: TranscriptsWorker
   out: FromTranscriptsWorker[]
   send: (m: ToTranscriptsWorker) => void
-  /** All new-messages posts so far. */
+  /** The new-messages posts that stored lines so far (a tail that starts says so with count 0: not these). */
   newMessages: () => Extract<FromTranscriptsWorker, { type: 'new-messages' }>[]
 }
 
@@ -63,7 +63,7 @@ describe('transcripts-worker', () => {
       out,
       send: (m) => fake.post(m),
       newMessages: () =>
-        out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages'),
+        out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count > 0),
     }
   }
 
