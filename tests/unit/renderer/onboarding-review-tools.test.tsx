@@ -126,7 +126,7 @@ describe('Built-in Tools step', () => {
 describe('Transparency recap', () => {
   const renderStep = () => act(() => { root.render(React.createElement(TransparencyStep, { onNext: () => {}, onBack: () => {} })) })
   const toolsValue = () => {
-    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Built-in Tools')
+    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Agent tools')
     return c?.querySelector('.gh-d')?.textContent ?? ''
   }
 
@@ -177,7 +177,7 @@ describe('no Host screenshots in onboarding', () => {
   it('the recap counts no Host screenshots, whatever was saved for it', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } as never })
     act(() => { root.render(React.createElement(TransparencyStep, { onNext: () => {}, onBack: () => {} })) })
-    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Built-in Tools')
+    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Agent tools')
     expect(c?.querySelector('.gh-d')?.textContent).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
   })
 })

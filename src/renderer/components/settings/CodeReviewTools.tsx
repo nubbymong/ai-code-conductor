@@ -1,25 +1,43 @@
-// WP2 commit 6 (F8, F9 cards 1-4): Settings, General, Built-in Tools, the
-// "Code review" group. One switch per direction: Codex reviewing for Claude
-// sessions, Claude reviewing for Codex sessions. Each switch is live only
+// The rule for a review switch: one switch per direction, Codex reviewing for
+// Claude sessions, Claude reviewing for Codex sessions. A switch is live only
 // while that review could actually run (the main process offers the tool on
-// exactly that answer, `providers[].review.ready`), and says why otherwise.
-// A disabled switch never rewrites the stored choice.
-import React from 'react'
+// exactly that answer, `providers[].review.ready`), and says why otherwise:
+// the full reason (a hover title, a screen reader's description) and one short
+// state word from a closed list (REVIEW_REASONS). A disabled switch never
+// rewrites the stored choice.
+//
+// Since 2.1.3-beta.39 the one screen that draws it is a row of the Agent tools
+// page (AgentToolsPage.tsx); Settings, General no longer has a Code review
+// group. The account reviews use and the cleared-reviewer notice are Settings,
+// Accounts, Code reviews'.
 import type { AccountsSnapshot, ProviderId, ReviewReadinessView } from '../../../shared/providers'
 import { providerOffMessage, providerNotSetUpMessage } from '../../../shared/providers'
-import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS, writeConductorToolSwitch } from '../../stores/settingsStore'
-import { useProviderAccountsStore, providerView, reviewerLine, reviewerNotice, accountDisplayName, savedOff, providerUnanswered, providerNotSetUp, externalHomeFolder, externalHomeWhere, reviewerBlockKind } from '../../stores/providerAccountsStore'
-import ToggleSwitch from '../github/config/ToggleSwitch'
-import { HarnessPill, ProviderMark } from '../sidebar/Badges'
-import { DialogCallout } from '../ui/Dialog'
+import { providerView, reviewerLine, reviewerNotice, accountDisplayName, savedOff, providerUnanswered, providerNotSetUp, externalHomeFolder, externalHomeWhere, reviewerBlockKind } from '../../stores/providerAccountsStore'
 
 export type ReviewToolKey = 'codexReview' | 'claudeReview'
+
+/** The short state a blocked review switch draws beside itself on the Agent
+ *  tools page: a closed list, chosen by the cause (reviewToolView sets it
+ *  where it knows the cause), never by reading the message. */
+export const REVIEW_REASONS = ['Checking', 'Codex off', 'Claude off', 'Not set up', 'No account', 'Unavailable'] as const
+export type ReviewReason = (typeof REVIEW_REASONS)[number]
+
+/** The two review tools, in the order the Agent tools page draws them: each
+ *  its saved switch's key, its name and the harness that does the reviewing
+ *  (whose mark leads its row). */
+export const REVIEW_TOOL_ROWS: readonly { key: ReviewToolKey; title: string; harness: ProviderId }[] = [
+  { key: 'codexReview', title: 'Codex review', harness: 'codex' },
+  { key: 'claudeReview', title: 'Claude review', harness: 'claude' },
+]
 
 export interface ReviewToolView {
   /** The switch cannot be used now. */
   disabled: boolean
   /** Why it is disabled, when a provider or account state is the reason. */
   message: string | null
+  /** The same cause as one short word (REVIEW_REASONS); null with no cause
+   *  (live, or only the tools master off, which has its own switch). */
+  reason: ReviewReason | null
   /** A warning (no account can run it) rather than a plain state (off). */
   warn?: boolean
   /** The message has the word "Accounts" in it as a link to the Accounts
@@ -37,7 +55,7 @@ export interface ReviewToolView {
   note?: string | null
 }
 
-const REVIEWER_OF: Record<ReviewToolKey, ProviderId> = { codexReview: 'codex', claudeReview: 'claude' }
+const REVIEWER_OF = Object.fromEntries(REVIEW_TOOL_ROWS.map((r) => [r.key, r.harness])) as Record<ReviewToolKey, ProviderId>
 
 export interface ReviewToolContext {
   masterOn: boolean
@@ -56,12 +74,12 @@ function accountsLinked(before: string, after: string): Pick<ReviewToolView, 'me
 
 /** Why no review can run on this provider now, from which account the
  *  review would use and that account's own state. */
-function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: ReviewReadinessView): Pick<ReviewToolView, 'message' | 'messageLink'> {
+function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: ReviewReadinessView): Pick<ReviewToolView, 'message' | 'messageLink' | 'reason'> {
   const isCodex = id === 'codex'
   // This computer's own sign-in, by the folder main names (~/.codex, or the
   // folder CODEX_HOME named), else by no folder.
   const home = externalHomeWhere(snapshot, { providerId: 'codex', displayName: 'Codex' })
-  if (snapshot.registry.mode !== 'ready') return { message: 'The account list is not available right now.' }
+  if (snapshot.registry.mode !== 'ready') return { message: 'The account list is not available right now.', reason: 'Unavailable' }
   const account = review.accountId ? snapshot.accounts.find((a) => a.id === review.accountId) : undefined
   if (!account) {
     // No account at all: add one. Since O5 the sign-in already on this
@@ -74,12 +92,12 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
     // own sign-in is not blamed. With no folder named, keep the short line.
     // Either way "Accounts" is the link that opens the Accounts page, as the
     // Claude row's link does.
-    if (!isCodex) return { message: 'No Claude account can run reviews right now.' }
+    if (!isCodex) return { message: 'No Claude account can run reviews right now.', reason: 'No account' }
     const folder = externalHomeFolder(snapshot, 'codex')
     const hasCodexAccount = snapshot.accounts.some((a) => a.providerId === 'codex' && a.lifecycle !== 'archived')
     return folder && !hasCodexAccount
-      ? accountsLinked(`Codex's own sign-in on this computer (${folder}) cannot run reviews. Add a Codex account in `, '.')
-      : accountsLinked('No Codex account can run reviews. Add a Codex account in ', '.')
+      ? { ...accountsLinked(`Codex's own sign-in on this computer (${folder}) cannot run reviews. Add a Codex account in `, '.'), reason: 'No account' }
+      : { ...accountsLinked('No Codex account can run reviews. Add a Codex account in ', '.'), reason: 'No account' }
   }
   // Why, as the Accounts card also tells it (reviewerBlockKind). Only point at
   // making another account the reviewer when a row offers Make reviewer;
@@ -91,6 +109,7 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
         message: isCodex
           ? `No Codex account can run reviews. Add a Codex account (a sign-in from ${home} cannot review).`
           : 'No Claude account can run reviews. Add a Claude account (an unverified sign-in cannot review).',
+        reason: 'No account',
       }
     case 'external-another':
     case 'unverified-another':
@@ -98,11 +117,12 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
         message: isCodex
           ? `Make a Codex account the reviewer in Accounts (a sign-in from ${home} cannot review).`
           : 'Make another Claude account the reviewer in Accounts (an unverified sign-in cannot review).',
+        reason: 'No account',
       }
     default: {
       // Inactive, archived, blocked, signed out, signing in, or refused here.
       const name = !isCodex && account.providerLabel ? account.providerLabel : accountDisplayName(snapshot, account)
-      return { message: `Reviews can't run on ${name} right now. Check it in Accounts.` }
+      return { message: `Reviews can't run on ${name} right now. Check it in Accounts.`, reason: 'Unavailable' }
     }
   }
 }
@@ -117,18 +137,18 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
 export function reviewToolView(snapshot: AccountsSnapshot | null, tool: ReviewToolKey, ctx: ReviewToolContext): ReviewToolView {
   const id = REVIEWER_OF[tool]
   const isCodex = id === 'codex'
-  if (!ctx.masterOn) return { disabled: true, message: null, reviewer: null, notice: null }
+  if (!ctx.masterOn) return { disabled: true, message: null, reason: null, reviewer: null, notice: null }
   const p = providerView(snapshot, id)
   if (savedOff(ctx.settings, id) || (p !== undefined && !p.enabled)) {
-    return { disabled: true, message: providerOffMessage(isCodex ? 'Codex' : 'Claude Code'), reviewer: null, notice: null }
+    return { disabled: true, message: providerOffMessage(isCodex ? 'Codex' : 'Claude Code'), reason: isCodex ? 'Codex off' : 'Claude off', reviewer: null, notice: null }
   }
   // No snapshot: still waiting for the first answer, or the main process
   // has no account service to give one.
-  if (!snapshot) return { disabled: true, message: ctx.loaded ? 'The account list is not available right now.' : 'Checking accounts...', reviewer: null, notice: null }
+  if (!snapshot) return { disabled: true, message: ctx.loaded ? 'The account list is not available right now.' : 'Checking accounts...', reason: ctx.loaded ? 'Unavailable' : 'Checking', reviewer: null, notice: null }
   // The user has not said they use the reviewing provider: it is not set up,
   // and main offers no review on it (not "no account can review").
   if (providerNotSetUp(p)) {
-    return { disabled: true, message: providerNotSetUpMessage(isCodex ? 'Codex' : 'Claude Code'), reviewer: null, notice: null }
+    return { disabled: true, message: providerNotSetUpMessage(isCodex ? 'Codex' : 'Claude Code'), reason: 'Not set up', reviewer: null, notice: null }
   }
   // Claude review answers Codex sessions: while Codex is off (or not set up)
   // nothing asks, but the switch keeps its meaning for when it is back on.
@@ -142,186 +162,18 @@ export function reviewToolView(snapshot: AccountsSnapshot | null, tool: ReviewTo
     : codexOff ? 'Only Codex sessions use it; Codex is off.' : codexNotSetUp ? 'Only Codex sessions use it; Codex is not set up.' : null
   const notice = reviewerNotice(snapshot, id, ctx.platform)
   const review = p?.review
-  if (!review) return { disabled: false, message: null, reviewer: null, notice, note }
+  if (!review) return { disabled: false, message: null, reason: null, reviewer: null, notice, note }
   if (!review.ready) return { disabled: true, ...noReviewMessage(snapshot, id, review), warn: true, reviewer: null, notice, note }
   // On macOS, once a Claude reviewer was cleared, reviews use the normal
   // Claude sign-in: say so rather than naming a profile.
   if (!isCodex && ctx.platform === 'darwin' && snapshot.reviewerNotices.some((n) => n.providerId === 'claude')) {
-    return { disabled: false, message: null, reviewer: { text: 'your normal Claude sign-in', suffix: null, changeable: false }, notice, note }
+    return { disabled: false, message: null, reason: null, reviewer: { text: 'your normal Claude sign-in', suffix: null, changeable: false }, notice, note }
   }
   const line = reviewerLine(snapshot, id)
-  if (!line || line.kind !== 'account' || line.label === null) return { disabled: false, message: null, reviewer: null, notice, note }
+  if (!line || line.kind !== 'account' || line.label === null) return { disabled: false, message: null, reason: null, reviewer: null, notice, note }
   const account = snapshot.accounts.find((a) => a.id === line.accountId)
   // Claude accounts are known by their email; Codex ones by their name.
   const text = !isCodex && account?.providerLabel ? account.providerLabel : line.name
   const suffix = line.label === 'reviewer' ? (isCodex ? 'Codex reviewer' : 'Claude reviewer') : 'default'
-  return { disabled: false, message: null, reviewer: { text, suffix, changeable: true }, notice, note }
-}
-
-const ROWS: { key: ReviewToolKey; title: string; desc: string }[] = [
-  { key: 'codexReview', title: 'Codex review', desc: 'Claude sessions can ask Codex to review.' },
-  { key: 'claudeReview', title: 'Claude review', desc: 'Codex sessions can ask Claude to review.' },
-]
-
-/**
- * The Agent tools page's Code review row ends in these (2.1.3-beta.38, the
- * approved mockup "Agent tools" v3): one switch a direction, Codex review
- * then Claude review, each led by its harness mark. The same saved key and
- * the same rule (reviewToolView) and the same writer (writeConductorToolSwitch)
- * as the Settings switch: a switch that cannot be on is disabled, and its
- * reason is its hover title only (the switch's description for a screen
- * reader, no text on the page).
- */
-export function ReviewSwitches() {
-  const settings = useSettingsStore((s) => s.settings)
-  const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  const loaded = useProviderAccountsStore((s) => s.loaded)
-  const masterOn = settings.conductorToolsEnabled !== false
-  const tools = { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}) }
-  const platform = typeof window !== 'undefined' ? window.electronPlatform : ''
-  return (
-    <>
-      {ROWS.map((row) => {
-        const view = reviewToolView(snapshot, row.key, { masterOn, platform, loaded, settings })
-        const on = tools[row.key] !== false
-        // The reason is the switch's own title as well: its description for a
-        // screen reader, beside its name.
-        const reason = view.disabled && view.message ? view.message : undefined
-        return (
-          <span key={row.key} className="inline-flex items-center gap-1.5" title={reason ?? row.title} data-testid={`review-switch-${row.key}`}>
-            <HarnessPill harness={REVIEWER_OF[row.key]} decorative mark />
-            <ToggleSwitch
-              state={on && !view.disabled ? 'on' : 'off'}
-              disabled={view.disabled}
-              onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
-              label={row.title}
-              title={reason}
-            />
-          </span>
-        )
-      })}
-    </>
-  )
-}
-
-export function CodeReviewTools({ onOpenAccounts }: { onOpenAccounts: () => void }) {
-  const settings = useSettingsStore((s) => s.settings)
-  const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  const loaded = useProviderAccountsStore((s) => s.loaded)
-  const masterOn = settings.conductorToolsEnabled !== false
-  const tools = { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}) }
-  const platform = typeof window !== 'undefined' ? window.electronPlatform : ''
-
-  return (
-    <div className="space-y-3" data-testid="code-review-tools">
-      <div className="rounded-[10px] border" style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-raised)' }}>
-        <div className="px-3.5 pt-2.5 pb-1.5 text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>Code review</div>
-        {ROWS.map((row) => {
-          const view = reviewToolView(snapshot, row.key, { masterOn, platform, loaded, settings })
-          const on = tools[row.key] !== false
-          const ids = {
-            desc: `review-tool-${row.key}-desc`,
-            message: `review-tool-${row.key}-message`,
-            reviewer: `review-tool-${row.key}-reviewer`,
-            notice: `review-tool-${row.key}-notice`,
-            note: `review-tool-${row.key}-note`,
-          }
-          const describedBy = [
-            ids.desc,
-            view.message ? ids.message : null,
-            view.reviewer ? ids.reviewer : null,
-            view.note ? ids.note : null,
-            view.notice ? ids.notice : null,
-          ].filter(Boolean).join(' ')
-          return (
-            <div
-              key={row.key}
-              className="flex items-start gap-3 px-3.5 py-2.5"
-              style={{ borderTop: '1px solid var(--border-subtle)' }}
-              data-testid={`review-tool-${row.key}`}
-            >
-              <span className="mt-0.5"><ProviderMark providerId={REVIEWER_OF[row.key]} size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>{row.title}</div>
-                <div id={ids.desc} className="text-[12px]" style={{ color: 'var(--text-muted)' }}>{row.desc}</div>
-                {view.message && (
-                  <div
-                    id={ids.message}
-                    className="text-[12px] mt-1"
-                    style={{ color: view.warn ? 'var(--status-warning)' : 'var(--text-secondary)' }}
-                    data-tone={view.warn ? 'warn' : 'plain'}
-                    data-testid={ids.message}
-                  >
-                    {view.messageLink ? (
-                      <>
-                        {view.messageLink.before}
-                        <button
-                          type="button"
-                          onClick={onOpenAccounts}
-                          className="underline underline-offset-2 focus-ring"
-                          style={{ color: 'var(--brand)' }}
-                          data-testid={`${ids.message}-accounts-link`}
-                        >
-                          Accounts
-                        </button>
-                        {view.messageLink.after}
-                      </>
-                    ) : view.message}
-                  </div>
-                )}
-                {view.reviewer && (
-                  <div id={ids.reviewer} className="text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }} data-testid={ids.reviewer}>
-                    Reviews use:{' '}
-                    <b className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {view.reviewer.text}{view.reviewer.suffix ? ` (${view.reviewer.suffix})` : ''}
-                    </b>
-                    {view.reviewer.changeable && (
-                      <>
-                        . Change in{' '}
-                        <button
-                          type="button"
-                          onClick={onOpenAccounts}
-                          className="underline underline-offset-2 focus-ring"
-                          style={{ color: 'var(--brand)' }}
-                          data-testid={`review-tool-${row.key}-accounts-link`}
-                        >
-                          Accounts
-                        </button>
-                        .
-                      </>
-                    )}
-                  </div>
-                )}
-                {view.note && (
-                  <div id={ids.note} className="text-[11.5px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }} data-testid={ids.note}>
-                    {view.note}
-                  </div>
-                )}
-                {view.notice && (
-                  <div id={ids.notice} className="text-[11.5px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }} data-testid={ids.notice}>
-                    {view.notice}
-                  </div>
-                )}
-              </div>
-              <ToggleSwitch
-                state={on && !view.disabled ? 'on' : 'off'}
-                disabled={view.disabled}
-                onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
-                label={row.title}
-                describedBy={describedBy}
-              />
-            </div>
-          )
-        })}
-      </div>
-      <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }} data-testid="code-review-note">
-        Changes here or in Accounts apply to sessions started after them.
-      </div>
-      <DialogCallout tone="info" title="How a review runs" testId="code-review-explainer">
-        <div>A separate, one-off reviewer process on the reviewer account.</div>
-        <div>Read-only, in the asking session's project; nothing is saved as a conversation.</div>
-        <div>It never uses one of your open sessions, and it cannot ask for another review.</div>
-      </DialogCallout>
-    </div>
-  )
+  return { disabled: false, message: null, reason: null, reviewer: { text, suffix, changeable: true }, notice, note }
 }

@@ -297,19 +297,23 @@ describe('tools-list', () => {
     setup({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } })
     await render()
     const onWords = ROW_IDS.map((id) => state(id))
-    const before = t('tools-list').innerHTML
+    const ids = (el: HTMLElement) => [...el.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'))
+    const positions = () => WITH_SWITCH.map((id) => sw(id).getAttribute('aria-checked'))
+    const before = { ids: ids(t('tools-list')), positions: positions() }
     setup({ conductorToolsEnabled: false, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } })
     await render()
     const list = t('tools-list')
     expect(list.hasAttribute('inert')).toBe(true)
     expect(list.className).toContain('opacity-40')
     expect(t('tools-master-switch').getAttribute('aria-checked')).toBe('false')
-    // Each switch where it was; only Agent Canvas changes its word.
+    // Nothing moves: the same parts in the same order, each switch where it
+    // was. Only Agent Canvas changes its word.
+    expect(ids(list)).toEqual(before.ids)
+    expect(positions()).toEqual(before.positions)
     expect(ROW_IDS.map((id) => state(id))).toEqual(onWords.map((w, i) => (ROW_IDS[i] === 'canvas' ? 'Off' : w)))
     expect(sw('vision').getAttribute('aria-checked')).toBe('false')
     expect(sw('host-screenshots').getAttribute('aria-checked')).toBe('true')
     expect(sw(FIRST_ID).getAttribute('aria-checked')).toBe('true')
-    expect(list.innerHTML.replace('Off', 'Always on')).toBe(before)
     setup()
     await render()
     expect(t('tools-list').hasAttribute('inert')).toBe(false)
@@ -460,7 +464,7 @@ describe('tool-<row>-in-use', () => {
     inUse.mockImplementation(async () => ({ vision: ['odd-1'], canvas: [], [REVIEW_FIRST]: [], [REVIEW_SECOND]: [] }))
     remount()
     await render()
-    expect(chips('vision').map((c) => c.textContent)).toEqual(['dev@odd-box.invalid'])
+    expect(chips('vision').map((c) => c.textContent)).toEqual(['dev@odd-box.invalid:22'])
   })
 
   it('the master off leaves the chips as they are', async () => {

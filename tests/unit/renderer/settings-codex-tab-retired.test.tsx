@@ -136,7 +136,7 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
 
   it("the code-review tool's reply to a session that cannot use it (main, source-level)", () => {
     const src = readFileSync(resolve(ROOT, 'src/main/codex-review-mcp-tool.ts'), 'utf8')
-    expect(src).toContain('while Codex is on (Settings, Accounts) and Codex review is on (Settings, General, Built-in Tools).')
+    expect(src).toContain('while Codex is on (Settings, Accounts) and Codex review is on (the Agent tools page).')
   })
 
   it('a sweep of the app source finds no pointer to the retired tab, in copy or in comments', () => {

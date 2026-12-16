@@ -72,15 +72,15 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
     const links = w('Machines\' Manage button')
     expect(links).toContain('Insights\' Sign in again for a Codex account')
     // Code review's Accounts links (Settings, General, Built-in Tools) opened
-    // Settings, Accounts at beta.26 and now dispatch app:openAccounts.
+    // Settings, Accounts at beta.26 and now dispatch app:openAccounts. The
+    // entry is the record of beta.27; the section it names has no Code review
+    // group since 2.1.3-beta.39 (the Agent tools page has the switches).
     expect(links).toContain('the Accounts links in Code review (Settings, General, Built-in Tools)')
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain("<BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))} />")
     expect(links).toContain('A notice about Codex itself, not set up or not checked, still opens Settings, Accounts.')
   })
 
   it('names the Code review link among the changes, and keeps the change lines off their warnings\' words', () => {
     expect(line('A launch notice about an account opens the Accounts page')).toContain('In Code review (Settings, General, Built-in Tools), Change in Accounts beside the account reviews use now opens the Accounts page')
-    expect(read('src/renderer/components/settings/CodeReviewTools.tsx')).toContain('. Change in{\' \'}')
     expect(lines.some((l) => l.startsWith('Settings, Accounts now holds the Providers card'))).toBe(false)
     expect(lines.some((l) => l.startsWith('Open Accounts in a launch notice'))).toBe(false)
   })

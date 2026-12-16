@@ -128,13 +128,13 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     },
     {
       icon: GEAR,
-      label: 'Built-in Tools',
+      label: 'Agent tools',
       // Counted from the gate list above so adding a tool can never leave this
       // reading "3 of 3" while four are advertised.
       value:
         settings.conductorToolsEnabled !== false
           ? `On: ${toolCount} of ${toolGates.length} tools${toolCount ? ` (${toolsOn.join(', ')})` : ''}`
-          : 'Off (Settings → General)',
+          : 'Off (Agent tools page)',
     },
     {
       icon: REFRESH,

@@ -7,7 +7,7 @@
 import { AGENT_TOOL_ROWS } from '../../conductor-tools-groups'
 
 /** The saved settings that decide which conductor tools a connection is
- *  offered (Settings, General, Built-in Tools): a key that is absent is ON. */
+ *  offered (the Agent tools page): a key that is absent is ON. */
 export interface ConductorToolSwitches {
   conductorToolsEnabled?: boolean
   conductorTools?: { vision?: boolean; codexReview?: boolean; claudeReview?: boolean; hostTransfer?: boolean }

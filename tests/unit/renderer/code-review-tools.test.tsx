@@ -134,7 +134,7 @@ describe('reviewToolView: off and cannot run', () => {
     for (const [snap, settings] of [[snapshot(), { codexEnabled: false }], [snapshot({}, { codex: { enabled: false } }), {}]] as const) {
       expect(view('claudeReview', snap, { settings })).toMatchObject({ disabled: false, reason: null, note: 'Only Codex sessions use it; Codex is off.' })
     }
-    expect(view('claudeReview').note).toBeUndefined()
+    expect(view('claudeReview').note).toBeNull()
   })
 
   it('P3.4 (row 14): keeps Codex review usable while Claude Code is off, with the mirror note', () => {
@@ -144,7 +144,7 @@ describe('reviewToolView: off and cannot run', () => {
     ] as const) {
       expect(view('codexReview', snap, { settings })).toMatchObject({ disabled: false, reason: null, note: 'Only Claude sessions use it; Claude Code is off.' })
     }
-    expect(view('codexReview', snapshot(), { settings: { codexEnabled: true } }).note).toBeUndefined()
+    expect(view('codexReview', snapshot(), { settings: { codexEnabled: true } }).note).toBeNull()
   })
 
   it('Claude review is disabled while Claude Code is off (snapshot or saved)', () => {

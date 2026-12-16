@@ -14,7 +14,7 @@ type ToolKey = keyof ConductorToolsSettings
 // Claude and Codex sessions alike (WP2 PR 4, P4.2). Codex review runs
 // the codex CLI, so it is blocked while Codex is off. Claude review answers
 // Codex sessions: with Codex off nothing asks for it, so it stays a live
-// switch with a note rather than a blocked card (the same rule as Settings).
+// switch with a note rather than a blocked card (the same rule as the Agent tools page).
 const TOOLS: { k: ToolKey; icon: string; title: string; desc: string; tag?: string }[] = [
   {
     k: 'vision',
@@ -143,9 +143,9 @@ export function BuiltinToolsStep({ onNext, onBack }: { onNext: () => void; onBac
             <div className="sl-offnote">
               <div className="off-ic">{GEAR}</div>
               <div>
-                <b>Built-in Tools are off.</b>
+                <b>Agent tools are off.</b>
                 <span>
-                  Switch them on anytime in <b>Settings → General</b>.
+                  Switch them on anytime on the <b>Agent tools</b> page.
                 </span>
               </div>
             </div>
@@ -157,7 +157,7 @@ export function BuiltinToolsStep({ onNext, onBack }: { onNext: () => void; onBac
           ← Back
         </button>
         <div className="feat-onoff">
-          <span className="oo-lbl">Built-in Tools</span>
+          <span className="oo-lbl">Agent tools</span>
           <button className={master ? 'oo-btn on' : 'oo-btn'} onClick={() => setMaster(true)} type="button">
             On
           </button>
