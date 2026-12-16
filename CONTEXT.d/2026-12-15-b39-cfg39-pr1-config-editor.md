@@ -105,7 +105,7 @@ the snap-e2e job test and every test that reads the changed surfaces. The new
 are NOT run here (Playwright needs the built app and a display); the dispatched
 Snap e2e job runs them.
 
-### Review round (an independent review of the 29-commit build; every finding handled)
+### Review round (an independent review of the 29-commit build; the findings fixed or answered here, and the ones a recheck found still open are the second round below)
 
 Red commit first (`config-editor-review.test.tsx`, 46 cases failing on the
 build), then the fixes. The frame is the shared overlay, so the browser and
@@ -176,6 +176,77 @@ new commit (never a re-run):
   Windows, and the cause is not known from the logs: the helper now throws what the
   editor drew (the tabs, the ux ids, any page error), so a repeat names it.
 
+### Second review round (an escalated review and a recheck of the round above)
+
+Red commit first (`config-editor-round2.test.tsx`, 18 of 22 cases failing on the
+round-1 tip, and three failing surface checks), then the fixes.
+
+- A setting that weakens a safety is a state, not only a hover. An accepted
+  argument that puts Bypass in the Shift+Tab cycle, loads a channel or a
+  development channel is a red word on the Arguments row (`Bypass in cycle`,
+  `Channel`, `Development channel`; the harness member gives the word with the
+  warning, `ArgWarning`), on the shut Startup line and on the More line, its whole
+  warning the hover. A chip is toned only for its own refusal or its own warning,
+  never because the whole value has one. A preset that never asks says
+  `Prompts off` the same way in every harness (the second harness's two never-ask
+  presets are marked), on the Mode row, on the shut Permissions line and on the
+  More line; the Mode select carries the picked choice's hint. `config-editor/notes.ts`
+  is the one pure rule.
+- A greyed Create says why. A value not given yet is said once the user has
+  started (a field left, a value changed) and at once on a saved config: Save is
+  held, and a disabled button cannot be pressed to say why. The first round had
+  followed the review that wanted it said only after the field was touched.
+- One state, one tone. `Problem` carries its tone; its row, its group's line and
+  the More line read it. A missing value is always the warning tone.
+- A secret typed on a new config says `New` (it has no start to wait for), Change is
+  not drawn while its field is open, and the second press of Delete is red and
+  says what it does.
+- The shut form pads the 4px its More line hangs below it (no phantom scrollbar at
+  1600 by 1000; the Snap spec reads `scrollHeight <= clientHeight + 1` there), the
+  body clips 8px below the tabs, and a state's dot has a gap before its word.
+- The surfaces name the rows as the editor does: After connecting and Arguments
+  (the Feature Guide and Ask Conductor, README, user guide). The changelog's history
+  keeps the old words; a test lists them with the other names the old dialog drew.
+- `providers/codex/index.ts` writes its options key as a literal again.
+
+Classes searched, by reading the code and with grep: a danger shown only as a hover
+(instances: the three argument warnings, the second harness's Auto and Unrestricted
+presets; the first harness's two prompt-off modes already had a row state and now
+have the line state; Run as administrator is a switch whose value the Permissions
+line already says); a control disabled with no reason (every `disabled` in
+`ConfigEditor.tsx` and `config-editor/*.tsx` carries a hover reason, `Save first`
+or the rule's own words; Save carried one and now its state is on screen too); a
+state whose tone differed by place (the group line and the More line were fixed
+warning tone; the four refusals that ask for red now carry it); a hand-set tone at a
+call site (removed where the problem carries it).
+
+Pins changed on purpose, each with the reason: a saved config that opens with no
+name now says `Name needed` at once (it was said only after the field was
+touched); a Terminal secret typed on a new config now says `New` (the unit flow and
+the Snap spec read it).
+
+Kept, with reasons: Add machine on a new config still discards the typed draft
+(recorded in the first round); a failed secret write with no tab open still tells
+nothing (open point); a container run state is still not drawn (never guessed).
+
+Accepted here, as the second-round brief directs: the renderer-only edits to
+`machines/useMachineFocus.ts`, `MachinesPage.tsx` and the route-point wording in
+`shared/remote-machines.ts`. The brief's question 3 default needs a door that did
+not exist (the empty Add panel, one machine's panel by id); the edits are about 20
+additive lines, the id is checked against the saved-id shape, and the net diff for
+`src/main` and for every file of the SSH statusline blast radius is empty.
+
+PR 2 still owes a removal. While PR 1 stands alone a container is drawn twice on a
+machine: as the indented `machine > container` row in the tray, and as the seven
+Runs on, Engine, Name, Mode, Directory, Shell and Needs sudo rows below it. PR 2
+removes the seven rows (a container's settings live on its entry under the machine).
+Do not cut beta.39 with PR 1 alone; if PR 2 slips past the cut, hide the tray's
+container rows in the cut instead.
+
+Surfaces swept for this round: What's New, CHANGELOG.md, the tips and the tour need
+nothing (no feature was added, a state became visible); the Feature Guide, Ask
+Conductor, README and user guide were reworded as above.
+
 ### ADR-009 note
 
 Security-sensitive paths touched, for the pre-stable round (betas skip the
@@ -192,6 +263,9 @@ main-process code changes (the one comment edit in `pty-manager.ts` is
 reverted), no IPC channel, preload line, PTY argument, updater path, Electron
 `webPreferences` or dependency is touched. The Codex launch confirmation moves
 with its rule unchanged.
+The second review round adds nothing on a sensitive path: it changes how states are
+drawn, one provider member's return type, the copy of the surfaces and the editor's
+styles.
 
 ### Open points
 
@@ -207,18 +281,24 @@ with its rule unchanged.
   After connecting, run). Main-process text, left to the helper's owner.
 - A failed secret write on an edit with no tab open on this computer has nowhere
   in the window to be told: it is not told.
-- `providers/codex/index.ts` spells its options key from the harness id: a
-  literal `codexOptions` adds the launch-symbol predicate P07 to the file, which
-  the orchestrator-owned ledger pins as absent. Say so when the ledger is
-  re-skeletoned; the constant can then be a literal.
 - The WP1 ledger and manifest still name the removed files; the orchestrator
-  owns both. The gate's own lines: MANIFEST DRIFT (ledger bound to 0bd4059f,
-  tree yields 4a9846cd), EVIDENCE PATH MISSING for the cited
-  `session-dialog-codex-*` and `session-dialog-tokens` tests, STALE paths for
-  the removed `SessionDialog.tsx`, `SessionDialog/CodexFormFields.tsx` and
-  `SessionDialog/ProviderSegmentedControl.tsx`, and WP1.33 (baseline test files
-  removed without a mapping): `session-dialog-credentials`, `-effort`,
-  `-multi-spawn`, `-runtime-shell` and `-terminal-options`.
+  owns both and this lane did not edit them (the second round tried, and the
+  edit was refused as the orchestrator's). The gate's own 45 lines at the
+  second-round tip, by kind: 1 MANIFEST DRIFT (ledger bound to 0bd4059f, tree
+  yields 815f6fe3), 27 EVIDENCE PATH MISSING (rows citing the deleted
+  `session-dialog-*` and `provider-segmented-control` tests and the deleted
+  `session-dialog-permutations` spec), 13 STALE (the 3 deleted source files, the
+  deleted spec, and 9 deleted tests: 4 `added` rows to drop, 3 `retain` rows and 2
+  `replace` rows to resolve), 2 PREDICATE DRIFT (`providers/codex/index.ts` now
+  writes its options key as a literal and takes the launch-symbol predicate P07;
+  `session-dialog-codex-account.test.tsx` lost P07 when its dialog cases moved),
+  2 UNMATCHED (the new `tests/e2e/config-editor.spec.ts` and its helper
+  `tests/e2e/helpers/config-editor.ts`, which need `added` rows). The gate test's
+  WP1.33 case also lists the five baseline tests deleted without a mapping:
+  `session-dialog-credentials`, `-effort`, `-multi-spawn`, `-runtime-shell` and
+  `-terminal-options` (the first, second and fifth have `retain` rows to turn
+  into resolved `replace` rows; the other two need `claudeTestChanges` rows).
+  Re-run `--skeleton` (it refreshes the predicate sets), then `--write`.
 - "Working directory" is still the config's folder in the knowledge, the tips
   and the Settings page ("Default Working Directory"); the editor's row is
   Folder. Left as the generic word.
