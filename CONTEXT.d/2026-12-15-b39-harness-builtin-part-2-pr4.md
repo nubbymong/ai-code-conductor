@@ -119,7 +119,13 @@ manager did.
   package and types put in place and put back (a difference of those five
   variables in 28 cases and nothing else), and the moved start produces it
   35 of 35. The first record was wrong about the machine, never about the move.
-- `c94b69608`, the same run: the account characterisation's stand-in session
+- The second CI run (commit `6c3545fb0`) left one case red on the Windows legs:
+  the agent templates case records the refusal of a too-long command line, and
+  that message states the line's length, which holds the test's own folders'
+  spelling (40451 on one machine, 40469 on CI). The record now holds the length
+  as <n>, taken again on the unmoved manager (that one line is the whole
+  difference).
+- `c94b69608`, the first run too: the account characterisation's stand-in session
   (a CI-only suite) carries the real session's `localLaunch`, and the Start in
   PowerShell test reads the setting's line from the package's start.
 
