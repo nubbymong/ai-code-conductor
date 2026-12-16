@@ -1102,4 +1102,70 @@ describe('transcripts-db', () => {
       }
     })
   })
+  // LOG1: a stored row of kind 'unknown' (one an older build wrote, content ''
+  // and the line in raw) is never part of a page, so a page holds the real rows
+  // it was asked for even where the one-time clean-up has not reached yet.
+  describe('a page holds no unknown row (LOG1)', () => {
+    const addUnknown = (runId: number, idx: number, ts: number): void => {
+      inspect((raw) =>
+        raw
+          .prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', ?)`)
+          .run(runId, idx, ts, '{"type":"future-record"}'),
+      )
+    }
+    /** Run 1: 150 real rows at even idx with an unknown row at each odd idx; run 2: 20 of each. */
+    const fill = () => {
+      const r1 = db.insertRun(runMeta({ configId: 'cfg', startedAt: 100 }))
+      const r2 = db.insertRun(runMeta({ configId: 'cfg', sessionId: 's2', startedAt: 200 }))
+      for (const [run, n] of [[r1, 150], [r2, 20]] as const) {
+        for (let k = 0; k < n; k++) {
+          db.appendMessages(run, [msg(2 * k, { content: `real ${run}:${2 * k}`, ts: 1000 + 2 * k })])
+          addUnknown(run, 2 * k + 1, k % 3 === 0 ? 0 : 1000 + 2 * k + 1)
+        }
+      }
+      return { r1, r2 }
+    }
+    const keys = (page: { runId: number; idx: number; kind: string }[]) => page.filter((m) => m.kind !== 'relaunch').map((m) => [m.runId, m.idx])
+
+    it('the tail page holds the last 100 real rows, none unknown, in order, with the relaunch row at the run seam', () => {
+      const { r1, r2 } = fill()
+      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: 'tail', dir: 'older', limit: 100 })
+      expect(page.some((m) => m.kind === 'unknown')).toBe(false)
+      const expected = [
+        ...Array.from({ length: 20 }, (_, k) => [r2, 2 * k]),
+      ]
+      const tailOfR1 = Array.from({ length: 80 }, (_, k) => [r1, 2 * (70 + k)])
+      expect(keys(page)).toEqual([...tailOfR1, ...expected])
+      expect(keys(page)).toHaveLength(100)
+      // The relaunch row sits between run 1's last row and run 2's first.
+      const seam = page.findIndex((m) => m.kind === 'relaunch')
+      expect(page[seam - 1]).toMatchObject({ runId: r1, idx: 298 })
+      expect(page[seam + 1]).toMatchObject({ runId: r2, idx: 0 })
+      expect(page.filter((m) => m.kind === 'relaunch')).toHaveLength(1)
+    })
+
+    it('an older page holds the real rows just before its anchor, none unknown', () => {
+      const { r1 } = fill()
+      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 140 }, dir: 'older', limit: 30 })
+      expect(page.some((m) => m.kind === 'unknown')).toBe(false)
+      expect(keys(page)).toEqual(Array.from({ length: 30 }, (_, k) => [r1, 80 + 2 * k]))
+    })
+
+    it('a newer page holds the real rows just after its anchor, none unknown, with the relaunch row between runs', () => {
+      const { r1, r2 } = fill()
+      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 296 }, dir: 'newer', limit: 5 })
+      expect(page.some((m) => m.kind === 'unknown')).toBe(false)
+      expect(keys(page)).toEqual([[r1, 298], [r2, 0], [r2, 2], [r2, 4], [r2, 6]])
+      expect(page.map((m) => m.kind === 'relaunch')).toEqual([false, true, false, false, false, false])
+    })
+
+    it('control: a scope of only unknown rows reads as empty, and a real row is still found among them', () => {
+      const r1 = db.insertRun(runMeta({ configId: 'only', startedAt: 100 }))
+      for (let k = 0; k < 5; k++) addUnknown(r1, k, 1000 + k)
+      expect(db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+      db.appendMessages(r1, [msg(9, { content: 'the one real row' })])
+      const page = db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })
+      expect(page.map((m) => m.content)).toEqual(['the one real row'])
+    })
+  })
 })
