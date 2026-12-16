@@ -227,6 +227,18 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     expect(overflow.scrollHeight, 'the shut form has nothing to scroll').toBeLessThanOrEqual(overflow.clientHeight + 1)
     await rest()
     await page().screenshot({ path: path.join(OUT, 'config-editor-new-1600.png') })
+    // Leaving the empty Name says Name needed and Folder needed; they are said out of the flow, so the centred dialog does not move
+    // under the click that left the field (a press on the Codex tab, the paste specs' first step).
+    const tab = page().locator('[data-testid="config-editor-tab-codex"]')
+    const before = await tab.boundingBox()
+    await page().locator('#config-editor-name').focus()
+    await page().locator('#config-editor-folder').focus()
+    await expect(hasUx('state-field-name')).toHaveText(/Name needed/)
+    await expect(hasUx('state-field-folder')).toHaveText(/Folder needed/)
+    const after = await tab.boundingBox()
+    record('new-config-tab-moved', { before, after })
+    expect(after?.y, 'the Codex tab did not move when the empty Name was left').toBeCloseTo(before?.y ?? -1, 0)
+    expect(after?.height).toBeCloseTo(before?.height ?? -1, 0)
     await closeEditor()
   })
 

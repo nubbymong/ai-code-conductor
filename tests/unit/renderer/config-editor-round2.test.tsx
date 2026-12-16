@@ -168,6 +168,36 @@ describe('R2 SAVE: a greyed Create says why once the user has started', () => {
   })
 })
 
+describe('R2 BLUR: a value said because a field was left is drawn out of the flow (the dialog is centred, so a state that adds a line moves the tabs under a click in flight)', () => {
+  const leave = (input: HTMLElement) => { act(() => { input.focus() }); act(() => { input.blur() }) }
+
+  it('leaving the empty Name and Folder of a new config says both, each out of the flow', async () => {
+    const n = await mount()
+    leave(n.ux('field-name')!.querySelector('input')!)
+    expect(n.state('field-name')).toBe('Name needed')
+    expect(n.state('field-folder')).toBe('Folder needed')
+    expect(n.ux('state-field-name')!.classList.contains('ce-over')).toBe(true)
+    expect(n.ux('state-field-folder')!.classList.contains('ce-over')).toBe(true)
+  })
+
+  it('a refusal stays in the flow: it appears while typing, never on a click in flight', async () => {
+    const n = await mount()
+    n.type('field-name', 'Maps')
+    n.type('field-folder', '')
+    const missing = n.ux('state-field-folder')!
+    expect(missing.classList.contains('ce-over')).toBe(true)
+    const refusal = n.el.querySelector('[data-ux-id^="state-"][data-tone="danger"]')
+    if (refusal) expect(refusal.classList.contains('ce-over')).toBe(false)
+  })
+
+  it('the rule takes the state out of the flow, on the label row of the field', () => {
+    const r = /\.ce-dlg \.nd-state\.ce-over \{[^}]*position: absolute/
+    expect(has(r), String(r)).toBe(true)
+    const f = /\.ce-dlg \.cb-field\[data-ux-id="field-name"\][^{]*\{[^}]*position: relative/
+    expect(has(f), String(f)).toBe(true)
+  })
+})
+
 describe('R2 TONE: one state, one tone, wherever it is said', () => {
   it('a refusal in a shut group is red on its row, on the group line and on the More line', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
