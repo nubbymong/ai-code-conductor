@@ -30,6 +30,7 @@
  */
 import Database from 'better-sqlite3'
 import { dedupeSearchHits, type RankedSearchRow } from './search-dedupe'
+import { railItems, type RailBucketRow } from './rail-items'
 import type { Statement } from 'better-sqlite3'
 
 // ---------------------------------------------------------------------------
@@ -235,7 +236,13 @@ export interface TranscriptsDb {
     page: { anchor: 'tail' | { runId: number; idx: number }; dir: 'older' | 'newer'; limit: number },
   ): StitchedMessage[]
 
-  /** Every message in the scope, stitched order, without content payloads. */
+  /**
+   * The timeline rail's items for the scope, stitched order, read from the
+   * per-bucket summary (rail_buckets), never from the messages: one item for a
+   * group of buckets of 32 idx, at most RAIL_MAX_ITEMS items (rail-items.ts),
+   * none spanning two runs. An item's idx is a stored row's (the first of its
+   * group), its kind the group's largest count, its role '' and toolName null.
+   */
   turnSummary(scope: TranscriptScope): {
     runId: number
     idx: number
@@ -331,6 +338,10 @@ export interface TranscriptsDb {
 // ---------------------------------------------------------------------------
 
 const DDL = `
+-- LOG1: first, before the file is initialised: a new file gives free pages back
+-- (INCREMENTAL). On an existing file this only names the mode the next VACUUM
+-- applies (PRAGMA auto_vacuum still reads 0 there until then).
+PRAGMA auto_vacuum = INCREMENTAL;
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA foreign_keys=ON;
@@ -396,6 +407,38 @@ END;
 CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
   INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
   INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+END;
+
+-- LOG1: what the timeline rail reads, instead of every row of a slot: one row a
+-- bucket of 32 idx of a run (bucket = idx >> 5), its first stored idx and time
+-- and how many rows of each kind it holds. Kept by the trigger below for every
+-- insert path; rows of kind 'unknown' (an older build stored them) are not
+-- counted. A run's rows go with the run (Delete slot, Clear all).
+CREATE TABLE IF NOT EXISTS rail_buckets (
+  runId      INTEGER NOT NULL REFERENCES runs(runId) ON DELETE CASCADE,
+  bucket     INTEGER NOT NULL,
+  firstIdx   INTEGER NOT NULL,
+  firstTs    INTEGER NOT NULL,
+  nMessage   INTEGER NOT NULL DEFAULT 0,
+  nTool      INTEGER NOT NULL DEFAULT 0,
+  nSidechain INTEGER NOT NULL DEFAULT 0,
+  nClear     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (runId, bucket)
+) WITHOUT ROWID;
+
+CREATE TRIGGER IF NOT EXISTS messages_rail AFTER INSERT ON messages
+WHEN new.kind <> 'unknown'
+BEGIN
+  INSERT INTO rail_buckets (runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear)
+  VALUES (new.runId, new.idx >> 5, new.idx, new.ts,
+          new.kind = 'message', new.kind = 'tool_call', new.kind = 'sidechain', new.kind = 'clear')
+  ON CONFLICT (runId, bucket) DO UPDATE SET
+    firstIdx   = MIN(firstIdx, excluded.firstIdx),
+    firstTs    = MIN(firstTs, excluded.firstTs),
+    nMessage   = nMessage + excluded.nMessage,
+    nTool      = nTool + excluded.nTool,
+    nSidechain = nSidechain + excluded.nSidechain,
+    nClear     = nClear + excluded.nClear;
 END;
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -774,12 +817,14 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     sessionId: makePageStmts('sessionId'),
   }
 
+  // LOG1: the rail's rows, from the per-bucket summary, never from messages.
   const makeTurnSummaryStmt = (scopeCol: 'configId' | 'sessionId'): Statement =>
     sqlite.prepare(`
-      SELECT m.runId AS runId, m.idx AS idx, m.role AS role, m.kind AS kind, m.ts AS ts,
-             m.toolName AS toolName
-      FROM messages m JOIN runs r ON r.runId = m.runId
-      WHERE r.${scopeCol} = ? ${orderAsc}
+      SELECT b.runId AS runId, b.bucket AS bucket, b.firstIdx AS firstIdx, b.firstTs AS firstTs,
+             b.nMessage AS nMessage, b.nTool AS nTool, b.nSidechain AS nSidechain, b.nClear AS nClear
+      FROM runs r JOIN rail_buckets b ON b.runId = r.runId
+      WHERE r.${scopeCol} = ?
+      ORDER BY r.startedAt ASC, r.runId ASC, b.bucket ASC
     `)
   const stmtTurnSummary = {
     configId: makeTurnSummaryStmt('configId'),
@@ -1087,14 +1132,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     turnSummary(scope) {
       const scopeCol = 'configId' in scope ? ('configId' as const) : ('sessionId' as const)
       const scopeValue = 'configId' in scope ? scope.configId : scope.sessionId
-      return stmtTurnSummary[scopeCol].all(scopeValue) as {
-        runId: number
-        idx: number
-        role: string
-        kind: string
-        ts: number
-        toolName: string | null
-      }[]
+      return railItems(stmtTurnSummary[scopeCol].all(scopeValue) as RailBucketRow[])
     },
 
     searchMessages(query, limit = 50) {
