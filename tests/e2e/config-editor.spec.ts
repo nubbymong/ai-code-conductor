@@ -107,7 +107,7 @@ function seed(dataDir: string): void {
       id: LEGACY.id, label: LEGACY.label, workingDirectory: '/work', color: '', identityColorKey: 'teal', sessionType: 'ssh', provider: 'claude', machineName: MACHINE.name,
       sshConfig: {
         host: MACHINE.host, port: MACHINE.port, username: MACHINE.user, remotePath: '/work', hasPassword: false,
-        runtime: { type: 'container', engine: 'docker', container: BOX, mode: 'exec', sudo: false, containerDir: '/work', shell: 'bash' },
+        runtime: { type: 'container', engine: 'docker', container: BOX, mode: 'exec', sudo: false, containerDir: '/srv/box', shell: 'bash' },
       },
     },
   ]
@@ -353,6 +353,8 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await expect(boxRow).toHaveAttribute('aria-checked', 'true')
     await expect(hasUx(`machine-${MACHINE.did}`)).toHaveAttribute('aria-checked', 'false')
     for (const id of SEVEN_ROWS) await expect(hasUx(id), id).toHaveCount(0)
+    // Folder is the folder inside the container the Runtime names (the start reads no other), not the machine's path.
+    await expect(hasUx('field-folder').locator('input')).toHaveValue('/srv/box')
     const legacyBefore = savedBy(LEGACY.label)!.sshConfig
     await saveEditor(page())
     await expect.poll(() => savedBy(LEGACY.label)?.sshConfig?.host, { timeout: 15_000 }).toBe(MACHINE.host)
