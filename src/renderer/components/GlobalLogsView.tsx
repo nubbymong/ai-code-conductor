@@ -31,7 +31,8 @@ interface SearchHitRow {
  * shares it across the transcript view + the timeline rail (so they drive one
  * window — never a double subscription). The rail's onJump is win.jumpTo; the
  * viewportRange is derived from the first/last mounted message; searchHits feed
- * the rail's markers.
+ * the rail's markers. The rail reads its summary only once the first page is in
+ * (or has failed: loading is over), so the page's read is posted first.
  */
 function SlotTranscriptPanel({
   scope,
@@ -86,6 +87,7 @@ function SlotTranscriptPanel({
       />
       <TimelineRail
         scope={scope}
+        enabled={!win.loading || win.messages.length > 0}
         onJump={win.jumpTo}
         searchHits={searchHits}
         viewportRange={viewportRange}
