@@ -48,9 +48,10 @@ renderer code and the bridge methods only it called) are later runs.
   (`DialogOverlay`, `DialogPanel`, `DialogHeader`, `DialogBody`, `DialogFooter`, the
   focus trap). It is there only when the list holds at least one agent. A row is the
   name, the status word (Completed, Failed, Cancelled, Stopped) and the date; opening
-  one shows Prompt, then Output (asked for once, when the row is opened), then Error
-  when there is one, and the buttons Copy prompt and Copy output
-  (`navigator.clipboard.writeText`). No sentence anywhere, no store.
+  one shows Prompt, then Output (asked for when the row is opened), then Error when
+  there is one. Copy prompt sits on the Prompt label's line and Copy output on the
+  Output label's (`navigator.clipboard.writeText`), so each is in view whenever its
+  block's top is. No sentence anywhere, no store.
 - Display only: names, prompts, outputs and errors go through `stripSpoofableText`
   line by line (newlines stay, controls and bidi characters become spaces, no line is
   cut); the copy buttons write the saved text exactly.
@@ -66,14 +67,48 @@ renderer code and the bridge methods only it called) are later runs.
   not imported, so a change to that page's wording does not move this one.
 - A section an agent did not save is left out, with its button: no Prompt and no Copy
   prompt for an empty prompt, no Output (and no request for it) and no Copy output for an
-  agent with `hasOutput` false. An output that could not be read leaves its section out.
-- One row is open at a time; the outputs asked for are kept while the dialog is open, so
-  a row opened again asks for nothing, and are dropped when it closes.
+  agent with `hasOutput` false. An output that was saved and could not be read (the call
+  failed, or answered `''`, which a saved output never is) keeps its Output label with
+  the two words Not read and no Copy output, and is asked for again each time its row is
+  opened.
+- One row is open at a time; the outputs read are kept while the dialog is open, so a row
+  opened again asks for nothing, and are dropped when it closes. The opened row is brought
+  into view (`scrollIntoView`, nearest), and the overlay anchors the panel to the top, so
+  a row opening grows the panel downward and moves nothing above it.
 - The list is read once each time the page is shown (the page host's rule: a page that is
-  not on screen runs no effect), not when the dialog opens. A copy shows a tick in its
-  button, with no new word.
+  not on screen runs no effect), not when the dialog opens. A copy reads Copied on its
+  button for 1.5 seconds and then its own words again, as the app's other copy buttons do
+  (the button has a least width, so nothing moves, and is announced politely).
 - `cloudAgent:list` is not strict about an argument (the Agent tools reading is): the
   renderer sends none, and the answer does not depend on one.
+
+### After the first review
+
+The independent review of PR 1 had twelve findings, all dealt with. Ten changed the
+dialog, its words and its tests (each pinned red first in
+`tests/unit/renderer/earlier-agents.test.tsx`: fifteen cases red against the code as it was,
+five mutants of the fix each red). The other two are hand-over notes below (the four stale
+comments and the two ledger rows). The ten:
+
+- The copy buttons were under all the blocks, below the fold at the app's minimum window
+  with a long output. Each is now on its block's label line.
+- An output that failed to read was never asked for again: it now says Not read and is
+  asked for again when the row is opened again.
+- The centred panel moved when a row opened: it is anchored to the top now.
+- The entry's count and words were top-aligned in the button: centred now.
+- The copy feedback was a silent tick that never cleared and widened the button: Copied for
+  1.5 seconds, a least width, announced politely.
+- The status and date columns were ragged: a slot each, right-aligned, the date slot kept
+  empty when there is no date. A cut name is whole in its `title`.
+- The user texts (What's New, CHANGELOG.md, the Feature Guide's pages text, the User Guide)
+  said an agent that was running when the user updated reads Stopped. An earlier version's
+  own quit path could leave such an agent saved as Failed (the manager's close listener, and
+  `cleanupStuckAgents`), so only what the reader does is certain: they now say an agent
+  still saved as running reads Stopped, and a test pins the three places.
+- `tests/e2e/cloud-agents.spec.ts`: the page's wrapper has its own test id
+  (`cloud-agents-page`) and the first test asserts the page holds exactly one control, the
+  entry; the second asserts both copy buttons are in the viewport. The spec's slots (two
+  hooks, three tests) are unchanged.
 
 ### What it leaves for the later PRs
 
@@ -81,11 +116,14 @@ renderer code and the bridge methods only it called) are later runs.
   into the page header, before Close, and `CloudAgentsPage.tsx` becomes the lazy-loading
   page. `README.md:72`, the tips library, the guided tour's rail card, the issue form's
   area and the rail label are PR 2's surfaces (no tip or tour change is needed while the
-  page still says one line). `src/main/config-manager.ts` (not this lane's file) still
-  says in its comment on `RETIRED_CONFIG_KEYS` that nothing in the app reads the saved
-  list and main answers every request with the retirement words: the first half is true
-  of the renderer's config path only, and the comment is for the release owner to correct
-  when that file is next edited.
+  page still says one line). Four comments in files that are not this lane's still say
+  that nothing in the app reads or shows the saved list (true of the renderer's config
+  path only now): `src/main/config-manager.ts` (the comment on `RETIRED_CONFIG_KEYS`,
+  :66-68, which also says main answers every request with the retirement words),
+  `src/renderer/utils/configHydration.ts` :503-506 ("nothing in the app shows or counts an
+  agent"), `tests/unit/config-renderer-boundary.test.ts` :111-114 and
+  `tests/unit/config-manager.test.ts` :230-232 ("nothing in the app reads it"). They are for
+  the release owner to correct together, the next time those files are edited.
 - PR 3: `NewAgentDialog.tsx`, `agent-hub/`, `cloudAgentStore.ts`, the five write
   handlers and the bridge methods only they called, and the tests of all of them.
 
@@ -132,6 +170,18 @@ PR 1 adds no matched path and moves no predicate: the new files and the lines ad
 matched files do not name the second assistant. The WP1 legacy gate and
 `tests/wp1/traceability.test.ts` run green before and after. The ledger and the manifest
 are untouched. The ledger rows PR 2 and PR 3 will need are named in their fragments.
+
+Two rows are green but their `resolvedEvidence` wording is out of date, for the release
+owner's settle commit (the lane does not edit the ledger):
+
+- `src/main/ipc/cloud-agent-handlers.ts` (`tests/wp1/legacy-codex-ledger.json` :2830-2841)
+  says every cloud-agent channel answers fixed values, "an empty list and output". The
+  list and the output channels now answer the saved list's rows and one saved output, to
+  the app window only.
+- `src/renderer/components/CloudAgentsPage.tsx` (:4453-4463) says the page shows the one
+  line "and nothing else", "has no control and asks main for nothing", and cites
+  `agents-summary-metricchip.test.tsx` for "no cloud agent request". It now also shows the
+  Earlier agents entry (only with saved agents) and asks main for the list.
 
 ### ADR-009 note
 
