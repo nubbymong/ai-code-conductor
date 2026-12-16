@@ -5,14 +5,16 @@
  * is compacted once and set to give space back from then on.
  *
  * Must run under Electron-as-Node (npm run test:unit:native) because
- * better-sqlite3 is built for Electron's ABI. A fresh tmp dir per test
- * (mkdtempSync), removed by the test; nothing outside it is touched.
+ * better-sqlite3 is built for Electron's ABI. The earlier build's file is made
+ * once, and each test opens its own copy in a fresh tmp dir (mkdtempSync): made
+ * before every test, it could pass the hook's 10 s limit on a runner with a slow
+ * disk. Both dirs are removed here; nothing outside them is touched.
  */
 import { mkdtempSync, rmSync, copyFileSync, statSync, existsSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
 import type { TranscriptsDb } from '../../../src/main/logging/transcripts-db'
 
@@ -26,6 +28,8 @@ const RECOUNT = `
 const STORED = `SELECT runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear FROM rail_buckets ORDER BY runId, bucket`
 
 describe('the one-time clean-up of the logs index (LOG1)', () => {
+  let oldDir: string
+  let oldPath: string
   let dir: string
   let dbPath: string
   let db: TranscriptsDb | undefined
@@ -126,10 +130,22 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     throw new Error('the clean-up never reached the vacuum state')
   }
 
+  beforeAll(() => {
+    oldDir = mkdtempSync(join(tmpdir(), 'transcripts-cleanup-old-'))
+    oldPath = join(oldDir, 'transcripts.db')
+    runs = makeOldFile(oldPath)
+    // Closed whole: no write-ahead log is left beside it, so a copy of this one file is all of it.
+    expect(existsSync(`${oldPath}-wal`)).toBe(false)
+  }, 60_000)
+
+  afterAll(() => {
+    rmSync(oldDir, { recursive: true, force: true })
+  })
+
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'transcripts-cleanup-'))
     dbPath = join(dir, 'transcripts.db')
-    runs = makeOldFile(dbPath)
+    copyFileSync(oldPath, dbPath)
     db = undefined
   })
 
