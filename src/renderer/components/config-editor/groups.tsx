@@ -6,7 +6,7 @@
 // are hover titles on their rows (hints.ts), never a line on the editor. A
 // group whose rows hold a refusal says its state on its own line, so it is
 // found with the group shut.
-import React, { useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { AddButton, ArgChip, InlineAdd, MoreRow, NativeSelect, Switch } from '../ui/DialogFormParts'
 import { getRendererProvider } from '../../providers/core'
 import { useConfigStore } from '../../stores/configStore'
@@ -86,8 +86,13 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
   dropped?: boolean
 }) {
   const [typing, setTyping] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const why = useId()
   const open = !dropped && (typing || !!typed)
   const state = dropped ? 'Not needed' : typed ? (isNew ? 'New' : 'Next start') : stored ? 'Saved' : null
+  // The cursor goes into the input from a press of Add or Change, never because the input mounted: it mounts again when
+  // the row returns from Not needed, or when a typed password's row comes back, and the user is typing somewhere else then.
+  useEffect(() => { if (typing) field.current?.focus() }, [typing])
   return (
     <MoreRow
       name={name}
@@ -97,7 +102,7 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
         <input
           type="password"
           autoComplete="off"
-          autoFocus
+          ref={field}
           className="cb-input"
           value={typed}
           onChange={(e) => onTyped(e.target.value)}
@@ -116,9 +121,11 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canA
         </>
       )}
       {state && <span className="nd-state" title={dropped ? DROPPED_TITLE : undefined} data-ux-id={`${uxId}-state`}>{state}</span>}
+      {/* The hover sentence for a keyboard or screen reader: the one control left on a Not needed row, Remove, is described by it. */}
+      {dropped && <span id={why} hidden>{DROPPED_TITLE}</span>}
       {!state && canAdd && <AddButton onClick={() => setTyping(true)} testId={`${uxId}-add`} uxId={`${uxId}-add`}>Add</AddButton>}
-      {stored && !open && !dropped && <button type="button" className="cb-pick" onClick={() => setTyping(true)} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
-      {(stored || typed) && <button type="button" className="cb-pick" onClick={() => { setTyping(false); onRemove() }} data-testid={`${uxId}-remove`} data-ux-id={`${uxId}-remove`}>Remove</button>}
+      {stored && !open && !dropped && <button type="button" className="cb-pick" onClick={() => setTyping(true)} aria-label={`Change ${name}`} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
+      {(stored || typed) && <button type="button" className="cb-pick" onClick={() => { setTyping(false); onRemove() }} aria-label={`Remove ${name}`} aria-describedby={dropped ? why : undefined} data-testid={`${uxId}-remove`} data-ux-id={`${uxId}-remove`}>Remove</button>}
     </MoreRow>
   )
 }
