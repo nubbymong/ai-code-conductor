@@ -136,31 +136,40 @@ describe('Transparency recap', () => {
   it('discloses Claude review among the tools that are on, and the Agent Canvas, which is always on', () => {
     setSettings({ codexEnabled: true })
     renderStep()
-    expect(toolsValue()).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Codex review, Claude review, Agent Canvas')
   })
 
   it('leaves Claude review out only when its own switch is off; Codex off leaves out Codex review alone', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Codex review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Codex review, Agent Canvas')
     act(() => { root.unmount() })
     root = createRoot(container)
     setSettings({ codexEnabled: false })
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Claude review, Agent Canvas')
   })
 
   it('with every switch off the Agent Canvas is still named: it has none', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false, codexReview: false, claudeReview: false } })
     renderStep()
-    expect(toolsValue()).toBe('On: 1 of 4 tools (Agent Canvas)')
+    expect(toolsValue()).toBe('On: Agent Canvas')
+  })
+
+  // The page of the same name lists five rows and setup chooses four of them
+  // (Host screenshots has no card), so a count here ("4 of 4") would not match
+  // the page. The recap names what is on and counts nothing.
+  it('names the tools that are on and gives no count', () => {
+    setSettings({ codexEnabled: true })
+    renderStep()
+    expect(toolsValue()).not.toMatch(/\d|\bof\b/)
   })
 
   // The recap's own Codex row: onboarding-transparency-recap.test.tsx.
   it('leaves out Codex review while the user has not answered', () => {
     setSettings({})
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Claude review, Agent Canvas')
   })
 })
 
@@ -178,6 +187,6 @@ describe('no Host screenshots in onboarding', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } as never })
     act(() => { root.render(React.createElement(TransparencyStep, { onNext: () => {}, onBack: () => {} })) })
     const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Agent tools')
-    expect(c?.querySelector('.gh-d')?.textContent).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
+    expect(c?.querySelector('.gh-d')?.textContent).toBe('On: Vision, Codex review, Claude review, Agent Canvas')
   })
 })

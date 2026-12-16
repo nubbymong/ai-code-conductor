@@ -113,3 +113,70 @@ describe('the off ring line in What\'s New names only surfaces that draw the rin
     }
   })
 })
+
+// 2.1.3-beta.39 (Agent tools, PR 2): the two What's New lines the page's PR
+// writes are the brief's words. The first answers the owner's complaint (a
+// switch with no label) and so says every switch is named and says On or Off
+// beside it; the second says where the removed section's contents went,
+// including where the account reviews use is now.
+describe('the page\'s What\'s New lines are the brief\'s words', () => {
+  const lines = changelog.find((e) => e.version === '2.1.3-beta.39')!.changes.map((c) => c.description)
+
+  it('the page names every switch and says On or Off beside it, with the machines named and marked', () => {
+    expect(lines).toContain('The Agent tools page names every switch and says On or Off beside it: Agent tools at the top, then Vision, Agent Canvas, Codex review, Claude review and Host screenshots, each a row of its own. In use on shows each machine\'s mark and name; point at one for its sessions.')
+  })
+
+  it('Settings, General has no Built-in Tools, and says where the account reviews use is', () => {
+    expect(lines).toContain('Settings, General no longer has Built-in Tools: its switches are on the Agent tools page, and the account reviews use is in Settings, Accounts.')
+  })
+
+  it('no line claims what the build does not do: Setup\'s step heading is a question, so no line says the step is now called Agent tools', () => {
+    expect(lines.join('\n')).not.toContain('step is now called Agent tools')
+    expect(lines.join('\n')).not.toContain('one home each')
+  })
+})
+
+// No tip sends a user to Settings, General for the tools master, and each says
+// what the page is called.
+describe('the tips name the Agent tools page, not Settings, General', () => {
+  const body = (title: string): string => {
+    for (const t of TIPS_LIBRARY) for (const v of Object.values(t.variants)) if (v?.title === title) return v.body
+    throw new Error('no tip titled ' + title)
+  }
+
+  it('the push-to-browser tip needs Agent tools on, on the Agent tools page', () => {
+    const tip = body('Agent Pushes to Your Browser')
+    expect(tip).toContain('Needs **Agent tools** on (the Agent tools page, the spanner on the rail).')
+    expect(tip).not.toContain('Settings, General')
+  })
+
+  it('the remote status tip says the Agent tools page, not "the spanner page"', () => {
+    const tip = body('What a Remote Session Reports Back')
+    expect(tip).toContain('It needs **Agent tools** left on (the Agent tools page)')
+    expect(tip).not.toContain('the spanner page')
+  })
+
+  it('no tip body sends anyone to Settings, General for the built-in or Conductor tools', () => {
+    for (const t of TIPS_LIBRARY) {
+      for (const v of Object.values(t.variants)) {
+        if (!v) continue
+        expect(v.body, t.id).not.toMatch(/(built-in|Conductor) tools[^.]{0,40}Settings, General/i)
+      }
+    }
+  })
+})
+
+// A comment that puts Host screenshots in the Vision row is read as the
+// switch's home by the next lane; since 2.1.3-beta.39 it is a row of its own.
+describe('no source comment puts the Host screenshots switch in the Vision row, or the tool toggles in Settings', () => {
+  it.each([
+    'src/main/conductor-mcp-server.ts',
+    'src/main/providers/codex/conductor-tools.ts',
+    'src/renderer/stores/settingsStore.ts',
+    'src/renderer/utils/imageTransfer.ts',
+  ])('%s', (file) => {
+    const text = read(file)
+    expect(text).not.toMatch(/Vision row/)
+    expect(text).not.toContain('(onboarding p6 / Settings)')
+  })
+})

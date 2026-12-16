@@ -15,6 +15,8 @@
  * is off; the cleared-reviewer notices.
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { AccountsSnapshot, AccountView, ProviderInstallationView } from '../../../src/shared/providers'
 
 const { reviewToolView, REVIEW_TOOL_ROWS, REVIEW_REASONS } = await import('../../../src/renderer/components/settings/CodeReviewTools')
@@ -332,10 +334,22 @@ describe('reviewToolView: cleared reviewers', () => {
   })
 })
 
-describe('reviewToolView: the master', () => {
-  it('puts the tools master before everything else, and gives no reason (the master is its own switch)', () => {
-    expect(view('codexReview', snapshot({}, { codex: { enabled: false } }), { masterOn: false }))
-      .toEqual({ disabled: true, message: null, reason: null, reviewer: null, notice: null })
+// The tools master is the page's own (it dims and makes inert every row, and
+// every switch keeps its position), so the rule is never asked about it: the
+// only caller passed masterOn: true to get the rule's own answer, which left
+// the rule's first branch unreachable and a trap for the next caller.
+describe('reviewToolView: the tools master is not the rule\'s concern', () => {
+  it('a review that cannot run says why whatever a caller passes for the master: the rule has no master branch', () => {
+    const asked = (masterOn: boolean) => view('codexReview', snapshot({}, { codex: { enabled: false } }), { masterOn } as never)
+    expect(asked(false)).toEqual(asked(true))
+    expect(asked(false)).toMatchObject({ disabled: true, reason: 'Codex off', message: CODEX_OFF })
+  })
+
+  it('its context has no master field, and the page does not pass one', () => {
+    const rule = readFileSync(resolve(__dirname, '../../../src/renderer/components/settings/CodeReviewTools.tsx'), 'utf8')
+    expect(rule).not.toMatch(/masterOn/)
+    const page = readFileSync(resolve(__dirname, '../../../src/renderer/components/AgentToolsPage.tsx'), 'utf8')
+    expect(page).not.toMatch(/masterOn: true/)
   })
 })
 

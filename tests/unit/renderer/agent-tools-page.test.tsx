@@ -35,6 +35,7 @@ import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers
 
 const pageModule = await import('../../../src/renderer/components/AgentToolsPage')
 const AgentToolsPage = pageModule.default
+const { PageHost } = await import('../../../src/renderer/components/PageHost')
 const { SPANNER_PATH, PAGE_TAB_META } = await import('../../../src/renderer/page-tab-meta')
 const { default: SidebarNav } = await import('../../../src/renderer/components/sidebar/SidebarNav')
 const { useSettingsStore, DEFAULT_SETTINGS, DEFAULT_CONDUCTOR_TOOLS } = await import('../../../src/renderer/stores/settingsStore')
@@ -270,7 +271,11 @@ describe('tools-list', () => {
     await render()
     for (const id of ['tools-master', ...ROW_IDS.map((r) => `tool-${r}`)]) {
       const word = t(`${id}-state`)
-      expect(word.className, id).toMatch(/\btext-xs\b/)
+      // In px, as the names beside it are: a rem size grows with Font & Size
+      // (a global scale of 1.3 made it 15.6 px beside a 13 px name).
+      expect(word.className, id).toMatch(/text-\[12px\]/)
+      expect(word.className, id).toMatch(/\bleading-4\b/)
+      expect(word.className, id).not.toMatch(/\btext-xs\b/)
       expect(word.className, id).not.toMatch(/font-(medium|semibold|bold)/)
     }
     expect(t('tool-vision-state').style.color).toBe('var(--text-muted)')
@@ -341,6 +346,23 @@ describe('a review that cannot run', () => {
     expect(sw(SECOND_ID).disabled).toBe(false)
     expect(state(SECOND_ID)).toBe('On')
     expect(reasonOf(SECOND_ID)).toBeNull()
+  })
+
+  // A disabled switch is 34 by 19 px and half faded: pointing at the word (the
+  // thing a user reads) must say the reason too, not only the switch.
+  it('pointing at the state word says the whole reason too: the word and its switch share one hover title, the row\'s end', async () => {
+    setup({ [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false })
+    await render()
+    const reason = 'Claude Code is off. Turn it on in Settings, Accounts.'
+    const word = t(`tool-${FIRST_ID}-state`)
+    const holder = word.closest('[title]') as HTMLElement | null
+    expect(holder?.getAttribute('title')).toBe(reason)
+    expect(holder?.contains(sw(FIRST_ID))).toBe(true)
+    // Only the row's end holds it: not the name, not the row.
+    expect(holder?.contains(t(`tool-${FIRST_ID}-name`))).toBe(false)
+    // A row that can run has no title on its word, and neither has the master's or Agent Canvas's.
+    for (const id of [SECOND_ID, 'vision', 'canvas', 'host-screenshots']) expect(t(`tool-${id}-state`).closest('[title]'), id).toBeNull()
+    expect(t('tools-master-state').closest('[title]')).toBeNull()
   })
 
   it('the second provider off, by its saved setting: its own row says so', async () => {
@@ -539,6 +561,46 @@ describe('the reads', () => {
   })
 })
 
+// The page lives in the page host (PAGE39): a page that is not on screen sits
+// in a hidden Activity, which lets every effect go. The focus listener is an
+// effect, so a hidden page holds none whether or not the page is also handed
+// active (the page's own gate stays so it is right under either host).
+describe('under the page host', () => {
+  const host = (shown: boolean, active: boolean) =>
+    React.createElement(PageHost, { shown }, React.createElement(AgentToolsPage, { active, onClose: () => {} }))
+  const draw = async (shown: boolean, active: boolean) => {
+    await act(async () => { root.render(host(shown, active)) })
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+  }
+
+  it('hidden, a window focus reads nothing; shown it reads once and listens; hidden again it lets the listener go', async () => {
+    await draw(false, false)
+    await focusWindow()
+    expect(inUse).not.toHaveBeenCalled()
+    await draw(true, true)
+    expect(inUse).toHaveBeenCalledTimes(1)
+    await focusWindow()
+    expect(inUse).toHaveBeenCalledTimes(2)
+    await draw(false, false)
+    await focusWindow()
+    expect(inUse).toHaveBeenCalledTimes(2)
+  })
+
+  it('the host alone stops it: a page handed active the whole time still reads nothing and holds no listener while hidden', async () => {
+    await draw(false, true)
+    await focusWindow()
+    expect(inUse).not.toHaveBeenCalled()
+    await draw(true, true)
+    const shownReads = inUse.mock.calls.length
+    expect(shownReads).toBe(1)
+    await draw(false, true)
+    await focusWindow()
+    await focusWindow()
+    expect(inUse).toHaveBeenCalledTimes(shownReads)
+  })
+})
+
 describe('the switches', () => {
   it('each switch writes its saved key through the settings store', async () => {
     await render()
@@ -694,7 +756,25 @@ describe('the page column', () => {
     await render()
     const col = t('mcp-tools').parentElement!
     expect(col.className).toMatch(/max-w-\[680px\]/)
-    expect(col.className).toMatch(/\bp-5\b/)
+    expect(col.style.padding).toBe('20px')
+    expect(col.className).not.toMatch(/\bp-5\b/)
+  })
+
+  // The rows are sized in px (inline); the head row was sized in rem, so at a
+  // Font & Size scale other than 100% its side padding left the rows' by up to
+  // 3.6 px and the master switch left their column. One column of switches:
+  // the head row has the rows' own px values.
+  it('the head row is sized in px as the rows are, so the master switch stays in the rows\' column at any Font & Size scale', async () => {
+    await render()
+    const head = t('tools-head')
+    const row = t('tool-vision')
+    expect(head.style.minHeight).toBe('48px')
+    expect(head.style.padding).toBe('6px 12px')
+    expect(head.style.columnGap).toBe('10px')
+    expect(head.className).not.toMatch(/\b(min-h-12|px-3|py-1\.5|gap-2\.5)\b/)
+    // The same side padding as every row, and the rows' own are px.
+    expect(row.style.padding).toBe('6px 12px')
+    for (const id of ROW_IDS) expect(t(`tool-${id}`).style.padding, id).toBe(head.style.padding)
   })
 })
 
