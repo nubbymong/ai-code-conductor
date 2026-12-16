@@ -35,6 +35,12 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 vi.mock('../../../src/renderer/stores/settingsStore', () => ({
   useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled: globalLogging } }),
 }))
+// The machines the user added: a session on another machine is named by its machine's
+// own name (LG1). build-box is a made-up machine at a made-up address.
+let machines: any[] = []
+vi.mock('../../../src/renderer/stores/hostAccountsStore', () => ({
+  useHostAccountsStore: (sel: any) => sel({ machines }),
+}))
 
 let ingestStatus = vi.fn().mockResolvedValue({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 })
 // LG1: the pane asks ingestStatus once when it shows and then listens for the first
@@ -48,6 +54,7 @@ beforeEach(() => {
   session = { id: 's1', status: 'working', label: 'APP', provider: 'claude', configId: 'c1', workingDirectory: 'C:/work' }
   config = { id: 'c1', label: 'APP', provider: 'claude', workingDirectory: 'C:/work', claudeOptions: {} }
   globalLogging = true
+  machines = []
   ingestStatus = vi.fn().mockResolvedValue({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 })
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
   // jsdom doesn't implement Element.scrollTo; the transcript view auto-sticks to
@@ -119,6 +126,41 @@ describe('LogsPane (logs2)', () => {
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(emptyReason(container)).toBe('ssh')
     cleanup()
+  })
+
+  // LG1: the machine's own name over Not read, not a sentence about SSH.
+  describe('a session on another machine names its machine and says Not read', () => {
+    const OLD_WORDS = /SSH sessions|remote host|can't index|no local transcript/i
+    const onBuildBox = { sessionType: 'ssh', sshConfig: { host: '10.0.0.5', port: 22, username: 'dev' } }
+    const stateOf = (c: HTMLElement) => c.querySelector('[data-testid="log-empty-state"]') as HTMLElement
+
+    it('by the name of the machine the user added', async () => {
+      machines = [{ did: 'm1', name: 'build-box', label: 'build-box', target: 'dev@10.0.0.5:22' }]
+      session = { ...session, ...onBuildBox }
+      const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+      expect(emptyReason(container)).toBe('ssh')
+      expect(stateOf(container).querySelector('h3')!.textContent).toBe('build-box')
+      expect(stateOf(container).querySelector('p')!.textContent).toBe('Not read')
+      expect(container.textContent).not.toMatch(OLD_WORDS)
+      expect(container.textContent).not.toMatch(/10\.0\.0\.5/)
+      cleanup()
+    })
+
+    it('by its host when the machine is not one the user added', async () => {
+      session = { ...session, ...onBuildBox }
+      const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+      expect(stateOf(container).querySelector('h3')!.textContent).toBe('10.0.0.5')
+      expect(stateOf(container).querySelector('p')!.textContent).toBe('Not read')
+      cleanup()
+    })
+
+    it('by a machine label that has been cleared of control characters', async () => {
+      machines = [{ did: 'm1', name: 'build-box', label: 'build\u202Ebox', target: 'dev@10.0.0.5:22' }]
+      session = { ...session, ...onBuildBox }
+      const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+      expect(stateOf(container).querySelector('h3')!.textContent).toBe('build box')
+      cleanup()
+    })
   })
 
   it('P3.12: a local Codex session shows its transcript, as a Claude one does', async () => {
