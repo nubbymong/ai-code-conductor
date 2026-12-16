@@ -1612,8 +1612,11 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // 2.1.3-beta.39 (lane CPC39): the machine step's real-shell rows and their verdict follow the tmux re-attach step's.
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 7].name)).toBe("Run the machine step's real-shell rows on this runner's sh family (lane CPC39)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 8].name)).toBe('Fail the machine step real-shell rows when no test ran, or one did not pass')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 9].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 10].uses)).toMatch(/^actions\/setup-python@/)
+    // 2.1.3-beta.39 (lane LEG39, PR 4): the opens-a-shell real-shell rows and their verdict follow the machine step's.
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 9].name)).toBe("Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 10].name)).toBe('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 11].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 12].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -2783,9 +2786,9 @@ function playwrightProblems(steps: Step[]): string[] {
 describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
   it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
     const ids = job.steps.map(stepId)
-    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's and (lane CPC39) the machine step's, which follow the logind check (pinned below).
-    const start = ids.indexOf('Fail the machine step real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 9).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's, (lane CPC39) the machine step's and (LEG39, PR 4) the opens-a-shell rows', which follow the logind check (pinned below).
+    const start = ids.indexOf('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 11).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
     expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
@@ -2797,9 +2800,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
-    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's and (lane CPC39) the machine step's, which follow the restart check (pinned below).
-    const start = ids.indexOf('Fail the machine step real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 9).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's, (lane CPC39) the machine step's and (LEG39, PR 4) the opens-a-shell rows', which follow the restart check (pinned below).
+    const start = ids.indexOf('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 11).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
@@ -3981,6 +3984,50 @@ describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac ent
     expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
     expect(file).toContain("if (POSIX) describe('the machine step on the real sh family (CPC39: MACHINE_STEP_WRAPPER)', () => {")
     expect(file).toContain("if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {")
+    expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
+  })
+})
+
+// 2.1.3-beta.39, lane LEG39 (PR 4): a CLI tab whose post-connect command opens a shell of a closed table has the CLI made that shell's own
+// command, run through a fixed wrapper (session.ts POST_CONNECT_OPENS_WRAPPER). The launch runs on every Linux and Mac entry's real shells
+// with stand-in programs, right after the machine step's verdict, then its own verdict and its own row in the leg's summary. Its Windows part
+// is one pure row, run in the Windows unit parts (the full suite, sharded).
+describe('ci.yml: the opens-a-shell real-shell rows on every Linux and Mac entry (lane LEG39, PR 4)', () => {
+  const RUN = 'npx vitest run tests/unit/remote-helper/post-connect-opens-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-opens-real-shell.json"'
+  const rows: Array<[string, () => Job, () => Entry[]]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, () => macLegs()],
+  ]
+  for (const [name, j, legs] of rows) {
+    it(`runs on every ${name} entry right after the machine step's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf('Fail the machine step real-shell rows when no test ran, or one did not pass') + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)")
+      expect(ids[at + 1]).toBe('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      // Its report is its own: no other real-shell verdict reads it, and this one reads none of theirs.
+      for (const other of ['vitest-journals-real-shell.json', 'vitest-folder-real-shell.json', 'vitest-tmux-reattach-real-shell.json', 'vitest-container-real-shell.json', 'vitest-machine-step-real-shell.json']) expect(String(runStep.run)).not.toContain(other)
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json")
+    })
+  }
+
+  it('the file carries the quarantine header (CI only), registers its system rows on that system only, and a command the table does not take is refused on every system', () => {
+    const file = read('tests/unit/remote-helper/post-connect-opens-real-shell.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain("if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the real sh family (LEG39 PR 4: POST_CONNECT_OPENS_WRAPPER)', () => {")
+    expect(file).toContain("describe('a command the table does not take is refused at the launch, on every system (LEG39 PR 4)', () => {")
     expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
   })
 })
