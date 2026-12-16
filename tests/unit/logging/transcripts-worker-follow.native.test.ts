@@ -1,0 +1,253 @@
+/**
+ * LG1 (2.1.3-beta.39): the log worker does no work while no Logs view is on
+ * screen. Native test (better-sqlite3 under Electron-as-Node), the worker driven
+ * through its fake transport with fake timers and a real database.
+ *
+ *  - Opened with no live session it has no timer at all and posts no health.
+ *  - FOLLOW (a message from main: a Logs view is on screen) is the one state that
+ *    makes it read live transcripts every second, with one pass at once as it
+ *    turns on. Off, it reads once a minute, only while a tail exists.
+ *  - Health has no interval: it is posted when the tail count changes, after a
+ *    pass that stored lines (at most once per 10 s), and once more when the
+ *    worker goes quiet, so the throughput falls to 0. A quiet worker posts nothing.
+ */
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'fs'
+import * as nodeFs from 'fs'
+import { join } from 'path'
+import { tmpdir } from 'os'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createTranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
+import type { TranscriptsWorker, TranscriptsWorkerFs } from '../../../src/main/logging/transcripts-worker'
+import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
+import type { FromTranscriptsWorker, ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
+
+const jl = (role: 'user' | 'assistant', text: string): string =>
+  JSON.stringify({ type: role, timestamp: '2026-06-06T10:00:00.000Z', message: { role, content: text } }) + '\n'
+
+type Health = Extract<FromTranscriptsWorker, { type: 'health' }>
+interface Beat extends Health { at: number }
+
+describe('transcripts-worker follow (LG1)', () => {
+  let dir: string
+  let dbPath: string
+  let tPath: string
+  const live: TranscriptsWorker[] = []
+  /** statSync calls on the transcript: one per tail pass over it. */
+  let transcriptStats = 0
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    dir = mkdtempSync(join(tmpdir(), 'transcripts-worker-follow-'))
+    dbPath = join(dir, 'transcripts.db')
+    tPath = join(dir, 't1.jsonl')
+    transcriptStats = 0
+  })
+  afterEach(() => {
+    for (const w of live.splice(0)) w.stop()
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const countingFs: TranscriptsWorkerFs = {
+    statSync: (p) => { if (p === tPath) transcriptStats++; return nodeFs.statSync(p) },
+    openSync: nodeFs.openSync,
+    readSync: nodeFs.readSync,
+    closeSync: nodeFs.closeSync,
+    fstatSync: nodeFs.fstatSync as TranscriptsWorkerFs['fstatSync'],
+    statfsSync: nodeFs.statfsSync as TranscriptsWorkerFs['statfsSync'],
+  }
+
+  function makeWorker() {
+    const fake = new FakeTranscriptsWorkerTransport()
+    const out: FromTranscriptsWorker[] = []
+    const beats: Beat[] = []
+    fake.onMessage((m) => {
+      out.push(m)
+      if (m.type === 'health') beats.push({ ...m, at: Date.now() })
+    })
+    const worker = createTranscriptsWorker(fake.asWorkerSide(), countingFs)
+    live.push(worker)
+    const send = (m: ToTranscriptsWorker | { type: 'follow'; on: boolean }): void => fake.post(m as ToTranscriptsWorker)
+    const stored = (): number => out.filter((m) => m.type === 'new-messages').length
+    return { worker, out, beats, send, stored }
+  }
+  type H = ReturnType<typeof makeWorker>
+
+  /** Opened, one running session s1, and a transcript of two lines bound to it. */
+  function boundRun(h: H): void {
+    h.send({ type: 'open', dbPath })
+    h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+    writeFileSync(tPath, jl('user', 'one') + jl('assistant', 'two'))
+    h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+  }
+  const append = (text: string): void => appendFileSync(tPath, jl('user', text))
+  const pass = (ms: number): void => { vi.advanceTimersByTime(ms) }
+
+  describe('no live session, no work', () => {
+    it('opened with no open runs it has no timer once its one-time clean-up has run, and posts no health in 30 minutes', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      expect(h.out.at(-1)).toEqual({ type: 'ready' })
+      pass(11_000) // the clean-up step (10 s after ready) runs and ends on a new file
+      expect(vi.getTimerCount()).toBe(0)
+      const atStart = h.beats.length
+      pass(30 * 60_000)
+      expect(h.beats.length).toBe(atStart)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('follow on with no tail arms no timer either, and turning it off changes nothing', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      pass(11_000)
+      h.send({ type: 'follow', on: true })
+      expect(vi.getTimerCount()).toBe(0)
+      pass(5 * 60_000)
+      h.send({ type: 'follow', on: false })
+      expect(vi.getTimerCount()).toBe(0)
+      expect(h.beats).toHaveLength(1) // the one at ready
+    })
+  })
+
+  describe('follow off: one pass a minute, only while a tail exists', () => {
+    it('reads nothing at 1 s, and one pass at 60 s', () => {
+      const h = makeWorker()
+      boundRun(h)
+      transcriptStats = 0
+      pass(59_000)
+      expect(transcriptStats).toBe(0)
+      expect(h.stored()).toBe(0)
+      pass(1_000)
+      expect(transcriptStats).toBe(1)
+      expect(h.stored()).toBe(1)
+      append('three')
+      pass(59_000)
+      expect(transcriptStats).toBe(1)
+      pass(1_000)
+      expect(transcriptStats).toBe(2)
+      expect(h.stored()).toBe(2)
+    })
+
+    it('the last tail stopped: no tail timer is left, and the worker settles to no timer at all', () => {
+      const h = makeWorker()
+      boundRun(h)
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      pass(60_000) // the health's settling posts, then nothing
+      expect(vi.getTimerCount()).toBe(0)
+      transcriptStats = 0
+      pass(10 * 60_000)
+      expect(transcriptStats).toBe(0)
+    })
+  })
+
+  describe('follow on: one pass at once, then every second', () => {
+    it('reads at once as it turns on, then each second', () => {
+      const h = makeWorker()
+      boundRun(h)
+      expect(h.stored()).toBe(0)
+      h.send({ type: 'follow', on: true })
+      expect(h.stored()).toBe(1) // the catch-up, with no time passed
+      append('three')
+      pass(999)
+      expect(h.stored()).toBe(1)
+      pass(1)
+      expect(h.stored()).toBe(2)
+      append('four')
+      pass(1_000)
+      expect(h.stored()).toBe(3)
+    })
+
+    it('off again: back to one pass a minute', () => {
+      const h = makeWorker()
+      boundRun(h)
+      h.send({ type: 'follow', on: true })
+      pass(2_000)
+      h.send({ type: 'follow', on: false })
+      append('late')
+      transcriptStats = 0
+      pass(59_000)
+      expect(transcriptStats).toBe(0)
+      pass(1_000)
+      expect(transcriptStats).toBe(1)
+    })
+
+    it('the same word sent twice changes nothing: no second pass, no new timer', () => {
+      const h = makeWorker()
+      boundRun(h)
+      h.send({ type: 'follow', on: true })
+      expect(h.stored()).toBe(1) // the catch-up
+      const timers = vi.getTimerCount()
+      transcriptStats = 0
+      h.send({ type: 'follow', on: true })
+      h.send({ type: 'follow', on: true })
+      expect(transcriptStats).toBe(0)
+      expect(vi.getTimerCount()).toBe(timers)
+      h.send({ type: 'follow', on: false })
+      const slow = vi.getTimerCount()
+      h.send({ type: 'follow', on: false })
+      expect(vi.getTimerCount()).toBe(slow)
+    })
+
+    it('a tail that starts while following is read within a second', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      h.send({ type: 'follow', on: true })
+      h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      writeFileSync(tPath, jl('user', 'one'))
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      pass(1_000)
+      expect(h.stored()).toBe(1)
+    })
+  })
+
+  describe('health has no interval', () => {
+    it('is posted at ready, when the tail count changes, after a pass that stored lines (at most once per 10 s), and once more when quiet', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      pass(10_000)
+      expect(h.beats.map((b) => [b.tailing, b.messagesTotal])).toEqual([[0, 0]]) // ready, then silence
+      h.send({ type: 'follow', on: true })
+      expect(h.beats).toHaveLength(1)
+
+      const t0 = Date.now()
+      h.send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      writeFileSync(tPath, jl('user', 'one') + jl('assistant', 'two'))
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      // The tail count changed: a beat at once.
+      expect(h.beats.map((b) => [b.tailing, b.messagesTotal])).toEqual([[0, 0], [1, 0]])
+
+      pass(1_000) // the pass stores two lines: owed, but not before 10 s after the last beat
+      append('three')
+      pass(1_000)
+      append('four')
+      pass(7_000)
+      expect(h.beats).toHaveLength(2)
+      pass(1_000) // 10 s after the beat at the bind
+      expect(h.beats).toHaveLength(3)
+      expect(h.beats[2]).toMatchObject({ tailing: 1, messagesTotal: 4 })
+      expect(h.beats[2].at - t0).toBe(10_000)
+
+      pass(10_000) // quiet: one more, the same total, so the throughput falls to 0
+      expect(h.beats).toHaveLength(4)
+      expect(h.beats[3].messagesTotal).toBe(4)
+      expect(h.beats[3].at - h.beats[2].at).toBe(10_000)
+
+      pass(10 * 60_000) // and then nothing, while it goes on following
+      expect(h.beats).toHaveLength(4)
+    })
+
+    it('a run that ends posts the fall in the tail count, and then it settles', () => {
+      const h = makeWorker()
+      boundRun(h)
+      pass(30_000)
+      const before = h.beats.length
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      pass(60_000)
+      expect(h.beats[before]).toMatchObject({ tailing: 0 })
+      const settled = h.beats.length
+      pass(30 * 60_000)
+      expect(h.beats.length).toBe(settled)
+    })
+  })
+})
