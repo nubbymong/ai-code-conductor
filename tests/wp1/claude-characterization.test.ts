@@ -98,6 +98,8 @@ const fakeClaude = {
   remoteLaunch: realClaude.remoteLaunch,
   // The launch part of a local session (SessionProvider.spawnPart): pty-manager folds the launch's fields by it.
   spawnPart: realClaude.spawnPart,
+  // The local start of a Claude Code session (SessionProvider.localLaunch): the PTY manager starts it through the package.
+  localLaunch: realClaude.localLaunch,
 } as never
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
 
