@@ -993,12 +993,17 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
  * does not pin). A variable the launch gives the CLI and the command never touches (INHERITED_HOME, with letters the console's code page
  * lacks) reaches the CLI byte for byte, also after a `chcp 65001` of the command's own (fix round 2: the step once read every variable
  * back through the console's code page). Git Bash: its bash's own rules, and the
- * CLI's arguments reach it as the launch gave them (nothing went through bash). The command is on no process's command line; both
+ * CLI's arguments reach it as the launch gave them (nothing went through bash). What the account's own ~/.bashrc exports reaches the CLI
+ * too (the review of 16 Dec 2026: the baseline is written before bash reads it), an exported function and a value of two lines in it do
+ * not (they are left out of the dump, and the tab starts all the same). The command is on no process's command line; both
  * files are emptied once the step ran (they may hold secrets). A command that fails starts no CLI and says so; one that
  * runs `exit` ends the tab with its status.
  */
 /** A value the launch gives the CLI and a post-connect command never touches: letters outside the OEM code pages of the runners (437), as a profile folder may hold. */
 const INHERITED_HOME = 'C:\\Users\\Jos\u00e9 \u0141ukasz'
+/** The throwaway account's own ~/.bashrc for the Git Bash round: a plain export, an exported function and a value of two lines. */
+const E13_BASHRC = ['export AICC_E2E_RC=from-bashrc', 'c_fn() { echo hi; }', 'export -f c_fn', "export AICC_E2E_ML=$'line1\\nline2'"].join('\n') + '\n'
+const BASHRC_PATH = "[IO.Path]::Combine([Environment]::GetFolderPath('UserProfile'), '.bashrc')"
 async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
   const ssh = { host: hosts.host, port: hosts.port, username: r.a.user, remotePath: '~', detachable: false } as SSHOptions
@@ -1017,10 +1022,10 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   const bashText = ['export AICC_E2E_MARK=from-command', 'export AICC_E2E_PCT=100%', "export AICC_E2E_Q='a b'", 'export PATH="$PATH:/usr/local/aicc-e2e"', 'cd /c/Windows'].join('\n')
   const wants: Array<[string, string]> = shell === 'cmd'
     ? [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_NAME', 'x%%'], ['AICC_E2E_IF', 'yes'], ['AICC_E2E_AFTER', 'ran-after-chcp'], ['AICC_E2E_HOME', INHERITED_HOME]]
-    : [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_Q', 'a b'], ['AICC_E2E_HOME', INHERITED_HOME]]
+    : [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_Q', 'a b'], ['AICC_E2E_HOME', INHERITED_HOME], ['AICC_E2E_RC', 'from-bashrc']]
   const unsets = shell === 'cmd'
     ? ['AICC_E2E_REM', 'AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
-    : ['AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
+    : ['AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT', 'AICC_E2E_ML']
   const tabOf = (id: string, postCommand: string): { plan: ReturnType<typeof remoteLaunchOf>; t: Tab } => {
     const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false, postCommand }))
     const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { ...ssh, postCommand } }, null, () => true, remoteSessionId(id), 200, 30, true)
@@ -1034,13 +1039,20 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
     return { plan, t: watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec, plan: { ...plan, spec }, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) })) }
   }
   const readingsOf: Record<string, unknown> = {}
-  // 1. The command ran as typed; the CLI started after it with what it left.
-  {
+  // 1. The command ran as typed; the CLI started after it with what it left. Under Git Bash the account's own ~/.bashrc exports a value, a function
+  //    and a value of two lines first; the file is the throwaway account's and goes at the end of the round, whatever happened in it.
+  if (shell === 'git-bash') {
+    const put = onHost(r.a, [`[IO.File]::WriteAllText(${BASHRC_PATH}, ${psLiteral(E13_BASHRC)})`])
+    expect(put.status, put.err).toBe(0)
+  }
+  try {
     const id = `e2e-${r.name}-pcfile`
     const { plan, t } = tabOf(id, shell === 'cmd' ? cmdText : bashText)
     try {
       await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'), 90_000)
       expect(t.text(), 'a rem line ran its & part').not.toContain('SHOULD-NOT-RUN')
+      // A function and a value of two lines in the environment must not make the take read a continuation line as a name.
+      expect(t.text(), 'no line of a value was read as a name').not.toMatch(/Environment variable .* not defined/)
       for (const [name, value] of wants) {
         t.pty.write(`env ${name}\r`)
         await until(`env ${name}`, () => t.text().includes(`env ${name}=${value}`))
@@ -1076,6 +1088,8 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
     }
     await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
     await untilHost(`${id}'s folder to go`, () => existsThere(r.a, plan.helper.folder), (v) => v === 'none')
+  } finally {
+    if (shell === 'git-bash') onHost(r.a, [`$f = ${BASHRC_PATH}; if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) }`])
   }
   // 2. A command that fails starts no CLI and says so; the tab is a plain shell that ends at exit.
   {
