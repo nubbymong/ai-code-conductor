@@ -2294,12 +2294,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {editingConfig && (
         <ConfigEditor
+          key={editingConfig.id}
           onConfirm={handleEditConfig}
           onCancel={() => setEditingConfig(null)}
           initial={editingConfig}
           liveSessionCount={runningCounts.get(editingConfig.id) ?? 0}
-          // The same two doors as the row menu's: the editor closes first, so nothing it holds is left to save.
-          onDuplicate={() => { const id = editingConfig.id; setEditingConfig(null); duplicateConfig(id); trackUsage('sessions.duplicate-config') }}
+          // The same two doors as the row menu's: the editor closes first, so nothing it holds is left to save. Duplicate opens the copy.
+          onDuplicate={() => { const copy = duplicateConfig(editingConfig.id); setEditingConfig(null); if (copy) requestEditConfig(copy); trackUsage('sessions.duplicate-config') }}
           onDelete={() => { const id = editingConfig.id; setEditingConfig(null); void handleDeleteConfig(id) }}
         />
       )}

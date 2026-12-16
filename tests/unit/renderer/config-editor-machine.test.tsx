@@ -42,10 +42,11 @@ describe('MACHINE: the tray', () => {
     expect(row.textContent).toContain('builder@build-box')
     expect(row.textContent).toContain('22')
     expect(row.textContent).toContain(REMOTE_STATE_WORDS.reachable)
-    expect(row.querySelector('[data-ux-id="machine-conn"]')).not.toBeNull()
+    expect(row.querySelector('[data-ux-id="machine-conn"]')!.getAttribute('data-conn')).toBe('pssh')
     const down = n.ux('machine-dev-down')!
     expect(down.textContent).toContain(REMOTE_STATE_WORDS.down)
-    expect(down.querySelector('[data-ux-id="machine-conn"]')).toBeNull()
+    // A machine that does not keep sessions has the plain SSH chip.
+    expect(down.querySelector('[data-ux-id="machine-conn"]')!.getAttribute('data-conn')).toBe('ssh')
   })
 
   it('a pick of a machine saves the address and, for a new config, the machine\'s own name', async () => {

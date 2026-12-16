@@ -28,11 +28,12 @@ describe('ACTIONS: the footer', () => {
     expect(n.ux('btn-delete')).toBeNull()
   })
 
-  it('an edit has Duplicate and Delete on the left, quiet, and Cancel and Save', async () => {
+  it('an edit has Duplicate and Delete on the left, Delete quiet and not red, and Cancel and Save', async () => {
     const n = await mount({ initial: savedConfig() })
     expect(n.ux('btn-save')!.textContent).toBe('Save')
-    for (const id of ['btn-duplicate', 'btn-delete']) expect(n.ux(id)!.className).toContain('kr-btn--quiet')
-    expect(n.ux('btn-delete')!.hasAttribute('data-danger')).toBe(true)
+    expect(n.ux('btn-duplicate')!.className).not.toContain('kr-btn--quiet')
+    expect(n.ux('btn-delete')!.className).toContain('kr-btn--quiet')
+    expect(n.ux('btn-delete')!.hasAttribute('data-danger')).toBe(false)
   })
 
   it('Cancel closes without saving', async () => {
@@ -46,6 +47,8 @@ describe('ACTIONS: the footer', () => {
     const n = await mount({ initial: savedConfig() })
     n.press('btn-duplicate')
     expect(n.onDuplicate).toHaveBeenCalledOnce()
+    n.press('btn-delete')
+    expect(n.onDelete).not.toHaveBeenCalled()
     n.press('btn-delete')
     expect(n.onDelete).toHaveBeenCalledOnce()
   })

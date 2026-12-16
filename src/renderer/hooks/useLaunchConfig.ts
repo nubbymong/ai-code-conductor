@@ -51,11 +51,13 @@ export function isConfigLaunchBlocked(
  *  (worded in claudeOff.ts, with the app's other Claude-off reasons). */
 export { CLAUDE_OFF_LAUNCH_REASON }
 
-/** Whether the first harness is switched off, and the reason a Terminal config on a
- *  machine cannot be made Persistent while it is: the config editor's Session
- *  behaviour group reads both here, so it names no harness file (WP1 R8). */
-export const useFirstHarnessOff = useClaudeOff
-export const PERSISTENT_HELD_REASON = PERSISTENT_CLAUDE_OFF
+/** Why a Terminal config on a machine cannot be made Persistent now: SSH Persistent
+ *  keeps a remote Claude Code session running, which needs Claude Code on. Undefined
+ *  while it can. Subscribed, so it follows the switch in Settings; the config editor
+ *  reads this alone and names no harness file (WP1 R8). */
+export function usePersistentHeldReason(): string | undefined {
+  return useClaudeOff() ? PERSISTENT_CLAUDE_OFF : undefined
+}
 
 /** Why this config cannot launch, naming its own provider, or undefined when
  *  it can. The rule is `isConfigLaunchBlocked`; this only words it. */

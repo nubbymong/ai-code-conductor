@@ -89,6 +89,12 @@ export interface Draft {
   pinned: boolean
   groupId: string | undefined
   sectionId: string | undefined
+  /** The first harness is switched off when the editor opened (a Terminal config cannot choose Persistent then). */
+  firstHarnessOff: boolean
+  /** The config opened as a Terminal config on a machine that was already Persistent: it may keep that and leave it. */
+  persistStored: boolean
+  /** The machine the config was saved on (host, port, user), null for a new config or one on this computer: what its stored passwords belong to. */
+  was: { host: string; port: number; user: string } | null
 }
 
 /** What opening a draft reads from outside. */
@@ -98,6 +104,8 @@ export interface OpenInput {
   firstChoosable: Harness
   /** Settings' Default Working Directory: where a new config's Folder starts. */
   defaultFolder?: string
+  /** The first harness is switched off (the Session behaviour group's Persistent rule). */
+  firstHarnessOff?: boolean
 }
 
 /** The harness a saved config is: the Terminal tab is the stored shell-only shape. */
@@ -157,7 +165,31 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
     pinned: initial?.pinned === true,
     groupId: initial?.groupId,
     sectionId: initial?.sectionId,
+    firstHarnessOff: o.firstHarnessOff === true,
+    persistStored: !!initial && initial.shellOnly === true && initial.sessionType === 'ssh' && ssh?.detachable !== false,
+    was: initial?.sessionType === 'ssh' && ssh ? { host: (ssh.host ?? '').trim(), port: ssh.port, user: (ssh.username ?? '').trim() } : null,
   }
+}
+
+/** A stored secret belongs to the machine it was typed for: a changed host, port or user does not carry it (rule 5.7). */
+export function endpointChanged(d: Draft): boolean {
+  return d.where === 'machine' && !!d.was && (d.was.host !== d.host.trim() || d.was.port !== d.port || d.was.user !== (d.user.trim() || 'root'))
+}
+
+/** The stored SSH and sudo passwords this save keeps: the row and the Secrets line say Saved only for these. */
+export const keepsPassword = (d: Draft): boolean => d.storedPassword && !endpointChanged(d)
+export const keepsSudo = (d: Draft): boolean => d.storedSudo && !endpointChanged(d)
+
+/**
+ * Persistent as the Session behaviour switch shows and a save writes it. A
+ * Terminal config on a machine cannot choose it while the first harness is off
+ * (SSH Persistent keeps a remote Claude Code session running): it opens off and
+ * held; one that already had it keeps it and may leave it, and once left it
+ * cannot be chosen again.
+ */
+export function persistent(d: Draft): { on: boolean; held: boolean; blocked: boolean } {
+  const blocked = d.harness === 'terminal' && d.firstHarnessOff
+  return { on: blocked && !d.persistStored ? false : d.detachable, held: blocked && (!d.persistStored || !d.detachable), blocked }
 }
 
 /** The values of the harness the draft is on, or none for Terminal. */
@@ -241,6 +273,8 @@ export interface Problem {
   row: string
   word: string
   title?: string
+  /** A value not given yet (not a refusal): said only once the user has been in the field. */
+  missing?: true
 }
 
 export interface RulesCtx {
@@ -289,10 +323,11 @@ export function argsProblem(d: Draft, c: Pick<RulesCtx, 'initial' | 'platform' |
   return getRendererProvider(d.harness).configForm?.extraArgsProblem(v.extraArgs.trim(), hostOf(d, c)) ?? null
 }
 
-/** Every state that holds Save, in the order the old dialog said them: the first is the one the footer names. */
+/** Every state that holds Save, Name first (the first field drawn), then in the order the old dialog said them: the first is the one Save's hover names. */
 export function problems(d: Draft, c: RulesCtx): Problem[] {
   const out: Problem[] = []
   const local = d.where === 'local'
+  if (!d.label.trim()) out.push({ row: 'field-name', word: 'Name needed', missing: true })
   if (d.harness === 'terminal' && local && d.secretArg) {
     const p = secretValueProblem(d.secretArg, c.platform === 'win32')
     if (p) out.push({ row: 'secret-arg', word: 'Secret refused', title: p })
@@ -301,7 +336,7 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
     const p = secretPlacementProblem(d.termCommand, { isCommandLine: true }) ?? secretPlacementProblem(d.termArgs)
     if (p) out.push({ row: 'startup-command', word: 'Secret misplaced', title: p })
   }
-  if (local && d.harness !== 'terminal' && !d.folder.trim()) out.push({ row: 'field-folder', word: 'Folder needed' })
+  if (local && d.harness !== 'terminal' && !d.folder.trim()) out.push({ row: 'field-folder', word: 'Folder needed', missing: true })
   if (local && d.folder.trim() !== (c.initial?.workingDirectory ?? '').trim() && !looksAbsolute(d.folder, c.platform)) {
     out.push({ row: 'field-folder', word: 'Full path needed', title: 'A working directory must be a full path, such as C:\\projects\\app' })
   }
@@ -312,7 +347,7 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
   }
   if (!local && d.runtime.type === 'container') {
     const name = d.runtime.container.trim()
-    if (!name) out.push({ row: 'container-name', word: 'Name needed' })
+    if (!name) out.push({ row: 'container-name', word: 'Name needed', missing: true })
     else if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name)) out.push({ row: 'container-name', word: 'Name refused', title: 'A container name can only use letters, numbers and _ . -' })
     else if (name.length > CONTAINER_NAME_MAX) out.push({ row: 'container-name', word: 'Name too long', title: `A container name is ${CONTAINER_NAME_MAX} characters at most` })
     if (d.runtime.dir.trim() && !/^[A-Za-z0-9_./~-]+$/.test(d.runtime.dir.trim())) {
@@ -322,7 +357,6 @@ export function problems(d: Draft, c: RulesCtx): Problem[] {
   if (c.account) out.push(c.account)
   const ap = argsProblem(d, c)
   if (ap) out.push({ row: 'startup-arguments', word: 'Argument refused', title: ap })
-  if (!d.label.trim()) out.push({ row: 'field-name', word: 'Name needed' })
   return out
 }
 
@@ -336,7 +370,6 @@ export interface SaveCtx extends RulesCtx {
   entry: EntryFound | null
   /** The per-launch confirmation covers this launch. */
   ackAccountId: string | undefined
-  theme?: 'dark' | 'light'
 }
 
 export interface SaveOut {
@@ -392,9 +425,8 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
 
   // A stored secret is endpoint-specific: a changed host, port or user does not carry it.
   const prev = initial?.sshConfig
-  const endpointChanged = isSsh && !!prev && ((prev.host ?? '').trim() !== d.host.trim() || prev.port !== d.port || (prev.username ?? '').trim() !== (d.user.trim() || 'root'))
-  const keepPw = d.storedPassword && !endpointChanged
-  const keepSudo = d.storedSudo && !endpointChanged
+  const keepPw = keepsPassword(d)
+  const keepSudo = keepsSudo(d)
   const passwordSaved = isSsh && d.savePassword && (d.sshPassword.length > 0 || keepPw)
   // Sudo is warranted by a container runtime that needs it, or a prep command.
   const initialRuntime = prev?.runtime
@@ -419,7 +451,8 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
     label: d.label.trim(),
     workingDirectory: dir,
     identityColorKey: d.colorKey,
-    color: resolveIdentityColor(d.colorKey, c.theme ?? 'dark'),
+    // The hex shadow of the colour key is the dark theme's, as the old dialog wrote it (the key is what a screen reads).
+    color: resolveIdentityColor(d.colorKey, 'dark'),
     sessionType: isSsh ? 'ssh' : 'local',
     shellOnly: terminal,
     terminalOptions,
@@ -445,7 +478,7 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
         shell: d.runtime.shell === 'sh' ? 'sh' : undefined,
       } : undefined,
       // Only the opt-out is stored.
-      detachable: d.detachable ? undefined : false,
+      detachable: persistent(d).on ? undefined : false,
     } : undefined,
     ...options,
     providerAccountId,

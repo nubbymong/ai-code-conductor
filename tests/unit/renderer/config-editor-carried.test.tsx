@@ -2,7 +2,7 @@
 /**
  * CARRIED: rules the old session dialog held and the keep-list says stay
  * (2.1.3-beta.39, lane CFG39 PR 1), now read through the editor's own rows.
- * Ported from session-dialog-credentials (credential hygiene #188),
+ * Ported from session-dialog-credentials (credential hygiene),
  * the old dialog's account tests (the account a config last ran on, the account
  * on a machine), claude-off-launch (a harness that is off), and the old
  * agent-picker and identity-swatch tests. The REPORT names, file by file,
@@ -344,7 +344,7 @@ describe('CARRIED: the arguments under Startup (the Extra CLI arguments rules)',
     const n = await open1()
     add(n, v)
     for (const mode of ['plan', 'bypassPermissions']) {
-      n.press(`permissions-mode-${mode}`)
+      n.type('permissions-mode', mode)
       expect(n.state('startup-arguments'), `${v} ${mode}`).toBe('Argument refused')
       expect(n.ux('state-startup-arguments')!.getAttribute('title')).toContain(claudeExtraArgsProblem(v) as string)
       expect((n.ux('btn-save') as HTMLButtonElement).disabled).toBe(true)

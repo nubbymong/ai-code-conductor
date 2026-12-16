@@ -1,7 +1,7 @@
 /**
  * E2E: the versioned model picker (#385), driven in the REAL packaged app.
  *
- * Before #385 the starting-model picker offered only family ALIASES (opus,
+ * Before the versioned rows the starting-model picker offered only family ALIASES (opus,
  * sonnet, …); a user could not pin an exact release, and a stored versioned id
  * had no row to show as selected. This proves the fix end-to-end:
  *   1. a PINNED versioned row ("Opus 4.6" -> claude-opus-4-6) appears in the
@@ -68,7 +68,7 @@ test.describe('Model picker — versioned ids (#385)', () => {
 
     // The editor's Model field is a menu (the one the status strip draws): the
     // PINNED versioned row carries the EXACT versioned id as its value (not a
-    // flattened alias) — the row #385 added. An older pin sits in the menu's
+    // flattened alias) — the row that was added. An older pin sits in the menu's
     // More versions fold, so the fold is opened when the row is not shown.
     await page.locator('[data-testid="model-control"]').click()
     const pinned = page.locator('[data-testid="model-menu"] [data-testid="model-menu-item"][value="claude-opus-4-6"]')

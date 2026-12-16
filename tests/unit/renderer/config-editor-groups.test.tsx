@@ -71,9 +71,10 @@ describe('GROUPS: Permissions', () => {
     it(`${id}: one choice for each of its permissions; a pick is saved as its option`, async () => {
       const form = tryGetRendererProvider(id)!.configForm!
       const n = await mount({ initial: savedConfig({ provider: id }) })
-      for (const c of form.permissions) expect(n.ux(`permissions-mode-${c.value}`), c.value).not.toBeNull()
+      const options = [...n.ux('permissions-mode')!.querySelectorAll('option')].map((o) => o.value)
+      for (const c of form.permissions) expect(options, c.value).toContain(c.value)
       const other = form.permissions.find((c) => c.value !== form.defaultPermission)!
-      n.press(`permissions-mode-${other.value}`)
+      n.type('permissions-mode', other.value)
       await n.save()
       expect(JSON.stringify(saved(n))).toContain(other.value)
     })
@@ -82,7 +83,8 @@ describe('GROUPS: Permissions', () => {
   it('a choice that turns safety prompts off says the whole consequence on its hover and is red', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
     const danger = tryGetRendererProvider(FIRST)!.configForm!.permissions.find((c) => c.tone === 'danger')!
-    const b = n.ux(`permissions-mode-${danger.value}`)!
+    n.type('permissions-mode', danger.value)
+    const b = n.ux('state-permissions-mode')!
     expect(b.getAttribute('data-tone')).toBe('danger')
     expect(b.title.length).toBeGreaterThan(40)
   })
@@ -157,11 +159,11 @@ describe('GROUPS: Session behaviour', () => {
     expect(saved(on).multiSpawnCount).toBe(3)
   })
 
-  it('Copies steps between 1 and 9 and is saved with Multi spawn', async () => {
+  it('Copies steps one at a time between 1 and 9 and is saved with Multi spawn', async () => {
     const n = await mount({ initial: savedConfig({ allowMultiSpawn: true, multiSpawnCount: 9 }) })
-    n.press('session-copies-step')
+    n.press('session-copies-fewer')
     await n.save()
-    expect(saved(n).multiSpawnCount).toBe(1)
+    expect(saved(n).multiSpawnCount).toBe(8)
   })
 
   it('Index logs is a row where the harness says (off is stored, on is the default); Auto memory is its member\'s row; Quick Start is saved as pinned', async () => {

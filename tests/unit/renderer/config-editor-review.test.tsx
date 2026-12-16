@@ -11,6 +11,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
@@ -107,18 +109,18 @@ describe('REVIEW ARGUMENTS: a chip is a flag and the words after it', () => {
   it('draws the mockup\'s two arguments as two chips and counts two; Remove takes the whole chip', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
     n.press('startup-arguments-add')
-    n.type('startup-arguments-input', '--add-dir ../shared --mcp-config .mcp.json')
+    n.type('startup-arguments-input', '--add-dir ../shared --verbose')
     n.press('startup-arguments-commit')
     const chips = () => [...n.ux('startup-arguments')!.querySelectorAll('.cb-arg')].map((c) => c.textContent)
-    expect(chips()).toEqual(['--add-dir ../shared', '--mcp-config .mcp.json'])
+    expect(chips()).toEqual(['--add-dir ../shared', '--verbose'])
     expect(n.state('startup-arguments')).toBeNull()
     expect(n.ux('group-startup')!.querySelector('.ce-gs')!.textContent).toBe('2 arguments')
     click(n.ux('startup-arguments')!.querySelector('.cb-arg button'))
-    expect(chips()).toEqual(['--mcp-config .mcp.json'])
+    expect(chips()).toEqual(['--verbose'])
     expect(n.state('startup-arguments')).toBeNull()
     expect(n.ux('group-startup')!.querySelector('.ce-gs')!.textContent).toBe('1 argument')
     await n.save()
-    expect(JSON.stringify(n.onConfirm.mock.calls[0][0])).toContain('--mcp-config .mcp.json')
+    expect(JSON.stringify(n.onConfirm.mock.calls[0][0])).toContain('--verbose')
     expect(JSON.stringify(n.onConfirm.mock.calls[0][0])).not.toContain('--add-dir')
   })
 })
@@ -263,7 +265,7 @@ describe('REVIEW ACCOUNT: a state has its action', () => {
     open([as({ ...work, isProviderDefault: true })])
     const n = await mount({ machines: [buildBox()], initial: remote({}, { provider: ACC }) })
     const control = n.ux('field-account')!.querySelector('[data-testid="account-launch-control"]')!
-    const kids = [...control.children].map((k) => k.className.toString())
+    const kids = [...control.children].map((k) => k.getAttribute('class') ?? '')
     expect(kids[0]).toContain('ce-acct-dot')
     expect(kids[1]).toContain('ce-acct-name')
     expect(kids[1]).toContain('ce-acct-wide')
@@ -485,5 +487,15 @@ describe('REVIEW WORDS: the tab and the lines', () => {
     const light = toConfig(d, ctx).config.color
     const dark = toConfig(d, { ...ctx, theme: 'dark' } as SaveCtx).config.color
     expect(light).toBe(dark)
+  })
+})
+
+describe('REVIEW DOORS (b): Duplicate opens the copy', () => {
+  it('the sidebar opens the copy through the edit chokepoint, as its own editor, not the one it was in', () => {
+    const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/Sidebar.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(src).toContain('const copy = duplicateConfig(editingConfig.id)')
+    expect(src).toContain('requestEditConfig(copy)')
+    // A new editor per config: the one that was open is not reused for the copy.
+    expect(src).toContain('key={editingConfig.id}')
   })
 })

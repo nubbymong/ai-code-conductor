@@ -3,18 +3,23 @@
 // is a fold whose row says what is set in one line (summaries.ts) and opens to
 // its rows; a group with no row for the harness and the place is not drawn.
 // Every row's value and refusal is the old dialog's, carried; the help hints
-// are hover titles, never a line on the editor.
+// are hover titles on their rows (hints.ts), never a line on the editor. A
+// group whose rows hold a refusal says its state on its own line, so it is
+// found with the group shut.
 import React, { useState } from 'react'
-import { AddButton, ArgChip, Caret, InlineAdd, MoreRow, Switch } from '../ui/DialogFormParts'
+import { AddButton, ArgChip, InlineAdd, MoreRow, NativeSelect, Switch } from '../ui/DialogFormParts'
 import { getRendererProvider } from '../../providers/core'
 import { useConfigStore } from '../../stores/configStore'
-import { useFirstHarnessOff, PERSISTENT_HELD_REASON } from '../../hooks/useLaunchConfig'
 import { generateId } from '../../utils/id'
-import { stepMultiSpawnCount } from '../../utils/multiSpawn'
+import { MULTI_SPAWN_MAX_COUNT, MULTI_SPAWN_MIN_COUNT, resolveMultiSpawnCount } from '../../utils/multiSpawn'
+import { machineLabel } from '../../utils/hostAccounts'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
-import { GROUP_NAMES, type GroupId } from './places'
-import { copiesShown, type Draft, type Problem } from './draft'
-import { Pill } from './MachineField'
+import { GROUP_NAMES, groupOf, type GroupId } from './places'
+import { copiesShown, keepsPassword, keepsSudo, persistent, type Draft, type Problem } from './draft'
+import { argChips, joinChips } from './args'
+import { DOT, type LinePart } from './summaries'
+import { HINTS } from './hints'
+import { Pill } from './Pill'
 
 export interface GroupsProps {
   d: Draft
@@ -22,22 +27,39 @@ export interface GroupsProps {
   /** The rows this harness draws here (places.ts rowsFor). */
   rows: ReadonlySet<string>
   groups: readonly GroupId[]
-  lines: Readonly<Record<GroupId, string>>
+  lines: Readonly<Record<GroupId, readonly LinePart[]>>
   problems: readonly Problem[]
   /** The machine the config is on, when it is an added one. */
   machine: RemoteMachineView | undefined
   /** The target as a name, for a machine that is not added. */
   target: string
-  dirty: boolean
+  /** An edit with a change not saved yet: the doors that leave the editor are held. */
+  held: boolean
   onOpenMachine: (did: string | undefined) => void
   /** Warnings of the accepted arguments, by the harness's own rule. */
   warnings: readonly string[]
+  /** Why a Terminal config on a machine cannot choose Persistent now; undefined when it can. */
+  persistentReason: string | undefined
 }
 
-const tokens = (s: string): string[] => s.split(/\s+/).filter(Boolean)
+const WIN_NOTE = HINTS.secretArgWindows
 
-/** A secret row's words and buttons: Saved or Next start; Add, Change, Remove; an input while one is typed. */
-function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, keep, canAdd = true }: {
+/** One group line: its parts between dots, each part its own piece of text, the user's own text marked as data. */
+function Line({ parts }: { parts: readonly LinePart[] }) {
+  return (
+    <>
+      {parts.map((part, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && DOT}
+          {part.map((piece, j) => (typeof piece === 'string' ? <React.Fragment key={j}>{piece}</React.Fragment> : <span key={j} data-user-text>{piece.user}</span>))}
+        </React.Fragment>
+      ))}
+    </>
+  )
+}
+
+/** A secret row's words and buttons: Saved or Next start; Add, Change, Remove; an input while one is typed. `used` is the row's token, for the one that stands in a command. */
+function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, canAdd = true, title, used }: {
   name: string
   uxId: string
   stored: boolean
@@ -45,8 +67,9 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, keep
   onTyped: (v: string) => void
   onRemove: () => void
   problem?: Problem
-  keep?: { on: boolean; onChange: (on: boolean) => void }
   canAdd?: boolean
+  title?: string
+  used?: { token: string; missing: boolean; hint: string }
 }) {
   const [typing, setTyping] = useState(false)
   const state = typed ? 'Next start' : stored ? 'Saved' : null
@@ -54,6 +77,7 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, keep
     <MoreRow
       name={name}
       uxId={uxId}
+      title={title}
       under={(typing || typed) ? (
         <input
           type="password"
@@ -69,8 +93,14 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, keep
       ) : undefined}
     >
       <Pill problem={problem} tone="danger" />
-      {state && <span className="ce-word">{state}</span>}
-      {typed && keep && <Switch label="Save" checked={keep.on} onChange={keep.onChange} testId={`${uxId}-keep`} uxId={`${uxId}-keep`} title="Save password" />}
+      {used && (stored || typed) && (
+        <>
+          <span className="ce-word">used as</span>
+          <span className="cb-arg" data-ux-id={`${uxId}-token`}>{used.token}</span>
+          {used.missing && <Pill problem={{ row: `${uxId}-token`, word: 'No token', title: used.hint }} />}
+        </>
+      )}
+      {state && <span className="nd-state" data-ux-id={`${uxId}-state`}>{state}</span>}
       {!state && canAdd && <AddButton onClick={() => setTyping(true)} testId={`${uxId}-add`} uxId={`${uxId}-add`}>Add</AddButton>}
       {(stored || typed) && <button type="button" className="cb-pick" onClick={() => setTyping(true)} data-testid={`${uxId}-change`} data-ux-id={`${uxId}-change`}>Change</button>}
       {(stored || typed) && <button type="button" className="cb-pick" onClick={() => { setTyping(false); onRemove() }} data-testid={`${uxId}-remove`} data-ux-id={`${uxId}-remove`}>Remove</button>}
@@ -78,7 +108,7 @@ function SecretRow({ name, uxId, stored, typed, onTyped, onRemove, problem, keep
   )
 }
 
-/** The extra arguments as chips, with an Add that opens one line under the row. */
+/** The extra arguments as chips (a flag and the words after it), with an Add that opens one line under the row. */
 function ArgsRow({ d, update, problem, warnings }: { d: Draft; update: GroupsProps['update']; problem?: Problem; warnings: readonly string[] }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
@@ -87,10 +117,10 @@ function ArgsRow({ d, update, problem, warnings }: { d: Draft; update: GroupsPro
   const write = (next: string) => update((x) => (terminal
     ? { ...x, termArgs: next }
     : { ...x, values: { ...x.values, [x.harness]: { ...x.values[x.harness], extraArgs: next } } }))
-  const list = tokens(value)
+  const list = argChips(value)
   const commit = () => {
     if (!text.trim()) return
-    write([...list, ...tokens(text)].join(' '))
+    write(joinChips([...list, ...argChips(text)]))
     setText('')
     setAdding(false)
   }
@@ -98,11 +128,12 @@ function ArgsRow({ d, update, problem, warnings }: { d: Draft; update: GroupsPro
     <MoreRow
       name="Arguments"
       uxId="startup-arguments"
+      title={terminal ? HINTS.argumentsTerminal : HINTS.arguments}
       under={adding ? <InlineAdd value={text} onChange={setText} onAdd={commit} ariaLabel="Argument" inputTestId="startup-arguments-input" addTestId="startup-arguments-commit" /> : undefined}
     >
       <Pill problem={problem} tone="danger" />
       {list.map((a, i) => (
-        <ArgChip key={`${a}-${i}`} text={a} title={warnings.join(' ') || undefined} tone={problem ? 'danger' : warnings.length ? 'warn' : undefined} removeLabel={`Remove ${a}`} onRemove={() => write(list.filter((_, j) => j !== i).join(' '))} />
+        <ArgChip key={`${a}-${i}`} text={a} title={warnings.join(' ') || undefined} tone={problem ? 'danger' : warnings.length ? 'warn' : undefined} removeLabel={`Remove ${a}`} onRemove={() => write(joinChips(list.filter((_, j) => j !== i)))} />
       ))}
       <AddButton onClick={() => setAdding(!adding)} expanded={adding} testId="startup-arguments-add" uxId="startup-arguments-add">Add</AddButton>
     </MoreRow>
@@ -121,112 +152,90 @@ function OrganiseRows({ d, update }: Pick<GroupsProps, 'd' | 'update'>) {
       <MoreRow
         name="Group"
         uxId="organise-group"
+        title={HINTS.group}
         under={newGroup !== null ? (
-          <InlineAdd value={newGroup} onChange={setNewGroup} ariaLabel="New group" mono={false} inputTestId="organise-group-new" addTestId="organise-group-commit"
+          <InlineAdd value={newGroup} onChange={setNewGroup} ariaLabel="New group" mono={false} addLabel="Create" inputTestId="organise-group-new" addTestId="organise-group-commit"
             onAdd={() => { const name = newGroup.trim(); if (!name) return; const id = generateId(); addGroup({ id, name }); update((x) => ({ ...x, groupId: id, sectionId: undefined })); setNewGroup(null) }} />
         ) : undefined}
       >
-        <span className="ce-selwrap">
-          <select
-            className="cb-input ce-sel"
-            value={d.groupId ?? ''}
-            aria-label="Group"
-            data-user-text
-            onChange={(e) => {
-              const v = e.target.value
-              if (v === '__new__') { setNewGroup(''); return }
-              setNewGroup(null)
-              update((x) => ({ ...x, groupId: v || undefined, sectionId: v ? undefined : x.sectionId }))
-            }}
-          >
-            <option value="">None</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            <option value="__new__">New group{'…'}</option>
-          </select>
-          <Caret />
-        </span>
+        <NativeSelect
+          value={d.groupId ?? ''}
+          label="Group"
+          userText
+          onChange={(v) => {
+            if (v === '__new__') { setNewGroup(''); return }
+            setNewGroup(null)
+            update((x) => ({ ...x, groupId: v || undefined, sectionId: v ? undefined : x.sectionId }))
+          }}
+        >
+          <option value="">None</option>
+          {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          <option value="__new__">New group{'…'}</option>
+        </NativeSelect>
       </MoreRow>
       <MoreRow
         name="Section"
         uxId="organise-section"
         disabled={!!d.groupId}
-        title={d.groupId ? 'The group’s own section' : undefined}
+        title={d.groupId ? HINTS.sectionHeld : HINTS.section}
         under={newSection !== null && !d.groupId ? (
-          <InlineAdd value={newSection} onChange={setNewSection} ariaLabel="New section" mono={false} inputTestId="organise-section-new" addTestId="organise-section-commit"
+          <InlineAdd value={newSection} onChange={setNewSection} ariaLabel="New section" mono={false} addLabel="Create" inputTestId="organise-section-new" addTestId="organise-section-commit"
             onAdd={() => { const name = newSection.trim(); if (!name) return; const id = generateId(); addSection({ id, name }); update((x) => ({ ...x, sectionId: id })); setNewSection(null) }} />
         ) : undefined}
       >
-        <span className="ce-selwrap">
-          <select
-            className="cb-input ce-sel"
-            value={d.groupId ? '' : (d.sectionId ?? '')}
-            disabled={!!d.groupId}
-            aria-label="Section"
-            data-user-text
-            onChange={(e) => {
-              const v = e.target.value
-              if (v === '__new__') { setNewSection(''); return }
-              setNewSection(null)
-              update((x) => ({ ...x, sectionId: v || undefined }))
-            }}
-          >
-            <option value="">None</option>
-            {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            <option value="__new__">New section{'…'}</option>
-          </select>
-          <Caret />
-        </span>
+        <NativeSelect
+          value={d.groupId ? '' : (d.sectionId ?? '')}
+          label="Section"
+          disabled={!!d.groupId}
+          userText
+          onChange={(v) => {
+            if (v === '__new__') { setNewSection(''); return }
+            setNewSection(null)
+            update((x) => ({ ...x, sectionId: v || undefined }))
+          }}
+        >
+          <option value="">None</option>
+          {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <option value="__new__">New section{'…'}</option>
+        </NativeSelect>
       </MoreRow>
     </>
   )
 }
 
+/** The refusal a group's rows hold, for its line. */
+const groupProblem = (problems: readonly Problem[], g: GroupId): Problem | undefined => problems.find((p) => groupOf(p.row) === g)
+
 export function Groups(p: GroupsProps) {
   const { d, update, rows, problems } = p
-  const claudeOff = useFirstHarnessOff()
   const form = d.harness === 'terminal' ? undefined : getRendererProvider(d.harness).configForm
   const values = d.harness === 'terminal' ? undefined : d.values[d.harness]
   const prob = (row: string) => problems.find((x) => x.row === row)
   const setValue = (patch: Partial<NonNullable<typeof values>>) => update((x) => (x.harness === 'terminal' ? x : { ...x, values: { ...x.values, [x.harness]: { ...x.values[x.harness], ...patch } } }))
   const sudoNeeded = (d.runtime.type === 'container' && d.runtime.sudo) || d.postCommand.trim().length > 0
   const only = (id: string) => rows.has(id)
-  // With Claude Code off a Terminal config cannot choose Persistent, as the old Connection card could not be picked; one that has it can still leave it.
-  const persistentHeld = d.harness === 'terminal' && claudeOff && !d.detachable
+  const persist = persistent(d)
+  const platformIsWindows = window.electronPlatform === 'win32'
+  const mode = form && values ? form.permissions.find((c) => c.value === values.permission) : undefined
+  const tokenUsed = `${d.termCommand} ${d.termArgs}`.includes('{secret}')
+  const copies = copiesShown(d)
+  const setCopies = (n: number) => update((x) => ({ ...x, copies: resolveMultiSpawnCount(n) }))
+  const signIn = p.machine?.signIn
 
   const body: Record<GroupId, React.ReactNode> = {
     permissions: (
       <>
         {only('permissions-mode') && form && values && (
-          <MoreRow
-            name="Permissions"
-            uxId="permissions-mode"
-            under={(
-              <span className="cb-dots" role="radiogroup" aria-label="Permissions" style={{ height: 'auto', gap: 6 }}>
-                {form.permissions.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={values.permission === c.value}
-                    className="cb-pick"
-                    title={c.hint}
-                    data-tone={c.tone}
-                    style={c.tone === 'danger' && values.permission === c.value ? { color: 'var(--status-danger)' } : undefined}
-                    onClick={() => setValue({ permission: c.value })}
-                    data-ux-id={`permissions-mode-${c.value}`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </span>
-            )}
-          >
-            <span />
+          <MoreRow name="Mode" uxId="permissions-mode">
+            {mode?.tone === 'danger' && <span className="nd-state" data-tone="danger" title={mode.hint} data-ux-id="state-permissions-mode">Prompts off</span>}
+            <NativeSelect value={values.permission} onChange={(v) => setValue({ permission: v })} label="Mode" testId="permissions-mode-select">
+              {form.permissions.map((c) => <option key={c.value} value={c.value} title={c.hint}>{c.label}</option>)}
+            </NativeSelect>
           </MoreRow>
         )}
         {only('permissions-elevated') && (
-          <MoreRow name="Elevated" uxId="permissions-elevated" title="Runs as administrator">
-            <Switch label="Elevated" checked={d.termElevated} onChange={(on) => update((x) => ({ ...x, termElevated: on }))} testId="terminal-elevated" />
+          <MoreRow name={platformIsWindows ? 'Run as administrator' : 'Run with sudo'} uxId="permissions-elevated" title={platformIsWindows ? HINTS.elevatedWindows : HINTS.elevatedUnix}>
+            <Switch label={platformIsWindows ? 'Run as administrator' : 'Run with sudo'} checked={d.termElevated} onChange={(on) => update((x) => ({ ...x, termElevated: on }))} testId="terminal-elevated" />
           </MoreRow>
         )}
       </>
@@ -235,50 +244,51 @@ export function Groups(p: GroupsProps) {
       <>
         {only('secret-arg') && (
           <SecretRow
-            name="Secret argument"
+            name="Secret"
             uxId="secret-arg"
+            title={`${HINTS.secretArg}${platformIsWindows ? WIN_NOTE : ''}`}
             stored={d.storedSecret}
             typed={d.secretArg}
             onTyped={(v) => update((x) => ({ ...x, secretArg: v }))}
             onRemove={() => update((x) => ({ ...x, secretArg: '', storedSecret: false }))}
             problem={prob('secret-arg')}
+            used={{ token: '{secret}', missing: !tokenUsed, hint: HINTS.secretToken }}
           />
         )}
-        {only('secret-ssh') && (d.storedPassword || d.sshPassword) && (
+        {only('secret-ssh') && (keepsPassword(d) || d.sshPassword) && (
           <SecretRow
             name="SSH password"
             uxId="secret-ssh"
-            stored={d.storedPassword}
+            stored={keepsPassword(d)}
             typed={d.sshPassword}
             canAdd={false}
-            onTyped={(v) => update((x) => ({ ...x, sshPassword: v }))}
+            onTyped={(v) => update((x) => ({ ...x, sshPassword: v, savePassword: true }))}
             onRemove={() => update((x) => ({ ...x, sshPassword: '', storedPassword: false, savePassword: false }))}
-            keep={{ on: d.savePassword, onChange: (on) => update((x) => ({ ...x, savePassword: on })) }}
           />
         )}
-        {only('secret-sudo') && (sudoNeeded || d.storedSudo) && (
+        {only('secret-sudo') && (sudoNeeded || keepsSudo(d)) && (
           <SecretRow
             name="Sudo password"
             uxId="secret-sudo"
-            stored={d.storedSudo}
+            stored={keepsSudo(d)}
             typed={d.sudoPassword}
-            onTyped={(v) => update((x) => ({ ...x, sudoPassword: v }))}
+            onTyped={(v) => update((x) => ({ ...x, sudoPassword: v, saveSudo: true }))}
             onRemove={() => update((x) => ({ ...x, sudoPassword: '', storedSudo: false, saveSudo: false }))}
-            keep={{ on: d.saveSudo, onChange: (on) => update((x) => ({ ...x, saveSudo: on })) }}
           />
         )}
         {only('secret-machine') && (
           <MoreRow name="Machine secrets" uxId="secret-machine">
+            {signIn && <span className="ce-word" data-ux-id="secret-machine-sign">{`${signIn} sign-in`}</span>}
             <button
               type="button"
               className="cb-pick"
-              disabled={p.dirty}
-              title={p.dirty ? 'Save first' : undefined}
+              disabled={p.held}
+              title={p.held ? 'Save first' : undefined}
               onClick={() => p.onOpenMachine(p.machine?.did)}
               data-ux-id="secret-machine-open"
               data-user-text
             >
-              {p.machine ? (p.machine.label.trim() || p.machine.target) : p.target}
+              {p.machine ? machineLabel(p.machine) : p.target}
             </button>
           </MoreRow>
         )}
@@ -287,15 +297,15 @@ export function Groups(p: GroupsProps) {
     startup: (
       <>
         {only('startup-command') && (
-          <MoreRow name="Command" uxId="startup-command">
+          <MoreRow name="Command" uxId="startup-command" title={HINTS.command}>
             <Pill problem={prob('startup-command')} tone="danger" />
             <input className="cb-input cb-input--mono" value={d.termCommand} onChange={(e) => update((x) => ({ ...x, termCommand: e.target.value }))} placeholder="Shell" aria-label="Command" aria-invalid={prob('startup-command') ? true : undefined} data-user-text data-testid="terminal-command" />
           </MoreRow>
         )}
         {only('startup-arguments') && <ArgsRow d={d} update={update} problem={prob('startup-arguments')} warnings={p.warnings} />}
         {only('startup-after-connecting') && (
-          <MoreRow name="After connecting" uxId="startup-after-connecting">
-            <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting" placeholder="Command" data-user-text data-testid="post-command" />
+          <MoreRow name="After connecting" uxId="startup-after-connecting" title={HINTS.afterConnecting}>
+            <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting, run" placeholder="Command" data-user-text data-testid="post-command" />
           </MoreRow>
         )}
       </>
@@ -303,37 +313,40 @@ export function Groups(p: GroupsProps) {
     session: (
       <>
         {only('session-persistent') && (
-          <MoreRow name="Persistent" uxId="session-persistent" disabled={persistentHeld} title={d.harness === 'terminal' && claudeOff ? PERSISTENT_HELD_REASON : 'Keeps the session running when you disconnect'}>
-            <Switch label="Persistent" checked={d.detachable} disabled={persistentHeld} onChange={(on) => update((x) => ({ ...x, detachable: on }))} testId="session-persistent-switch" />
+          <MoreRow name="Persistent" uxId="session-persistent" disabled={persist.held} title={persist.blocked ? p.persistentReason : HINTS.persistent}>
+            <Switch label="Persistent" checked={persist.on} disabled={persist.held} onChange={(on) => update((x) => ({ ...x, detachable: on }))} testId="session-persistent-switch" />
           </MoreRow>
         )}
         {only('session-multi-spawn') && (
-          <MoreRow name="Multi spawn" uxId="session-multi-spawn" title="Allow Multi Spawn: launch several copies of this config at once">
+          <MoreRow name="Multi spawn" uxId="session-multi-spawn" title={HINTS.multiSpawn}>
             <Switch label="Multi spawn" checked={d.multi} onChange={(on) => update((x) => ({ ...x, multi: on }))} testId="allow-multi-spawn" />
           </MoreRow>
         )}
         {only('session-copies') && d.multi && (
           <MoreRow name="Copies" uxId="session-copies">
-            <span className="ce-step">
-              <button type="button" aria-label="Next copy count" onClick={() => update((x) => ({ ...x, copies: stepMultiSpawnCount(copiesShown(x)) }))} data-ux-id="session-copies-step" data-testid="session-copies-step">
-                <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span className="ce-step" role="group" aria-label="Copies">
+              <button type="button" aria-label="Fewer" disabled={copies <= MULTI_SPAWN_MIN_COUNT} onClick={() => setCopies(copies - 1)} data-ux-id="session-copies-fewer" data-testid="session-copies-fewer">
+                <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
               </button>
-              <span data-testid="session-copies-count">{copiesShown(d)}</span>
+              <span data-ux-id="session-copies-count" data-testid="session-copies-count">{copies}</span>
+              <button type="button" aria-label="More" disabled={copies >= MULTI_SPAWN_MAX_COUNT} onClick={() => setCopies(copies + 1)} data-ux-id="session-copies-more" data-testid="session-copies-more">
+                <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 6h7M6 2.5v7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+              </button>
             </span>
           </MoreRow>
         )}
         {only('session-logs') && values && (
-          <MoreRow name="Index logs" uxId="session-logs" title="Index conversation logs: turning it off stops indexing at once; turning it on applies to sessions started after it">
+          <MoreRow name="Index logs" uxId="session-logs" title={HINTS.logs}>
             <Switch label="Index logs" checked={values.logging} onChange={(on) => setValue({ logging: on })} testId="logging-enabled" />
           </MoreRow>
         )}
         {only('session-auto-memory') && values && (
-          <MoreRow name="Auto memory" uxId="session-auto-memory" title="Lets the assistant keep its own memory notes">
+          <MoreRow name="Auto memory" uxId="session-auto-memory" title={HINTS.autoMemory}>
             <Switch label="Auto memory" checked={values.autoMemory} onChange={(on) => setValue({ autoMemory: on })} testId="auto-memory" />
           </MoreRow>
         )}
         {only('session-quick-start') && (
-          <MoreRow name="Quick Start" uxId="session-quick-start" title="Pins this config to the Quick Start list">
+          <MoreRow name="Quick Start" uxId="session-quick-start" title={HINTS.quickStart}>
             <Switch label="Quick Start" checked={d.pinned} onChange={(on) => update((x) => ({ ...x, pinned: on }))} testId="quick-start" />
           </MoreRow>
         )}
@@ -344,17 +357,20 @@ export function Groups(p: GroupsProps) {
 
   return (
     <>
-      {p.groups.map((g) => (
-        <details key={g} className="ce-grp" data-ux-id={`group-${g}`}>
-          <summary>
-            <span className="ce-gn">{GROUP_NAMES[g]}</span>
-            <span className="ce-gs" data-user-text>{p.lines[g]}</span>
-            <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
-          </summary>
-          <div className="ce-gb">{body[g]}</div>
-        </details>
-      ))}
+      {p.groups.map((g) => {
+        const state = groupProblem(problems, g)
+        return (
+          <details key={g} className="ce-grp" data-ux-id={`group-${g}`}>
+            <summary>
+              <span className="ce-gn">{GROUP_NAMES[g]}</span>
+              <span className="ce-gs"><Line parts={p.lines[g]} /></span>
+              {state && <span className="nd-state" data-tone="warn" title={state.title} data-ux-id={`group-${g}-state`}>{state.word}</span>}
+              <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
+            </summary>
+            <div className="ce-gb">{body[g]}</div>
+          </details>
+        )
+      })}
     </>
   )
 }
-

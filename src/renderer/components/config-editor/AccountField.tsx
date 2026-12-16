@@ -21,11 +21,12 @@ import { useConfigAccountsStore } from '../../stores/configAccountsStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { lastAccountFor } from '../../utils/configAccount'
 import { registryHostAccounts } from '../../utils/hostProviderAccounts'
-import { accountFieldState, defaultAccountId, machineAccountNotice, noticeText, providerTooOldText, providerCliMissingText, accountEmail, NEEDS_ATTENTION, NOT_SET_UP } from '../../utils/launchAccount'
+import { accountFieldState, defaultAccountId, machineAccountNotice, noticeText, providerTooOldText, providerCliMissingText, accountEmail, NEEDS_ATTENTION, NO_ACCOUNT, NOT_SET_UP, type AccountNotice } from '../../utils/launchAccount'
 import { startGroups, startMenu, StartRowParts } from '../switch-account/startRows'
 import { useRowColour } from '../switch-account/SwitchRows'
 import type { TerminalConfig } from '../../stores/configStore'
 import type { Draft, Problem } from './draft'
+import { stateId } from './Pill'
 
 /** The machine's own sign-in, as a choice (its id never names an account). */
 export const MACHINE_OWN = 'machine-own'
@@ -48,17 +49,24 @@ export interface AccountView {
   shown: Problem | null
   /** What holds Save (a new config's launch); null when nothing. */
   holds: Problem | null
+  /** The one action beside the state: where to go to put it right. */
+  action: AccountAction | null
 }
 
-const NONE: AccountView = { drawn: false, provider: null, accountId: '', machineAccountId: '', machineShownId: '', askAck: false, acked: false, shown: null, holds: null }
+/** Where a state's fix is: the Accounts page, or Settings, Accounts for the harness itself. */
+export interface AccountAction { where: 'page' | 'settings'; word: string }
+const actionOf = (n: AccountNotice): AccountAction => ({ where: n.settings ? 'settings' : 'page', word: n.link })
+const SETTINGS: AccountAction = { where: 'settings', word: 'Open Accounts' }
 
-/** What the account row holds, from the draft and the stores. A hook: it reads the snapshot, the config accounts record and the machines. */
+const NONE: AccountView = { drawn: false, provider: null, accountId: '', machineAccountId: '', machineShownId: '', askAck: false, acked: false, shown: null, holds: null, action: null }
+
 /** The hover of the confirm row: whose sign-in it is, then the line every confirmation of a launch on it says (it is being retired). */
 function confirmHover(email: string | null | undefined, provider: ProviderId | null): string {
   const name = (provider && tryGetRendererProvider(provider)?.displayName) || ''
   return [email, externalSignInRetiring({ displayName: name })].filter(Boolean).join('. ')
 }
 
+/** What the account row holds, from the draft and the stores. A hook: it reads the snapshot, the config accounts record and the machines. */
 export function useAccountView(d: Draft, providerOf: ProviderId | null, isEdit: boolean, initial: Partial<TerminalConfig> | undefined): AccountView {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const entries = useConfigAccountsStore((s) => s.entries)
@@ -78,18 +86,19 @@ export function useAccountView(d: Draft, providerOf: ProviderId | null, isEdit: 
     const acked = !!accountId && d.ackFor === accountId
     let shown: Problem | null = null
     let holds: Problem | null = null
-    if (tooOld) { shown = { row: 'field-account', word: 'Update needed', title: tooOld }; if (!isEdit) holds = shown }
-    else if (noAccount) { shown = { row: 'field-account', word: 'Sign in first', title: 'Sign in on the Accounts page first' }; if (!isEdit) holds = shown }
-    else if (acc.notice) { shown = { row: 'field-account', word: 'Needs attention', title: noticeText(acc.notice) }; if (!isEdit) holds = shown }
+    let action: AccountAction | null = null
+    if (tooOld) { shown = { row: 'field-account', word: 'Update needed', title: tooOld }; action = SETTINGS; if (!isEdit) holds = shown }
+    else if (noAccount) { shown = { row: 'field-account', word: 'Sign in first', title: 'Sign in on the Accounts page first' }; action = actionOf(NO_ACCOUNT); if (!isEdit) holds = shown }
+    else if (acc.notice) { shown = { row: 'field-account', word: 'Needs attention', title: noticeText(acc.notice) }; action = actionOf(acc.notice); if (!isEdit) holds = shown }
     else if (askAck && !acked) { shown = { row: 'field-account', word: 'Confirm sign-in', title: 'Confirm this sign-in for this launch' }; holds = shown }
     // Two notes that hold nothing: the harness is not set up yet (the user has not said they use it; said in place of a missing account),
     // and its CLI was not found on this computer. Both point at Settings, Accounts.
-    if (!tooOld && providerUnanswered(snapshot, provider)) shown = { row: 'field-account', word: 'Not set up', title: noticeText(NOT_SET_UP) }
+    if (!tooOld && providerUnanswered(snapshot, provider)) { shown = { row: 'field-account', word: 'Not set up', title: noticeText(NOT_SET_UP) }; action = actionOf(NOT_SET_UP) }
     else if (!shown) {
       const missing = providerCliMissingText(snapshot, provider)
-      if (missing) shown = { row: 'field-account', word: 'Not found', title: `${missing}. Open Settings, Accounts to install it or check again.` }
+      if (missing) { shown = { row: 'field-account', word: 'Not found', title: `${missing}. Open Settings, Accounts to install it or check again.` }; action = SETTINGS }
     }
-    return { drawn: true, provider, accountId, machineAccountId: '', machineShownId: '', askAck, acked, shown, holds }
+    return { drawn: true, provider, accountId, machineAccountId: '', machineShownId: '', askAck, acked, shown, holds, action }
   }
 
   // On a machine: the account it was saved on (while its list offers it), else the machine's own.
@@ -105,14 +114,18 @@ export function useAccountView(d: Draft, providerOf: ProviderId | null, isEdit: 
   const machineShownId = d.machineAccountPick ?? (recorded && active.some((a) => a.id === recorded) ? recorded : undefined) ?? machineAccountId
   const notice = snapshot ? machineAccountNotice(snapshot, provider, machineAccountId || undefined) ?? (machineAccountId && !active.some((a) => a.id === machineAccountId) ? NEEDS_ATTENTION : null) : null
   const shown: Problem | null = notice ? { row: 'field-account', word: 'Needs attention', title: noticeText(notice) } : null
-  return { drawn: true, provider, accountId: '', machineAccountId, machineShownId, askAck: false, acked: false, shown, holds: null }
+  return { drawn: true, provider, accountId: '', machineAccountId, machineShownId, askAck: false, acked: false, shown, holds: null, action: notice ? actionOf(notice) : null }
 }
 
-export function AccountField({ d, view, set, state }: {
+export function AccountField({ d, view, set, state, held, onAction }: {
   d: Draft
   view: AccountView
   set: (patch: Partial<Draft>) => void
+  /** The state word, drawn under the control. */
   state: React.ReactNode
+  /** An edit with a change not saved yet: the action leaves the editor, so it waits for Save. */
+  held: boolean
+  onAction: (a: AccountAction) => void
 }) {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const colourOf = useRowColour()
@@ -133,17 +146,23 @@ export function AccountField({ d, view, set, state }: {
     const rows = groups.flatMap((g) => g.rows)
     const selected = rows.find((r) => r.id === view.accountId)
     const blocked = new Set(acc.options.filter((o) => o.disabled).map((o) => o.id))
+    const idOfKey = new Map(rows.map((r) => [r.key, r.id] as const))
     control = selected
       ? <StartRowParts row={selected} colour={colourOf(selected)} testId="account-launch-select" />
-      : <span className="ce-word" data-user-text>{'—'}</span>
+      : <span className="ce-word" data-user-text>{'\u2014'}</span>
     items = startMenu(groups, view.accountId, { pick: (id) => { set({ accountPick: id }); setMenuAt(null) }, colourOf })
-      .map((e): MenuEntry => ((e.kind === undefined || e.kind === 'item') && typeof e.testId === 'string' && blocked.has(e.testId.replace('account-launch-row-', '')) ? { ...e, why: 'Needs attention' } : e))
+      .map((e): MenuEntry => ((e.kind === undefined || e.kind === 'item') && typeof e.id === 'string' && blocked.has(idOfKey.get(e.id) ?? '') ? { ...e, why: 'Needs attention' } : e))
   } else {
     const listed = registryHostAccounts(snapshot, provider).filter((a) => a.active)
     const stored = view.machineShownId && !listed.some((a) => a.id === view.machineShownId) ? [{ id: view.machineShownId, name: 'Saved account' }] : []
     const all = [{ id: '', name: MACHINE_OWN_WORDS }, ...listed, ...stored]
     const nameOf = all.find((a) => a.id === view.machineShownId)?.name ?? MACHINE_OWN_WORDS
-    control = <span className="ce-acct-name" data-user-text>{nameOf}</span>
+    control = (
+      <>
+        <span className="ce-acct-dot" style={{ ['--c' as string]: colourOf({ colourKey: null }) }} aria-hidden="true" />
+        <span className="ce-acct-name ce-acct-wide" data-user-text>{nameOf}</span>
+      </>
+    )
     items = all.map((a): MenuEntry => ({
       id: a.id || MACHINE_OWN,
       label: a.name,
@@ -156,18 +175,29 @@ export function AccountField({ d, view, set, state }: {
   return (
     <>
       <div className="cb-field" data-ux-id="field-account">
-        <div className="ce-labrow"><span className="cb-lab">Account</span>{state}</div>
+        <div className="ce-labrow"><span className="cb-lab" id="ce-lab-account">Account</span></div>
         <button
           type="button"
+          id="ce-account-control"
           className="ce-acct focus-ring"
           aria-haspopup="menu"
           aria-expanded={menuAt !== null}
+          aria-labelledby="ce-lab-account ce-account-control"
+          aria-describedby={view.shown ? stateId(view.shown.row) : undefined}
           onClick={(e) => setMenuAt(menuAt ? null : e.currentTarget)}
           data-testid="account-launch-control"
         >
           {control}
           <Caret />
         </button>
+        {(state || view.action) && (
+          <div className="ce-under">
+            {state}
+            {view.action && (
+              <button type="button" className="cb-pick" disabled={held} title={held ? 'Save first' : undefined} onClick={() => onAction(view.action as AccountAction)} data-ux-id="account-action" data-testid="account-action">{view.action.word}</button>
+            )}
+          </div>
+        )}
         {menuAt && <ItemMenu label="Account" items={items} at={menuAt} onClose={() => setMenuAt(null)} testId="account-launch-menu" />}
       </div>
       {view.askAck && (

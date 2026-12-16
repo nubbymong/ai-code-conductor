@@ -108,7 +108,7 @@ describe('SECRETS: SSH and sudo passwords', () => {
     expect(bridge.credentialsDelete).toHaveBeenCalledWith('cfg-1')
   })
 
-  it('Change takes a new password and Save password is part of the row: unticked, nothing is stored', async () => {
+  it('Change takes a new password, saved on Save; Remove drops it, and nothing is stored', async () => {
     const n = await mount({ machines: [buildBox()], initial: remote({ hasPassword: true }) })
     n.press('secret-ssh-change')
     n.type('secret-ssh-input', 'newpw')
@@ -116,7 +116,7 @@ describe('SECRETS: SSH and sudo passwords', () => {
     expect(n.onConfirm.mock.calls[0][1]).toBe('newpw')
     n.unmount()
     const b = await mount({ machines: [buildBox()], initial: remote({ hasPassword: true }) })
-    b.press('secret-ssh-change'); b.type('secret-ssh-input', 'newpw'); b.press('secret-ssh-keep')
+    b.press('secret-ssh-change'); b.type('secret-ssh-input', 'newpw'); b.press('secret-ssh-remove')
     await b.save()
     expect(b.onConfirm.mock.calls[0][1]).toBeUndefined()
     expect(b.onConfirm.mock.calls[0][0].sshConfig.hasPassword).toBe(false)

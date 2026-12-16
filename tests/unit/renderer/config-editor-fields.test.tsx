@@ -164,7 +164,7 @@ describe('FIELDS (d): the one line of each group', () => {
   it('names the secret a group holds without its value', () => {
     const d = draftOf({ where: 'machine', storedPassword: true, sudoPassword: 'x' })
     expect(summaries(d, names).secrets).toBe('SSH password · Sudo password')
-    expect(summaries(draftOf({ secretArg: 'hunter2' }, 'terminal'), names).secrets).toBe('Secret argument')
+    expect(summaries(draftOf({ secretArg: 'hunter2' }, 'terminal'), names).secrets).toBe('Secret')
     expect(JSON.stringify(summaries(draftOf({ secretArg: 'hunter2' }, 'terminal'), names))).not.toContain('hunter2')
   })
 

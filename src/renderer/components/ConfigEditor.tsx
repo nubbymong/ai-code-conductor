@@ -2,7 +2,14 @@
 // the one dialog that makes and edits a saved config, replacing the session
 // dialog. One frame: a head with the identity chip and the harness tabs; a
 // body of Name and Colour, Machine, Folder, Account, Model and Effort, then
-// More, five groups whose rows say what is set in one line; a footer.
+// More, five groups whose rows say what is set in one line; a footer. The frame
+// is the shared overlay, so the browser and account panes stay hidden under it.
+//
+// A state is a word under its field (its sentence on a hover). A value not
+// given yet is said only once the user has been in its field, in one tone; a
+// refusal is said at once. What holds Save is its hover and a quiet status
+// node, and a refusal inside a shut group is on the group's line and, with
+// More shut, on More's.
 //
 // What is held here is the draft (config-editor/draft.ts) and what the stores
 // say (the added machines, the Accounts snapshot, the model registry). The
@@ -19,7 +26,7 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { forgetConfigAccount } from '../stores/configAccountsStore'
 import { trackUsage } from '../stores/tipsStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
-import { buildLaunchSession, useLaunchGateSettings } from '../hooks/useLaunchConfig'
+import { buildLaunchSession, useLaunchGateSettings, usePersistentHeldReason } from '../hooks/useLaunchConfig'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../shared/identity-colors'
 import { machineSystemsOfCards } from '../../shared/remote-os'
 import { PROVIDER_IDS } from '../../shared/providers'
@@ -27,19 +34,23 @@ import type { ProviderId } from '../../shared/types'
 import { getRendererProvider } from '../providers/core'
 import { HarnessPill } from './sidebar/Badges'
 import { NdButton, NdFooter, NdTitle } from './ui/NoticeDialogParts'
+import { DialogOverlay } from './ui/Dialog'
 import { ColourDots, KindSwitch, MoreSection } from './ui/DialogFormParts'
 import { DELETE_WHILE_RUNNING_REASON } from './sidebar/sessionsPanelState'
-import { OPEN_MACHINES_EVENT } from './machines/useMachineFocus'
+import { OPEN_MACHINES_EVENT, type OpenMachinesDetail } from './machines/useMachineFocus'
+import { openAccountsFor } from '../utils/launchAccount'
 import { entryChange, entryMake, entryOnMachine, formOfEntry, machineAt } from './config-editor/container-entry'
 import { harnessTabs, firstChoosable } from './config-editor/harness'
-import { GROUP_NAMES, groupsFor, rowsFor, type Harness } from './config-editor/places'
-import { holdsValue, summaries, summaryNames } from './config-editor/summaries'
+import { GROUP_NAMES, groupOf, groupsFor, rowsFor, type Harness } from './config-editor/places'
+import { holdsValue, summaryNames, summaryParts } from './config-editor/summaries'
 import {
-  argsProblem, hostOf, openDraft, problems, runtimeFormOf, toConfig,
+  argsProblem, hostOf, openDraft, persistent, problems, runtimeFormOf, toConfig,
   type Draft, type Problem, type SaveCtx,
 } from './config-editor/draft'
-import { AccountField, useAccountView } from './config-editor/AccountField'
-import { MachineField, Pill, editorTargetParts, sameTarget } from './config-editor/MachineField'
+import { AccountField, useAccountView, type AccountAction } from './config-editor/AccountField'
+import { MachineField, editorTargetParts, sameTarget } from './config-editor/MachineField'
+import { Pill, stateId } from './config-editor/Pill'
+import { HINTS } from './config-editor/hints'
 import { ModelEffortFields } from './config-editor/ModelEffortFields'
 import { Groups } from './config-editor/groups'
 
@@ -81,13 +92,19 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   useConfigStore((s) => s.groups)
   useConfigStore((s) => s.sections)
 
-  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory }))
+  const persistentReason = usePersistentHeldReason()
+  const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory, firstHarnessOff: !!persistentReason }))
   const update = (f: (d: Draft) => Draft) => setD(f)
   const baseline = useRef('')
   if (baseline.current === '') baseline.current = JSON.stringify(d)
   const dirty = JSON.stringify(d) !== baseline.current
   // The More fold: open on an edit, shut on a new config.
   const [more, setMore] = useState(isEdit)
+  // The fields the user has been in: a value not given yet is said only for these.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set())
+  const touch = (row: string) => setTouched((t) => (t.has(row) ? t : new Set(t).add(row)))
+  // Delete takes two presses: the first asks, the second deletes.
+  const [sure, setSure] = useState(false)
   const saving = useRef(false)
   const [refusal, setRefusal] = useState<Problem | null>(null)
 
@@ -99,7 +116,8 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     void Promise.resolve(useHostAccountsStore.getState().load()).catch(() => undefined).finally(() => { if (live) setAsked(true) })
     return () => { live = false }
   }, [])
-  const systems = machinesLoaded || asked ? machineSystemsOfCards(machines) : null
+  const loading = !(machinesLoaded || asked)
+  const systems = loading ? null : machineSystemsOfCards(machines)
 
   const onMachine = d.where === 'machine'
   const rows = useMemo(() => rowsFor(d.harness, d.where), [d.harness, d.where])
@@ -130,13 +148,20 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const rules = { registry, isEdit, initial, platform: window.electronPlatform, systems, account: account.holds }
   const probs = problems(d, rules)
   const held = probs.length > 0
-  const problemOf = (row: string): Problem | undefined => probs.find((p) => p.row === row)
+  // What is said on the screen: a refusal at once, a value not given yet once its field was touched.
+  const said = probs.filter((p) => !p.missing || touched.has(p.row))
+  const problemOf = (row: string): Problem | undefined => said.find((p) => p.row === row)
+  const refused = (row: string): true | undefined => (problemOf(row) && !problemOf(row)?.missing ? true : undefined)
+  const firstHeld = probs[0]
+  const heldWord = firstHeld ? (firstHeld.title ? `${firstHeld.word}: ${firstHeld.title}` : firstHeld.word) : undefined
+  // An edit with a change not saved yet holds the doors that leave the editor.
+  const doorsHeld = isEdit && dirty
 
   const hostWords = hostOf(d, rules)
   const args = d.harness !== 'terminal' ? d.values[d.harness]?.extraArgs.trim() ?? '' : ''
   const warnings = form && args && !argsProblem(d, rules) ? form.extraArgsWarnings(args, hostWords) : []
 
-  const saveCtx: SaveCtx = { ...rules, accountId: account.accountId, machineAccountId: account.machineAccountId, entry: entryFound, ackAccountId: undefined, theme }
+  const saveCtx: SaveCtx = { ...rules, accountId: account.accountId, machineAccountId: account.machineAccountId, entry: entryFound, ackAccountId: undefined }
   // The draft as a record that has not started, for the Model and Effort menus.
   const record = useMemo(() => {
     if (d.harness === 'terminal') return null
@@ -146,9 +171,13 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, registry, gate, account.accountId, account.machineAccountId])
 
-  const openMachines = (did?: string) => {
+  const openMachines = (detail: OpenMachinesDetail) => {
     onCancel()
-    window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail: did ? { did } : {} }))
+    window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail }))
+  }
+  const openAccounts = (a: AccountAction) => {
+    onCancel()
+    openAccountsFor(a.where)
   }
 
   const submit = (e: React.FormEvent, entrySaved = false) => {
@@ -204,8 +233,9 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
 
   const colourKey = d.colorKey
   const identityColour = resolveIdentityColor(colourKey, theme)
-  const lines = summaries(d, summaryNames())
+  const lines = summaryParts(d, summaryNames())
   const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
+  const inGroups = said.find((p) => groupOf(p.row) !== null)
 
   const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
   const folderValue = onMachine ? d.remotePath : d.folder
@@ -216,7 +246,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="config-editor">
+    <DialogOverlay testId="config-editor">
       <form
         onSubmit={submit}
         className="nd-dlg cb-dlg ce-dlg border"
@@ -234,7 +264,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
             uxId="title"
             where={(
               <span className="ce-ident" data-ux-id="header-identity" title={d.label.trim() || undefined}>
-                <span className="ce-chip" style={{ ['--c' as string]: identityColour }} aria-hidden="true" />
+                {d.label.trim() && <span className="ce-chip" style={{ ['--c' as string]: identityColour }} aria-hidden="true" />}
                 <span data-user-text>{d.label.trim()}</span>
               </span>
             )}
@@ -260,18 +290,21 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
           <div className="ce-body">
             <div className="cb-form">
               <div className="ce-pair">
-                <div className="cb-field" data-ux-id="field-name">
-                  <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-name">Name</label><Pill problem={problemOf('field-name')} /></div>
+                <div className="cb-field" data-ux-id="field-name" title={HINTS.name}>
+                  <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-name">Name</label></div>
                   <input
                     id="config-editor-name"
                     className="cb-input"
                     value={d.label}
-                    onChange={(e) => update((x) => ({ ...x, label: e.target.value }))}
-                    aria-invalid={problemOf('field-name') ? true : undefined}
+                    onChange={(e) => { touch('field-name'); update((x) => ({ ...x, label: e.target.value })) }}
+                    onBlur={() => touch('field-name')}
+                    aria-invalid={refused('field-name')}
+                    aria-describedby={problemOf('field-name') ? stateId('field-name') : undefined}
                     autoFocus
                     data-user-text
                     data-testid="config-editor-name"
                   />
+                  <Pill problem={problemOf('field-name')} />
                 </div>
                 <div className="cb-field">
                   <div className="ce-labrow"><span className="cb-lab">Colour</span></div>
@@ -295,30 +328,43 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 machines={machines}
                 isNew={!isEdit}
                 initial={initial}
-                dirty={dirty}
-                onAddMachine={() => openMachines()}
-                problems={probs}
+                held={doorsHeld}
+                loading={loading}
+                persistentOn={persistent(d).on}
+                onAddMachine={() => openMachines({ add: true })}
+                onTouch={touch}
+                problems={said}
               />
               {refusal && <Pill problem={refusal} tone="danger" />}
 
-              <div className="cb-field" data-ux-id="field-folder">
-                <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-folder">Folder</label><Pill problem={problemOf('field-folder')} tone="danger" /></div>
+              <div className="cb-field" data-ux-id="field-folder" title={onMachine ? HINTS.folderMachine : d.harness === 'terminal' ? HINTS.folderTerminal : HINTS.folderLocal}>
+                <div className="ce-labrow"><label className="cb-lab" htmlFor="config-editor-folder">Folder</label></div>
                 <div className="ce-inrow">
                   <input
                     id="config-editor-folder"
                     className="cb-input cb-input--mono"
                     value={folderValue}
-                    onChange={(e) => { const v = e.target.value; update((x) => (x.where === 'machine' ? { ...x, remotePath: v } : { ...x, folder: v })) }}
-                    placeholder={onMachine ? '~' : 'Folder'}
-                    aria-invalid={problemOf('field-folder') ? true : undefined}
+                    onChange={(e) => { const v = e.target.value; touch('field-folder'); update((x) => (x.where === 'machine' ? { ...x, remotePath: v } : { ...x, folder: v })) }}
+                    onBlur={() => touch('field-folder')}
+                    placeholder={onMachine ? '~' : undefined}
+                    aria-invalid={refused('field-folder')}
+                    aria-describedby={problemOf('field-folder') ? stateId('field-folder') : undefined}
                     data-user-text
                     data-testid="config-editor-folder"
                   />
                   {!onMachine && <NdButton onClick={() => { void browse() }} data-ux-id="btn-browse" testId="config-editor-browse">Browse</NdButton>}
                 </div>
+                <Pill problem={problemOf('field-folder')} />
               </div>
 
-              <AccountField d={d} view={account} set={(patch) => update((x) => ({ ...x, ...patch }))} state={<Pill problem={account.shown} />} />
+              <AccountField
+                d={d}
+                view={account}
+                set={(patch) => update((x) => ({ ...x, ...patch }))}
+                state={account.shown ? <Pill problem={account.shown} /> : null}
+                held={doorsHeld}
+                onAction={openAccounts}
+              />
 
               {rows.has('field-model') && <ModelEffortFields d={d} update={update} registry={registry} record={record} />}
 
@@ -328,6 +374,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 open={more}
                 onToggle={() => setMore(!more)}
                 held={heldNames}
+                attention={inGroups ? { word: inGroups.word, title: inGroups.title } : undefined}
                 trayUxId="groups"
                 testId="config-editor-more"
               >
@@ -337,12 +384,13 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                   rows={rows}
                   groups={groupIds}
                   lines={lines}
-                  problems={probs}
+                  problems={said}
                   machine={matched}
                   target={`${user}@${d.host.trim()}`}
-                  dirty={dirty}
-                  onOpenMachine={openMachines}
+                  held={doorsHeld}
+                  onOpenMachine={(did) => openMachines(did ? { did } : {})}
                   warnings={warnings}
+                  persistentReason={persistentReason}
                 />
               </MoreSection>
             </div>
@@ -351,19 +399,30 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
           <NdFooter
             left={isEdit ? (
               <span className="ce-foot-left" data-ux-id="footer-left">
-                <NdButton quiet disabled={dirty} title={dirty ? 'Save first' : undefined} onClick={() => onDuplicate?.()} data-ux-id="btn-duplicate" testId="config-editor-duplicate">Duplicate</NdButton>
-                <NdButton quiet danger disabled={liveSessionCount > 0} title={liveSessionCount > 0 ? DELETE_WHILE_RUNNING_REASON : undefined} onClick={() => onDelete?.()} data-ux-id="btn-delete" testId="config-editor-delete">Delete</NdButton>
+                <NdButton disabled={dirty} title={dirty ? 'Save first' : undefined} onClick={() => onDuplicate?.()} data-ux-id="btn-duplicate" testId="config-editor-duplicate">Duplicate</NdButton>
+                <NdButton
+                  quiet
+                  disabled={liveSessionCount > 0}
+                  title={liveSessionCount > 0 ? DELETE_WHILE_RUNNING_REASON : undefined}
+                  onClick={() => { if (sure) onDelete?.(); else setSure(true) }}
+                  onBlur={() => setSure(false)}
+                  data-ux-id="btn-delete"
+                  testId="config-editor-delete"
+                >
+                  {sure ? 'Confirm' : 'Delete'}
+                </NdButton>
               </span>
             ) : undefined}
             testId="config-editor-footer"
             uxId="footer"
           >
             {isEdit && liveSessionCount > 0 && <span className="nd-state" data-ux-id="state-next-start" title={liveNote(liveSessionCount)}>Next start</span>}
+            <span className="sr-only" id="config-editor-held" role="status" data-ux-id="state-save-held">{firstHeld?.word ?? ''}</span>
             <NdButton onClick={onCancel} data-ux-id="btn-cancel" testId="config-editor-cancel">Cancel</NdButton>
-            <NdButton go type="submit" disabled={held} data-ux-id="btn-save" testId="config-editor-submit">{isEdit ? 'Save' : 'Create'}</NdButton>
+            <NdButton go type="submit" disabled={held} title={heldWord} aria-describedby={held ? 'config-editor-held' : undefined} data-ux-id="btn-save" testId="config-editor-submit">{isEdit ? 'Save' : 'Create'}</NdButton>
           </NdFooter>
         </div>
       </form>
-    </div>
+    </DialogOverlay>
   )
 }

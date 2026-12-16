@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * 2.1.0-beta.5: the agent picker of the session dialog is REMOVED (0 real
- * configs used it). Since #443 (2.1 Agent Hub deprecation) stored agentIds are
+ * configs used it). Since the 2.1 Agent Hub deprecation stored agentIds are
  * TOLERATED AND IGNORED: the library that resolved them is gone and nothing
  * builds an --agents flag from them any more. These tests encode what remains,
  * now read on the config editor (2.1.3-beta.39), which replaced that dialog:
