@@ -1,13 +1,16 @@
 /**
  * Playwright E2E -- the Cloud Agents page once cloud agents is retired
- * (2.1.3-beta.37; replaced in 2.2 with new features).
+ * (2.1.3-beta.37; replaced in 2.2 with new features), and Earlier agents on it
+ * (2.1.3-beta.39, nothing lost).
  *
  * Runs against an isolated temp data dir (helpers/electron-app), seeded with a
  * saved agent list as an earlier version left it: a Claude Code agent a quit
  * left running, and a finished Codex agent. The page keeps its place on the
- * rail and shows one line; nothing counts the agent left running as running; a
- * request to start or retry one is refused with the same words; and the saved
- * list stays byte for byte as it was, for 2.2 to take over.
+ * rail and shows one line, and under it one entry, Earlier agents with its
+ * count; the dialog it opens lists both agents read-only, the one a quit left
+ * running as Stopped, and shows a saved output; a request to start or retry one
+ * is refused with the same words; and the saved list stays byte for byte as it
+ * was, for 2.2 to take over.
  */
 
 import { test, expect } from '@playwright/test'
@@ -41,7 +44,7 @@ test.describe('Cloud Agents page (retired)', () => {
     await closeIsolatedApp(ctx)
   })
 
-  test('keeps its place on the rail and shows the one message, with no control', async () => {
+  test('keeps its place on the rail and shows the one message, with no control, and Earlier agents with 2 under it', async () => {
     await rail().click()
     await expect(
       page.locator('[data-testid="page-tab"][data-page="cloud-agents"][aria-current="page"]'),
@@ -50,10 +53,33 @@ test.describe('Cloud Agents page (retired)', () => {
     await expect(retired).toHaveText(WORDS)
     await expect(retired.locator('button, input, select, textarea, a')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'New agent' })).toHaveCount(0)
+    const earlier = page.getByTestId('earlier-agents-open')
+    await expect(earlier).toBeVisible({ timeout: 5000 })
+    await expect(page.getByTestId('earlier-agents-count')).toHaveText('2')
   })
 
-  test('the agent a quit left running is not counted as running, and the saved list is untouched', async () => {
+  test('the agent a quit left running is not counted as running: Earlier agents lists both, read-only, and the saved list is untouched', async () => {
     await expect(rail()).toHaveAttribute('aria-label', 'Cloud Agents')
+    await page.getByTestId('earlier-agents-open').click()
+    const dialog = page.getByTestId('earlier-agents-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: 'Earlier agents' })).toBeVisible()
+    const rows = dialog.getByTestId('earlier-agent-row')
+    await expect(rows).toHaveCount(2)
+    // Newest first: the finished agent, then the one a quit left running, which reads Stopped.
+    await expect(rows.nth(0)).toContainText('Docs')
+    await expect(rows.nth(0)).toContainText('Completed')
+    await expect(rows.nth(1)).toContainText('Nightly tidy')
+    await expect(rows.nth(1)).toContainText('Stopped')
+    await expect(dialog.getByText('Running', { exact: true })).toHaveCount(0)
+    await rows.nth(1).click()
+    const detail = dialog.getByTestId('earlier-agent-detail')
+    await expect(detail).toContainText('Tidy the imports')
+    await expect(detail).toContainText('half way')
+    await expect(dialog.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Copy output' })).toBeVisible()
+    await dialog.getByTestId('earlier-agents-close').click()
+    await expect(dialog).toHaveCount(0)
     expect(fs.readFileSync(savedFile(), 'utf8')).toBe(SAVED)
   })
 
