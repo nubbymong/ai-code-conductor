@@ -49,9 +49,7 @@ test('Settings has no Codex tab; Settings, Accounts shows the Codex row with its
   // The tab list (plain buttons) no longer offers a Codex tab.
   await expect(page.getByRole('button', { name: 'Codex', exact: true })).toHaveCount(0)
 
-  // Scoped to the tab list (its <nav>): General also shows an "Accounts" link
-  // button (code review tools, "Change in Accounts"), so the bare role query
-  // matches two buttons and a click fails strict mode.
+  // Scoped to the tab list (its <nav>), the way the other Settings specs name a tab.
   await page.getByRole('navigation').getByRole('button', { name: 'Accounts', exact: true }).click()
   const row = page.locator('[data-testid="provider-row-codex"]')
   await expect(row).toBeVisible({ timeout: 5000 })
