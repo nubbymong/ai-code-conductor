@@ -717,7 +717,9 @@ export function createTranscriptsWorker(
     if (!db) return
     if (tails.size !== healthTails) healthOwed = true
     if (!healthOwed || healthTimer) return
-    const wait = healthLastAt + HEALTH_GAP_MS - Date.now()
+    // Never longer than the gap: a clock set back must not push the next beat out by
+    // the amount it was set back (the old interval did not read the clock).
+    const wait = Math.min(HEALTH_GAP_MS, healthLastAt + HEALTH_GAP_MS - Date.now())
     if (wait <= 0) healthNow()
     else armHealth(wait)
   }
@@ -950,12 +952,14 @@ export function createTranscriptsWorker(
       case 'delete-slot': {
         const res = db!.deleteSlot(scopeFromArgs(args))
         db!.checkpoint() // honest dbBytes after a delete
+        healthOwed = true // settle() posts the smaller size: no interval beats any more
         rows = [res]
         break
       }
       case 'clear-all': {
         const res = db!.clearAll()
         db!.checkpoint()
+        healthOwed = true // settle() posts the smaller size: no interval beats any more
         rows = [res]
         break
       }
