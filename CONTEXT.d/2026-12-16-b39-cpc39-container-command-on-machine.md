@@ -84,6 +84,26 @@ build's; the exit status gates the container, and a missing status, a lost link 
 Ctrl-C fail closed; the `container` script prints one more fixed fact chosen from two
 fixed words. No file of the SSH blast radius is touched.
 
+### Found by the first CI runs (fixed in this PR, each with its red test)
+
+- The cmd.exe step's file form (a command with a percent sign or a letter outside
+  ASCII) lost the step's status: its line ended with a lone `(break) >` on the
+  command file, which leaves cmd.exe's exit code at 0 (measured on Windows 11, then
+  on the Windows unit parts), so a failed command would have let the tab into its
+  container. The line now reads the status first (`call set`, the caret form of
+  errorlevel read on its second pass), empties the file, and ends with a child
+  cmd.exe that exits with it (session.ts `windowsCmdStepLine`).
+- A container tab is made from the provisional record of its machine (the Windows
+  fields gone), and the nested step took that record too, so on a Windows machine
+  the step's launch was refused as not named by an absolute path. The step option now
+  carries the machine's own record (`RemoteSessionOptions.step.machine`). Only the
+  Windows leg of the upgrade spec could show it.
+- The live round asked for the cmd.exe command file to be empty while the step still
+  ran (it holds the command until the step ends; its folder goes with the holder).
+- The container script's Mac fact row looked for the fact where the script refuses
+  (no engine on a kernel that is not Darwin), and the step's real-shell rows sent a
+  signal by a bare pid, which the repo's isolation guard refuses.
+
 ### Moved or reworded on the way
 
 - `persistent-spawn-route.test.ts`: the test of a tab started on the usual path in a
@@ -94,6 +114,7 @@ fixed words. No file of the SSH blast radius is touched.
   `machine-step-phase.test.ts`, where it runs with a short back-off.
 - `remote-helper-e2e-job.test.ts`: one comment no longer says "host quarantine"
   (the local test runner refuses a file whose text says it).
+- `beta30-release-copy.test.ts`: follows the Windows known issue's new opening.
 
 ### Open points
 
@@ -103,10 +124,18 @@ fixed words. No file of the SSH blast radius is touched.
 - `hostLang` and the log-out clean-up still read the saved system, not a live fact.
 - fish and csh as login shells of a machine keep `postCommandShell` (owed to LEG39
   PR 2); the step does not run there.
-- The Windows e2e legs, the Windows unit parts and the upgrade spec were run only
-  in CI: no Windows machine was available while building.
+- The first two CI runs of this lane failed on the defects above, one defect per
+  cause; the third (workflow_dispatch, windows_tests and remote_helper_e2e on) was green
+  on every job: the Windows unit part 2 runs the real-shell file (6 tests on
+  windows-2025, 5 on windows-11-arm, where Git Bash is not present), the Linux and
+  macOS legs run 26 rows each (sh, dash, bash, ksh and zsh), and the upgrade spec shows
+  the route, the step's status and the refusal on the linux-x64, macos-arm64 and
+  windows-x64 entries.
+- On macOS the sh and bash rows of the Ctrl-C test take the full 30 seconds of their
+  `sleep` before they report 130 (the signal is sent to the group by bash's kill,
+  with no terminal): the row passes; a real terminal sends Ctrl-C through its own
+  line discipline, which no row here exercises on macOS.
 - A Mac with Docker Desktop and a Windows machine with Docker Desktop have not been
   tried on a real engine.
 - The macOS arm64 job has a known flake in `remote-app-machine.spec.ts` ("a saved
-  password ..."); if it shows on the run, it is not about this change (no file of that
-  area is touched).
+  password ..."); it did not show in the green run, and no file of that area is touched.
