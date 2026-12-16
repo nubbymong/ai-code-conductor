@@ -8,8 +8,11 @@
  *    the answer is not a list. With agents: "Earlier agents" and its count.
  *  - It opens a dialog of the shipped parts: a row is the name, the status
  *    word (Completed, Failed, Cancelled or Stopped) and the date; opening one
- *    shows Prompt, then Output (asked for once, when the row opens), then Error
- *    when there is one, and the buttons Copy prompt and Copy output.
+ *    shows Prompt, then Output (asked for when the row opens, and again when it
+ *    is opened again if the first read failed), then Error when there is one.
+ *    Each copy button sits on its block's label line, so it is in view whenever
+ *    the block's top is: Copy prompt beside Prompt, Copy output beside Output.
+ *  - A copy reads Copied for a moment, then the button's own words again.
  *  - Display only: names, prompts, outputs and errors have controls and bidi
  *    characters turned to spaces, line by line (newlines stay); the buttons
  *    copy the saved text exactly.
@@ -48,6 +51,7 @@ const OUTPUTS: Record<string, string> = { 'ca-done': 'done\r\nline two  \n\ttabb
 let container: HTMLDivElement
 let root: Root
 let writeText: Fn
+let scrolled: Fn
 
 const answer = (rows: unknown) => api.list.mockImplementation(() => Promise.resolve(rows))
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() }) }
@@ -72,11 +76,14 @@ beforeEach(() => {
   api.getOutput.mockImplementation((id: string) => Promise.resolve(OUTPUTS[id] ?? ''))
   writeText = vi.fn(() => Promise.resolve())
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  scrolled = vi.fn()
+  ;(Element.prototype as any).scrollIntoView = scrolled
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
 })
 afterEach(() => {
+  vi.useRealTimers()
   act(() => { root.unmount() })
   container.remove()
   api.list.mockImplementation(() => Promise.resolve([]))
@@ -114,6 +121,16 @@ describe('the entry', () => {
     expect(q('earlier-agents-count')!.textContent).toBe('2')
     expect(container.textContent).toBe('Earlier agents2')
     expect(q('earlier-agents-dialog')).toBeNull()
+  })
+
+  it('centres its two words in the button, the count on the words\' baseline inside', async () => {
+    await mount()
+    const entry = q('earlier-agents-open')!
+    expect(entry.className).toMatch(/\bitems-center\b/)
+    expect(entry.className).not.toMatch(/\bitems-baseline\b/)
+    const inner = entry.firstElementChild as HTMLElement
+    expect(inner.className).toMatch(/\bitems-baseline\b/)
+    expect([...inner.children].map((c) => c.textContent)).toEqual(['Earlier agents', '2'])
   })
 
   it('asks for the list once and for nothing else until it is opened', async () => {
@@ -154,6 +171,43 @@ describe('the dialog', () => {
     expect(texts(rows[1])).toEqual(['Nightly tidy', 'Stopped', dateOf(TIDY.at)])
   })
 
+  it('gives the status and the date a slot each, right-aligned, kept when an agent has no date', async () => {
+    answer([DOCS, { ...TIDY, id: 'ca-nodate', at: 0 }])
+    await mount()
+    await openDialog()
+    for (const row of all('earlier-agent-row')) {
+      const slots = [...row.children] as HTMLElement[]
+      expect(slots).toHaveLength(3)
+      for (const slot of slots.slice(1)) {
+        expect(slot.className).toMatch(/\bw-\[\d+px\]/)
+        expect(slot.className).toMatch(/\btext-right\b/)
+      }
+    }
+    const nodate = all('earlier-agent-row')[1]
+    expect(nodate.children[2].textContent).toBe('')
+    expect(texts(nodate)).toEqual(['Nightly tidy', 'Stopped'])
+  })
+
+  it('holds the whole name in its title, as shown, where the row cuts it', async () => {
+    const long = 'A very long agent name that the row cuts with an ellipsis\u202e and shows nowhere else'
+    answer([{ id: 'ca-long', name: long, prompt: 'p', status: 'completed', at: NOW, hasOutput: false }])
+    await mount()
+    await openDialog()
+    const name = all('earlier-agent-row')[0].children[0] as HTMLElement
+    expect(name.title).toBe('A very long agent name that the row cuts with an ellipsis and shows nowhere else')
+    expect(name.textContent).toBe(name.title)
+  })
+
+  it('keeps the panel\'s top edge where it is, so opening a row moves nothing above it', async () => {
+    await mount()
+    await openDialog()
+    const overlay = q('earlier-agents-overlay')!
+    expect(overlay.style.alignItems).toBe('flex-start')
+    expect(overlay.style.paddingTop).not.toBe('')
+    await openRow(1)
+    expect(overlay.style.alignItems).toBe('flex-start')
+  })
+
   it('writes each of the four status words', async () => {
     const at = NOW - DAY
     answer((['completed', 'failed', 'cancelled', 'stopped'] as const).map((status, i) => ({ id: `ca-${i}`, name: `A${i}`, prompt: '', status, at, hasOutput: false })))
@@ -179,7 +233,38 @@ describe('opening a row', () => {
     expect(api.getOutput).toHaveBeenCalledTimes(1)
     expect(api.getOutput).toHaveBeenCalledWith('ca-running')
     const detail = q('earlier-agent-detail')!
-    expect(texts(detail)).toEqual(['Prompt', 'Tidy the imports', 'Output', 'half way', 'Error', 'It stopped: exit 1', 'Copy prompt', 'Copy output'])
+    expect(texts(detail)).toEqual(['Prompt', 'Copy prompt', 'Tidy the imports', 'Output', 'Copy output', 'half way', 'Error', 'It stopped: exit 1'])
+  })
+
+  it('puts each copy button on its block\'s label line, before the block, so it is in view when the block\'s top is', async () => {
+    await mount()
+    await openDialog()
+    await openRow(1)
+    const detail = q('earlier-agent-detail')!
+    for (const [label, button, block] of [['Prompt', 'Copy prompt', 'Tidy the imports'], ['Output', 'Copy output', 'half way']]) {
+      const head = [...detail.querySelectorAll('[data-testid="earlier-agent-part-head"]')].find((h) => h.textContent?.startsWith(label)) as HTMLElement
+      expect(head, label).toBeTruthy()
+      expect([...head.querySelectorAll('button')].map((b) => b.textContent)).toEqual([button])
+      const pre = [...detail.querySelectorAll('pre')].find((p) => p.textContent === block)!
+      expect(head.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING, label).toBeTruthy()
+      expect(head.parentElement, label).toBe(pre.parentElement)
+    }
+    // No button is left under the blocks: every one is on a label line.
+    const buttons = [...detail.querySelectorAll('button')]
+    expect(buttons).toHaveLength(2)
+    expect(buttons.every((b) => b.closest('[data-testid="earlier-agent-part-head"]'))).toBe(true)
+  })
+
+  it('brings the opened row into view when it opens, and does not scroll when it closes', async () => {
+    await mount()
+    await openDialog()
+    expect(scrolled).not.toHaveBeenCalled()
+    await openRow(1)
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    expect(scrolled.mock.contexts[0]).toBe(all('earlier-agent-item')[1])
+    expect(scrolled.mock.calls[0][0]).toEqual({ block: 'nearest' })
+    await openRow(1)
+    expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
   it('shows no Error when there is none', async () => {
@@ -188,7 +273,7 @@ describe('opening a row', () => {
     await openRow(0)
     const detail = q('earlier-agent-detail')!
     expect(texts(detail).filter((t) => t === 'Error')).toEqual([])
-    expect(texts(detail).slice(0, 4)).toEqual(['Prompt', 'Write the docs\nand the index', 'Output', 'done\nline two  \n tabbed'])
+    expect(texts(detail).slice(0, 6)).toEqual(['Prompt', 'Copy prompt', 'Write the docs\nand the index', 'Output', 'Copy output', 'done\nline two  \n tabbed'])
   })
 
   it('does not ask again when the row is closed and opened, and asks for the next row\'s own', async () => {
@@ -225,6 +310,51 @@ describe('opening a row', () => {
     expect(texts(detail)).toContain('Tidy the imports')
     expect(q('earlier-agents-dialog')).not.toBeNull()
   })
+
+  it('an output that could not be read says Not read under its label, with no Copy output, and is asked for again when the row is opened again', async () => {
+    api.getOutput.mockImplementationOnce(() => Promise.reject(new Error('locked')))
+    await mount()
+    await openDialog()
+    await openRow(1)
+    expect(texts(q('earlier-agent-detail')!)).toEqual(['Prompt', 'Copy prompt', 'Tidy the imports', 'Output', 'Not read', 'Error', 'It stopped: exit 1'])
+    expect(buttonNamed('Copy output')).toBeUndefined()
+    expect(api.getOutput).toHaveBeenCalledTimes(1)
+    await openRow(1) // closes
+    await openRow(1) // opens again: asks again
+    expect(api.getOutput).toHaveBeenCalledTimes(2)
+    expect(texts(q('earlier-agent-detail')!)).toEqual(['Prompt', 'Copy prompt', 'Tidy the imports', 'Output', 'Copy output', 'half way', 'Error', 'It stopped: exit 1'])
+    // Read, it is kept: opened a third time it asks for nothing.
+    await openRow(1)
+    await openRow(1)
+    expect(api.getOutput).toHaveBeenCalledTimes(2)
+  })
+
+  it('an output that comes back empty for an agent that saved one is Not read too, and asked for again', async () => {
+    api.getOutput.mockImplementationOnce(() => Promise.resolve(''))
+    await mount()
+    await openDialog()
+    await openRow(0)
+    expect(texts(q('earlier-agent-detail')!)).toEqual(['Prompt', 'Copy prompt', 'Write the docs\nand the index', 'Output', 'Not read'])
+    await openRow(0)
+    await openRow(0)
+    expect(api.getOutput).toHaveBeenCalledTimes(2)
+    expect(texts(q('earlier-agent-detail')!)).toContain('Copy output')
+  })
+
+  it('says nothing about the output while it is still being read, and no second request goes out for a row closed and opened meanwhile', async () => {
+    let settle!: (v: string) => void
+    api.getOutput.mockImplementationOnce(() => new Promise<string>((r) => { settle = r }))
+    await mount()
+    await openDialog()
+    await openRow(0)
+    expect(texts(q('earlier-agent-detail')!)).toEqual(['Prompt', 'Copy prompt', 'Write the docs\nand the index'])
+    await openRow(0)
+    await openRow(0)
+    expect(api.getOutput).toHaveBeenCalledTimes(1)
+    await act(async () => { settle('late output') })
+    await flush()
+    expect(texts(q('earlier-agent-detail')!)).toContain('late output')
+  })
 })
 
 describe('copying', () => {
@@ -259,13 +389,56 @@ describe('copying', () => {
     expect(writeText.mock.calls).toEqual([[prompt], [output]])
   })
 
-  it('a clipboard that refuses leaves the dialog as it was', async () => {
+  it('the button reads Copied for 1.5 seconds and then its own words again, with no tick and a width that does not move', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await mount()
+    await openDialog()
+    await openRow(0)
+    const prompt = buttonNamed('Copy prompt')!
+    const output = buttonNamed('Copy output')!
+    expect(prompt.className).toMatch(/\bmin-w-\[\d+px\]/)
+    expect(output.className).toMatch(/\bmin-w-\[\d+px\]/)
+    await click(prompt)
+    expect(prompt.textContent).toBe('Copied')
+    expect(prompt.querySelector('svg')).toBeNull()
+    expect(output.textContent).toBe('Copy output')
+    expect(prompt.getAttribute('aria-live')).toBe('polite')
+    await act(async () => { vi.advanceTimersByTime(1499) })
+    expect(prompt.textContent).toBe('Copied')
+    await act(async () => { vi.advanceTimersByTime(1) })
+    expect(prompt.textContent).toBe('Copy prompt')
+    // The second button copies in its own turn and restarts the one clock.
+    await click(output)
+    expect(output.textContent).toBe('Copied')
+    expect(prompt.textContent).toBe('Copy prompt')
+    await act(async () => { vi.advanceTimersByTime(1500) })
+    expect(output.textContent).toBe('Copy output')
+  })
+
+  it('leaves no timer pending when the row is closed or the dialog is', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await mount()
+    await openDialog()
+    await openRow(0)
+    await click(buttonNamed('Copy prompt')!)
+    expect(vi.getTimerCount()).toBe(1)
+    await openRow(0)
+    expect(vi.getTimerCount()).toBe(0)
+    await openRow(0)
+    await click(buttonNamed('Copy prompt')!)
+    expect(vi.getTimerCount()).toBe(1)
+    await click(buttonNamed('Close')!)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a clipboard that refuses leaves the dialog as it was, and no Copied', async () => {
     writeText.mockImplementation(() => Promise.reject(new Error('blocked')))
     await mount()
     await openDialog()
     await openRow(0)
     await click(buttonNamed('Copy output')!)
     expect(q('earlier-agents-dialog')).not.toBeNull()
+    expect(buttonNamed('Copied')).toBeUndefined()
   })
 })
 
@@ -292,10 +465,9 @@ describe('what is shown', () => {
     await setup()
     const detail = texts(q('earlier-agent-detail')!)
     expect(detail).toEqual([
-      'Prompt', 'first [2J line\nsecond  line',
-      'Output', 'a [0mb\nsecond line\n\n third',
+      'Prompt', 'Copy prompt', 'first [2J line\nsecond  line',
+      'Output', 'Copy output', 'a [0mb\nsecond line\n\n third',
       'Error', 'bad  thing\nnext',
-      'Copy prompt', 'Copy output',
     ])
     const shown = detail.join('')
     expect(shown).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069\u200b]/)
@@ -315,7 +487,7 @@ describe('what is shown', () => {
 describe('no sentence anywhere', () => {
   it('the dialog\'s whole text is the closed list of its words and what the agents say themselves', async () => {
     const words = new Set([
-      'Earlier agents', 'Close', 'Completed', 'Failed', 'Cancelled', 'Stopped', 'Prompt', 'Output', 'Error', 'Copy prompt', 'Copy output',
+      'Earlier agents', 'Close', 'Completed', 'Failed', 'Cancelled', 'Stopped', 'Prompt', 'Output', 'Error', 'Copy prompt', 'Copy output', 'Copied', 'Not read',
       // What the saved agents say themselves: names, dates, prompts, outputs, errors.
       DOCS.name, TIDY.name, dateOf(DOCS.at), dateOf(TIDY.at), 'Write the docs\nand the index', 'Tidy the imports',
       'done\nline two  \n tabbed', 'half way', TIDY.error!,

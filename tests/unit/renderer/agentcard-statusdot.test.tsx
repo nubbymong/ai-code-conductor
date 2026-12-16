@@ -48,6 +48,14 @@ describe('the Cloud Agents page', () => {
     expect(container.textContent).toBe(WORDS)
   })
 
+  it('has its own test id on the page, holding the line, so a control added anywhere on the page is seen', async () => {
+    await mount()
+    const page = container.querySelector('[data-testid="cloud-agents-page"]')
+    expect(page).not.toBeNull()
+    expect(page!.querySelector('[data-testid="cloud-agents-retired"]')!.textContent).toBe(WORDS)
+    expect(page!.querySelectorAll('button, input, select, textarea, a').length).toBe(0)
+  })
+
   it('has no control: nothing to press, type in, open or move to', async () => {
     await mount()
     const controls = container.querySelectorAll('button, input, select, textarea, a, [role="button"], [role="menu"], [role="menuitem"], [role="tab"], [tabindex], [contenteditable]')
