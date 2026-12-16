@@ -205,7 +205,7 @@ async function buildCases(): Promise<PageCase[]> {
       drive: async (c) => { await click(Array.from(c.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))) },
     },
     { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false } },
-    { page: 'cloud-agents', label: 'cloud agents', reads: null },
+    { page: 'cloud-agents', label: 'cloud agents', reads: 'cloudAgent.list', seed: seedCommon },
     {
       page: 'tokenomics', label: 'tokenomics', reads: 'tokenomics.indexStatus', seed: seedCommon,
       answers: {

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Cloud agents is retired in 2.1.3 and replaced in 2.2. Opening the Cloud
- * Agents page asks main for nothing: no list, no output, no start, and no
- * listener for an agent's progress. It has nothing to show but its message.
+ * Agents page asks main for the saved agents once (Earlier agents, 2.1.3-beta.39,
+ * nothing lost) and for nothing else: no output, no start, no stop, and no
+ * listener for an agent's progress. An output is asked for only when a row of
+ * the Earlier agents dialog is opened.
  *
  * (This file held the agent summary's usage cell check, U6.3, until the
  * summary went with the page. Its name stays: the WP1.33 baseline test
@@ -33,10 +35,12 @@ afterEach(() => {
 })
 
 describe('opening the Cloud Agents page', () => {
-  it('calls none of the cloud agent requests and sets up no listener', () => {
-    act(() => { root.render(<CloudAgentsPage />) })
+  it('asks for the saved list once and calls no other cloud agent request, and sets up no listener', async () => {
+    await act(async () => { root.render(<CloudAgentsPage />) })
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
     const called = Object.entries(api).filter(([, f]) => (f.mock?.calls.length ?? 0) > 0).map(([name]) => name)
     expect(Object.keys(api).length).toBeGreaterThan(0)
-    expect(called).toEqual([])
+    expect(called).toEqual(['list'])
+    expect(api.list.mock?.calls).toEqual([[]])
   })
 })
