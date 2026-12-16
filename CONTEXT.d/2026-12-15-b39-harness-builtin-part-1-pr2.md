@@ -234,8 +234,12 @@ account's own token (`providers/claude/usage-read.ts`: the same file read, the
 same retries and the same one request, none added). No IPC channel was added,
 renamed or removed. The usage view that already crosses IPC gains two optional
 keys (`kind`, `budget`), validated in main before they are sent. No preload,
-Conductor MCP, PTY argument building, updater or `webPreferences` change. No
-adversarial pass was run (betas skip it); this note is the record.
+Conductor MCP, PTY argument building, updater or `webPreferences` change. In
+`src/main/ipc/pty-handlers.ts` (path table `src/main/ipc/**`) the pty close
+handler calls the door `carryForgotten` in place of `forgetLocalClaudeCarry`,
+with the same session-id check and the same Restart exclusion; no channel,
+schema or validation change. No adversarial pass was run (betas skip it); this
+note is the record.
 
 ### Surfaces (user-facing sweep)
 
