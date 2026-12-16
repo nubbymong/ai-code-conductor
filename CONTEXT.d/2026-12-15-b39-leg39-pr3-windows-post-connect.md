@@ -377,6 +377,20 @@ before. All measured on Windows 11 (code page 850) with the real cmd.exe and Git
   - The live E13 round (CI only): the Git Bash round writes the throwaway account's `.bashrc` (a value, an
     exported function, a value of two lines), expects the value in the CLI and the two-line value unset, and
     that no `Environment variable ... not defined` line is printed; the file is deleted at the round's end.
+    The round's first run (CI run 49700916563, tip `75bccd0f1`) was red on ONE assertion of the live round
+    itself, on windows-x64 Git Bash only: the two-line value was set in the CLI where the round expected
+    it unset, with the value from `.bashrc`, the other variables and the function case all passing. What
+    the run shows: the CLI started, nothing was printed into the tab, and a variable the step leaves out
+    was in the CLI, so it did not come by the step. The likeliest way, not shown: the helper is started
+    through the machine's ssh shell (Git Bash), whose bash may read `~/.bashrc` when its standard input is the
+    server's socket (the server's own way of starting a command), and the helper's environment is every
+    tab's base; an unguarded file then exports into the CLI whatever the step does. A local test with a pipe
+    for its standard input reads no file (so the real-shell probe cannot show it), and Node on Windows
+    cannot pass a socket as a child's input to test the other. The fix to the round, not to the product: the
+    live file is guarded for an interactive shell (`case $- in *i*)`, as an account's own file usually is), so
+    only the step's interactive bash exports from it; a probe with that file, the committed shape, at the
+    tip gives no `.bashrc` value in the CLI (red) and with the fix gives it, the two-line value unset
+    (`r3/probe-gb3.cjs`).
 - Live mutants (`tests/live/remote-windows-host.live.ts`, `batch-rules`, `drop-env`, `exit-4`)
   exist for E13 but were not dispatched on a Windows leg: a mutant needs a commit that sets
   `MUTANTS`, a run that goes red by design, and a revert commit, which this round's single final
