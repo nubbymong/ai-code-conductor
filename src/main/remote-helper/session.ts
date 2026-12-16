@@ -1112,8 +1112,8 @@ export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell
     // The environment as it stands before the command, written by the same `set`, so the line sets again only what the command changed. The file runs
     // as a script first (the step names no -i): that bash is not interactive, so it has read no ~/.bashrc and /etc/bash.bashrc, and what they export is
     // not in the baseline and reaches the CLI. It then starts bash again as an interactive one on this very file (`exec`), which skips the baseline (`*i*`)
-    // and drops its history first: an interactive bash writes every line it read to the account's ~/.bash_history when it exits, and the command may hold a
-    // secret (the start-up files have run by then, so a HISTFILE they set goes too; the variable is not exported, so the CLI's environment is unchanged).
+    // and drops its history first (an interactive bash writes every line it read to ~/.bash_history at exit, and the command may hold a secret; the start-up files have run by then,
+    // so a HISTFILE they set goes too). HISTFILE is normally not exported, so the CLI's environment is unchanged; one a start-up file exports no longer reaches the CLI (harmless). Nothing else changes.
     `case $- in *i*) unset HISTFILE;; *) ${cmdExe} //c set > "$${STEP_FOLDER_ENV}/${PRE_ENV_FILE}"; exec "$BASH" -i "$0";; esac`,
     ...command.split(/\r\n|\r|\n/),
     'aicc_s=$?',

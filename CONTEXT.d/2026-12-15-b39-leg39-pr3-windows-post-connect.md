@@ -137,8 +137,9 @@ and the step's own lines, with the output captured and nothing printed:
   Git Bash tab (it did so since the first round's `bash -i FILE`; no earlier review named it). Before the
   fix the history held the command and five step lines. The file's first line now unsets `HISTFILE` in the
   interactive branch (`case $- in *i*) unset HISTFILE;; *) ...`), after the start-up files have run;
-  `HISTFILE` is not exported and the take never removes a variable, so the CLI's environment is unchanged.
-  After the fix no `~/.bash_history` is written. The unit test pins the first line and the real-shell round
+  `HISTFILE` is normally not exported and the take never removes a variable, so the CLI's environment is
+  unchanged; a `HISTFILE` a start-up file does export no longer reaches the CLI (harmless), and nothing else
+  changes. After the fix no `~/.bash_history` is written. The unit test pins the first line and the real-shell round
   (run by CI: host-quarantined, never run on the author's PC) checks the home folder holds no
   `.bash_history`. The old path typed the command at the prompt, so the command landing in the history
   matched it; the step's own lines in it were new, and the secrecy the doc comment states was not true.

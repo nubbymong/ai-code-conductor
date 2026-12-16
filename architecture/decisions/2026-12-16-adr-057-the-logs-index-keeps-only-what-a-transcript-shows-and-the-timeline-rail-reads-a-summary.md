@@ -114,9 +114,11 @@ deleted.
   on the largest index measured. An old conversation opened in that window can draw a rail
   that is empty or shows only its newest part, at the rail's full height as if it were the
   whole conversation. The page is right (it never reads the summary). The rail reads again
-  only when the conversation changes, so opening the conversation again (or another one and
-  back) fixes it. Reading from `messages` while the clean-up is pending would bring the
-  slow read back, and a refresh signal is another part to keep; neither was built.
+  only when the conversation changes or the page is shown again, so choosing another
+  conversation and back, or leaving Logs and returning, fixes it (clicking the conversation
+  that is already selected does not). Reading from `messages` while the clean-up is pending
+  would bring the slow read back, and a refresh signal is another part to keep; neither was
+  built.
 - **Risk.** A future record type that carries conversation text is skipped quietly
   until someone reads the log: the once-a-name line names it, and the source file
   stays the truth while it exists.

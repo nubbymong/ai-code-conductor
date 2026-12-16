@@ -100,9 +100,10 @@ In the first minute after the first start the rail of an old conversation can be
 summary is filled by the clean-up as it goes (newest ids first, starting 10 s after ready, about a
 minute on the largest index measured) and by the trigger for new rows. A conversation opened in
 that window can draw a rail that is empty or shows only its newest part, at the rail's full
-height. The page is right (it never reads the summary), and opening the conversation again (or
-another one and back) fixes the rail. Reading from `messages` while the clean-up is pending
-would bring the slow read back, and a refresh signal is another part to keep; neither was built.
+height. The page is right (it never reads the summary). Choosing another conversation and back,
+or leaving Logs and returning, fixes the rail (clicking the conversation that is already selected
+does not). Reading from `messages` while the clean-up is pending would bring the slow read back,
+and a refresh signal is another part to keep; neither was built.
 
 ### Merge notes
 
