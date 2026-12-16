@@ -278,7 +278,7 @@ import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/la
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
-import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
+import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
 import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
@@ -1254,6 +1254,9 @@ async function newSshConfigDialog(page: Page, folder: string) {
   const dialog = await openNewConfigEditor(page, 10_000)
   await pickEditorHarness(page, 'claude')
   await editorMachineRow(page, { user: hosts.user, host: hosts.host, port: hosts.port }).click()
+  // A plain SSH config, as the connection card this case used to pick made it: a new config on a machine is Persistent until the switch is turned off.
+  await openEditorGroup(page, 'session')
+  await page.locator('[data-testid="session-persistent-switch"]').setChecked(false)
   await fillEditorName(page, DIALOG_LABEL)
   await fillEditorFolder(page, folder)
   return { dialog, said: page.locator('[data-ux-id="state-field-folder"]'), save: editorSave(page) }

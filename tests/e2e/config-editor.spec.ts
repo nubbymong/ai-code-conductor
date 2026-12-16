@@ -371,7 +371,8 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await expect.poll(() => (fs.existsSync(probeOut) ? fs.readFileSync(probeOut, 'utf8') : ''), { timeout: 90_000, intervals: [1000] }).toContain('ARGV=')
     const shown = fs.readFileSync(probeOut, 'utf8')
     expect(shown).toContain(`--token|${SECRET}`)
-    expect(shown.toLowerCase()).toContain(probeDir.toLowerCase())
+    // The folder the shell started in, by its own name: the OS reports a long path where the temp folder was given in its 8.3 short form.
+    expect(shown.toLowerCase()).toContain(path.basename(probeDir).toLowerCase())
 
     // Opened again: the row says Saved, and no value is anywhere in the editor.
     await editConfig(LABEL)
