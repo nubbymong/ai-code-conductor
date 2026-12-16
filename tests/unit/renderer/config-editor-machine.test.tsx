@@ -59,6 +59,28 @@ describe('MACHINE: the tray', () => {
     expect(config.machineName).toBe('Build box')
   })
 
+  it('a machine whose user holds a space (a Windows account such as "aicc sp") is a row, and a pick saves that user as it is', async () => {
+    const n = await mount({ machines: [makeMachine({ did: 'win-sp', target: 'aicc sp@127.0.0.1:22', label: 'Win box' })] })
+    const row = n.ux('machine-win-sp')
+    expect(row, 'a user with a space was dropped from the tray').not.toBeNull()
+    expect(row!.textContent).toContain('aicc sp@127.0.0.1')
+    n.type('field-name', 'Ops')
+    n.press('machine-win-sp')
+    await n.save()
+    const [config] = n.onConfirm.mock.calls[0]
+    expect(config.sshConfig).toMatchObject({ host: '127.0.0.1', port: 22, username: 'aicc sp' })
+  })
+
+  it('a record ssh could read as an option, or holding a control character or a space in its host, is still no row', async () => {
+    const n = await mount({ machines: [
+      makeMachine({ did: 'bad-host-dash', target: 'ops@-oProxyCommand=x:22', label: 'A' }),
+      makeMachine({ did: 'bad-user-dash', target: '-oX@lab:22', label: 'B' }),
+      makeMachine({ did: 'bad-host-space', target: 'ops@lab host:22', label: 'C' }),
+      makeMachine({ did: 'bad-control', target: 'ops@lab\u0007:22', label: 'D' }),
+    ] })
+    for (const did of ['bad-host-dash', 'bad-user-dash', 'bad-host-space', 'bad-control']) expect(n.ux(`machine-${did}`), did).toBeNull()
+  })
+
   it('an edit keeps the machine name it was stored with, and a move to This computer drops the SSH block', async () => {
     const n = await mount({ machines: [buildBox()], initial: remote() })
     await n.save()
