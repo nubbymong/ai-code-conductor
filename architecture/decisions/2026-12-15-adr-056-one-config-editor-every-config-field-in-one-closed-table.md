@@ -65,7 +65,9 @@ hiding things the user might want to set").
    machine opens with that target as its own row (Not added) and saves
    unchanged. The container fields stay inside the Machine row (Runs on,
    Engine, Name, Mode, Directory, Shell, Needs sudo, Convert), filled from
-   the machine's own container entries (ADR-054).
+   the machine's own container entries (ADR-054). *Superseded by the
+   amendment below: from PR 2 a container is its row in the tray and the seven
+   rows are gone.*
 5. **Secrets leave through one door.** The editor hands the caller the
    values; the caller (`utils/configSecrets.ts`, one helper for the
    sidebar's New and Edit and the guided first config) writes them through
@@ -97,3 +99,47 @@ hiding things the user might want to set").
   (`step-session-options*.jpg`, `step-terminal-configs*.jpg`) are recaptured
   by `scripts/capture-training-screenshots.ts` on a CI run; until then they
   show the old dialog.
+
+## Amendment, 2026-12-16 (CFG39 PR 2): a container is a row, and the seven rows go
+
+Decision 4's "the container fields stay inside the Machine row" was the
+stand-alone state of PR 1, and it drew a container twice: as the indented
+`machine > container` row in the tray and as seven rows below it (Runs on,
+Engine, Name, Mode, Directory, Shell, Needs sudo). PR 2 removes the seven.
+
+1. **A container is chosen in the tray, once.** A pick of a container row
+   writes `sshConfig.containerRef` (its name) and nothing else; the config
+   holds no engine, mode, sudo or shell of it, which are its entry's under the
+   machine (ADR-054). The machine's own row, another machine and This
+   computer take the name away.
+2. **The editor writes no entry and no Runtime.** The second write ADR-054
+   Decision 6 kept (the entry through `machines:remote:saveContainer`, and
+   the config's own runtime beside it) is gone with the rows, and
+   `config-editor/container-entry.ts` goes with it. Creating or editing an
+   entry has no renderer caller until the Add container page (CON39 PR 3).
+3. **A config the migration did not move still opens and saves unchanged.**
+   A stored Runtime is carried as stored until another row is picked, and
+   opens on its entry's row (or on a row of its own, with its engine's stamp,
+   where the machine keeps none). A `containerRef` the machine keeps no entry
+   for opens on a row of its own that says Not found (Checking while the
+   machines load).
+4. **Convert is offered only where it can be honest.** A docker exec line for
+   a container the machine keeps is turned into a pick of it and the line is
+   removed; the line's `-w` folder becomes the config's Folder. No entry on
+   the machine: no offer (a `containerRef` the machine cannot find is never
+   written).
+5. **A command of its own beside a picked container holds Save** until the
+   machine-first step exists (the route's own `containerPostCommand` reason is
+   the sign): a `containerRef` config runs its command in the container's
+   login shell, and the usual-SSH-path hold of ADR-054 does not apply to it.
+   A config saved with both, and not changed, is not held. The hold goes when
+   that route reason does.
+6. **The sudo password stays the config's.** The Sudo row follows the picked
+   container's entry (or a stored Runtime's sudo); the password is stored under
+   the config's own key, as before.
+7. **The container's folder is a Linux folder** on every machine, a Windows one
+   included: it is read inside the container.
+
+What PR 3 and PR 4 of this lane still own: the Claude Code Account row, the
+None colour and the Watchdog On/Off (PR 3); a named secret as an argument
+value (PR 4).

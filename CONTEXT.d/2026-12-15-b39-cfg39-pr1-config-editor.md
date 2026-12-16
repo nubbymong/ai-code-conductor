@@ -241,7 +241,9 @@ nothing (open point); a container run state is still not drawn (never guessed).
 
 Accepted here, as the second-round brief directs: the renderer-only edits to
 `machines/useMachineFocus.ts`, `MachinesPage.tsx` and the route-point wording in
-`shared/remote-machines.ts`. The brief's question 3 default needs a door that did
+`shared/remote-machines.ts`. These three files are CON39's (owned by the CON39
+lane), not this lane's: the edits are accepted as additive and left for CON39 to
+own at merge. The brief's question 3 default needs a door that did
 not exist (the empty Add panel, one machine's panel by id); the edits are about 20
 additive lines, the id is checked against the saved-id shape, and the net diff for
 `src/main` and for every file of the SSH statusline blast radius is empty.
