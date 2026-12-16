@@ -44,6 +44,16 @@ fixed what was not, and finished the PR.
 4. Settings' Default Working Directory was saved and read by nothing; a new
    config's Folder now starts with it.
 
+Also found by the first CI run and fixed in this PR (red commit, then fix): the Machine
+tray read each address with the Machines page's sign-in parser, which refuses
+any target holding white space, so a machine whose user holds a space (a
+Windows account such as "aicc sp") was no row and a config for it could not
+be made. The tray has its own reading now (a space is allowed in the user;
+an address ssh could read as an option, a control character and a space in
+the host stay refused). The WP1 boundary tests also caught two reaches the
+editor added (a deep import of the core config-form file, and a harness-named
+lib file read by the editor); both go through the neutral doors now.
+
 Also: the container Mode said Exec and Start in the editor; it says Exec into
 running and Start stopped again (red then fix). The refusal reasons for
 `--model`, `--effort`, `--permission-mode` and its relatives named Starting
@@ -81,6 +91,12 @@ from the editor (the 42-field keep-list is a test).
 
 ### Verification
 
+CI (dispatched for each pushed tip; the last one, head 93f3faaa9): every job
+green, the Snap e2e job with the new config editor spec and the ported specs,
+the Remote helper e2e jobs (E13 and E14 on Windows) and the Paste e2e jobs,
+except the two `Test part 4 of 4` jobs, which fail only on the three WP1
+legacy-Codex gate tests (see Open points).
+
 Unit: the 12 `config-editor-*` test files, `config-secrets`, the one-menu pins,
 the snap-e2e job test and every test that reads the changed surfaces. The new
 `tests/e2e/config-editor.spec.ts` and the 14 specs ported from the old dialog
@@ -106,8 +122,14 @@ dependency is touched.
   remade without launching the app; `scripts/capture-training-screenshots.ts`
   now drives the editor and a CI capture run replaces them. No caption says
   more than the picture shows.
-- The WP1 ledger and manifest still name the removed `session-dialog-*` files;
-  the orchestrator owns both.
+- The WP1 ledger and manifest still name the removed files; the orchestrator
+  owns both. The gate's own lines: MANIFEST DRIFT (ledger bound to 0bd4059f,
+  tree yields 4a9846cd), EVIDENCE PATH MISSING for the cited
+  `session-dialog-codex-*` and `session-dialog-tokens` tests, STALE paths for
+  the removed `SessionDialog.tsx`, `SessionDialog/CodexFormFields.tsx` and
+  `SessionDialog/ProviderSegmentedControl.tsx`, and WP1.33 (baseline test files
+  removed without a mapping): `session-dialog-credentials`, `-effort`,
+  `-multi-spawn`, `-runtime-shell` and `-terminal-options`.
 - "Working directory" is still the config's folder in the knowledge, the tips
   and the Settings page ("Default Working Directory"); the editor's row is
   Folder. Left as the generic word.
