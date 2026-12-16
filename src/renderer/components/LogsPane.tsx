@@ -96,11 +96,14 @@ export default function LogsPane({ sessionId }: Props) {
     // No clock. One question when the pane shows, then the first line stored for THIS
     // session (the same push the transcript follows) flips the empty state to the
     // transcript. Asked after subscribing, so a line stored while the question is
-    // being answered is not lost to the answer. A transcript the pane is already
-    // showing is never taken away by a later answer that finds none (a Restart or a
-    // Switch Account starts a new run that has not bound yet) or by a rejected one
-    // (the log worker restarting): the push says when the conversation is bound, even
-    // with no line yet stored (count 0), or has a new one.
+    // being answered is not lost to the answer. A question that is rejected (the log
+    // worker busy or restarting) is no answer: the state stays as it was, unknown
+    // included, and an unknown state draws the transcript view, which reads for itself
+    // and says what it finds (the conversation, or that it could not load it). A
+    // transcript the pane is already showing is never taken away by a later answer that
+    // finds none (a Restart or a Switch Account starts a new run that has not bound
+    // yet): the push says when the conversation is bound, even with no line yet stored
+    // (count 0), or has a new one.
     unsub = window.electronAPI.logs2.onNewMessages((e) => {
       if (e.sessionId !== sessionId) return
       heard = true
@@ -115,7 +118,7 @@ export default function LogsPane({ sessionId }: Props) {
         if (detected) stop()
         setHasTranscript((was) => was === true || detected)
       })
-      .catch(() => { if (active) setHasTranscript((was) => was === true) })
+      .catch(() => { /* no answer: the state stays as it was; the push flips it, the next show asks again */ })
     return () => { active = false; stop() }
   }, [sessionId, canIndex, onScreen])
 
