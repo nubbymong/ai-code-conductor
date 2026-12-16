@@ -308,7 +308,7 @@ export function HelloCodex({
 // -- Onboarding: the page after Codex setup ---------------------------------
 
 /** The onboarding page. Every way out stamps the page seen; "Start a Codex
- *  session" also asks the harness to open New saved config with Codex chosen
+ *  session" also asks the harness to open New config with Codex chosen
  *  once the run ends (the harness covers the window until then). Back from
  *  page 1 returns to the page before, and stamps nothing. */
 export function HelloCodexStep({ onNext, onBack, onStartSession }: {
@@ -394,7 +394,7 @@ export function helloCodexShowing(open: HelloCodexOpen, takeoverTurn: boolean): 
 
 /**
  * "Start a Codex session" from any of the three places, held while the
- * resume prompt waits for an answer: New saved config outranks the resume
+ * resume prompt waits for an answer: New config outranks the resume
  * prompt in the boot chain, and a launch would autosave over the restore set
  * the user has not answered yet (the upgrader's hand-off run can end with
  * saved sessions waiting). Returns the request; `start` runs once the prompt

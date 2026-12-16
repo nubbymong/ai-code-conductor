@@ -142,7 +142,7 @@ export const SHOWCASES_21: ShowcasePage[] = [
       { lead: 'Select, then launch the lot.', rest: 'Tick boxes on Saved and Quick Start, with a bar that counts what you picked.' },
       { lead: 'It reads what you already run.', rest: 'Configs you genuinely keep several copies of are switched on for you, once, after an update.' },
     ],
-    where: { pre: "Where: a config's settings, under the ", em: 'connection cards', post: ' — then on the row itself.' },
+    where: { pre: "Where: a config's editor, under More, ", em: 'Session behaviour', post: ' — then on the row itself.' },
     art: 'multiSpawn',
   },
   {

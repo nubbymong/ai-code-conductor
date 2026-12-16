@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Agent Canvas tools are always on while Agent tools are on. An Agent Canvas switch turned off in an earlier build no longer applies.
 - Turning Vision off now stops its browser, and turning it on starts it. Start browser in Services says when Vision or Agent tools is off.
 - An off switch on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel now has a thin ring, so it reads as off.
-- A config on another machine is made by picking the machine: its address, port and user come from the machine you added, so none of them is typed. A config that names a machine you have not added shows it as its own row, Not added. Browse picks a folder on This computer only; on a machine the folder is typed.
+- A config on another machine is made by picking the machine: its address, port and user come from the machine you added, so none of them is typed. A config that names a machine you have not added shows it as its own row, Needs helper. Browse picks a folder on This computer only; on a machine the folder is typed.
 
 ### Fixed
 - Tokenomics switched off in Settings now reads off in Services, with Off in Settings on its Restart, as the hooks gateway does. It read stopped, as if it had failed.

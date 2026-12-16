@@ -4206,7 +4206,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     for (const said of [
       'A **channel** is an MCP server that can push messages into a Claude Code conversation',
       'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
-      "Put it in the config's **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
+      "Put it in the config's **Arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
       '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
       "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
     ]) expect(p.body).toContain(said)

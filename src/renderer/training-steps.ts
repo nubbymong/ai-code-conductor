@@ -73,7 +73,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Model** and **Effort**, on every session\'s status line, are menus: Model folds the older versions under **More versions**, and Effort lists only the levels the running model runs, its tick that session\'s own',
       'Where a config runs is the **Machine** you pick, never a typed address, and **Persistent** is a switch in its **Session behaviour** group -- one editor, full Claude support everywhere',
       'A config on a machine also has **Runs on**: **Host**, or **Container** the app execs into for you (engine, name, optional directory, sudo)',
-      '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
+      '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
       'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
@@ -100,7 +100,7 @@ export const trainingSteps: TrainingStep[] = [
         'Pick a **Model** per config; the menu lists what is currently available, newest first, with older versions under **More versions**',
         '**Effort** is a config field, with the levels the config\'s model runs; on a running Codex session **Model** and **Effort** on the status line apply a pick at once (Codex 0.164.0 or later) or open Codex\'s own picker. The card shows the current level',
         'Codex sessions run on this computer, or on another machine through the session helper (a preview); a Terminal only config can also connect over **SSH**',
-        '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
+        '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
         '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
         'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting',
@@ -111,7 +111,8 @@ export const trainingSteps: TrainingStep[] = [
         'Codex sessions run on this computer, or on another machine through the session helper (a preview); a Terminal only config can connect over **SSH**',
       ],
     },
-    screenshotFilename: 'step-session-options.jpg',
+    // The picture of the old session dialog no longer matches this step's words, so the app's own hero stands in until the editor is recaptured.
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'multi-account',
@@ -323,7 +324,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'Codex sessions run on this computer, and, as a preview, on another machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
+      'Codex sessions run on this computer, and, as a preview, on another machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the Machine row says so',
       'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names. On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',

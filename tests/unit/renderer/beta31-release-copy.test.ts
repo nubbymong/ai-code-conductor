@@ -379,7 +379,7 @@ describe('the tips, the cards, the user guide and README', () => {
     const p = t.variants.primary
     expect(p.shortText.length).toBeLessThan(60)
     // A tip is read long after the release: no "more" or "now" that needs one.
-    expect(p.shortText).toBe('Extra CLI arguments take seven checked options')
+    expect(p.shortText).toBe('Arguments take seven checked options')
     expect(`${p.shortText} ${p.title}`).not.toMatch(/\bmore\b|\bnow\b/i)
     expect(flat(p.body)).not.toMatch(/\bnow take\b|\bnewly\b/)
     expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')

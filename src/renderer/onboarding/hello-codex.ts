@@ -196,9 +196,9 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
     {
       id: 'launch',
       heading: 'Launch and resume',
-      tagline: 'Start Codex from the same New saved config dialog.',
+      tagline: 'Start Codex from the same New config editor.',
       points: [
-        { lead: 'Pick Codex.', rest: "In New saved config, choose the Codex card and an account. The project folder is Codex's workspace." },
+        { lead: 'Pick Codex.', rest: "In New config, choose Codex at the top, then a folder and an account. The folder is Codex's workspace." },
         { lead: 'Resume where you left off.', rest: 'With "Pick a conversation" on in a Codex session\'s Restart warning, Restart offers its recent conversations in the terminal: type a number to pick one, n for a new one.' },
         { lead: 'Other machines in preview.', rest: "SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in." },
         // O3 C8: the one-time prompt every Codex account meets (2.1.1-beta.2).
@@ -219,7 +219,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
       tagline: 'The same place to work, with a few differences.',
       points: [
         { lead: 'Instructions.', rest: 'Codex reads `AGENTS.md`; Claude reads `CLAUDE.md`.' },
-        { lead: 'Permissions.', rest: "Codex has its own approval and sandbox modes. Choose a preset in the session dialog; Claude's permission settings do not apply to it." },
+        { lead: 'Permissions.', rest: "Codex has its own approval and sandbox modes. Choose one as Mode, under More, Permissions; Claude's permission settings do not apply to it." },
         { lead: 'Conductor tools.', rest: 'Codex sessions get the Conductor tools too: the Agent Canvas, Vision and the push to your in-app browser.' },
         // O3 C6: since 2.1.1 the account page shows each Codex account's
         // allowance (the Accounts page since #499); an API-key account has

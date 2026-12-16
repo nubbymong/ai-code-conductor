@@ -88,12 +88,12 @@ instance of it. You can run many sessions from the same config.
   machine, its SSH shell), in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
-  close the tab. A Terminal only tab's *After connecting, run* command (a
+  close the tab. A Terminal only tab's *After connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
   yash) keeps the usual SSH path, which types the command at the first prompt.
-  A config whose *Runtime* is a container (a Terminal only, Claude Code or
+  A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
   the last tab there ends, so nothing of the app stays in the container. A
@@ -103,7 +103,7 @@ instance of it. You can run many sessions from the same config.
   says *Not supported*, and an engine the machine cannot run says *No engine*,
   with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
-  valid*, with *Edit config*. A config with an *After connecting, run* command
+  valid*, with *Edit config*. A config with an *After connecting* command
   of its own beside the container keeps the usual SSH path for now (the command
   runs on the machine, then the container step, as before); take the command
   out and it goes through the helper. *Start stopped* starts the container when it is stopped and then opens
@@ -175,8 +175,8 @@ instance of it. You can run many sessions from the same config.
   config only** for it. Settings, **Custom Commands** says *N configs* for
   such a button, and names them when you point at it.
 - **Sudo in a post-connect command on another machine.** Through the
-  session helper, a `sudo` in an *After connecting, run* command (and the
-  container engine's own sudo, *The container engine needs sudo* in Runtime,
+  session helper, a `sudo` in an *After connecting* command (and the
+  container engine's own sudo, *Needs sudo* under Runs on,
   which the machine's sudo runs and never the container)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
@@ -195,7 +195,7 @@ instance of it. You can run many sessions from the same config.
   password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
   A Claude Code or Codex SSH tab through the session helper whose config has an
-  *After connecting, run* command runs through the session helper too. The
+  *After connecting* command runs through the session helper too. The
   command runs first, in the machine's login shell in your home folder, as the
   usual path types it there. Claude Code or Codex then starts in the session's
   folder with what the command exported (an activated environment, or a PATH
@@ -572,7 +572,7 @@ The Feature Guide's known issues say which tabs get it at the end of the turn.
 
 ### Extra CLI arguments, and channels
 
-A Claude Code config's **Extra CLI arguments** field (in the config editor,
+A Claude Code config's **Arguments** row (in the config editor,
 under **More**, in **Startup**) adds options to the `claude` command, after the
 app's own. Start with an option. Each of Claude Code's options is either
 taken, with its value checked, or refused with its own reason under the

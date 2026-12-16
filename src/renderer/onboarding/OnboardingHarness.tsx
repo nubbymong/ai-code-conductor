@@ -43,7 +43,7 @@ interface OnboardingCtx {
   stepAside: () => void
   /** How many times the user has come back from stepping aside. */
   returns: number
-  /** Hello Codex's "Start a Codex session": open New saved config with
+  /** Hello Codex's "Start a Codex session": open New config with
    *  Codex chosen once this run ends (the harness covers the window until
    *  then). */
   requestCodexSession: () => void
@@ -51,7 +51,7 @@ interface OnboardingCtx {
 
 /** What a run hands back beyond the tour choice. Only ever passed when set. */
 export interface OnboardingCompleteExtra {
-  /** Open New saved config with the Codex card chosen (Hello Codex). */
+  /** Open New config with the Codex card chosen (Hello Codex). */
   startCodexSession?: boolean
 }
 
