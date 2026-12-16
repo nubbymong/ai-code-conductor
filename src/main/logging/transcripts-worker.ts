@@ -426,6 +426,12 @@ export function createTranscriptsWorker(
    * has no next tick; so this asks again while a read moved the cursor, and a
    * read that moves nothing (the end of the file, or a trailing partial line,
    * which stays unconsumed) ends it. Each step is bounded as a tick's is.
+   *
+   * One limit is kept, as a tick has it: a single line longer than MAX_TICK_BYTES
+   * is never read. A read that holds no whole line moves nothing, so the drain stops
+   * there and what follows that line stays unread. Reading on to its newline would
+   * hold the whole line in memory and copy it again at every chunk, for a record
+   * Claude Code does not write (its lines are far shorter), so the bound stands.
    */
   function drainTailToEnd(tail: TailState): ReturnType<typeof drainTail> {
     for (;;) {
