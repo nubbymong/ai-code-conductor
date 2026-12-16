@@ -962,7 +962,8 @@ const W_CONTAINER_BODY: readonly string[] = [
   // this one is gone, not stopped. An answer that is no state word (empty, or longer than any) is still read as unknown, as there.
   `$q=${wInspect('State.Status', '$f')};if($q[0]){AiccNo 'no-container'};$s=$q[1];if($s -cnotmatch '^[a-z]{1,32}$'){$s='unknown'}`,
   `$w=(${wInspect('Platform', '$f')})[1];if($w -cne 'windows'){$w='linux'}`,
-  'AiccOut id $f;AiccOut state $s;AiccOut platform $w;AiccOut sudo plain;AiccOut end ok',
+  // The `mac` fact (2.1.3-beta.39, lane CPC39): a Windows machine is never a Mac, so it says 0 (the sh script says it from its machine's uname).
+  'AiccOut id $f;AiccOut state $s;AiccOut platform $w;AiccOut sudo plain;AiccOut mac 0;AiccOut end ok',
 ]
 
 const WINDOWS_SPECS = {
@@ -1631,7 +1632,7 @@ const WINDOWS_SPECS = {
   /**
    * 2.1.3-beta.39 (containers under machines, PR 4): the sh table's `container` script, for a container of Docker Desktop (or podman)
    * on a Windows machine: the engine's id for the container's name (starting it first for an entry that starts it), its state and its
-   * system, as `id`, `state`, `platform` and `sudo plain` result lines and `end ok`, or `end refused no-engine|no-container|cannot-start`.
+   * system, as `id`, `state`, `platform`, `sudo plain` and `mac 0` result lines and `end ok`, or `end refused no-engine|no-container|cannot-start`.
    * A Windows machine has no sudo, so its policy value is `plain` alone. It runs the engine and nothing else.
    */
   container: {

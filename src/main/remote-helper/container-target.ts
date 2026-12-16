@@ -45,7 +45,7 @@ export type ContainerTarget =
       from: 'ref' | 'runtime' | 'line'
       /** The folder inside the container the config starts in; absent: the container user's home. */
       folder?: string
-      /** The config's own post-connect command; absent: none (or the docker line, which is the way in). A config that reads its container from its Runtime and has one keeps the usual path (route.ts `containerPostCommand`), so it reaches the helper with one only by a `containerRef`, where it runs in the container's login shell before the program. */
+      /** The config's own post-connect command; absent: none (or the docker line, which is the way in). Whichever way the config names its container (a `containerRef`, a Runtime), the command runs first ON THE MACHINE, as a step of its own, and the tab enters the container only when it ends with exit status 0 (route.ts `step`; 2.1.3-beta.39, lane CPC39). */
       postCommand?: string
     }
 

@@ -123,7 +123,7 @@ export const ENGINE_PATH_HEAD = `/bin/sh -c '${ENGINE_PATH_WORDS}; export PATH; 
  * containerExecCommand): a Linux machine's facts must not find an engine its execs could not run (a 127 and a generic start error, where
  * the facts should have said No engine). A machine with no uname on its PATH is not read as a Mac.
  */
-export const ENGINE_FOLDERS_STEP = `case "$(uname -s 2>/dev/null)" in Darwin) ${ENGINE_PATH_WORDS}; export PATH;; esac`
+export const ENGINE_FOLDERS_STEP = `case "$(uname -s 2>/dev/null)" in Darwin) mac=1; ${ENGINE_PATH_WORDS}; export PATH;; esac`
 
 /** The container script's operations, engines and sudo policies (a closed set of words, never text of a config). */
 export const CONTAINER_OPERATION_RE = /^(inspect|start)$/
@@ -963,6 +963,9 @@ const SPECS = {
     ],
     text: join([
       // 2.1.3-beta.39 (PR 4): the engine's usual folders after the machine's own PATH, on a Mac alone (its non-login sh holds neither /usr/local/bin nor ~/.docker/bin).
+      // 2.1.3-beta.39 (lane CPC39): the same uname test says what the machine is NOW, as one fixed fact (`mac`, 0 here and 1 in the step's Darwin branch): a Mac's
+      // container execs carry the engine's folders from it, never from the system the record saved, so the facts' folders and the execs' cannot disagree.
+      'mac=0',
       ENGINE_FOLDERS_STEP,
       'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
       'r() { echo "AICC-RESULT $N $*"; }',
@@ -990,6 +993,7 @@ const SPECS = {
       'r state "$st"',
       'r platform "$pl"',
       'r sudo "$M"',
+      'r mac "$mac"',
       'r end ok',
     ]),
   },

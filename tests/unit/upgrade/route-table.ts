@@ -24,7 +24,8 @@ import type { OldData } from '../../../src/shared/upgrade/old-data'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import { SHA } from './harness'
 
-export type Outcome = 'helper' | RemoteRouteReason
+/** `containerStep` (2.1.3-beta.39, lane CPC39): through the helper placed in a container, its config's own command run first on the machine as a step of its own. */
+export type Outcome = 'helper' | 'containerStep' | RemoteRouteReason
 
 export type TabKind = 'new' | 'restored' | 'reattach'
 
@@ -51,5 +52,5 @@ export function routeOf(configId: string, configs: unknown, old: OldData, m: Rem
     ...(config.provider !== DEFAULT_PROVIDER_ID ? { helperOnly: true } : {}),
     passwordSignIn: null,
   })
-  return route.via === 'helper' ? (route.tmux?.reason ?? 'helper') : route.reason
+  return route.via === 'helper' ? (route.tmux?.reason ?? (route.step ? 'containerStep' : 'helper')) : route.reason
 }

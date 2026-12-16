@@ -20,7 +20,7 @@
  * Windows PC's own cmd.exe and Windows PowerShell for the lane's fragment.
  */
 import { describe, it, expect } from 'vitest'
-import { CMD_FOLDER_ENV, GIT_BASH_PLAIN_WRAPPER, GIT_BASH_TAKE_WRAPPER, GIT_BASH_WRAPPER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, PRE_CD_FILE, PRE_ENV_FILE, STEP_FOLDER_ENV, SUDO_ENV, cmdCommandNeedsFile, postConnectFileOf, postConnectFilesOf, postConnectIsWide, powershellLiteral, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
+import { CMD_FOLDER_ENV, GIT_BASH_PLAIN_WRAPPER, GIT_BASH_STEP_WRAPPER, GIT_BASH_TAKE_WRAPPER, GIT_BASH_WRAPPER_ENV, MACHINE_STEP_WRAPPER, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, POWERSHELL_PLAIN_SCRIPT, POWERSHELL_STEP_SCRIPT, PRE_CD_FILE, PRE_ENV_FILE, STEP_FOLDER_ENV, SUDO_ENV, cmdCommandNeedsFile, machineStepLaunchSpec, postConnectFileOf, postConnectFilesOf, postConnectIsWide, powershellLiteral, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import { HELPER_ONLY_STEP, ROUTE_WHY, postConnectShell, routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -857,5 +857,125 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
       expect(route({ machine: PWSH, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))
     }
     for (const postCommand of ['C:\\tools\\x.exe --go', 'pwsh -File C:\\s\\x.ps1', 'wsl ls', "echo 'pwsh'"]) expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))
+  })
+})
+
+// 2.1.3-beta.39 (lane CPC39): a container config's own post-connect command runs on its MACHINE first, as a one-shot step of its own
+// through the helper (session.ts machineStepLaunchSpec), and only its exit status 0 lets the tab enter the container. The step is
+// the command and nothing else: no sudo answer, no environment or folder handed on, the command in no argument. These cases are
+// the Windows forms (the sh form is machine-step.test.ts's); the real shells' own runs are machine-step-real-shell.test.ts's.
+describe('CPC39: a container config\'s command, run on a Windows machine as a step of its own (machineStepLaunchSpec)', () => {
+  const PWSH_PATH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+  const BASH_PATH = 'C:\\Program Files\\Git\\bin\\bash.exe'
+  const PWSH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'pwsh', outerShellPath: PWSH_PATH }
+  const GIT_BASH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'git-bash', outerShellPath: BASH_PATH }
+  /** The line of a step whose command is in a file: the shell reading the file, then the status read, the file emptied (a lone `(break) >` would leave exit code 0) and a child cmd.exe ended with the status; `/c`, so cmd.exe ends with it. */
+  const FILE_LINE = (run: string): string => `"${CMD}" /d /s /c "${run} & call set AICC_S=%^errorlevel%& (break) > ${CMD_FILE} & call "${CMD}" /d /c exit %^AICC_S%"`
+
+  it('cmd.exe, a command with no %: /c with the command taken from the variable, never on the line; no file; the same line for every command', () => {
+    const line = `"${CMD}" /d /s /c "set "AICC_POST_CONNECT=" & (call ) & %AICC_POST_CONNECT%"`
+    for (const command of ONE_LINE) {
+      const { spec, files } = machineStepLaunchSpec(WINDOWS, command, 'cmd', TERMINAL, 100, 30, FOLDER)
+      expect(spec.argv, command).toEqual([CMD])
+      expect(spec.line, command).toBe(line)
+      expect(spec.line).not.toContain(command)
+      expect(spec.env[POST_CONNECT_ENV]).toBe(command)
+      expect(spec.env).not.toHaveProperty(STEP_FOLDER_ENV)
+      expect(files).toEqual([])
+      expect(spec.cwd).toBe('C:\\Users\\ops')
+      expect(spec.envBase).toBe('own')
+      expect(spec.conpty).toBe('bundled')
+      expect([spec.cols, spec.rows]).toEqual([100, 30])
+      expect(checkLaunch(spec, 'windows')).toBeNull()
+    }
+    // The shape is the plain tab's one-line text, ended under /c (a /k shell never ends, so its status would never be read).
+    expect(line).toBe(ONE_LINE_PLAIN.replace('/s /k "set "AICC_POST_CONNECT=" & ', '/d /s /c "set "AICC_POST_CONNECT=" & (call ) & '))
+  })
+
+  it('cmd.exe, a command with %: its own file ends with the command\'s status and nothing else (no environment, no folder dump); the line empties it under /c', () => {
+    for (const command of FILE_STEP) {
+      const { spec, files } = machineStepLaunchSpec(WINDOWS, command, 'cmd', TERMINAL, 100, 30, FOLDER)
+      expect(files).toEqual([{ name: 'post-connect.txt', content: `${command.split(/\r\n|\r|\n/).join('\r\n')}\r\nexit %errorlevel%\r\n` }])
+      expect(files[0].content).not.toMatch(/post-env|post-cd|AICC_DONE|AICC_S|\(set\)|cd >/)
+      expect(spec.argv).toEqual([CMD])
+      expect(spec.line).toBe(FILE_LINE(`${PIPE_LEFT} | "${CMD}" /d /q /k "@echo off"`))
+      expect(spec.line).not.toContain(command)
+      expect(spec.line).not.toContain('post-env.txt')
+      expect(spec.env[STEP_FOLDER_ENV]).toBe(FOLDER)
+      expect(spec.env).not.toHaveProperty(POST_CONNECT_ENV)
+      expect(checkLaunch(spec, 'windows')).toBeNull()
+    }
+    // A command with a letter outside ASCII is read from the file under code page 65001, which the line sets first.
+    const wide = machineStepLaunchSpec(WINDOWS, 'set AICC_U=Zo\u00eb%AICC_V%', 'cmd', TERMINAL, 100, 30, FOLDER)
+    expect(wide.spec.line).toBe(FILE_LINE(`chcp 65001>nul & "${CMD}" /d /q /k "@echo off" < ${CMD_FILE}`))
+    // A command in several lines keeps its line ends (CRLF), then the status line.
+    expect(machineStepLaunchSpec(WINDOWS, 'echo %A%\nexit /b 3', 'cmd', TERMINAL, 100, 30, FOLDER).files[0].content).toBe('echo %A%\r\nexit /b 3\r\nexit %errorlevel%\r\n')
+    // The file's folder is the step session's own: a launch that does not name it is refused, as a plain tab's is.
+    expect(() => machineStepLaunchSpec(WINDOWS, 'echo %A%', 'cmd', TERMINAL, 100, 30)).toThrow(/own folder/)
+    // The one-line form needs no folder.
+    expect(() => machineStepLaunchSpec(WINDOWS, 'cd \\srv', 'cmd', TERMINAL, 100, 30)).not.toThrow()
+  })
+
+  it('postConnectFileOf: the status-only ending is a fourth argument; the default ending (environment and folder) is as before', () => {
+    expect(postConnectFileOf(WINDOWS, 'echo %A%', 'cmd', true)).toEqual({ name: 'post-connect.txt', content: 'echo %A%\r\nexit %errorlevel%\r\n' })
+    expect(postConnectFileOf(WINDOWS, 'echo %A%', 'cmd').content).toContain('post-env.txt')
+    expect(postConnectFileOf(WINDOWS, 'echo %A%', 'cmd', false).content).toBe(postConnectFileOf(WINDOWS, 'echo %A%', 'cmd').content)
+  })
+
+  it('Windows PowerShell and PowerShell 7 (its program kept): -EncodedCommand with the fixed step script and no -NoExit; the script exits 1 after a failed command, 0 after a clean one', () => {
+    for (const [m, program] of [[WINDOWS_PS, PS], [PWSH, PWSH_PATH]] as const) {
+      for (const command of SPECIALS) {
+        const { spec, files } = machineStepLaunchSpec(m, command, m.outerShell as 'powershell' | 'pwsh', TERMINAL, 100, 30)
+        expect(spec.argv.slice(0, 2)).toEqual([program, '-EncodedCommand'])
+        expect(spec.argv).toHaveLength(3)
+        expect(spec.argv).not.toContain('-NoExit')
+        expect(decode(spec.argv[2])).toBe(POWERSHELL_STEP_SCRIPT)
+        expect(spec.line).toBeUndefined()
+        expect(spec.env[POST_CONNECT_ENV]).toBe(command)
+        expect(files).toEqual([])
+        for (const k of Object.values(SUDO_ENV)) expect(spec.env, k).not.toHaveProperty(k)
+        expect(checkLaunch(spec, 'windows')).toBeNull()
+      }
+    }
+    // PS_TAKE_COMMAND, the failure flag set, the command run with its last step's success read after it (as powershellCliScript reads it), the variable removed, then the status.
+    expect(POWERSHELL_STEP_SCRIPT.split('\n')).toEqual([
+      '$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT',
+      '$aicc_failed = $true',
+      'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
+      'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+      'if ($aicc_failed) { exit 1 } else { exit 0 }',
+    ])
+    expect(POWERSHELL_STEP_SCRIPT).not.toMatch(/Set-Location|NoExit|Start-Process/)
+  })
+
+  it('Git Bash (its program kept): the plain launch form, with the step text in the wrapper variable and the command in its own; no file', () => {
+    const { spec, files } = machineStepLaunchSpec(GIT_BASH, 'cd /c/work && export X=1', 'git-bash', TERMINAL, 100, 30)
+    expect(spec.argv).toEqual([BASH_PATH, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'])
+    expect(spec.env[GIT_BASH_WRAPPER_ENV]).toBe(GIT_BASH_STEP_WRAPPER)
+    expect(spec.env[POST_CONNECT_ENV]).toBe('cd /c/work && export X=1')
+    expect(files).toEqual([])
+    expect(spec.line).toBeUndefined()
+    expect(GIT_BASH_STEP_WRAPPER).toBe(`unset AICC_POST_CONNECT_WRAPPER; ${MACHINE_STEP_WRAPPER}`)
+    for (const k of Object.values(SUDO_ENV)) expect(spec.env, k).not.toHaveProperty(k)
+    for (const a of spec.argv.slice(1)) expect(a).not.toMatch(/[\\']/)
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+  })
+
+  it('a record that names no shell the step runs in, a program that is not kept, and a login shell outside the sh family have no form: it throws', () => {
+    expect(() => machineStepLaunchSpec({ ...PWSH, outerShellPath: undefined }, 'cd x', 'pwsh', TERMINAL, 100, 30)).toThrow(/does not keep where its ssh shell/)
+    expect(() => machineStepLaunchSpec({ ...GIT_BASH, outerShellPath: undefined }, 'cd x', 'git-bash', TERMINAL, 100, 30)).toThrow(/does not keep where its ssh shell/)
+    // The sh family's form on a Windows machine is none.
+    expect(() => machineStepLaunchSpec(WINDOWS, 'cd x', 'sh', TERMINAL, 100, 30)).toThrow()
+  })
+
+  it('no sudo reaches any form: the builder takes no sudo parameter at all, and no form names an AICC_SUDO variable or the sudo function', () => {
+    expect(machineStepLaunchSpec.length).toBeLessThanOrEqual(7)
+    for (const [m, shell, command] of [[WINDOWS, 'cmd', 'sudo -v'], [WINDOWS, 'cmd', 'sudo %A%'], [WINDOWS_PS, 'powershell', 'sudo -v'], [GIT_BASH, 'git-bash', 'sudo -v']] as const) {
+      const { spec, files } = machineStepLaunchSpec(m, command, shell, TERMINAL, 100, 30, FOLDER)
+      expect(JSON.stringify({ spec, files }).replace(command, '').toLowerCase().includes('aicc_sudo')).toBe(false)
+      expect(Object.keys(spec.env).filter((k) => k.startsWith('AICC_SUDO_') || k === 'SUDO_ASKPASS')).toEqual([])
+    }
+    expect(MACHINE_STEP_WRAPPER).not.toMatch(/sudo/i)
+    expect(POWERSHELL_STEP_SCRIPT).not.toMatch(/sudo/i)
   })
 })

@@ -98,10 +98,10 @@ describe('route: a CLI tab with a post-connect command goes through the session 
       expect(claudeTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
       expect(codexTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
     }
-    // A CLI tab in a container: a Runtime's sudo is the engine's, not its command's, and the container goes through the helper placed in it (2.1.3-beta.39); a command of the config's own beside the container keeps the usual path (owner question 4).
+    // A CLI tab in a container: a Runtime's sudo is the engine's, not its command's, and the container goes through the helper placed in it (2.1.3-beta.39); a command of the config's own beside the container runs on the machine first, as a step (2.1.3-beta.39, lane CPC39).
     expect(claudeTab({ ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toMatchObject({ via: 'helper', container: { entry: { name: 'dev', sudo: true } } })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'containerPostCommand', why: ROUTE_WHY.containerPostCommand })
-    expect(codexTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'nothing', reason: 'containerPostCommand', why: ROUTE_WHY.containerPostCommand, step: HELPER_ONLY_STEP.containerPostCommand })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toMatchObject({ via: 'helper', container: { entry: { name: 'dev', sudo: true } }, step: { shell: 'sh' } })
+    expect(codexTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toMatchObject({ via: 'helper', container: { entry: { name: 'dev', sudo: true } }, step: { shell: 'sh' } })
     expect(ROUTE_WHY.sudoNotByName).toBe('its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (any other sudo asks in the terminal)')
     expect(HELPER_ONLY_STEP.sudoNotByName).toBe('have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart')
     expect(ROUTE_WHY.sudoNotByName).not.toMatch(/Claude Code/)

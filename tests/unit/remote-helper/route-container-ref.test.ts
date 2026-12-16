@@ -110,40 +110,97 @@ describe('route: a Runtime of type container', () => {
     }
   })
 
-  // Question 4's default, held: a 2.1.2 config with a Runtime container and a command of its own ("prep", on the machine, before the
-  // container step) keeps doing what it did, on the usual path, until a later step runs the command on the machine before the container.
+  // 2.1.3-beta.39 (lane CPC39): a config with a Runtime container and a command of its own ("prep", on the machine, before the container
+  // step) goes through the helper placed in the container, and the command runs first, ON THE MACHINE, as a step of its own
+  // (`step`: the machine's post-connect shell, anchored where the machine's logind ends processes at logout); the tab enters the
+  // container only when it succeeds. The container's own holder is never anchored.
   describe.each(TABS)('%s with a command of its own beside the Runtime', (_k, shellOnly) => {
     const CMD = 'cd /srv && docker compose up -d'
-    it('keeps the usual path (its command runs on the machine, then the container step, as today), in a reason of its own', () => {
+    it('goes through the helper, in the container, with the command as a step on the machine (the machine\'s sh), the container\'s holder never anchored', () => {
       const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly)
-      expect(r).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
-      expect(r).not.toHaveProperty('container')
+      expect(r).toMatchObject({ via: 'helper', kind: 'away', container: { from: 'runtime', postCommand: CMD }, step: { shell: 'sh' } })
+      expect(r).not.toHaveProperty('anchored')
+      expect((r as { step: Record<string, unknown> }).step).not.toHaveProperty('anchored')
     })
 
-    it('a blank command is no command: the container route, as before', () => {
-      expect(tab({ ...withRuntime('maps-dev'), postCommand: '  ' }, shellOnly)).toMatchObject({ via: 'helper', container: { from: 'runtime' } })
+    it('a blank command is no command: the container route, with no step', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: '  ' }, shellOnly)
+      expect(r).toMatchObject({ via: 'helper', container: { from: 'runtime' } })
+      expect(r).not.toHaveProperty('step')
     })
 
-    it('a helper-only tab (no usual path) starts nothing and says the step that mends it', () => {
+    it('a container with no command of its own has no step, whichever way it names its container', () => {
+      expect(tab(withRuntime('maps-dev'), shellOnly)).not.toHaveProperty('step')
+      expect(tab(withRef('maps-dev'), shellOnly)).not.toHaveProperty('step')
+    })
+
+    it('a helper-only tab takes the same route (the step has no usual path to wait for)', () => {
       const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { helperOnly: true })
-      expect(r).toMatchObject({ via: 'nothing', reason: 'containerPostCommand' })
+      expect(r).toMatchObject({ via: 'helper', kind: 'away', container: { from: 'runtime' }, step: { shell: 'sh' } })
     })
 
-    it('a Windows machine\'s container with a command of its own keeps the usual path as any machine\'s does (PR 3 lifts it)', () => {
-      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: WINDOWS })).toMatchObject({ via: 'today', reason: 'containerPostCommand' })
+    it('a Windows machine runs the step in its own ssh shell (cmd.exe here), and a container with no command there has none', () => {
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: WINDOWS })).toMatchObject({ via: 'helper', container: { from: 'runtime' }, step: { shell: 'cmd' } })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...WINDOWS, outerShell: 'powershell' } })).toMatchObject({ step: { shell: 'powershell' } })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' } })).toMatchObject({ step: { shell: 'git-bash' } })
+      expect(tab(withRuntime('maps-dev'), shellOnly, { machine: WINDOWS })).not.toHaveProperty('step')
+    })
+
+    it('a Windows machine whose ssh shell is not named is read first (readShell), and Shell not supported once it was read and still names none', () => {
+      const unnamed = { ...WINDOWS, outerShell: 'pwsh' as const }
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: unnamed })).toMatchObject({ via: 'helper', readShell: true })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: unnamed, shellRead: true })).toMatchObject({ via: 'nothing', reason: 'windowsShell' })
+    })
+
+    it('the step is anchored where the machine\'s logind ends processes at logout, and only the step', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })
+      expect(r).toMatchObject({ via: 'helper', container: { from: 'runtime' }, step: { shell: 'sh', anchored: true } })
+      expect(r).not.toHaveProperty('anchored')
+      // A machine whose logind gave no answer, and one that does not end them: no anchor.
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } })).toMatchObject({ step: { shell: 'sh' } })
+      expect((tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...MACHINE, logind: undefined } }) as { step: Record<string, unknown> }).step).not.toHaveProperty('anchored')
+    })
+
+    it('a login shell outside the sh family has no step to run in: the usual path says Shell not supported where it can, nothing starts for a helper-only tab', () => {
+      const fish = { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: fish })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: fish, helperOnly: true })).toMatchObject({ via: 'nothing', reason: 'postCommandShell' })
+      // A container with no command on that machine goes through the helper, as before.
+      expect(tab(withRuntime('maps-dev'), shellOnly, { machine: fish })).toMatchObject({ via: 'helper', container: { from: 'runtime' } })
+    })
+
+    it('a command that opens a shell of its own is the step\'s to hold (the tab enters the container when it ends with status 0): the postCommandOpens rule does not apply', () => {
+      for (const opens of ['su -', 'sudo -i', 'bash -l']) {
+        expect(tab({ ...withRuntime('maps-dev'), postCommand: opens }, shellOnly), opens).toMatchObject({ via: 'helper', container: { from: 'runtime' }, step: { shell: 'sh' } })
+      }
+      // A machine's own tab with such a command still keeps its rule, a CLI tab only.
+      expect(tab({ ...PLAIN, postCommand: 'su -' }, false)).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
+    })
+
+    it('an SSH Persistent config takes the container route with no re-attach and a step: the step is never kept', () => {
+      const r = tab({ ...withRuntime('maps-dev'), postCommand: CMD, detachable: true }, shellOnly)
+      expect(r).toMatchObject({ via: 'helper', kind: 'away', container: { from: 'runtime' }, step: { shell: 'sh' } })
+    })
+
+    it('a machine whose helper is another build\'s is updated first, as a tab with a step needs the machine\'s helper (a container with no command does not wait)', () => {
+      const other = { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: other })).toMatchObject({ via: 'helper', otherHelper: true, step: { shell: 'sh' } })
+      expect(tab(withRuntime('maps-dev'), shellOnly, { machine: other })).not.toHaveProperty('otherHelper')
     })
 
     it('a machine not added, not checked, or a name that does not read says its own reason first', () => {
       expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: undefined })).toMatchObject({ reason: 'notAdded' })
       expect(tab({ ...withRuntime('bad name'), postCommand: CMD }, shellOnly)).toMatchObject({ via: 'nothing', reason: 'containerUnread' })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'failed' } } })).toMatchObject({ via: 'nothing', reason: 'notChecked' })
     })
   })
 
-  it('a config that names its container by containerRef (nothing writes one yet) runs its command in the container\'s login shell, before its program: the other reading, named in the fragment', () => {
+  it('a config that names its container by containerRef (nothing writes one yet) runs its command on the machine too, as a step before the container (owner question 3)', () => {
     const r = tab({ ...withRef('maps-dev'), postCommand: 'cd /srv && . ./env.sh' }, true)
-    expect(r).toMatchObject({ via: 'helper', container: { from: 'ref', postCommand: 'cd /srv && . ./env.sh' } })
+    expect(r).toMatchObject({ via: 'helper', container: { from: 'ref', postCommand: 'cd /srv && . ./env.sh' }, step: { shell: 'sh' } })
   })
 })
+
 
 describe('route: a 2.1.2 docker exec line in the post-connect command', () => {
   const LINE = 'sudo docker exec -it dev bash'

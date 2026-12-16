@@ -114,7 +114,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
@@ -135,7 +135,7 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
-import { cmdCommandTakesTheLine } from '../../shared/post-connect-shape'
+import { cmdCommandTakesTheLine, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
 import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
 import { routeStateLine } from '../../shared/remote-machines'
 import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
@@ -830,6 +830,32 @@ export const POST_CONNECT_WRAPPER = [
   'exec "$0" -i',
 ].join('; ')
 
+/**
+ * 2.1.3-beta.39 (lane CPC39): the login shell's `-c` text for a container
+ * config's own post-connect command, run on its MACHINE as a one-shot step of
+ * its own before the tab enters the container (machineStepLaunchSpec). After
+ * the rc files it takes the command from POST_CONNECT_ENV and unsets that, runs
+ * it (`eval`, as the usual path's typed line ran it at the login shell's
+ * prompt) with no positional parameters, and ends with the command's own exit
+ * status: the tab enters the container only on 0. Ctrl-C while the command
+ * runs ends the step with 130 (postConnectStopGuard, with `exit 130` as its
+ * action), and `exit N` in the command ends it with N. No shell is started
+ * after the command, and no sudo answer is made: the step is given no token,
+ * so a sudo in the command asks in the terminal, and the config's saved sudo
+ * password is the container engine's alone (it never reaches this text, a
+ * variable of the step's or its argv). The command is the user's own saved
+ * text, never an argument; this text is fixed.
+ */
+export const MACHINE_STEP_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  postConnectStopGuard('exit 130'),
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  'exit $aicc_status',
+].join('; ')
+
 /** Lane L6's second fix round (review MAJOR F5(b)): the variable that
  *  carries GIT_BASH_PLAIN_WRAPPER to Git Bash. */
 export const GIT_BASH_WRAPPER_ENV = 'AICC_POST_CONNECT_WRAPPER'
@@ -850,6 +876,9 @@ export const GIT_BASH_PLAIN_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${POST_CON
 /** Lane L6's second fix round (review MAJOR F5(b)): Git Bash's `-c` text
  *  for GIT_BASH_PLAIN_WRAPPER: one word in double quotes, no backslash. */
 export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
+
+/** 2.1.3-beta.39 (lane CPC39): MACHINE_STEP_WRAPPER for a Git Bash machine's step, in GIT_BASH_WRAPPER_ENV as GIT_BASH_PLAIN_WRAPPER is, its own variable unset first. It needs no file: it ends with the command's status and hands nothing on. */
+export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_STEP_WRAPPER}`
 
 /**
  * 2.1.3-beta.26: the `-c` text that
@@ -1078,6 +1107,9 @@ export type FileStepShell = 'cmd' | 'git-bash'
  *  holds `%` runs from a file instead: cmdCommandNeedsFile). */
 const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
 
+/** 2.1.3-beta.39 (lane CPC39): CMD_TAKE_COMMAND for a step that ends with the command's own status (windowsCmdStepLine): the status reset first (`(call )`, as the CLI line does), so a command that sets none ends 0. */
+const CMD_STEP_COMMAND = `set "${POST_CONNECT_ENV}=" & (call ) & %${POST_CONNECT_ENV}%`
+
 /** Whether a cmd.exe post-connect command runs from a file and not as CMD_TAKE_COMMAND's one line: any command that holds `%` (the one-line form expands a `%NAME%` in it never, where a typed line expands it), and, in a CLI tab, one that would take the CLI's start with it (rem, if, for, a label, a line end, an open quote or bracket; post-connect-shape.ts cmdCommandTakesTheLine). A Terminal only tab's `/k` shell comes after the command either way. */
 export const cmdCommandNeedsFile = (command: string, plain: boolean): boolean => command.includes('%') || (!plain && cmdCommandTakesTheLine(command))
 
@@ -1091,9 +1123,17 @@ const bashLiteral = (value: string): string => `'${value.replace(/'/g, `'\\''`)}
  * The file a post-connect command runs from (see the block's note): the
  * command, then the step's own lines for `shell`. Throws for Git Bash when
  * the record keeps no cmd.exe to take its environment through.
+ *
+ * 2.1.3-beta.39 (lane CPC39), `statusOnly` (cmd.exe): the file of a container
+ * config's command run on its machine as a step of its own (machineStepLaunchSpec):
+ * the command's lines, then `exit %errorlevel%`, and nothing is written for a
+ * line to take back (no environment, no folder: the step hands none on), so the
+ * step's cmd.exe ends under /c with the command's last status.
  */
-export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell: FileStepShell): { name: string; content: string } {
+export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell: FileStepShell, statusOnly = false): { name: string; content: string } {
   const env = `"%${STEP_FOLDER_ENV}%\\${POST_ENV_FILE}"`
+  if (shell === 'cmd' && statusOnly) return { name: POST_CONNECT_FILE, content: `${[...command.split(/\r\n|\r|\n/), 'exit %errorlevel%'].join('\r\n')}\r\n` }
+  if (statusOnly) throw new Error('only a cmd.exe command has a status-only file')
   if (shell === 'cmd') {
     // No `chcp` line here, whatever the command holds: the line of cmd.exe sets the code page before the step (stepLine, `wide`).
     const lines = [
@@ -1204,6 +1244,29 @@ export function windowsCmdPlainLine(m: RemoteMachineRecord, step?: { wide: boole
   return `"${windowsCmdExe(m)}" /s /k "${stepLine(m, 'cmd', cd, step.wide)}"`
 }
 
+/**
+ * 2.1.3-beta.39 (lane CPC39): the exact cmd.exe line of a container config's own
+ * post-connect command, run on its Windows machine as a step of its own
+ * (machineStepLaunchSpec). `/c`, so cmd.exe ends with the command's status
+ * (a `/k` shell would never end), and `/d`, so no AutoRun runs the step has
+ * no use for. The one-line form (no `step`) is CMD_STEP_COMMAND: the command
+ * from POST_CONNECT_ENV, read once as the line is parsed, never on the
+ * line itself. With `step` (a command that holds `%`: cmdCommandNeedsFile) the
+ * command runs from its file (postConnectFileOf's status-only ending) by
+ * the same read as a Terminal only tab's (stepRun), under code page 65001
+ * when `wide`; the line then empties the file and ends with the step's
+ * status (the tail's note), so the step's status is cmd.exe's exit code.
+ */
+export function windowsCmdStepLine(m: RemoteMachineRecord, step?: { wide: boolean }): string {
+  if (step === undefined) return `"${windowsCmdExe(m)}" /d /s /c "${CMD_STEP_COMMAND}"`
+  const utf8 = step.wide ? `${STEP_UTF8} & ` : ''
+  // The file is emptied once the step ran, and the status is kept: a lone `(break) >` leaves cmd.exe's exit code at 0 (measured on
+  // Windows 11: the step's status was lost), so the status is read first (`call set`, which expands `%^errorlevel%` on its second
+  // pass, with no space before the `&` that follows, so the value has none), and the line ends with a child cmd.exe that exits with it.
+  const tail = `call set ${STEP_STATUS}=%^errorlevel%& (break) > ${stepFile(POST_CONNECT_FILE)} & call "${windowsCmdExe(m)}" /d /c exit %^${STEP_STATUS}%`
+  return `"${windowsCmdExe(m)}" /d /s /c "${utf8}${stepRun(m, 'cmd', step.wide)} & ${tail}"`
+}
+
 /** Text for a cmd.exe `echo` inside a bracketed block of its line: the
  *  characters it acts on there escaped with a caret. */
 const cmdEchoText = (text: string): string => text.replace(/[\^&|<>()]/g, (c) => `^${c}`)
@@ -1284,6 +1347,27 @@ const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-I
  */
 export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
 
+/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` set. */
+const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }'
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): Windows PowerShell's (or PowerShell 7's) script for
+ * a container config's own post-connect command, run on its machine as a step
+ * of its own (machineStepLaunchSpec), started `-EncodedCommand` with no
+ * -NoExit, so PowerShell ends when the script does: the command (taken from
+ * POST_CONNECT_ENV, that variable cleared, and run as powershellCliScript runs
+ * it, its failure read as sh reads a status) in the home folder, then exit 1
+ * after a failed command and 0 after a clean one. An `exit N` in the command
+ * ends PowerShell with N. Nothing is handed on and no sudo answer is made.
+ */
+export const POWERSHELL_STEP_SCRIPT = [
+  PS_TAKE_COMMAND,
+  '$aicc_failed = $true',
+  PS_RUN_COMMAND,
+  'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+  'if ($aicc_failed) { exit 1 } else { exit 0 }',
+].join('\n')
+
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a CLI
  * tab with a post-connect command on a Windows machine whose ssh shell is
@@ -1333,10 +1417,8 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
   return [
     PS_TAKE_COMMAND,
     '$aicc_failed = $true',
-    // The command's last step's own success ($?), read on a line after it,
-    // as sh reads the status of a command's last step; an error that stops
-    // it leaves $aicc_failed set.
-    'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
+    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND).
+    PS_RUN_COMMAND,
     'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
@@ -1439,6 +1521,76 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(fileStep !== undefined && stepFolder !== undefined ? { [STEP_FOLDER_ENV]: stepFolder.replace(/\\+$/, '') } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
   return { argv, cwd: sessionFolderOn(m, remotePath), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+}
+
+/** The id the step of a tab with a post-connect command on its machine has: its own session of the helper (remoteSessionId), made for the tab (RemoteSessionOptions.step), so the step never shares a folder or a holder with the tab. */
+export const stepPtyId = (appPtyId: string): string => `${appPtyId}:step`
+
+/** 2.1.3-beta.39 (lane CPC39): the words of a container config's command that did not succeed on the machine (the tab's log and its note), by how its step ended. */
+export function stepFailureWhy(code: number): string {
+  const tail = 'so nothing was started in its container'
+  // -1 is the link's loss and also what the machine's holder reports when it cannot read a status (holder.rs): the words say both.
+  if (code === LOST_EXIT_CODE) return `its config's post-connect command did not end with a status on the machine (the link dropped, or no status could be read), ${tail}`
+  if (code === NO_EXIT_CODE) return `its config's post-connect command ended on the machine with no exit status, ${tail}`
+  if (code === 130) return `its config's post-connect command was stopped (Ctrl-C) on the machine, ${tail}`
+  return `its config's post-connect command ended with exit status ${code} on the machine, ${tail}`
+}
+
+/** The log line of how a container config's command ended on the machine (2.1.3-beta.39, lane CPC39). */
+function stepEndLine(appPtyId: string, code: number): string {
+  if (code === LOST_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command did not end with a status on the machine (the link dropped, or no status could be read)`
+  if (code === NO_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with no exit status`
+  return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with exit status ${code}`
+}
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): the launch of a container config's own post-connect
+ * command on its MACHINE, as a one-shot step of its own through the session
+ * helper (RemoteSessionOptions.step): the command and nothing else, in the
+ * machine's home folder, by `shell` (route.ts postConnectShell: the machine's own
+ * way to run a command, which `shell` must be). It ends with the command's exit
+ * status, and the tab enters its container only on 0.
+ *
+ * - the sh family (Linux and Mac): `<shell> -il -c MACHINE_STEP_WRAPPER <shell>`;
+ * - cmd.exe: windowsCmdStepLine, the command taken from POST_CONNECT_ENV (a
+ *   command that holds `%`: from the session's own file, with its status-only
+ *   ending, in `stepFolder`, the step's own session folder, which the caller names);
+ * - Windows PowerShell and PowerShell 7 (the program the record keeps):
+ *   `-EncodedCommand` with POWERSHELL_STEP_SCRIPT;
+ * - Git Bash (the program the record keeps): the plain launch form, with
+ *   GIT_BASH_STEP_WRAPPER in GIT_BASH_WRAPPER_ENV.
+ *
+ * It takes NO sudo parameter and makes no sudo answer: the step has no token and
+ * no askpass, so a sudo in the command asks in the terminal, and the config's saved
+ * sudo password is the container engine's alone. Nothing of the step's
+ * environment or folder is handed on. Throws for a shell it has no form for
+ * (a login shell outside the sh family, a Windows shell whose program the record
+ * does not keep).
+ */
+export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, shell: 'sh' | WindowsPostConnectShell, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number, stepFolder?: string): { spec: LaunchSpec; files: RemoteLaunch['files'] } {
+  if (command.trim() === '') throw new Error('a step has a post-connect command to run')
+  const runsIn = postConnectShell(m)
+  if (runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  if (runsIn !== shell) throw new Error(`its machine runs a post-connect command in ${runsIn}, which is not ${shell}`)
+  const windowsShell = hostFlavour(m) === 'windows' ? windowsOuterShellProgram(m) : undefined
+  // cmd.exe runs a command that holds `%` from its file (postConnectFileOf), in the step's own folder.
+  const fileStep = runsIn === 'cmd' && cmdCommandNeedsFile(command, true)
+  if (fileStep && stepFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
+  const argv = windowsShell !== undefined
+    ? runsIn === 'powershell' || runsIn === 'pwsh'
+      ? [windowsShell, '-EncodedCommand', powershellEncoded(POWERSHELL_STEP_SCRIPT)]
+      : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
+    : [m.shell, '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
+  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdStepLine(m, fileStep ? { wide: postConnectIsWide(command) } : undefined) : undefined
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+  const env: Record<string, string> = {
+    ...own,
+    ...terminalEnv,
+    ...(fileStep ? { [STEP_FOLDER_ENV]: stepFolder!.replace(/\\+$/, '') } : { [POST_CONNECT_ENV]: command }),
+    ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_STEP_WRAPPER } : {}),
+  }
+  const spec: LaunchSpec = { argv, cwd: sessionFolderOn(m, undefined), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+  return { spec, files: fileStep ? [postConnectFileOf(m, command, 'cmd', true)] : [] }
 }
 
 class Emitter<T> {
@@ -1639,6 +1791,16 @@ export interface RemoteSessionOptions {
    *  rest of the start runs from (`machine`, `plan` and `spec` above are the provisional ones a launch could
    *  be made from before the container was read). Absent: a tab on the machine itself. */
   container?: ContainerStart
+  /** 2.1.3-beta.39 (lane CPC39): the container config's own command, run FIRST on `machine` as a one-shot step session of its own
+   *  (a nested session of this module: its id is stepPtyId(appPtyId), its holder the away kind, anchored where `anchored`, no
+   *  plan, no account, no sudo answer, no container). The tab enters its container only when the step ends with exit status 0;
+   *  any other end (a status, Ctrl-C, a lost link, an exit with no status) starts nothing in it, and the tab says so
+   *  (`containerCommandFailed`). `spec` is the step's launch (machineStepLaunchSpec) and `ownFiles` the command file a cmd.exe step
+   *  reads. `machine` is the machine's OWN record: the tab's `machine` is the provisional one of a container (a Linux container's
+   *  rules, with a Windows machine's fields gone), and a step is a program of the machine itself. Only with `container`. */
+  step?: { spec: LaunchSpec; machine: RemoteMachineRecord; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
+  /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
+  asStep?: true
 }
 
 /** What a tab in a container needs of its start (index.ts makes it from the route's container). */
@@ -1843,6 +2005,8 @@ export class RemoteDriver implements HelperPtyDriver {
   private releaseContainer: (() => void) | undefined
   /** The words a container tab that started nothing says (its state). */
   private containerRefused: string | undefined
+  /** 2.1.3-beta.39 (lane CPC39): the container config's command did not succeed on the machine (its step ended with this code): the container is not read or entered. Set by RemoteHelperPty before prepare. */
+  stepFailure: { code: number } | undefined
 
   constructor(o: RemoteSessionOptions) {
     this.o = o
@@ -2002,6 +2166,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const c = this.o.container
     if (!c) return
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
+    // 2.1.3-beta.39 (lane CPC39): the config's own command ran on the machine first and did not succeed: nothing of the container is read.
+    if (this.stepFailure) return this.refuseContainer(c, 'containerCommandFailed', stepFailureWhy(this.stepFailure.code))
     const r = await c.open()
     if (!r.ok) return this.refuseContainer(c, r.reason, r.why)
     this.releaseContainer = r.release
@@ -2980,6 +3146,14 @@ export class RemoteDriver implements HelperPtyDriver {
   log(message: string): void { this.o.log(message) }
 }
 
+/** 2.1.3-beta.39 (lane CPC39): a container tab's step never ran on the machine (its own start failed, and said why on the tab), so there is no status to read and the tab ends with the step's exit. */
+class StepNotRun extends Error {
+  constructor(readonly exitCode: number) {
+    super('the step on the machine did not start')
+    this.name = 'StepNotRun'
+  }
+}
+
 /** Input a tab typed while its start was still finding its holder, at most. */
 const EARLY_INPUT_MAX = 1024 * 1024
 
@@ -3033,6 +3207,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  failed. End asked before it settles waits for it (end()). */
   private readonly preparing: Promise<HeldStart | Error>
   private exited = false
+  /** 2.1.3-beta.39 (lane CPC39): the container config's command's step session, once started (RemoteSessionOptions.step), and how it ended. */
+  private stepPty: RemoteHelperPty | undefined
+  private stepExited: Promise<{ exitCode: number }> | undefined
+  /** True while the step runs: what the tab types and its size go to it, and a close or End ends it. */
+  private stepRunning = false
 
   constructor(private readonly o: RemoteSessionOptions) {
     // 2.1.3-beta.30 (lane L6's fix round): a launch on a Windows machine that
@@ -3044,6 +3223,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // would close is this build's (no Check mends it); one they would not is
     // the record's (its local folder: a Check mends it).
     if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true, o.ownFiles?.length ?? 0))
+    // 2.1.3-beta.39 (lane CPC39): the step gates the container (the driver's prepare reads its outcome); with no container there is nothing to gate and the outcome would be ignored.
+    if (o.step && !o.container) throw new Error('a step is made for a tab in a container only: it gates the container\'s start')
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
     this.inContainer = !!o.container
@@ -3058,9 +3239,44 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     }
     this.profileId = o.account?.profileId
     this.endedP = new Promise<void>((r) => { this.resolveEnded = r })
-    const prepared = this.driver.prepare(this.sid, o.appPtyId, () => this.early.killed && !this.driver.endAsked)
+    const abandoned = (): boolean => this.early.killed && !this.driver.endAsked
+    // 2.1.3-beta.39 (lane CPC39): the container config's own command runs first, on the machine, as a step session of its own;
+    // the container is read and entered only when it ended with exit status 0.
+    if (o.step) this.startStep(o, o.step)
+    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.driver.prepare(this.sid, o.appPtyId, abandoned)
     this.preparing = prepared.then((held) => held, (err: unknown) => (err instanceof Error ? err : new Error(String(err))))
     void prepared.then((held) => this.started(held), (err: Error) => this.startFailed(err))
+  }
+
+  /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
+  private startStep(o: RemoteSessionOptions, step: NonNullable<RemoteSessionOptions['step']>): void {
+    const nested = new RemoteHelperPty({
+      appPtyId: stepPtyId(o.appPtyId), machine: step.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
+      ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
+      programName: 'its post-connect command',
+      ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),
+      ...(o.sleep ? { sleep: o.sleep } : {}),
+      kind: 'away',
+      ...(step.anchored ? { anchored: true } : {}),
+      ...(o.onJobReading ? { onJobReading: o.onJobReading } : {}),
+      asStep: true,
+    })
+    nested.onData((d) => this.data.fire(d))
+    this.stepExited = new Promise<{ exitCode: number }>((resolve) => { nested.onExit((e) => resolve({ exitCode: e.exitCode })) })
+    this.stepPty = nested
+    this.stepRunning = true
+  }
+
+  /** The start once the step ended: a step that never ran ends the tab with its exit (its own start said why on the tab); one that ran and did not end with status 0 makes the container's start refuse (RemoteDriver.stepFailure). */
+  private async afterStep(step: RemoteHelperPty, abandoned: () => boolean): Promise<HeldStart> {
+    const end = await this.stepExited!
+    this.stepRunning = false
+    // Closed, or ended, while the step ran: nothing of the container is read.
+    if (this.early.killed) throw new NothingStartedError('the tab was closed while it started')
+    if (!step.everShown) throw new StepNotRun(end.exitCode)
+    this.o.log(stepEndLine(this.o.appPtyId, end.exitCode))
+    if (end.exitCode !== 0) this.driver.stepFailure = { code: end.exitCode }
+    return this.driver.prepare(this.sid, this.o.appPtyId, abandoned)
   }
 
   /** The holder was found: the HelperPty that shows it is made. */
@@ -3079,6 +3295,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // Closed while it started: nothing to show (End asked meanwhile answers
     // this error: end()).
     if (this.early.killed) { this.finishEarly(0); return }
+    // 2.1.3-beta.39 (lane CPC39): the step on the machine never started; its own tab text said why, and the tab ends with its exit.
+    if (err instanceof StepNotRun) { this.finishEarly(err.exitCode); return }
     this.driver.setPrepared({ error: err })
     this.make(undefined)
   }
@@ -3086,7 +3304,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   private make(adopt: HolderRecord | undefined): void {
     // Its provider (the launch plan's) decides a queued lone Enter's wait (2.1.3-beta.19 section 6.2).
     // The launch its start chose (2.1.3-beta.20 section 3.1.7: on its account's folder, or on the machine's own sign-in).
-    const inner = new HelperPty({ sid: this.sid, label: this.o.appPtyId, spec: this.driver.spec, driver: this.driver, redraw: 'nudge', ...(adopt ? { adopt } : {}), ...(this.o.plan ? { provider: this.o.plan.provider } : {}) })
+    const inner = new HelperPty({ sid: this.sid, label: this.o.appPtyId, spec: this.driver.spec, driver: this.driver, redraw: 'nudge', ...(adopt ? { adopt } : {}), ...(this.o.plan ? { provider: this.o.plan.provider } : {}), ...(this.o.asStep ? { exitWithoutCode: NO_EXIT_CODE } : {}) })
     this.inner = inner
     inner.onData((d) => this.data.fire(d))
     inner.onExit((e) => {
@@ -3218,6 +3436,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
 
   write(data: string | Buffer): void {
     if (this.inner) { this.inner.write(data); return }
+    // 2.1.3-beta.39 (lane CPC39): while the container config's command runs on the machine, what is typed is the step's.
+    if (this.stepRunning && this.stepPty) { this.stepPty.write(data); return }
     const n = typeof data === 'string' ? Buffer.byteLength(data) : data.length
     if (this.early.bytes + n > EARLY_INPUT_MAX) return
     this.early.input.push(data)
@@ -3226,7 +3446,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
 
   resize(cols: number, rows: number): void {
     if (this.inner) this.inner.resize(cols, rows)
-    else this.early.size = { cols, rows }
+    else {
+      this.early.size = { cols, rows }
+      if (this.stepRunning) this.stepPty?.resize(cols, rows)
+    }
   }
   clear(): void { this.inner?.clear() }
   pause(): void { this.inner?.pause() }
@@ -3281,7 +3504,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (this.endOnKill) this.driver.endAsked = true
     this.driver.closed = true
     const inner = this.inner
-    if (!inner) { this.early.killed = true; return }
+    if (!inner) {
+      this.early.killed = true
+      // 2.1.3-beta.39 (lane CPC39): the container config's command, still running on the machine, ends with the tab.
+      if (this.stepRunning) this.stepPty?.kill(signal)
+      return
+    }
     if (this.letGo === 'waiting') return
     // 2.1.3-beta.25: a tab kept until it is ended lets go
     // of its holder only once what is owed to its session went (a canvas
@@ -3367,6 +3595,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver.closed = true
     // Nothing owed is written once End was asked: the session ends.
     this.letGo = 'done'
+    // 2.1.3-beta.39 (lane CPC39): End asked while the container config's command runs on the machine ends that step's session; nothing of the container was started.
+    if (this.stepRunning && this.stepPty && !this.inner) {
+      this.early.killed = true
+      return this.stepPty.end()
+    }
     const inner = this.inner
     const record = inner?.heldRecord ?? this.held?.record
     if (inner) {

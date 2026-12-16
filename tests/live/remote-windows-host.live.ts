@@ -118,7 +118,7 @@ import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
 import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
-import { RemoteHelperPty, remoteHelperCommands, remoteSessionId } from '../../src/main/remote-helper/session'
+import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
@@ -126,7 +126,7 @@ import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launc
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
-import { routeSshTab, type Route } from '../../src/main/remote-helper/route'
+import { postConnectShell, routeSshTab, type Route } from '../../src/main/remote-helper/route'
 import { windowsCommandOpensShell } from '../../src/shared/post-connect-shape'
 import type { SSHOptions } from '../../src/main/ssh-options'
 import type { RemoteSignalDeps } from '../../src/main/remote-helper'
@@ -161,6 +161,7 @@ const SCENARIOS: ReadonlyArray<{ readonly id: string; readonly what: string }> =
   { id: 'E11', what: 'the scrollback reading under the bundled console, the system console as the control' },
   { id: 'E12', what: 'a session ended on the machine reads as gone' },
   { id: 'E13', what: 'a post-connect command runs from a file as typed, and the CLI starts with the environment it left (cmd.exe and Git Bash)' },
+  { id: 'E14', what: "a container config's post-connect command runs on the machine as a one-shot step of its own, and its exit status is what the tab is told" },
 ]
 
 /** The scenarios no test of this file runs yet, and why: none since lane L7
@@ -1166,6 +1167,114 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   ran('E13', r.name)
 }
 
+/**
+ * E14 (2.1.3-beta.39, lane CPC39): a container config's own post-connect command runs on its MACHINE first, as a one-shot step of its own
+ * through the session helper, and the tab enters its container only on the step's exit status 0. The step is the app's own launch
+ * (session.ts machineStepLaunchSpec, the form the container tab's start builds), started here as a tab of its own (asStep: its end with no
+ * status is read as a failure, never as 0), by the shell this machine's ssh runs commands in: cmd.exe's one line, and its file for a command
+ * that holds a %, Windows PowerShell's and PowerShell 7's encoded script, Git Bash's wrapper. Each round: a command that succeeds ends the
+ * step with 0 and its output was on the tab; one that fails ends it with 3, its own status; a command that holds a marker, while it runs, is
+ * on no process's command line; cmd.exe's file, while the step runs, is the command, and once the step ran it is emptied (the file may hold
+ * secrets). The step's holder and its folder are gone once it ended.
+ */
+const MARK = 'AICC-E14-MARK'
+/** The command that prints `what` and then waits `secs` seconds (to read the machine while the step runs), by shell; a % in it makes cmd.exe's file form. */
+const stepWaits = (shell: ShellId, what: string, secs: number, pct = false): string => {
+  if (shell === 'cmd') return `echo ${what}${pct ? ' 100%' : ''} & ping -n ${secs + 1} 127.0.0.1 >nul`
+  if (shell === 'git-bash') return `echo ${what}; sleep ${secs}`
+  return `Write-Output '${what}'; Start-Sleep -Seconds ${secs}`
+}
+const stepPrints = (shell: ShellId, what: string, pct = false): string => (shell === 'cmd' ? `echo ${what}${pct ? ' 100%' : ''}` : shell === 'git-bash' ? `echo ${what}` : `Write-Output '${what}'`)
+function stepTab(r: Round, id: string, command: string): { t: Tab; sid: string; folder: string } {
+  const sid = remoteSessionId(stepPtyId(id))
+  const how = postConnectShell(r.m)
+  if (how === undefined || how === 'sh') throw new Error(`no step form for the ${r.name} round's machine`)
+  const folder = remoteHelperCommands(r.m, sid).folder
+  const made = machineStepLaunchSpec(r.m, command, how, {}, 200, 30, folder)
+  note(`${id}-step`, { argv: made.spec.argv, line: made.spec.line ?? null, cwd: made.spec.cwd, files: made.files.map((f) => f.name) })
+  inUse = 1
+  const pty = new RemoteHelperPty({ appPtyId: stepPtyId(id), machine: r.m, installId: r.machines.installId(), runner, spec: made.spec, kind: 'away', log, asStep: true, programName: 'its post-connect command', ...(made.files.length > 0 ? { ownFiles: made.files } : {}) })
+  return { t: watch(pty), sid, folder }
+}
+async function machineStepOn(r: Round, shell: ShellId): Promise<void> {
+  const readingsOf: Record<string, unknown> = {}
+  // 1. A command that succeeds: its output is on the tab and the step ends with 0; its holder and its folder are gone.
+  {
+    const id = `e2e-${r.name}-step-ok`
+    const { t, sid, folder } = stepTab(r, id, stepPrints(shell, 'E14-STEP-RAN'))
+    try {
+      await until('the step to end', () => t.exit() !== undefined, 90_000)
+      readingsOf.ok = { exit: t.exit() }
+      expect(t.text()).toContain('E14-STEP-RAN')
+      expect(t.exit()).toBe(0)
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
+    await untilHost(`${id}'s folder to go`, () => existsThere(r.a, folder), (v) => v === 'none')
+  }
+  // 2. A command that fails: the step ends with the command's own status, 3, and what it printed before is on the tab.
+  {
+    const id = `e2e-${r.name}-step-fail`
+    const { t, sid } = stepTab(r, id, `${stepPrints(shell, 'E14-BEFORE')}${shell === 'cmd' ? ' & ' : '; '}exit 3`)
+    try {
+      await until('the step to end', () => t.exit() !== undefined, 90_000)
+      readingsOf.fail = { exit: t.exit() }
+      expect(t.text()).toContain('E14-BEFORE')
+      expect(t.exit()).toBe(3)
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
+  }
+  // 3. While the step runs, its command is on no process's command line (the helper, the shell and the launch hold it by name only).
+  {
+    const id = `e2e-${r.name}-step-wait`
+    const { t, sid } = stepTab(r, id, stepWaits(shell, MARK, 25))
+    try {
+      await until('the command to print', () => t.text().includes(MARK), 90_000)
+      expect(t.exit(), 'the step is still running').toBeUndefined()
+      expect(processesWith(MARK), 'the command is on no process command line').toEqual([])
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
+  }
+  // 4. cmd.exe, a command that holds a %: it runs from its file (the one-line form would expand it on the line). Status 0 and 3 as above, the
+  //    file holds the command while the step runs (it is emptied once the step ran, and the folder goes with its holder), and the command is on
+  //    no process's command line.
+  if (shell === 'cmd') {
+    const id = `e2e-${r.name}-step-file`
+    const { t, sid, folder } = stepTab(r, id, stepWaits(shell, MARK, 25, true))
+    try {
+      await until('the command to print', () => t.text().includes(`${MARK} 100%`), 90_000)
+      const files = onHost(r.a, TOOLS.text([`${folder}\\post-connect.txt`]))
+      expect(files.status, files.err).toBe(0)
+      const fileText = TOOLS.readText(files.out).get(`${folder}\\post-connect.txt`) ?? ''
+      readingsOf.file = { lines: fileText.split(/\r?\n/).length }
+      expect(fileText, 'the command file holds the command while the step runs').toContain(MARK)
+      expect(processesWith(MARK), 'the command is on no process command line').toEqual([])
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
+    await untilHost(`${id}'s folder to go`, () => existsThere(r.a, folder), (v) => v === 'none')
+    for (const [name, command, want] of [['ok', 'echo FILE-OK 100%', 0], ['fail', 'echo FILE-BEFORE 100%\ncmd /c exit 3', 3]] as const) {
+      const fid = `e2e-${r.name}-step-file-${name}`
+      const f = stepTab(r, fid, command)
+      try {
+        await until('the step to end', () => f.t.exit() !== undefined, 90_000)
+        expect(f.t.exit(), f.t.text()).toBe(want)
+      } finally {
+        await closeTab(f.t, fid)
+      }
+      await untilHost(`${fid}'s holder to end`, () => processesWith(f.sid), (v) => v.length === 0)
+    }
+  }
+  note(`${r.name}-step`, readingsOf)
+  ran('E14', r.name)
+}
+
 /** E6: a partner terminal opens in the session's folder there, nothing typed into it. */
 async function partnerOn(r: Round, shell: ShellId): Promise<void> {
   const folder = `${r.m.home}\\aicc-e2e-partner`
@@ -1676,6 +1785,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
             await postFileOn(round(), shell)
           }, 420_000)
         }
+        it(`E14 a container config's post-connect command under ${SHELLS[shell].name} runs on the machine as a step of its own, and its exit status is what the tab is told`, async () => {
+          await machineStepOn(round(), shell)
+        }, 420_000)
         it(`E6 a partner terminal under ${SHELLS[shell].name} opens in its folder`, async () => {
           await partnerOn(round(), shell)
         }, 180_000)

@@ -1129,19 +1129,42 @@ only, never in a launch, an argument or a variable.
 
 A tab whose config runs in a container is not entered by a command any more
 (2.1.3-beta.39): the app places a helper in the container (section 14), so the
-tab's shell is the container's own. A config that reads its container from its
-Runtime and has a post-connect command of its own keeps the usual SSH path
-(`containerPostCommand`, a NOT-YET reason): 2.1.2 ran that command on the
-machine and then the container step, which a helper placed in a container
-cannot do (it has no machine session of its own, and running config text on
-the machine is outside the fixed scripts). A container named by a
-`containerRef` runs its command in the container's login shell, before the
-program. A legacy docker or podman exec line in the command is the way in and
-is not run. A partner terminal never enters one. A Runtime the app does not compose (a
+tab's shell is the container's own. A config with a post-connect command of its own beside its container (read
+from its Runtime or named by a `containerRef`; 2.1.3-beta.39, lane CPC39) runs
+that command on the machine first, as a one-shot step session of its own (kind
+`away`, the machine's own login shell, no plan and no sudo answer; anchored
+where logind ends a login's processes, as any tab's holder is) started through
+the same helper as any session there, with the command's text in the step's
+launch environment as every post-connect command is (never an argument; a file
+for a Windows cmd.exe command that holds a percent sign, emptied once it ran),
+and the tab enters the container only when the step ends with exit status 0.
+Any other end, a status, Ctrl-C (130), an exit frame with no status or a lost
+link, starts nothing in the container: the refusal `containerCommandFailed`
+(Command failed, Retry) names how it ended, and a step that never started ends
+the tab with the notice of its own start. The step's output is the tab's until
+it ends, its typing, size and close are the step's, and it is the tab until it
+ends (a command that opens a shell of its own, or ends with `exit 0`). The
+saved sudo password is the engine's alone: the step has no token, no askpass
+and no sudo variable, so a sudo in the command asks in the terminal, and what
+the command exports does not reach the engine, which the machine's own
+start-up files give instead (the ones a command run over ssh reads). When the
+step's shell exits, the holder ends what the command left running in the step's
+session (a hang-up, then a kill; on Windows the job), so a background process
+does not live on into the container's phase. A legacy docker or podman exec line in the
+command is the way in and is not run. A partner terminal never enters one. A Runtime the app does not compose (a
 container name or folder it refuses, a Runtime of a kind it does not know) is
-refused with its state. A container on a Windows machine takes the same route
-(2.1.3-beta.39, CON39 PR 4): the `windowsContainer` reason is gone, and only a
-container config with a command of its own keeps the usual path.
+refused with its state. A container on a Windows machine takes the same route (2.1.3-beta.39, CON39 PR
+4): the `windowsContainer` reason is gone, and (CPC39) the reason
+`containerPostCommand` is gone with it, the NOT-YET list holding three reasons
+(`password`, `postCommandOpens`, `postCommandShell`). The Windows step forms
+are the post-connect command's own, started as a one-shot session that ends
+with the command's status: cmd.exe's one line (`(call )` first, so a command
+that sets no status ends 0), its file for a command that holds a percent sign
+(the command's lines, then `exit %errorlevel%`), Windows PowerShell's and
+PowerShell 7's encoded script and Git Bash's wrapper. The `container` script
+prints one more fixed fact, `mac` (1 where its own `uname -s` says Darwin, 0
+elsewhere; a Windows machine's table says 0), from which a Mac's execs carry
+the engine's folders, never from the system the record saved.
 
 A config that saves a sudo password, whose own post-connect command calls no
 sudo by that name (`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
@@ -1574,13 +1597,10 @@ is the next-to-last two.
   (CI, the Linux legs of the e2e job) the line run whole under each login shell
   whose row ran there: in run 49650004955 the rows that ran on the Linux legs
   were sh, dash, bash and the tcsh and csh login rows (37 tests each leg). ksh,
-  zsh and fish get a row only where the runner has them, so fish rests on the
-  text pin alone until the container post-command lane adds it. Not shown: the
+  zsh and fish get a row only where the runner has them, so fish rests on the text pin alone until the Linux legs install it (they do, from lane CPC39, with zsh and ksh). Not shown: the
   csh and tcsh of macOS itself, and a real Mac. No text of a config, an entry or the machine goes into either. A sudo
   that resets `PATH` may hide the engine from `sudo -n`; that is named, not
-  shown. The facts script reads Mac from the live `uname -s` and the exec from
-  the machine record's saved system, so they agree while that record is current
-  (named in the PR 4 fragment, with its owner).
+  shown. Both read Mac from the live `uname -s` (lane CPC39): the `container` script prints one more fixed fact, `r mac "$mac"` (1 only where its own `uname -s` says Darwin, otherwise 0; a Windows machine's script prints `mac 0`), the reader takes it strictly (anything but 0 or 1 is an unread fact and the machine "did not answer about its container"), and the exec's head follows it, never the machine record's saved system. A record kept from before a reinstall, or one no Check has read, no longer sends a Mac's exec without the engine's folders.
 - **Not built.** The shared-mount inspection (the mount list of the entry's
   container, and threat model 3.4's shared list applied to it), the
   container's own consent, and probe P5 (the removal run in every configured

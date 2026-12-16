@@ -112,6 +112,8 @@ describe.skipIf(!WIN)('a container on a Windows machine, in the real powershell.
       expect(res?.values.get('state')).toBe('running')
       expect(res?.values.get('platform')).toBe('linux')
       expect(res?.values.get('sudo')).toBe('plain')
+      // 2.1.3-beta.39 (lane CPC39): the fixed `mac` fact, 0 on a Windows machine (never a Mac).
+      expect(res?.values.get('mac')).toBe('0')
       expect(statusLineOf(r.stderr, N), r.stderr).toBe(0)
     }
   }, 120_000)

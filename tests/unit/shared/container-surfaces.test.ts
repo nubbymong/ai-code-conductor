@@ -1,8 +1,9 @@
 // 2.1.3-beta.39 (containers under machines, PR 2, the review's fixes): what a user reads about a container tab says
 // what was built, in the places the first pass left stale or silent.
 //   - What's New names the change of Start stopped (it used to attach to the container's main process; it now starts the
-//     container when it is stopped and then opens a shell in it) and that a config with an After connecting, run command of
-//     its own beside a container keeps the usual SSH path for now (the command runs on the machine, as before);
+//     container when it is stopped and then opens a shell in it) and, from lane CPC39, that a config with an After
+//     connecting, run command of its own beside a container runs it on the machine first, as a step of its own, and enters the
+//     container only on exit status 0 (it kept the usual SSH path until then);
 //   - the scope matrix is said where it is read: what the app's own tests show (a Linux machine with Docker) and what
 //     is built the same way and not shown (a Mac with Docker Desktop, podman);
 //   - the Feature Guide and the Runtime tip no longer describe the way in the one-way-in removed (the entry composed
@@ -29,13 +30,35 @@ describe('What\'s New (2.1.3-beta.39)', () => {
     expect(w).toContain('starts the container')
   })
 
-  it('says a config with a command of its own beside a container keeps the usual SSH path: the command runs on the machine, then the container step, as before, and does not say it runs in the container', () => {
-    const w = warnings.find((x) => x.startsWith('A config that runs in a container (its Runs on) and has an After connecting, run'))
-    expect(w, 'a warning on After connecting, run').toBeDefined()
-    expect(w).toContain('keeps the usual SSH path')
-    expect(w).toContain('runs on the machine and then the container step runs, as before')
-    expect(w).not.toContain('container\'s login shell')
+  // 2.1.3-beta.39, lane CPC39: the command runs on the machine first, as a step of its own, and the container is entered only on exit status 0.
+  it('says a config with a command of its own beside a container runs it on the machine first, as a step, and enters the container only on exit status 0; a failed command says Command failed, with Retry; what the command cannot do is named', () => {
+    const w = warnings.find((x) => x.startsWith('A config that runs in a container (its Runs on) and has an After connecting command of its own'))
+    expect(w, 'a warning on After connecting').toBeDefined()
+    expect(w).toContain('now runs that command on the machine first, as a step of its own through the session helper, and starts the container only when the command ends with exit status 0')
+    expect(w).toContain('A command that fails says Command failed, with Retry, keeps its output above, and starts nothing in the container')
+    expect(w).toContain('The saved sudo password never reaches the command, so a sudo in it asks in the terminal')
+    expect(w).toContain('does not reach the container\'s engine')
+    expect(w).toContain('DOCKER_HOST')
+    expect(w).toContain('A config that names its container on its machine runs its command on the machine too.')
+    expect(w).not.toContain('keeps the usual SSH path')
+    expect(w).not.toContain('A later beta')
     expect(w).not.toMatch(/runs in the container/)
+    expect(w).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('no longer sends the one who relied on Start stopped\'s output to a path that keeps the usual SSH path', () => {
+    const w = warnings.find((x) => x.includes('Start stopped'))!
+    expect(w).not.toContain('usual SSH path')
+    // An attach in After connecting is a step that holds the tab until the container's main process ends: the words promise only the order.
+    expect(w).toContain('run its command from After connecting instead, which runs on the machine first (the next note), before the tab enters the container')
+    expect(w).not.toContain('where it attaches as before')
+  })
+
+  it('says it in the highlights and the warning, and in no change line of its own: a fix of a path this beta ships first is no entry, and the warning already says the step', () => {
+    expect(flat(entry.highlights ?? '')).toContain('A config\'s own After connecting command beside its container now runs on the machine first, and the container opens only when it succeeds.')
+    expect(changes.find((x) => x.startsWith('A container config\'s own After connecting command runs on its machine first'))).toBeUndefined()
+    expect(changes.find((x) => x.startsWith('On a Mac whose saved record says another system'))).toBeUndefined()
+    expect(changes.join(' ')).not.toContain('The app\'s own tests run it on real shells')
   })
 
   it('says an engine that needs a sudo password the config does not save, or the machine refuses, is Needs sudo password with Edit config, and the saved password goes nowhere but the machine\'s sudo', () => {
@@ -104,20 +127,71 @@ describe('the Feature Guide', () => {
     expect(ALL).not.toContain('and a config that runs in a container enters it after that command')
   })
 
-  it('says a config with a command of its own beside a container keeps the usual SSH path, and its saved sudo password is the engine\'s alone', () => {
-    expect(ALL).toContain('a config that runs in a container and has a command of its own keeps the usual SSH path for now, and its saved sudo password is the container engine\'s only')
+  it('says a config with a command of its own beside a container runs it on the machine first, and its saved sudo password is the engine\'s alone, never given to that command', () => {
+    expect(ALL).toContain('a config that runs in a container and has a command of its own runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (see Remote sessions); its saved sudo password is the container engine\'s only, read by the machine\'s sudo and going nowhere else, never given to that command')
+    expect(ALL).toContain('runs the command on the machine first, as a step of its own through the session helper, and enters the container only when the command ends with exit status 0; a command that fails says Command failed, with Retry, and nothing is started in the container')
+    expect(ALL).not.toContain('a config that runs in a container and has a command of its own keeps the usual SSH path')
+    expect(ALL).not.toContain('A config in a container with a command of its own beside its Runtime keeps the usual SSH path on any machine for now')
+    expect(ALL).not.toContain('a later beta runs the command on the machine first')
+    expect(ALL).not.toContain('with the config\'s post-connect command run first in the container\'s login shell')
     expect(ALL).not.toContain('the command runs in the container\'s login shell instead')
     expect(ALL).not.toContain('in a container config it runs first, inside the container\'s login shell')
   })
 
-  it('has a known issue for the held command: the usual SSH path, the toast says so, and what to change', () => {
+  // Each thing that differs from 2.1.2 is its own known issue with its own workaround (the sudo and the exports were one entry, and a review asked for two).
+  const knownIssue = (title: string): string => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
-    const at = known.indexOf('Remote sessions on the usual SSH path (from 2.1.3-beta.39)')
-    expect(at).toBeGreaterThan(-1)
-    const issue = known.slice(at, at + 1400)
-    expect(issue).toContain('After connecting command of its own')
-    expect(issue).toContain('Usual SSH path')
+    expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.39)')
+    const at = known.indexOf(title)
+    expect(at, title).toBeGreaterThan(-1)
+    // An entry runs to the next one (each starts, after a full stop, at a title with its own version).
+    const rest = known.slice(at + title.length)
+    const next = rest.search(/(?<=\.) [A-Z][^:]{8,120} \(from 2\.1\.3-beta\.\d+\): /)
+    return known.slice(at, next < 0 ? at + title.length + 2400 : at + title.length + next)
+  }
+
+  it('has a known issue for the command that runs on the machine: its order and failure, what the step ends that 2.1.2\'s machine shell kept, and the Windows AutoRun difference, each with its workaround', () => {
+    const issue = knownIssue('A container config\'s command on the machine (from 2.1.3-beta.39):')
+    expect(issue).toContain('After connecting command')
+    expect(issue).toContain('exit status 0')
+    expect(issue).toContain('Command failed, with Retry')
+    // The step ends what the command left running in the background: 2.1.2's machine shell lived on around the container.
+    expect(issue).toContain('a process the command leaves running in the background')
+    expect(issue).toContain('is ended with the step, before the container opens')
+    expect(issue).toContain('docker compose up -d')
+    expect(issue).toContain('systemd-run')
+    expect(issue).toContain('scheduled task on Windows')
+    // cmd.exe's AutoRun is not run by the step (/d), which a typed line ran.
+    expect(issue).toContain('AutoRun')
     expect(issue).toContain('Workaround:')
+    expect(issue).toContain('; true')
+    expect(issue).not.toContain('Usual SSH path')
+    expect(issue).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('has a known issue for a sudo in that command: it asks in the terminal, and what to do instead', () => {
+    const issue = knownIssue('A sudo in a container config\'s command (from 2.1.3-beta.39):')
+    expect(issue).toContain('asks in the terminal')
+    expect(issue).toContain('never reaches the command')
+    expect(issue).toContain('Workaround:')
+    expect(issue).toContain('Needs sudo')
+    expect(issue).toContain('NOPASSWD')
+    expect(issue).not.toContain('DOCKER_HOST')
+    expect(issue).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('has a known issue for what that command exports: it does not reach the engine, and where to set it so a command run over ssh reads it', () => {
+    const issue = knownIssue('What a container config\'s command exports (from 2.1.3-beta.39):')
+    expect(issue).toContain('DOCKER_HOST')
+    expect(issue).toContain('does not reach the container\'s engine')
+    expect(issue).toContain('Workaround:')
+    // Where a command run over ssh reads it: zsh's .zshenv, and bash's .bashrc ABOVE the early return of a shell that is not interactive (Debian and Ubuntu's default has one); never a login-only file.
+    expect(issue).toContain('.zshenv')
+    expect(issue).toContain('.bashrc')
+    expect(issue).toContain('above the line that returns early when the shell is not interactive')
+    // .profile is named only to say it is not read there.
+    expect(issue).toContain('a login-only file such as .profile is not read there')
+    expect(issue).not.toContain('asks in the terminal')
     expect(issue).not.toContain(String.fromCharCode(0x2014))
   })
 
@@ -164,19 +238,24 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known).not.toContain('does not run in a container on a Windows machine yet')
     expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.38): a Claude Code tab whose config runs in a container')
     expect(ALL).not.toContain('which a container config takes only on a Windows machine')
-    expect(known.split('which a container config takes only with a command of its own from 2.1.3-beta.39').length - 1).toBe(3)
+    // A container config takes the usual path only where the helper cannot take its tab at all, no longer for its command.
+    expect(known).not.toContain('which a container config takes only with a command of its own from 2.1.3-beta.39')
+    expect(known.split('which a container config takes only where the session helper cannot take its tab (see Remote sessions through the session helper)').length - 1).toBe(3)
   })
 
-  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a container config with a command of its own beside its Runs on', () => {
+  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a post-connect command that opens a shell of its own: a container config with a command is not on it', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
-    const at = known.indexOf('on a Windows machine you added, a few tabs keep the usual SSH path')
+    const at = known.indexOf('on a Windows machine you added, a post-connect command that opens a shell or a session of its own')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('a config in a container with a command of its own beside its Runs on; and a post-connect command that opens a shell')
-    expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runs on to Host;')
-    expect(issue).not.toContain('a config in a container; and a post-connect command')
-    expect(ALL).toContain('): a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
-    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a container beside a post-connect command of its own,')
+    expect(issue).toContain('keeps the usual SSH path, and the tab says why in its toast (Usual SSH path; point at it for why)')
+    expect(issue).toContain('Workaround: do what the line says. Make a command that opens a shell one that ends')
+    expect(issue).not.toContain('a config in a container')
+    expect(issue).not.toContain('set its Runtime to On the host')
+    expect(ALL).not.toContain('a container config with a command of its own beside its Runtime; and a post-connect command that opens a shell')
+    expect(ALL).toContain('): a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts')
+    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command on a login shell outside the sh family or one that opens a shell of its own,')
+    expect(ALL).not.toContain('a container beside a post-connect command of its own,')
   })
 
   it('the route points: a container on a Windows machine is off the not-yet list, and on the list of what goes through the helper', () => {
@@ -185,6 +264,11 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     expect(notYet.startsWith('Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
     expect(notYet).not.toContain('a config in a container on a Windows machine')
+    // CPC39: the command beside a container is not on the not-yet list either, it runs on the machine first.
+    expect(notYet).not.toContain('post-connect command of its own beside its Runtime')
+    expect(REMOTE_ROUTE_POINTS[0]).toContain('runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (a failed command says Command failed, with Retry, and starts nothing in the container)')
+    expect(REMOTE_ROUTE_POINTS[1]).toContain('(a container config\'s command runs there too, as the step before its container)')
+    expect(REMOTE_ROUTE_POINTS.join(' ')).not.toContain('keeps the usual SSH path for now')
   })
 
   it('the user guide and README: no container on a Windows machine on the usual SSH path', () => {
@@ -197,6 +281,13 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(guide).not.toContain('A few saved shapes the helper cannot run yet (a config in a container on a Windows machine,')
     expect(guide).not.toContain('helper cannot run there (a container, a cmd.exe command')
     expect(readme).not.toContain('(a container, or a cmd.exe command that holds %, among them)')
+    // CPC39: a command of its own beside a container runs on the machine first; it is no case that keeps the usual SSH path.
+    expect(guide).not.toContain('(a config in a container with a post-connect command of its own,')
+    expect(guide).not.toContain('(a container with a post-connect command of its own, among them)')
+    expect(readme).not.toContain('(a container with a post-connect command of its own, among them)')
+    expect(guide).not.toContain('beside the container keeps the usual SSH path for now')
+    expect(guide).toContain('runs it on the machine first, as a step of its own through the helper, and enters the container only when it ends with exit status 0: a failed command says *Command failed*, with *Retry*, and starts nothing in the container')
+    expect(readme).toContain('(a post-connect command that opens a shell of its own, among them)')
   })
 })
 
@@ -206,8 +297,9 @@ describe('the Runtime tip', () => {
     const body = flat(tip.variants.primary.body)
     expect(body).not.toContain('The app composes and runs the command.')
     expect(body).toContain('the session helper is placed in the container')
-    // The command: a config with one beside a container keeps the usual SSH path for now; it does not run in the container's shell.
-    expect(body).toContain('keeps the usual SSH path for now')
+    // The command: a config with one beside a container runs it on the machine first (CPC39); it does not run in the container's shell.
+    expect(body).toContain('runs it on the machine first, as a step of its own, and the container opens only when the command ends with exit status 0')
+    expect(body).not.toContain('keeps the usual SSH path for now')
     expect(body).not.toContain('runs in the container\'s login shell, before the program')
     // PR 4: a Windows machine is named with the Linux machine and the Mac.
     expect(body).toContain('On a Linux machine, a Mac or a Windows machine, the session helper is placed in the container for the session')
@@ -223,12 +315,13 @@ describe('the Runtime tip', () => {
 
 // 2.1.3-beta.39 (containers under machines, PR 4), the review's fixes: what a user and a reviewer read says what the code does.
 describe('the review of PR 4: the sudo and containers tip, the saved password, and the docs', () => {
-  it('the sudo tip says a config with a command of its own beside its Runs on keeps the usual SSH path for now, as the Runtime tip and the route points say, and not that the command runs in the container', () => {
+  it('the sudo tip says a config with a command of its own beside its Runtime runs it on the machine first, its sudo asking in the terminal, as the Runtime tip and the route points say, and not that the command runs in the container', () => {
     const body = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!.variants.primary.body)
     expect(body).not.toContain('your command runs first in the container\'s shell')
     expect(body).not.toMatch(/command runs[^.]*in the container/)
-    expect(body).toContain('keeps the usual SSH path for now: the command runs on the machine, then the container step')
-    expect(REMOTE_ROUTE_POINTS[0]).toContain('keeps the usual SSH path')
+    expect(body).toContain('runs it on the machine first, as a step of its own; the container opens only when it ends with exit status 0, and a failed command says **Command failed**, with **Retry**. A sudo in that command asks in the terminal.')
+    expect(body).not.toContain('keeps the usual SSH path for now')
+    expect(REMOTE_ROUTE_POINTS[0]).toContain('runs that command on the machine first')
   })
 
   it('no surface says the saved sudo password is "never read" on a Windows machine: it still arrives with the start and is never used, sent or logged there', () => {
@@ -260,5 +353,40 @@ describe('the review of PR 4: the sudo and containers tip, the saved password, a
     const adr = flat(readFileSync(resolve(__dirname, '../../../architecture/decisions/2026-12-15-adr-054-a-container-is-an-entry-under-its-machine.md'), 'utf8'))
     expect(adr).toContain('the facts script adds the folders only where uname says Darwin')
     expect(adr).toContain('also feeds sudo\'s own lookup of the engine')
+  })
+})
+
+// 2.1.3-beta.39, lane CPC39: the documents say where a container config's own command runs (on the machine, first, as a step of its own),
+// what ends it and what reaches it, and the ADR keeps its history with an amendment that names what changed.
+describe('the protocol, the threat model and the ADR after lane CPC39', () => {
+  const doc = (rel: string): string => flat(readFileSync(resolve(__dirname, '../../../', rel), 'utf8'))
+  it('the protocol says the command runs on the machine first, as a one-shot step of its own, by its exit status, and that no reason keeps the usual path for it any more', () => {
+    const protocol = doc('docs/remote/helper-protocol.md')
+    expect(protocol).not.toContain('keeps the usual SSH path (`containerPostCommand`, a NOT-YET reason)')
+    expect(protocol).not.toContain('only a container config with a command of its own keeps the usual path')
+    expect(protocol).not.toContain('A container named by a `containerRef` runs its command in the container\'s login shell, before the program.')
+    expect(protocol).toContain('on the machine first, as a one-shot step session of its own (kind `away`, the machine\'s own login shell, no plan and no sudo answer')
+    expect(protocol).toContain('the tab enters the container only when the step ends with exit status 0')
+    expect(protocol).toContain('`containerCommandFailed`')
+    expect(protocol).toContain('The saved sudo password is the engine\'s alone')
+  })
+
+  it('the threat model names the step: where it runs, what it holds, what reaches it, how it ends and what its end gates', () => {
+    const model = doc('docs/remote/helper-threat-model.md')
+    expect(model).toContain('A container config\'s own command (lane CPC39)')
+    expect(model).toContain('runs on the machine, as the machine\'s login shell runs a command, in a one-shot session of its own')
+    expect(model).toContain('no sudo token, no askpass and no sudo variable')
+    expect(model).toContain('missing exit status, a lost link and Ctrl-C all fail closed')
+    expect(model).toContain('the `container` script prints one more fixed fact, `mac`, from its own `uname -s` test')
+  })
+
+  it('the ADR is amended, not rewritten: a section for lane CPC39 names the five defaults and the replaced reason, and the earlier lines point at it', () => {
+    const adr = doc('architecture/decisions/2026-12-15-adr-054-a-container-is-an-entry-under-its-machine.md')
+    expect(adr).toContain('## Amendment: a container config\'s own command runs on the machine first (lane CPC39)')
+    expect(adr).toContain('`containerPostCommand` is gone')
+    expect(adr).toContain('`containerCommandFailed`')
+    expect(adr).toContain('Command failed')
+    expect(adr).toContain('exports of the step are not carried into the engine')
+    expect(adr).toContain('see the CPC39 amendment')
   })
 })

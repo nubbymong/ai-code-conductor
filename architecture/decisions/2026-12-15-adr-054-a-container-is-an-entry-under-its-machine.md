@@ -102,7 +102,7 @@ with Docker Desktop) all need the machine to say which containers it has.
 - Nothing stays in a container between sessions.
 - A container config's own post-connect command runs on the machine before
   the container step. (PR 2 did not build this reading; a config with such a
-  command keeps the usual path, see the amendment.)
+  command kept the usual path in PR 2, and runs on the machine first from lane CPC39: see the CPC39 amendment.)
 
 ## Designs dropped
 
@@ -173,11 +173,7 @@ machine or a Mac, in a Linux container. Decisions:
    from its Runtime and has a command of its own keeps the usual path
    (`containerPostCommand`, a NOT-YET reason), where 2.1.2 ran the command on
    the machine and then the container step, so no saved config changes what it
-   does. Running it on the machine first needs config text run on the machine
-   outside the closed list of fixed scripts (a new shape of command
-   construction, with its own review) and a tab with two phases, a short
-   machine session and then the container's, because the helper in a
-   container has no machine session of its own; both belong in a later PR. A
+   does. Running it on the machine first needs config text run on the machine outside the closed list of fixed scripts (a new shape of command construction, with its own review) and a tab with two phases, a short machine session and then the container's, because the helper in a container has no machine session of its own; both belong in a later PR (built in lane CPC39: see the CPC39 amendment). A
    config that names its container by `containerRef` (nothing writes one yet)
    runs its command in the container's login shell, before the program. A
    docker or podman exec line in the command is the way in and is not run.
@@ -221,8 +217,7 @@ Decisions:
 1. **The route.** `windowsContainer` is off the NOT-YET list and out of the
    route's reasons, its states and the update's map; a Windows machine with a
    container takes the container route. The tmux route stays before it (a
-   Windows machine has none to take). `containerPostCommand` still keeps the
-   usual path for a config with a command of its own.
+   Windows machine has none to take). `containerPostCommand` still kept the usual path for a config with a command of its own (see the CPC39 amendment, which removes it).
 2. **No sudo on Windows (question 2, on Windows).** The facts script takes the
    policy `plain` alone and the exec wrapper no password: a saved sudo password
    is not used, not sent and not logged for a Windows machine (it still arrives
@@ -241,7 +236,7 @@ Decisions:
 4. **The editor's mirror stays (not built, named).** PR 4 does not remove the
    Runtime section's second write: a config with a command of its own beside a
    Runtime still starts on the usual path from its own runtime
-   (`containerPostCommand`). It goes when PR 3 lifts that hold.
+   (`containerPostCommand`). It went with lane CPC39 (see the CPC39 amendment).
 5. **The Mac's engine lookup.** A Mac's non-login `sh -c` PATH has neither
    `/usr/local/bin` nor `~/.docker/bin`, so the `container` script and the Mac's
    container exec put a fixed list of install folders (`ENGINE_FOLDERS`) after
@@ -258,8 +253,7 @@ Decisions:
    saved system is current: both say Mac only for Darwin, the facts from the live
    `uname -s` and the exec from the record's `os`. If that record is stale (the
    machine at the address is now a Mac and the record says another system) the
-   facts find the engine in the Mac's folders and the exec carries none, and the
-   old 127 shows up again: a known gap, owner CON39 PR 3. The list also feeds sudo's own lookup
+   facts find the engine in the Mac's folders and the exec carries none, and the old 127 shows up again: a known gap, closed by lane CPC39 (see the CPC39 amendment: the exec follows the live fact). The list also feeds sudo's own lookup
    of the engine on a machine whose sudo keeps the caller's PATH (named in the
    threat model, 3.4, for the pre-stable round).
 6. **Scope as shown.** A Linux machine with Docker is run in CI on a real
@@ -269,3 +263,56 @@ Decisions:
    PowerShell and of a real `sh` against stand-in engines, and by the frame in a
    real container on the Linux leg. The Feature Guide keeps a known issue for
    them while they are not shown.
+
+## Amendment: a container config's own command runs on the machine first (lane CPC39)
+
+2.1.3-beta.39. A container config's own After connecting, run command, which 2.1.2 ran on the machine before the container
+step, runs on the machine first again, as a one-shot step session of its own through the session helper, and the tab
+enters the container only when the step ends with exit status 0. `containerPostCommand` is gone (the NOT-YET list holds
+three reasons: `password`, `postCommandOpens`, `postCommandShell`); `containerCommandFailed` takes its place as the
+refusal of a start whose step did not succeed (state Command failed, action Retry). Decisions:
+
+1. **One step, two phases.** The container tab starts a nested one-shot session on the MACHINE (the machine's own record,
+   kind `away`, the machine's own login shell, anchored only where logind ends a login's processes, no plan, no account,
+   no sudo answer, no container), forwards its output to the tab, its typing, size and close to it, and reads its end:
+   only exit status 0 lets the container's start go on. A status, Ctrl-C (130), an exit frame with no status
+   (`NO_EXIT_CODE`, never read as 0) and a lost link all fail closed, with the words of how it ended in the log and on
+   the tab, and nothing is started in the container. A step that never started ends the tab with the notice of its own
+   start, with no refusal added.
+2. **The failed command (owner question 1, default built).** The tab says Command failed, with Retry; the step's output
+   stays above; there is no machine shell. A command that can fail for a harmless reason ends with `; true`.
+3. **A sudo in the command (question 2, default built).** It asks in the terminal. The saved sudo password is the
+   container engine's alone, read as the first line of the engine exec's input; the step has no token, no askpass and no
+   sudo variable (a test reads the step's launch for them). No tab state is added; the Feature Guide keeps a known issue
+   with its workaround.
+4. **A `containerRef` config (question 3, default built).** Its command runs on the machine too, as any container
+   config's does; a docker or podman exec line in it stays the way in and is not run.
+5. **Exports of the step (question 4, default built).** What the command exports is not carried into the engine's
+   execs: the engine is started by the app's own fixed wrapper, so exports of the step are not carried into the engine (a
+   `DOCKER_HOST`, say). A known issue names the workaround: set it where a command the app runs over ssh reads it (`.zshenv`
+   for zsh; for bash, `.bashrc` above the line that returns early when the shell is not interactive, which the Debian and
+   Ubuntu default has; a login-only file is not read there).
+6. **A command that opens a shell, or ends with `exit 0` (question 5, default built).** The step is the tab until it
+   ends, and the container opens when it ends with 0. `postCommandOpens` does not apply to a container step (the usual
+   path starts a CLI inside that shell; there is no CLI in the step).
+7. **The Windows forms.** The step takes the post-connect command's own Windows forms and ends with the command's status:
+   cmd.exe's one line, its file for a command that holds a percent sign (emptied once it ran), Windows PowerShell's and
+   PowerShell 7's encoded script, Git Bash's wrapper. `/d` keeps cmd.exe's AutoRun out of the step. A machine tab's own plain and CLI
+   lines (and 2.1.2's typed line) run without `/d`, so AutoRun ran there first: on a Windows machine whose AutoRun sets
+   something the command needs (a PATH entry, `DOCKER_HOST`), a container config's step does not get it. The behaviour follows
+   the plan's form; the known issue (A container config's command on the machine) names it, with its workaround.
+8. **The Mac's engine folders follow the live fact.** The `container` script prints one more fixed fact, `mac` (from
+   its own `uname -s` test, 1 only on Darwin; a Windows machine's table says 0), the reader takes it strictly, and a
+   Mac's execs carry the engine's folders from it at a start and at a Check's sweep, never from the saved system. The known
+   gap of PR 4 (a stale record that says another system) is closed.
+9. **Scope as shown.** The step's fixed texts run on real shells in CI (sh, dash, bash, ksh and zsh on the Linux and Mac
+   legs, which install zsh, fish and ksh; cmd.exe, Windows PowerShell, PowerShell 7 and Git Bash on the Windows unit parts)
+   and through the real helper on each Windows shell in the Windows legs' live file; the upgrade spec shows the order
+   (command, then container) and a failing command on every leg. NOT shown: fish and csh as login shells of a machine
+   (they keep `postCommandShell`, owed to LEG39 PR 2), and a real engine on a Mac or a Windows machine.
+10. **What the step ends (review round 1).** When the step's shell exits, the holder ends what is left in the step's session
+    (a hang-up, then a kill; on Windows the job object). A process the command left running in the background (a
+    port-forward, a tunnel) does not live on into the container's phase, where 2.1.2's machine shell stayed around the
+    container for the whole session. The known issue says so, with the workaround (start such a process as a service, or
+    with the tool's own detach). The status of a step that ended with `-1` is either a lost link or a status the holder could
+    not read (the holder reports `-1` for both), so the tab's words name both causes; both fail closed.

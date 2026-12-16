@@ -159,6 +159,8 @@ describe.skipIf(process.platform === 'win32')('the container script, on a real s
     expect(r.words.get('state')).toBe('running')
     expect(r.words.get('platform')).toBe('linux')
     expect(r.words.get('sudo')).toBe('plain')
+    // 2.1.3-beta.39 (lane CPC39): the machine's own kernel word as one more fixed fact; with no uname on the PATH (as here) it is 0, never a guess.
+    expect(r.words.get('mac')).toBe('0')
   })
 
   it('podman with sudo on the entry: root\'s store has the container and the user\'s own has none: it is found there, by sudo -n (the engine answering ps as the user decides nothing)', () => {
@@ -324,6 +326,20 @@ describe.skipIf(process.platform === 'win32')('the container script finds the en
     // The engine on the machine's own PATH is found on any machine, the folders or not.
     engineFile(join(dir, 'own', 'docker'), ID_ROOT)
     expect(runWithFolders(home, join(dir, 'own'), 'Linux').get('id')).toBe(ID_ROOT)
+  })
+
+  it('the script says what the machine is as one fixed fact, from its own uname test: 1 on Darwin, 0 on any other kernel and with no uname', () => {
+    const home = join(dir, 'home')
+    engineFile(join(home, '.docker', 'bin', 'docker'), ID_USER)
+    // Darwin finds the engine in the folders; a kernel that is not Darwin (or no uname at all) finds none there, so those rows give the engine on the machine's own PATH.
+    expect(runWithFolders(home, join(dir, 'empty'), 'Darwin').get('mac')).toBe('1')
+    engineFile(join(dir, 'own', 'docker'), ID_ROOT)
+    expect(runWithFolders(home, join(dir, 'own'), 'Darwin').get('mac')).toBe('1')
+    expect(runWithFolders(home, join(dir, 'own'), 'Linux').get('mac')).toBe('0')
+    expect(runWithFolders(home, join(dir, 'own'), 'darwin').get('mac')).toBe('0')
+    expect(runWithFolders(home, join(dir, 'own'), null).get('mac')).toBe('0')
+    // With no engine there is no fact: a refusal says its word alone.
+    expect(runWithFolders(home, join(dir, 'empty'), 'Linux').has('mac')).toBe(false)
   })
 
   it('a machine whose PATH has no uname is not read as a Mac: the folders are not looked in', () => {

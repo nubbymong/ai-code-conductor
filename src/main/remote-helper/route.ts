@@ -248,6 +248,12 @@ export type Route =
        *  helper placed in it (container.ts); `machine` is the machine that holds the container. Never
        *  anchored: a holder in a container is the engine's, not the login's. */
       container?: ContainerRun
+      /** 2.1.3-beta.39 (lane CPC39): the config of a container tab has a command of its own (`container.postCommand`), which
+       *  runs first on the MACHINE, as a step session of its own through the session helper (session.ts machineStepLaunchSpec):
+       *  `shell` is the machine's post-connect shell, and `anchored` holds where its logind ends a login's processes at logout
+       *  (the step's holder, which lasts as long as the command does; the container's own holder is never anchored). The tab
+       *  enters the container only when the step ends with exit status 0. Absent: no command, or no container. */
+      step?: { shell: 'sh' | WindowsPostConnectShell; anchored?: true }
     }
   /** 2.1.3-beta.38 (the remote cutover): `reason` is the key (of class
    *  `notYet`), which the tab's state is read by (shared/remote-machines.ts
@@ -257,6 +263,9 @@ export type Route =
    *  state (`reason`'s, REMOTE_ROUTE_STATES), or for a marked or helper-only
    *  tab (RouteInput.helperOnly), `step`. */
   | { via: 'nothing'; reason: RouteReason; why: string; step: string }
+
+/** 2.1.3-beta.39 (lane CPC39): the step a container config's own command runs as on the machine (Route.step). */
+export type ContainerStepRoute = NonNullable<Extract<Route, { via: 'helper' }>['step']>
 
 /** The container a tab runs in, as the route read it (container-target.ts): the entry's checked fields, the config's own folder in it and its own post-connect command. */
 export type ContainerRun = Omit<Extract<ContainerTarget, { kind: 'entry' }>, 'kind'>
@@ -356,8 +365,9 @@ export const ROUTE_WHY = {
   containerNoEngine: 'its machine\'s container engine could not be run for it (not installed, not allowed for its user, or its sudo keeps no ticket between two commands)',
   /** The machine's sudo is what stood in the way of the engine: it asked a password and the config saves none, or the one saved was refused. */
   containerSudo: 'its machine\'s container engine needs sudo, and the config saves no sudo password the machine\'s sudo takes',
-  /** 2.1.3-beta.39 (owner question 4): 2.1.2 ran a container config's own command on the machine, then the container step. A session helper placed in a container has no machine session to run it in yet, so the config keeps the usual path, which does. */
-  containerPostCommand: 'its config runs a container and a post-connect command of its own, which the session helper does not run on the machine before the container step yet',
+  /** 2.1.3-beta.39 (lane CPC39): 2.1.2 ran a container config's own command on the machine, then the container step; the session helper runs it
+   *  on the machine first, as a step of its own, and enters the container only when it succeeds. Given by the start (session.ts), not by a route rule. */
+  containerCommandFailed: 'its config\'s post-connect command did not succeed on the machine, so nothing was started in its container',
   /** 2.1.3-beta.26: a config whose Runtime the app does not
    *  compose (a container name or folder it refuses, or a Runtime of a kind
    *  it does not know: shared/container-command.ts composeRuntimeCommand),
@@ -472,7 +482,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   containerNotSupported: 'use a container that runs Linux, on a system and architecture this build carries a session helper for',
   containerNoEngine: 'make its container engine usable for the machine\'s user, press Check on the Machines page, then Restart',
   containerSudo: 'save the sudo password the machine\'s sudo takes in its config (Edit config), then Restart',
-  containerPostCommand: 'remove its config\'s post-connect command (or run it on the machine yourself first), then Restart',
+  containerCommandFailed: 'make its config\'s post-connect command succeed on the machine (end it with ; true if it can fail for a harmless reason), then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
@@ -536,7 +546,9 @@ export function routeSshTab(i: RouteInput): Route {
   const r = routeOf({ ...i, bundledSha256 })
   // 2.1.3-beta.32 (lane L15): a tab the helper takes on a
   // machine with another helper file waits for its update (index.ts).
-  if (r.via !== 'helper' || r.container || r.machine.helper.sha256 === bundledSha256(r.machine)) return r
+  // 2.1.3-beta.39 (lane CPC39): a container tab with no step of its own runs nothing through its machine's helper (the container's is
+  // placed by the app), so it never waits for that update; a step is the machine's helper's own session.
+  if (r.via !== 'helper' || (r.container && !r.step) || r.machine.helper.sha256 === bundledSha256(r.machine)) return r
   return { ...r, otherHelper: true }
 }
 
@@ -649,15 +661,11 @@ function routeOf(i: RouteInput): Route {
   // that enters one on a Windows machine keeps the usual path too. Lane L6's
   // fix round: each Windows case with words of its own, so a POSIX machine's
   // are as before.
-  // A container's login shell is the container's, read when the tab starts (sh family; the start refuses another).
-  const runsIn = container ? 'sh' as const : postConnectShell(i.machine)
+  // 2.1.3-beta.39 (lane CPC39): the command a config runs beside its container is the MACHINE's, run first as a step in the machine's own
+  // post-connect shell (2.1.2 ran it there, then entered the container), so the shell is the machine's for a container tab too; the
+  // container's own login shell, read when the tab starts, is the container's tab's and never runs it.
+  const runsIn = postConnectShell(i.machine)
   const windows = hostFlavour(i.machine) === 'windows'
-  // Owner question 4: a container config's own command ran on the machine, then the container step, in 2.1.2. A tab through the
-  // session helper placed in the container has no machine session to run it in, so a config that reads its container from its
-  // Runtime and carries a command keeps the usual path, which does both, until a step of its own runs it on the machine first
-  // (the machine's text outside the closed list of fixed scripts, and a two-phase tab: its lift names them). A container named by a
-  // containerRef (nothing writes one yet) has no usual-path reading, so its command runs in the container's login shell.
-  if (container?.from === 'runtime' && postCommand) return today('containerPostCommand')
   // 2.1.3-beta.39 (lane LEG39, PR 3): a Windows machine whose record does not name its ssh shell (an older record, or PowerShell 7
   // and Git Bash with no program kept) is read first, by the app's own Check (Route.readShell, as the helper update reads it): the
   // tab waits, then starts again by its own Restart with the shell known. A shell this build does not run through, read already
@@ -671,7 +679,9 @@ function routeOf(i: RouteInput): Route {
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.
   // 2.1.3-beta.30 (plan step L6.5): read as the shell that runs it reads it.
-  if (postCommand && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
+  // 2.1.3-beta.39 (lane CPC39): not for a container's step, which the tab holds until it ends (a shell opened is the step until it
+  // ends; the container opens when the step ends with exit status 0), whatever the tab's kind.
+  if (postCommand && !container && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
   // The helper answers only a sudo its command calls
   // by that name (SUDO_STEP), where the usual path types the saved password
   // at any sudo prompt after the command; and (2.1.3-beta.30, plan step
@@ -696,7 +706,10 @@ function routeOf(i: RouteInput): Route {
   // re-attach" (its next start carries on its conversation).
   if (container) {
     const { kind: _kind, ...run } = container
-    return { via: 'helper', machine: i.machine, kind: 'away', ...(persistent ? { noReattach: true as const } : {}), container: run }
+    // 2.1.3-beta.39 (lane CPC39): the config's own command runs first, on the machine, as a step of its own (`runsIn` is known here: a
+    // machine whose shell is not read or not run in returned above); its holder is anchored where logind ends a login's processes.
+    const step = postCommand && runsIn ? { shell: runsIn, ...(cleanUp === 'on' ? { anchored: true as const } : {}) } : undefined
+    return { via: 'helper', machine: i.machine, kind: 'away', ...(persistent ? { noReattach: true as const } : {}), container: run, ...(step ? { step } : {}) }
   }
   // A new SSH Persistent session is kept only on a machine that keeps it
   // past a logout; a marked one is held there already, and its holder
@@ -724,7 +737,7 @@ function routeOf(i: RouteInput): Route {
 
 /** A config that names a container under its machine cannot start on the usual SSH path (which would run it
  *  on the machine itself, outside the container it names): given where the container's route is the usual
- *  path's (a Windows machine's), until a later lane lifts it. */
+ *  path's (a login shell or a sign-in the helper cannot take). */
 export const CONTAINER_REF_WHY = 'its config names a container on its machine, which the usual SSH path cannot enter'
 
 /**

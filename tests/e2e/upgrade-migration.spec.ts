@@ -7,9 +7,9 @@
  * 2.1.2): saved SSH configs on the leg's sshd, plain, Persistent and in a
  * container (one Terminal only config, and one that runs Claude Code: the 2.1.2
  * shape of this config, kept beside the Terminal only one the first pass of
- * containers under machines changed it into; and one with a command of its own
- * beside the container, which 2.1.2 ran on the machine before the container
- * step), one more on a second address of the same sshd that the page
+ * containers under machines changed it into; and two with a command of their
+ * own beside the container, which 2.1.2 ran on the machine before the container
+ * step: one that succeeds and one that fails), one more on a second address of the same sshd that the page
  * skips, and (POSIX entries) a session an older build left under tmux,
  * whose tmux session the spec starts on the runner first.
  *
@@ -24,9 +24,12 @@
  * the Linux x64 entry), and says its engine is not there on the Mac entry and on
  * the Windows entry (a Windows machine's container is the helper's too, since
  * CON39 PR 4; no runner has Docker Desktop with Linux containers); the container
- * config with a command of its own keeps
- * the usual SSH path on every entry, where 2.1.2 ran that command on the
- * machine; the skipped machine's tab starts nothing
+ * config with a command of its own (2.1.3-beta.39, lane CPC39) starts through the
+ * session helper on every entry too, its command running first on the MACHINE as
+ * a step of its own, as 2.1.2 ran it, and the container only after the step's
+ * exit status 0 (the log lines show the order); the one whose command fails
+ * (exit 3) never enters the container, and says so in words that name the
+ * command; the skipped machine's tab starts nothing
  * and says Needs helper: Install. A second start on the same folder shows
  * no page, and logs no counts line (the mark is there).
  */
@@ -56,8 +59,10 @@ const KEPT = { id: `cfgMigKept${RUN}`, label: `Mig kept ${RUN}` }
 const BOXED = { id: `cfgMigBoxed${RUN}`, label: `Mig boxed ${RUN}` }
 /** The 2.1.2 shape of the same config: a Claude Code session in the container (BOXED is its Terminal only twin). */
 const BOXED_CLI = { id: `cfgMigBoxedCli${RUN}`, label: `Mig boxed cli ${RUN}` }
-/** The same container beside a command of its own (2.1.2 ran it on the machine, before the container step): it keeps the usual SSH path. */
+/** The same container beside a command of its own (2.1.2 ran it on the machine, before the container step): it runs on the machine first, as a step through the helper, then the container (CPC39). */
 const BOXED_CMD = { id: `cfgMigBoxedCmd${RUN}`, label: `Mig boxed cmd ${RUN}` }
+/** The same, with a command that fails on the machine: the container is never entered (CPC39). */
+const BOXED_FAIL = { id: `cfgMigBoxedFail${RUN}`, label: `Mig boxed fail ${RUN}` }
 /** The leg's own running container (a Linux entry's, given by the job); where none is given the name is one no engine holds. */
 const BOX = process.env.REMOTE_UPGRADE_CONTAINER ?? `mig-${RUN}`
 const BOX_IS_THERE = Boolean(process.env.REMOTE_UPGRADE_CONTAINER)
@@ -115,6 +120,7 @@ function seed(dir: string): void {
     { ...base, id: BOXED.id, label: BOXED.label, shellOnly: true, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
     { ...base, id: BOXED_CLI.id, label: BOXED_CLI.label, sshConfig: ssh('127.0.0.1', { detachable: false, runtime: { type: 'container', container: BOX } }) },
     { ...base, id: BOXED_CMD.id, label: BOXED_CMD.label, sshConfig: ssh('127.0.0.1', { detachable: false, postCommand: `echo mig-prep-${RUN}`, runtime: { type: 'container', container: BOX } }) },
+    { ...base, id: BOXED_FAIL.id, label: BOXED_FAIL.label, sshConfig: ssh('127.0.0.1', { detachable: false, postCommand: 'exit 3', runtime: { type: 'container', container: BOX } }) },
     // A second address of the same sshd: another machine to the plan, skipped on the page.
     { ...base, id: SKIP.id, label: SKIP.label, shellOnly: true, sshConfig: ssh('localhost', { detachable: false }) },
   ])
@@ -250,10 +256,10 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await expect.poll(() => mainLines.some((l) => l.startsWith('[upgrade] old configs:')), { message: 'no counts line', timeout: 15_000 }).toBe(true)
     const counts = mainLines.find((l) => l.startsWith('[upgrade] old configs:'))
     note('counts', counts ?? null)
-    expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 6, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
+    expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 7, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
     expect(await rowOf(target('127.0.0.1')).getAttribute('data-state')).toBe('needsHelper')
     expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('needsHelper')
-    for (const c of [PLAIN, KEPT, BOXED, BOXED_CLI, BOXED_CMD]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
+    for (const c of [PLAIN, KEPT, BOXED, BOXED_CLI, BOXED_CMD, BOXED_FAIL]) await expect(rowOf(target('127.0.0.1')).locator('[data-testid="machines-move-configs"]')).toContainText(c.label)
     await expect(rowOf(target('localhost')).locator('[data-testid="machines-move-configs"]')).toHaveText(SKIP.label)
     if (!IS_WIN) await expect(page.locator(`[data-testid="machines-move-left-row"][data-session="${LEFT.id}"]`)).toHaveAttribute('data-state', 'underTmux')
     // Nothing reaches the machine before its Install.
@@ -338,15 +344,42 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     if (BOX_IS_THERE) expect(refusal).toMatch(/: nothing started, because its container has no Claude Code on the PATH of its login shell/)
     else expect(refusal).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
     expect(refusal).not.toMatch(/last Check/)
-    // The container beside a command of its own: 2.1.2 ran the command on the machine and then the container step, so the config keeps the usual
-    // SSH path on every entry (the helper placed in the container has no machine session to run it in yet), and the line names both.
+    // The container beside a command of its own (2.1.3-beta.39, lane CPC39): 2.1.2 ran the command on the machine and then the container step, and
+    // so does the helper now, on every entry: the route is the helper's, the command runs first on the MACHINE as a step of its own, its exit
+    // status 0 is what lets the tab into the container, and the container then answers as the other container tabs' do.
     from = mainLines.length
     const boxedCmd = await launchConfig(BOXED_CMD.label)
     const boxedCmdLine = await routeLine(boxedCmd, from)
     note('boxed-cmd', boxedCmdLine)
-    if (IS_WIN) expect(boxedCmdLine).toMatch(/: the usual SSH path, because .*container/)
-    else expect(boxedCmdLine).toMatch(/: the usual SSH path, because .*container.*post-connect command/)
-    expect(boxedCmdLine).not.toMatch(/through the session helper/)
+    expect(boxedCmdLine).toMatch(new RegExp(`: through the session helper on .+ \\(\\w+\\), in container ${escape(BOX)}, session .*, its post-connect command first, on the machine, as a step of its own`))
+    expect(boxedCmdLine).not.toMatch(/the usual SSH path/)
+    const cmdStepLine = await routeLine(boxedCmd, from, 90_000, /: its post-connect command ended on the machine with exit status 0(?!\d)/)
+    note('boxed-cmd-step', cmdStepLine)
+    const cmdRefusal = await routeLine(boxedCmd, from, 90_000, /: nothing started, because /)
+    note('boxed-cmd-refusal', cmdRefusal)
+    // The order the brief names: the command's end on the machine, then the container's own answer (its Claude Code is not in the leg's alpine container; a leg with no engine says so).
+    expect(mainLines.indexOf(cmdStepLine), 'the step ends before the container answers').toBeLessThan(mainLines.indexOf(cmdRefusal))
+    if (BOX_IS_THERE) expect(cmdRefusal).toMatch(/: nothing started, because its container has no Claude Code on the PATH of its login shell/)
+    else expect(cmdRefusal).toMatch(/: nothing started, because its machine's (container engine could not be run for it|engine has no container of that name)/)
+    expect(cmdRefusal).not.toMatch(/post-connect command/)
+    console.log(`[upgrade-spec] boxed-cmd route: ${boxedCmdLine}\n[upgrade-spec] boxed-cmd step: ${cmdStepLine}\n[upgrade-spec] boxed-cmd refusal: ${cmdRefusal}`)
+    // The same container beside a command that fails on the machine (exit 3): the container is never entered, whatever the leg has, and the
+    // refusal names the command's own end, its status and that nothing was started in the container.
+    from = mainLines.length
+    const boxedFail = await launchConfig(BOXED_FAIL.label)
+    const boxedFailLine = await routeLine(boxedFail, from)
+    note('boxed-fail', boxedFailLine)
+    expect(boxedFailLine).toMatch(new RegExp(`: through the session helper on .+ \\(\\w+\\), in container ${escape(BOX)}, session .*, its post-connect command first, on the machine, as a step of its own`))
+    const failStepLine = await routeLine(boxedFail, from, 90_000, /: its post-connect command ended on the machine with exit status 3(?!\d)/)
+    note('boxed-fail-step', failStepLine)
+    const failRefusal = await routeLine(boxedFail, from, 90_000, /: nothing started, because /)
+    note('boxed-fail-refusal', failRefusal)
+    expect(failRefusal).toContain(`: nothing started, because its config's post-connect command ended with exit status 3 on the machine, so nothing was started in its container`)
+    expect(mainLines.indexOf(failStepLine), 'the step ends before the refusal').toBeLessThan(mainLines.indexOf(failRefusal))
+    await screenShows(boxedFail, /Command failed/)
+    await sleep(2000)
+    expect(mainLines.slice(from).filter((l) => /: a tab opens container /.test(l)), 'a failed command enters no container').toEqual([])
+    console.log(`[upgrade-spec] boxed-fail route: ${boxedFailLine}\n[upgrade-spec] boxed-fail step: ${failStepLine}\n[upgrade-spec] boxed-fail refusal: ${failRefusal}`)
     from = mainLines.length
     const skipped = await launchConfig(SKIP.label)
     const skippedLine = await routeLine(skipped, from)

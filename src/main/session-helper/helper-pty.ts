@@ -264,6 +264,10 @@ export interface HelperPtyOptions {
    *  detached asks that provider's run screen how long a lone Enter waits
    *  (heldEnterWaitMs, 2.1.3-beta.19 section 6.2). */
   provider?: ProviderId
+  /** 2.1.3-beta.39 (lane CPC39): the code an exit of its program that carries none ends the terminal with, in place of 0. A one-shot
+   *  step whose status gates what follows (a container config's command, run on the machine before the container is entered) must
+   *  never read a missing status as a success: it gets NO_EXIT_CODE. Absent: 0, as for every other terminal. */
+  exitWithoutCode?: number
 }
 
 /**
@@ -284,6 +288,8 @@ export function notHeldLine(why: string): string {
 
 /** An exit code for a terminal whose holder could no longer be reached. */
 export const LOST_EXIT_CODE = -1
+/** 2.1.3-beta.39 (lane CPC39): the exit code of a one-shot step whose program's exit carried no status (HelperPtyOptions.exitWithoutCode). Never 0. */
+export const NO_EXIT_CODE = -2
 /** Input kept while the terminal is first being attached. */
 const QUEUE_MAX_BYTES = 1024 * 1024
 /** The frames that are a lone Enter: '\r', or the tmux leave key then '\r'. */
@@ -477,6 +483,8 @@ export class HelperPty implements IPty {
   readonly redrawWay: RedrawWay
   /** The provider whose CLI it runs; undefined for a plain terminal. */
   readonly provider: ProviderId | undefined
+  /** The code an exit with none ends it with (HelperPtyOptions.exitWithoutCode). */
+  private readonly noCodeExit: number
   handleFlowControl = false
 
   private readonly spec: LaunchSpec
@@ -594,6 +602,7 @@ export class HelperPty implements IPty {
     this.record = opts.adopt
     this.redrawWay = opts.redraw ?? 'nudge'
     this.provider = opts.provider
+    this.noCodeExit = opts.exitWithoutCode ?? 0
     this.size = { cols: opts.spec.cols, rows: opts.spec.rows }
     this.bornSize = { ...this.size }
     this.bornAt = this.now()
@@ -1143,7 +1152,7 @@ export class HelperPty implements IPty {
     if (reply.running === false) {
       // Over before this attach: the replay follows the reply, then nothing.
       const end = typeof reply.ring_end === 'number' ? reply.ring_end : this.offset
-      const code = typeof reply.code === 'number' ? reply.code : 0
+      const code = typeof reply.code === 'number' ? reply.code : this.noCodeExit
       this.exitAfterReplay(conn, end, code)
       return
     }
@@ -1526,7 +1535,7 @@ export class HelperPty implements IPty {
     })
     conn.on('exit', (code: number | null) => {
       if (this.conn !== conn || this.exited) return
-      this.finish(code ?? 0)
+      this.finish(code ?? this.noCodeExit)
       void this.endHolder(code)
     })
     conn.on('notice', (code: string, text: string) => {
@@ -1730,7 +1739,7 @@ export class HelperPty implements IPty {
     const conn = this.conn
     const said = await this.sendEnd(conn)
     conn?.close()
-    this.finish(said ?? code ?? 0)
+    this.finish(said ?? code ?? this.noCodeExit)
     this.resolveEnded()
   }
 

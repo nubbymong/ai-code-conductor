@@ -457,7 +457,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
       // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container; it starts no helper, so both forms are one text.
       // The review's fix: a state the engine cannot read is no-container (as the sh table's), checked by the read's exit.
-      container: ['34cbf42b2d5c32c3bbc634ef0d3f2999ce7c17489231f79838899d3cbfeb501f', '34cbf42b2d5c32c3bbc634ef0d3f2999ce7c17489231f79838899d3cbfeb501f'],
+      // 2.1.3-beta.39 (lane CPC39): one more fact line, `mac 0` (a Windows machine is never a Mac).
+      container: ['2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71', '2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {

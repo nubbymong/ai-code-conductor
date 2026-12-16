@@ -22,7 +22,7 @@
  *   that stopped keeps its leftover named until a Check sweeps it.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { CONTAINER_END_POLL_MS, containerDidOf, leftoverContainers, openContainer, resetContainers, sudoPolicyOf, sweepContainers, sweepContainersWithin, type ContainerDeps, type ContainerOpen } from '../../../src/main/remote-helper/container'
+import { CONTAINER_END_POLL_MS, containerDidOf, leftoverContainers, openContainer, readContainerFacts, resetContainers, sudoPolicyOf, sweepContainers, sweepContainersWithin, type ContainerDeps, type ContainerOpen } from '../../../src/main/remote-helper/container'
 import { SUDO_STDIN_HEAD } from '../../../src/main/remote-helper/host-scripts'
 import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
@@ -53,6 +53,8 @@ interface Scene {
   /** The engine's answer for the container: exited, running. */
   state: string
   platform: 'linux' | 'windows'
+  /** The machine's own `uname -s` as the script's `mac` fact says it (1 on Darwin), whatever the record saved (2.1.3-beta.39, lane CPC39). */
+  mac: '0' | '1'
   /** How the machine runs its engine: the policy the app asked is answered when it can; `need` is the weakest one that works. */
   need: 'plain' | 'n' | 'stdin'
   noEngine: boolean
@@ -82,7 +84,7 @@ let scene: Scene
 let ssh: FakeSsh
 let logs: string[]
 
-const fresh = (over: Partial<Scene> = {}): Scene => ({ state: 'running', platform: 'linux', need: 'plain', noEngine: false, noContainer: false, cannotStart: false, os: 'Linux', arch: 'x86_64', placed: false, sessions: [0], silent: false, dead: false, listFails: false, hostCalls: [], boxCalls: [], ...over })
+const fresh = (over: Partial<Scene> = {}): Scene => ({ state: 'running', platform: 'linux', mac: '0', need: 'plain', noEngine: false, noContainer: false, cannotStart: false, os: 'Linux', arch: 'x86_64', placed: false, sessions: [0], silent: false, dead: false, listFails: false, hostCalls: [], boxCalls: [], ...over })
 
 const RANK = { plain: 0, n: 1, stdin: 2 } as const
 
@@ -134,7 +136,7 @@ function onHost(c: ExecCall): { stdout?: string; code?: number } {
     scene.state = 'running'
   }
   void engine
-  return { stdout: result(n, { id: ID, state: scene.state, platform: scene.platform, sudo: used }) }
+  return { stdout: result(n, { id: ID, state: scene.state, platform: scene.platform, sudo: used, mac: scene.mac }) }
 }
 
 function deps(over: Partial<ContainerDeps> = {}): ContainerDeps {
@@ -171,6 +173,29 @@ async function opened(entry: ContainerEntry = ENTRY, password?: string, host: Re
 }
 
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
+
+// 2.1.3-beta.39 (lane CPC39): a Mac's container execs are made from what the machine says it is NOW (`uname -s`, the script's `mac` fact), never
+// from the system the record saved; the reader takes the fact strictly, as it takes every other one.
+describe('the container script\'s `mac` fact', () => {
+  const N = '0123456789abcdef0123456789abcdef'
+  const FACTS = { id: ID, state: 'running', platform: 'linux', sudo: 'plain' }
+  it.each([['0', false], ['1', true]])('mac %s is read as %s, and kept with the other facts', (word, mac) => {
+    const r = readContainerFacts(result(N, { ...FACTS, mac: word }), N)
+    expect(r).toEqual({ ok: true, facts: { id: ID, state: 'running', system: 'linux', sudo: 'plain', mac } })
+  })
+
+  it.each([['2'], ['yes'], ['darwin'], [''], ['01'], ['1 1']])('mac %j is not a fact: nothing is read', (word) => {
+    expect(readContainerFacts(result(N, { ...FACTS, mac: word }), N)).toEqual({ ok: false, word: null })
+  })
+
+  it('a script answer with no mac line (a script of an earlier build) is not read: nothing is made from a guess', () => {
+    expect(readContainerFacts(result(N, FACTS), N)).toEqual({ ok: false, word: null })
+  })
+
+  it('a refusal still says its word, with or without the fact', () => {
+    expect(readContainerFacts(result(N, {}, 'refused no-engine'), N)).toEqual({ ok: false, word: 'no-engine' })
+  })
+})
 
 describe('containerDidOf and the sudo policy', () => {
   it('a container\'s device id is 32 lower-case hex, the same each time, and differs by machine and by container', () => {
