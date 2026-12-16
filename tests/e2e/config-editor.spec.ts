@@ -317,7 +317,9 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await size(1280, 720)
     await openNewConfigEditor(page(), 30_000)
     await openEditorMore(page())
+    // Startup alone fills the dialog to 681 of its 688 pixels on a Claude Code config; with Session open as well the body has more than it can show.
     await openEditorGroup(page(), 'startup')
+    await openEditorGroup(page(), 'session')
     await rest()
     const fit = await page().evaluate(() => {
       const dlg = document.querySelector('.ce-dlg') as HTMLElement
