@@ -300,7 +300,8 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     record('remote-group-lines', remote)
     expect(remote.secrets).toBe('SSH password')
     expect(remote.startup).toBe('after connecting: source env.sh')
-    expect(remote.session).toContain('Persistent')
+    // Persistent is the default on a machine, so a config with nothing else set says Default (it says Persistent off only when it is off).
+    expect(remote.session).toBe('Default')
     // A Save with nothing changed: the stored target and fields stay as they were.
     const before = savedBy(REMOTE.label)
     await saveEditor(page())

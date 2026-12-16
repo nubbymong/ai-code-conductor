@@ -152,11 +152,27 @@ export function alive(pid: number): boolean {
  * launches it.
  */
 export async function createCodexConfig(page: Page, o: { label: string; dir: string }): Promise<void> {
+  const errors: string[] = []
+  const onError = (e: Error): void => { errors.push(e.message.slice(0, 300)) }
+  page.on('pageerror', onError)
+  try {
+    await createCodexConfigIn(page, o, errors)
+  } finally {
+    page.off('pageerror', onError)
+  }
+}
+
+async function createCodexConfigIn(page: Page, o: { label: string; dir: string }, errors: string[]): Promise<void> {
   await openNewConfigEditor(page)
   await pickEditorHarness(page, 'codex')
   // The Account row shows the seeded account, the default, once the Accounts snapshot has reached the editor.
   const picker = page.locator('[data-testid="account-launch-control"]')
-  await expect(picker, 'no account on the Account row: the Accounts snapshot has not reached the editor').toBeVisible({ timeout: 15000 })
+  const drew = await picker.waitFor({ state: 'visible', timeout: 15000 }).then(() => null, async () => ({
+    tabs: await page.locator('[data-ux-id^="tab-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-ux-id')}:${e.getAttribute('aria-checked')}:${(e as HTMLButtonElement).disabled ? 'held' : 'open'}`)),
+    ids: await page.locator('[data-ux-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ux-id') ?? '')),
+    errors,
+  }))
+  if (drew) throw new Error(`no account on the Account row: the Accounts snapshot has not reached the editor; the editor drew ${JSON.stringify(drew)}`)
   await expect(picker, 'the Account row shows no account: the Accounts snapshot has not reached the editor').toContainText(CODEX_ACCOUNT.name, { timeout: 15000 })
   await fillEditorFolder(page, o.dir)
   await fillEditorName(page, o.label)
