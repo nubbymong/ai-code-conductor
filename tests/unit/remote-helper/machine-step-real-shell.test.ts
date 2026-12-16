@@ -17,8 +17,9 @@
  * - Git Bash (GIT_BASH_STEP_WRAPPER), where present: status 0 and 3.
  *
  * Each system's block is registered on that system only, so a run on one has no skipped row (scripts/ci/vitest-ran.mjs
- * counts one as not passed). Run on the Linux and macOS remote helper e2e legs (the session folder real-shell step), and on
- * the Windows unit parts (the full suite, sharded).
+ * counts one as not passed). Run on the Linux and macOS remote helper e2e legs (a step of its own after the tmux re-attach
+ * rows, ci.yml, with its own report and its own row in the leg's summary), where the Linux legs install zsh, fish and ksh
+ * first, and on the Windows unit parts (the full suite, sharded).
  *
  * MUTANTS (each turns the row named): the wrapper without postConnectStopGuard (the SIGINT row reads another status than 130 on
  * bash); the status not kept (`exit $aicc_status` as `exit 0`: the status rows); the command in argv (the variable rows); the
