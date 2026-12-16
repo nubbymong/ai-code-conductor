@@ -130,11 +130,14 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     }
   }, [])
 
-  useEffect(() => { if (loggingEnabled !== false) void refresh() }, [loggingEnabled, refresh])
-
   // The page follows live while it is on screen, and only then: the page host lets
-  // this effect go at a hide and sets it up again at a show (LG1).
+  // this effect go at a hide and sets it up again at a show (LG1). Declared BEFORE the
+  // read below: effects run in order and main hands both to the log worker in the
+  // order sent, so the catch-up pass that follow ON starts has stored what the tails
+  // left before the slots' counts are read.
   useEffect(() => acquireLogsFollow(), [])
+
+  useEffect(() => { if (loggingEnabled !== false) void refresh() }, [loggingEnabled, refresh])
 
   const nameForAccount = useCallback(
     (email: string | null) => (email ? resolveAccountNameByEmail(email, profiles, accountAliases) : null),
