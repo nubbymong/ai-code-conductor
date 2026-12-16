@@ -2277,8 +2277,8 @@ function spawnPtyResolved(
     /**
      * Task 9: per-config logging opt-out. DEFAULT-TRUE — only an explicit `false`
      * disables run registration for this session (the global settings flag and
-     * shellOnly/ssh/provider gates still apply). The config editor's Index logs
-     * row binds this; the field is plumbed end-to-end.
+     * shellOnly/ssh/provider gates still apply). The SessionDialog UI toggle that
+     * binds this is a later task (T16); this field is plumbed end-to-end now.
      */
     loggingEnabled?: boolean
     useResumePicker?: boolean
