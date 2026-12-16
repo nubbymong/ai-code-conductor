@@ -1001,8 +1001,14 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
  */
 /** A value the launch gives the CLI and a post-connect command never touches: letters outside the OEM code pages of the runners (437), as a profile folder may hold. */
 const INHERITED_HOME = 'C:\\Users\\Jos\u00e9 \u0141ukasz'
-/** The throwaway account's own ~/.bashrc for the Git Bash round: a plain export, an exported function and a value of two lines. */
-const E13_BASHRC = ['export AICC_E2E_RC=from-bashrc', 'c_fn() { echo hi; }', 'export -f c_fn', "export AICC_E2E_ML=$'line1\\nline2'"].join('\n') + '\n'
+/**
+ * The throwaway account's own ~/.bashrc for the Git Bash round: a plain export, an exported function and a value of two lines, for an
+ * INTERACTIVE shell only, as an account's file usually has it (Ubuntu's starts that way). The first run of this round (49700916563, an
+ * unguarded file) had the two-line value in the CLI, which the step leaves out of what it hands over: so it came by another way, most likely
+ * as the helper's own environment, started by an ssh shell that read this file. A guarded file is read by the step's interactive bash only,
+ * so only the step can hand these over, and a CLI that has them proves it did.
+ */
+const E13_BASHRC = ['case $- in', '  *i*)', '    export AICC_E2E_RC=from-bashrc', '    c_fn() { echo hi; }', '    export -f c_fn', "    export AICC_E2E_ML=$'line1\\nline2'", '    ;;', 'esac'].join('\n') + '\n'
 const BASHRC_PATH = "[IO.Path]::Combine([Environment]::GetFolderPath('UserProfile'), '.bashrc')"
 async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
