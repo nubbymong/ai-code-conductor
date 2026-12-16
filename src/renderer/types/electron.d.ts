@@ -554,7 +554,8 @@ export interface ElectronAPI {
      *  log worker reads live transcripts every second, else once a minute.
      *  lib/logs-follow.ts counts the views; nothing else calls this. */
     setFollow: (on: boolean) => Promise<void>
-    /** Live push from the worker when a tailed transcript appends messages. */
+    /** Live push from the worker when a tailed transcript appends messages, and when
+     *  a session's transcript is bound with nothing stored yet (count 0). */
     onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */

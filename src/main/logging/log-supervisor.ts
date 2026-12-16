@@ -361,7 +361,8 @@ export class LogSupervisor {
 
   /** LG1: a Logs view is on screen (the Logs page, or a session's Logs pane), or
    *  none is. On, the worker reads live transcripts at once and then every
-   *  second; off, once a minute. Kept, and sent again at every ready. */
+   *  second; off, once a minute (a transcript with a backlog every second until it
+   *  has caught up). Kept, and sent again at every ready. */
   setFollow(on: boolean): void {
     this.follow = on
     if (this.sup.isShuttingDown() || !this.isListening()) return

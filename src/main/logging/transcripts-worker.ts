@@ -29,14 +29,19 @@
  *    db.appendBatch — a crash between batches can never duplicate or skip
  *    messages on resume.
  *  - Bounded batches (<=512 msgs or ~1 MiB of consumed bytes per transaction);
- *    a `new-messages` post follows every non-empty batch.
+ *    a `new-messages` post follows every non-empty batch (count = the rows it
+ *    stored), and one with count 0 says a tail started: nothing stored, the
+ *    session's transcript is bound (the bind says it at once; the tails a restarted
+ *    worker takes up again say it after ready).
  *  - Poison-message guard: the host handler NEVER throws; failures are posted
  *    as `error` (with the query id when one exists).
  *
  * WHAT RUNS (LG1): no interval for the life of the process. A tail timer exists
- * only while a tail does (1 s while main says a Logs view is on screen, `follow`;
- * once a minute otherwise), and health is posted when something changed, never
- * on a clock. With no live session the worker has no timer and posts nothing.
+ * only while a tail does: 1 s while main says a Logs view is on screen (`follow`)
+ * or while a tail is behind its file (it started, or a pass stopped at its bound,
+ * with more than one pass's bytes unread, until it has caught up); once a minute
+ * otherwise. Health is posted when something changed, never on a clock. With no
+ * live session the worker has no timer and posts nothing.
  */
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
@@ -63,7 +68,8 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** LG1: how often live transcripts are read while a Logs view is on screen
- *  (follow on), and while none is (follow off). A timer exists only while a tail
+ *  (follow on) or while a tail is behind its file (a backlog, until it has caught
+ *  up), and otherwise (follow off, no backlog). A timer exists only while a tail
  *  does: with no live session the worker has none. */
 const TAIL_INTERVAL_MS = 1000
 const TAIL_IDLE_INTERVAL_MS = 60_000
@@ -154,9 +160,11 @@ interface TailState {
   /** Fixer 8b: whether the log said once that this unseen file could not be
    *  read for another reason than not being written yet. */
   waitNoted?: boolean
-  /** LG1: the last pass stopped at its MAX_TICK_BYTES bound with more of the file
-   *  unread, and moved the cursor. The next pass is due at the fast period, not the
-   *  idle one: a backlog is read at a pass a second until it has caught up. A
+  /** LG1: more than one pass's bytes of the file are unread: the tail started
+   *  that way (startTail: a big file bound for the first time, a resumed tail well
+   *  past its cursor), or the last pass stopped at its MAX_TICK_BYTES bound with
+   *  more unread and moved the cursor. The next pass is due at the fast period, not
+   *  the idle one: a backlog is read at a pass a second until it has caught up. A
    *  trailing partial line is not a backlog, and neither is a line the bound cannot
    *  move past. */
   behind?: boolean
@@ -236,7 +244,8 @@ export function createTranscriptsWorker(
     return hash && hash.copy().digest('hex') === stored ? hash : undefined
   }
   /** LG1: the tail timer exists only while a tail does, and its period is the
-   *  follow state's: 1 s while a Logs view is on screen, else once a minute.
+   *  follow state's: 1 s while a Logs view is on screen or a tail is behind its file,
+   *  else once a minute.
    *  `tailTimerMs` is the period it runs at (0: none). */
   let tailTimer: ReturnType<typeof setInterval> | null = null
   let tailTimerMs = 0
@@ -1063,7 +1072,8 @@ export function createTranscriptsWorker(
     // changes and again at every start, so it needs no open database: it is only
     // kept. Turned on, one pass reads what the tails left since the last one (the
     // catch-up), then the tail timer runs every second; turned off, once a
-    // minute. The same word again is nothing.
+    // minute (syncTailTimer: a tail that is behind its file keeps the second). The
+    // same word again is nothing.
     if (msg.type === 'follow') {
       const on = msg.on === true
       if (on === following) return
