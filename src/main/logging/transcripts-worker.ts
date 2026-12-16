@@ -497,13 +497,19 @@ export function createTranscriptsWorker(
    * the transcript continues from its cursor, as a Claude tail does across a
    * worker restart.
    */
-  function continuationStart(runId: number, sessionId: string, path: string, format: 'claude-jsonl' | 'codex-rollout', identity?: string): { cursor: number; digest?: Hash } {
+  function continuationStart(runId: number, sessionId: string, path: string, format: 'claude-jsonl' | 'codex-rollout', identity?: string): { cursor: number; digest?: Hash; size?: number } {
     let size: number
     try {
       size = fsi.statSync(path).size
     } catch {
       return { cursor: 0 }
     }
+    // LG1: the file's size goes back with the answer, so the tail that starts on it
+    // knows how much is unread without a second stat.
+    return { ...continuationFrom(size, runId, sessionId, path, format, identity), size }
+  }
+
+  function continuationFrom(size: number, runId: number, sessionId: string, path: string, format: 'claude-jsonl' | 'codex-rollout', identity?: string): { cursor: number; digest?: Hash } {
     for (const prior of db!.priorBindings(runId, pathBasename(path), sessionId, format)) {
       const at = prior.ingestCursor
       if (prior.path === path) {
@@ -595,8 +601,20 @@ export function createTranscriptsWorker(
     digest?: Hash
     /** P3.12 (Y3): or the stored one, checked when the tail next reads. */
     digestStored?: string | null
+    /** LG1: the file's size, when the caller has it (a new bind's continuationStart
+     *  stat); else it is read here. */
+    size?: number
   }): { sessionId: string; configId: string | null } {
-    const { sourceFormat, identity, digest, digestStored, ...state } = meta
+    const { sourceFormat, identity, digest, digestStored, size: knownSize, ...state } = meta
+    // LG1: a tail that starts with more than one pass's bytes unread (a big file bound
+    // for the first time, one a restarted worker takes up again well past its cursor,
+    // one bound again after it grew) is read at the fast period from the start, as a
+    // tail that falls behind is, not a minute after. A file that cannot be read yet is
+    // not a backlog.
+    let size = knownSize
+    if (size === undefined) {
+      try { size = fsi.statSync(meta.path).size } catch { size = 0 }
+    }
     // Seed idx/ts continuity from what the run already stored.
     const seed = {
       startIdx: db!.nextIdx(meta.runId),
@@ -642,6 +660,7 @@ export function createTranscriptsWorker(
       // D1: a tail that read some of its file, or a Codex rollout its watcher
       // claimed, has seen it; any other waits for its file to be written.
       seen: codex || meta.cursor > 0,
+      behind: size - meta.cursor > MAX_TICK_BYTES,
       // P3.12 (X4): a tail from the file's start reads it all; one that goes
       // on from a cursor vouches for its bytes only with the digest of what
       // was read before it.
@@ -1134,6 +1153,7 @@ export function createTranscriptsWorker(
         // P3.16 (M1): a Claude transcript's too.
         let digest: Hash | undefined
         let digestStored: string | null = null
+        let size: number | undefined
         // A rotation within a run: a new transcript (e.g. /clear), or (round 1,
         // Q2) going back to one the run held before (A, B, A), or another file
         // now at a Codex rollout's path. Retire the other tails FIRST (final
@@ -1148,6 +1168,7 @@ export function createTranscriptsWorker(
             cursor = start.cursor
           }
           digest = start.digest
+          size = start.size
         } else {
           // A re-bind that (re)starts the tail goes on from its cursor,
           // vouching for what it read (checked when it next reads).
@@ -1177,6 +1198,7 @@ export function createTranscriptsWorker(
             identity: identity ?? null,
             ...(digest ? { digest } : {}),
             digestStored,
+            ...(size !== undefined ? { size } : {}),
           }))
         }
         return
