@@ -185,7 +185,7 @@ describe('no source comment puts the Host screenshots switch in the Vision row, 
     const text = read(file)
     expect(text).not.toMatch(/Vision row/)
     expect(text).not.toContain('(onboarding p6 / Settings)')
-    // The Settings, General section is gone; the call's writers are the page and onboarding.
+    // The Settings, General section is gone; the Agent tools page and onboarding are the writers.
     expect(text).not.toContain('Settings, General, Built-in Tools')
   })
 })
