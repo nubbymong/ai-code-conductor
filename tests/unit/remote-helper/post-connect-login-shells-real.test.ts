@@ -193,6 +193,7 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
 
     it('a SIGINT to the command\'s process group (Ctrl-C) runs nothing after it and starts no CLI', async () => {
       const r = await run(cliSpec(machine(), 'echo ready\nsleep 30\necho not-reached'), (pid) => signalGroup(pid, 'INT'))
+      console.log(`MEASURE SIGINT ${name}: ${JSON.stringify({ out: r.out, code: r.code, signal: r.signal })}`)
       expect(r.out).not.toContain('not-reached')
       expect(r.out, `${r.out} (code ${r.code}, signal ${r.signal})`).not.toContain('CLI:')
     }, 90_000)
