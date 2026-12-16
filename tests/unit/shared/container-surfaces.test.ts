@@ -30,8 +30,8 @@ describe('What\'s New (2.1.3-beta.39)', () => {
   })
 
   it('says a config with a command of its own beside a container keeps the usual SSH path: the command runs on the machine, then the container step, as before, and does not say it runs in the container', () => {
-    const w = warnings.find((x) => x.startsWith('A config that runs in a container (its Runs on) and has an After connecting, run'))
-    expect(w, 'a warning on After connecting, run').toBeDefined()
+    const w = warnings.find((x) => x.startsWith('A config that runs in a container and has an After connecting command'))
+    expect(w, 'a warning on After connecting').toBeDefined()
     expect(w).toContain('keeps the usual SSH path')
     expect(w).toContain('runs on the machine and then the container step runs, as before')
     expect(w).not.toContain('container\'s login shell')
@@ -167,15 +167,15 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known.split('which a container config takes only with a command of its own from 2.1.3-beta.39').length - 1).toBe(3)
   })
 
-  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a container config with a command of its own beside its Runs on', () => {
+  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a container config with a command of its own beside the container', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     const at = known.indexOf('on a Windows machine you added, a few tabs keep the usual SSH path')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('a config in a container with a command of its own beside its Runs on; and a post-connect command that opens a shell')
-    expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runs on to Host;')
+    expect(issue).toContain('a config in a container with a command of its own beside the container; and a post-connect command that opens a shell')
+    expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or pick the machine\'s own row under Machine;')
     expect(issue).not.toContain('a config in a container; and a post-connect command')
-    expect(ALL).toContain('): a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
+    expect(ALL).toContain('): a container config with a command of its own beside the container; and a post-connect command that opens a shell')
     expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a container beside a post-connect command of its own,')
   })
 

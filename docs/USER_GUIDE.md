@@ -93,8 +93,8 @@ instance of it. You can run many sessions from the same config.
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
   yash) keeps the usual SSH path, which types the command at the first prompt.
-  A config whose *Runs on* is Container (a Terminal only, Claude Code or
-  Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
+  A config that picks a container under its machine, in the *Machine* row (a
+  Terminal only, Claude Code or Codex tab), goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
   the last tab there ends, so nothing of the app stays in the container. A
   Terminal only tab is the container's login shell, and it ends when that
@@ -106,7 +106,7 @@ instance of it. You can run many sessions from the same config.
   valid*, with *Edit config*. A config with an *After connecting* command
   of its own beside the container keeps the usual SSH path for now (the command
   runs on the machine, then the container step, as before); take the command
-  out and it goes through the helper. *Start stopped* starts the container when it is stopped and then opens
+  out and it goes through the helper. A container whose mode is to start it first starts the container when it is stopped and then opens
   a shell in it; it no longer attaches to the container's main process. A
   container that has no Claude Code or Codex on the PATH of its login shell
   says *Not supported* and names the container: install the program there. An
@@ -176,7 +176,7 @@ instance of it. You can run many sessions from the same config.
   such a button, and names them when you point at it.
 - **Sudo in a post-connect command on another machine.** Through the
   session helper, a `sudo` in an *After connecting* command (and the
-  container engine's own sudo, *Needs sudo* under Runs on,
+  container engine's own sudo (its entry under the machine says it needs sudo),
   which the machine's sudo runs and never the container)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
