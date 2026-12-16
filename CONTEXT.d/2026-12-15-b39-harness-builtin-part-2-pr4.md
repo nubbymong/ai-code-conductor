@@ -106,6 +106,22 @@ manager did.
   exceeds the base's 10 and 4.
 - `36be8f79b`: the list of the callers of the per-session writers in
   `session-token-files-per-start.test.ts` names the package's start.
+- `15072edd6`: the fresh-conversation wiring test counts the resume pick
+  where it is now (the manager holds the gate's one, the package's start the
+  other).
+- `98b6da214`, after the first CI run (windows legs red, 31 of the record's 35
+  cases): the record had left out any variable whose value the machine that
+  recorded it already carried, and a machine that runs a session of the app
+  carries the five variables a launch stamps (three terminal-copy switches,
+  background tasks off, the colour scheme), so the record was blind to them
+  there and the clean CI machines showed them as added. The test now clears the
+  app's own names first; the record was taken again with the base tip's manager,
+  package and types put in place and put back (a difference of those five
+  variables in 28 cases and nothing else), and the moved start produces it
+  35 of 35. The first record was wrong about the machine, never about the move.
+- `c94b69608`, the same run: the account characterisation's stand-in session
+  (a CI-only suite) carries the real session's `localLaunch`, and the Start in
+  PowerShell test reads the setting's line from the package's start.
 
 The red commit asks for more than this PR delivers (hook, attention and account
 members; the seams file there has since been cut to what is delivered).
@@ -120,12 +136,13 @@ members; the seams file there has since been cut to what is delivered).
   tests that name the manager or the registry stand-in: green after two fixes
   (the exact-resume condition was restored to its original spelling through a
   constant, and the token-file callers list).
-- On this PC, two suites fail for reasons outside the change: the installer
-  branding guard (the installed `app-builder-lib` is 26.15.3, the pin 26.18.0)
-  and the packaging proof of the traceability suite; both fail without these
-  commits too. A third, `pty-manager-route`, failed here only because a script
-  this change had rewritten carried CRLF line ends under a shebang; it is green
-  with the file as the repository has it.
+- On this PC the installer branding guard fails (the installed
+  `app-builder-lib` is 26.15.3, the test's pin 26.18.0): it reads installer
+  files this PR does not touch, so the CI guard script ends red here on that
+  one test alone. `pty-manager-route` failed here only because a script this
+  change had rewritten carried CRLF line ends under a shebang; it is green with
+  the file as the repository has it. The first CI run is described above
+  (commits `98b6da214` and `c94b69608`).
 - Two things went wrong on the way and are fixed: the helper that rewrote
   module specifiers also rewrote text inside `tests/wp1/traceability.test.ts`
   (strings that look like imports), restored from the base byte for byte; and
