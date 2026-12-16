@@ -965,6 +965,8 @@ const SPECS = {
       // 2.1.3-beta.39 (PR 4): the engine's usual folders after the machine's own PATH, on a Mac alone (its non-login sh holds neither /usr/local/bin nor ~/.docker/bin).
       ENGINE_FOLDERS_STEP,
       'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
+      // 2.1.3-beta.39 (lane CPC39): what the machine is NOW, as one fixed fact (its own uname test, the folders step's): a Mac's container execs carry the engine's folders from it, never from the system the record saved.
+      'mac=0; case "$(uname -s 2>/dev/null)" in Darwin) mac=1;; esac',
       'r() { echo "AICC-RESULT $N $*"; }',
       'no() { r end refused "$1"; exit 0; }',
       'qn() { sudo -n "$E" "$@"; }',
@@ -990,6 +992,7 @@ const SPECS = {
       'r state "$st"',
       'r platform "$pl"',
       'r sudo "$M"',
+      'r mac "$mac"',
       'r end ok',
     ]),
   },

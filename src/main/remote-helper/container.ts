@@ -118,6 +118,8 @@ export interface ContainerFacts {
   /** The system its container reports (the script's `platform` word). */
   system: 'linux' | 'windows'
   sudo: 'plain' | 'n' | 'stdin'
+  /** Whether the machine's own `uname -s` said Darwin (the script's `mac` fact, 2.1.3-beta.39, lane CPC39): a Mac's execs carry the engine's usual folders. */
+  mac: boolean
 }
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -131,8 +133,9 @@ export function readContainerFacts(stdout: string, nonce: string): { ok: true; f
   const state = res.values.get('state') ?? ''
   const system = res.values.get('platform')
   const sudo = res.values.get('sudo')
-  if (!HEX64.test(id) || !/^[a-z]{1,32}$/.test(state) || (system !== 'linux' && system !== 'windows') || (sudo !== 'plain' && sudo !== 'n' && sudo !== 'stdin')) return { ok: false, word: null }
-  return { ok: true, facts: { id, state, system, sudo } }
+  const mac = res.values.get('mac')
+  if (!HEX64.test(id) || !/^[a-z]{1,32}$/.test(state) || (system !== 'linux' && system !== 'windows') || (sudo !== 'plain' && sudo !== 'n' && sudo !== 'stdin') || (mac !== '0' && mac !== '1')) return { ok: false, word: null }
+  return { ok: true, facts: { id, state, system, sudo, mac: mac === '1' } }
 }
 
 /** What each container's open tabs hold: its device folder is removed when the last one lets go. */
@@ -326,7 +329,7 @@ export async function openContainer(d: ContainerDeps, host: RemoteMachineRecord,
       id: how.id,
       sudo: how.sudo,
       ...(how.sudo === 'stdin' && password !== undefined && !winHost ? { sudoLine: () => Buffer.from(`${password}\n`, 'utf8') } : {}),
-      ...containerWays(host),
+      ...containerWays(host, how.mac),
     }
     const box = new Box(d, target, { flavour: 'posix', container }, did, install)
     const probed = await probeBox(d, box)
@@ -453,11 +456,14 @@ function windowsHostOf(host: RemoteMachineRecord): ScriptHost | undefined {
 /**
  * How a container's execs are made from this machine, besides the engine's sudo words: from a Windows machine through its own
  * table (the script's text is the exec's first input line: host-scripts.ts `via`), and from a Mac with the engine's usual folders
- * on PATH (`engineFolders`: a Mac's non-login sh does not hold /usr/local/bin or ~/.docker/bin).
+ * on PATH (`engineFolders`: a Mac's non-login sh does not hold /usr/local/bin or ~/.docker/bin). Whether it is a Mac is what the
+ * machine said in the same read (`mac`, its own `uname -s`), never the system its record saved: a record kept from before a
+ * reinstall, or one a Check has not read, would say Linux for a Mac and send its execs without the folders the script just found
+ * the engine in.
  */
-function containerWays(host: RemoteMachineRecord): Pick<ScriptContainer, 'via' | 'engineFolders'> {
+function containerWays(host: RemoteMachineRecord, mac: boolean): Pick<ScriptContainer, 'via' | 'engineFolders'> {
   if (hostFlavour(host) === 'windows') return { via: { ...(host.outerShell ? { outerShell: host.outerShell } : {}) } }
-  return host.os === 'Darwin' ? { engineFolders: true } : {}
+  return mac ? { engineFolders: true } : {}
 }
 
 /** The execs' table of a container's record (kept.ts scriptHostOf reads the same field). */
@@ -495,7 +501,7 @@ export async function sweepContainers(d: ContainerDeps, host: RemoteMachineRecor
         const winHost = windowsHostOf(host)
         const f = await factsOf(d, target, entry, 'inspect', !winHost && entry.sudo ? 'n' : 'plain', undefined, host.did, winHost)
         if (!f.ok || f.facts.state !== 'running' || f.facts.system !== 'linux') { out.unread++; return }
-        const container: ScriptContainer = { engine: entry.engine, id: f.facts.id, sudo: f.facts.sudo, ...containerWays(host) }
+        const container: ScriptContainer = { engine: entry.engine, id: f.facts.id, sudo: f.facts.sudo, ...containerWays(host, f.facts.mac) }
         const did = containerDidOf(host.did, entry.name)
         const box = new Box(d, target, { flavour: 'posix', container }, did, d.installId())
         const probed = await probeBox(d, box)

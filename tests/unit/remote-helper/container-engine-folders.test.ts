@@ -167,6 +167,7 @@ const deps = (): ContainerDeps => ({ runner: ssh, installId: () => 'f'.repeat(32
 
 describe('a tab\'s start from a Mac', () => {
   it('every exec in the container carries the folders; the machine-side facts script carries them in its own text', async () => {
+    macFact = '1'
     const r = await openContainer(deps(), BOX('Darwin'), ENTRY)
     expect(r.ok).toBe(true)
     expect(box.length).toBeGreaterThan(0)
@@ -182,6 +183,7 @@ describe('a tab\'s start from a Mac', () => {
   })
 
   it('a Check\'s sweep of a Mac\'s containers carries them too', async () => {
+    macFact = '1'
     const s = await sweepContainers(deps(), BOX('Darwin'))
     expect(s.checked).toBe(1)
     expect(box.length).toBeGreaterThan(0)
@@ -227,8 +229,7 @@ describe('a tab\'s start from a Mac', () => {
 
   it('a script answer with no readable fact starts nothing in the container', async () => {
     ssh = new FakeSsh({ answer: (c) => (c.script === 'container' ? { stdout: result(c.values[0], { id: ID, state: 'running', platform: 'linux', sudo: 'plain' }) } : { code: 1 }) })
-    const r = await openContainer(deps(), BOX('Darwin'), ENTRY)
-    expect(r.ok).toBe(false)
+    await expect(openContainer(deps(), BOX('Darwin'), ENTRY)).rejects.toThrow(/did not answer about its container/)
     expect(ssh.calls.filter((c) => c.script !== 'container')).toHaveLength(0)
   })
 
