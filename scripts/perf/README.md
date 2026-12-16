@@ -268,6 +268,16 @@ and after, with `ms` from the click to the part drawn and `found` (false when it
 For Tokenomics, `<view>` is `tokenomics` and a part that is drawn once the figures are in is
 `[data-testid="tk-rescan"]`. It never presses anything else, and leaves the page open.
 
+```
+node cdp-sample.cjs page <view> <selector> <out.json> --press <selector>
+```
+
+presses that element once instead of the rail's button (2.1.3-beta.39, LG1), so a part inside a page
+can be timed from its own button: a session's Logs pane, from the Logs button, is
+`page sessions "[data-testid='chat-transcript']" out.json --press "[data-testid='logs-toggle']"`
+(the session must be the one on screen, with its Logs pane closed: the button toggles it), and the Logs page to its first row, from its rail button,
+is `page logs "[data-testid='log-slot']" out.json`. The result names what was pressed (`press`).
+
 | Reading | Run | What it shows |
 | --- | --- | --- |
 | R1 closed | `node cdp-sample.cjs state`, then `window 60 r1.json` | The Tokenomics row stopped and `onDemand` (it reads Asleep in Services) with no pid, and the window's renderer and process figures with the page never opened. |
