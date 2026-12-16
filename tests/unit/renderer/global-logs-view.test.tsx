@@ -26,26 +26,44 @@ const onNewMessages = vi.fn(() => () => {})
 const jumpToSpy = vi.fn().mockResolvedValue(undefined)
 
 // Mock the windowing hook so the transcript view renders without real reads and
-// we can observe the shared jumpTo being invoked by a hit click.
-vi.mock('../../../src/renderer/hooks/useWindowedTurns', () => ({
-  useWindowedTurns: () => ({
-    messages: [{ runId: 7, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'hi', toolName: null, toolMeta: null }],
-    pageCount: 1,
-    follow: true,
-    loading: false,
-    loadingOlder: false,
-    error: null,
-    setFollow: vi.fn(),
-    loadOlder: vi.fn().mockResolvedValue(undefined),
-    jumpTo: jumpToSpy,
-    prependToken: 0,
-  }),
-}))
+// we can observe the shared jumpTo being invoked by a hit click. Its state is
+// read at each render (LOG1: the rail reads only once the first page is in, so
+// a test sets the hook to loading with no messages, then to loaded).
+const hook = vi.hoisted(() => {
+  const page = [{ runId: 7, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'hi', toolName: null, toolMeta: null }]
+  return {
+    page,
+    state: { loading: false, messages: page as unknown[] },
+    rerender: (() => {}) as () => void,
+  }
+})
+vi.mock('../../../src/renderer/hooks/useWindowedTurns', async () => {
+  const react = await import('react')
+  return {
+    useWindowedTurns: () => {
+      const [, force] = react.useState(0)
+      hook.rerender = () => force((n: number) => n + 1)
+      return {
+        messages: hook.state.messages,
+        pageCount: 1,
+        follow: true,
+        loading: hook.state.loading,
+        loadingOlder: false,
+        error: null,
+        setFollow: vi.fn(),
+        loadOlder: vi.fn().mockResolvedValue(undefined),
+        jumpTo: jumpToSpy,
+        prependToken: 0,
+      }
+    },
+  }
+})
 
 let loggingEnabled = true
 
 beforeEach(() => {
   loggingEnabled = true
+  hook.state = { loading: false, messages: hook.page }
   listSlots.mockClear(); search.mockClear(); deleteSlot.mockClear(); clearAll.mockClear()
   turnSummary.mockClear(); jumpToSpy.mockClear()
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
@@ -249,6 +267,47 @@ describe('GlobalLogsView (logs2)', () => {
     expect(jumpToSpy).toHaveBeenCalledWith({ runId: 3, idx: 9 })
     // And the selected orphan slot scopes the rail by the bare sessionId.
     expect(turnSummary).toHaveBeenCalledWith({ scope: { sessionId: 's1' } })
+    cleanup()
+  })
+})
+
+// LOG1: the timeline rail reads only once the transcript's first page is in, so
+// the worker's one queue never puts the rail ahead of the page.
+describe('GlobalLogsView: the rail after the first page (LOG1)', () => {
+  const selectApp = async (container: HTMLElement) => {
+    const appBtn = Array.from(container.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))!
+    await act(async () => { appBtn.click(); await new Promise((r) => setTimeout(r, 10)) })
+  }
+
+  it('a selected slot posts no turnSummary while its first page is loading; with the page in, one for that scope', async () => {
+    hook.state = { loading: true, messages: [] }
+    const { container, cleanup } = await mount(<GlobalLogsView />)
+    await selectApp(container)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(turnSummary).not.toHaveBeenCalled()
+    await act(async () => {
+      hook.state = { loading: false, messages: hook.page }
+      hook.rerender()
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    expect(turnSummary).toHaveBeenCalledTimes(1)
+    expect(turnSummary).toHaveBeenCalledWith({ scope: { configId: 'c1' } })
+    cleanup()
+  })
+
+  it('a page that is over with nothing in it (it failed, or the slot is empty) still lets the rail read, once', async () => {
+    hook.state = { loading: false, messages: [] }
+    const { container, cleanup } = await mount(<GlobalLogsView />)
+    await selectApp(container)
+    expect(turnSummary).toHaveBeenCalledTimes(1)
+    cleanup()
+  })
+
+  it('a window that holds messages keeps the rail reading even while a jump loads', async () => {
+    hook.state = { loading: true, messages: hook.page }
+    const { container, cleanup } = await mount(<GlobalLogsView />)
+    await selectApp(container)
+    expect(turnSummary).toHaveBeenCalledTimes(1)
     cleanup()
   })
 })
