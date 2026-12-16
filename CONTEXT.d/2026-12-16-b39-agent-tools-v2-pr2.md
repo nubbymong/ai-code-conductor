@@ -16,12 +16,13 @@ PR 2. Design: the approved "Agent tools" v2 (canvas 33df554d, 15 Dec 2026).
   (an aria-hidden label, then one chip per machine: the machine's mark and name, no
   number; its title is "<name>, N session(s)"), a state word, and a switch labelled
   by the name. A row nobody used, and Host screenshots, show nothing in that group,
-  not even the label. Column `max-w-[680px] mx-auto p-5`, tray 640 px.
+  not even the label. Column `max-w-[680px] mx-auto`, padding 20px inline, tray 640 px.
 - A review that cannot run: the switch is disabled and reads off; the state word is
   one of `REVIEW_REASONS` (Checking, Codex off, Claude off, Not set up, No account,
   Unavailable), from a new `reason` field on `ReviewToolView`
   (`settings/CodeReviewTools.tsx`), set where the rule decides and never parsed from
-  the message. The whole message stays as the switch's hover title.
+  the message. The whole message stays as the switch's hover title, and is the row
+  end's title too.
 - The master off moves nothing, a blocked review included: the page asks the review
   rule with no master in it (the dimming and `inert` are the page's), so a review
   that cannot run keeps its off position, its reason word and its title. The first
