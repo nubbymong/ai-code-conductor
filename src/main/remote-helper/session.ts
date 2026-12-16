@@ -970,9 +970,11 @@ export const POST_CONNECT_CLI_WRAPPER = [
  *   cmd.exe a lone `%` stays, `%NAME%` expands once and `rem` takes only its
  *   own line (`type FILE | cmd /d /q /k "@echo off"`: the file is cmd.exe's
  *   standard input through a pipe; a batch file would drop the `%` and expand
- *   `%%`); for Git Bash its own bash (`bash.exe -i FILE`, the file an argument,
- *   so its standard input stays the tab's), the shell the usual path types the
- *   line at. The pipe's left side (`type`) runs in a child cmd.exe that reads
+ *   `%%`); for Git Bash its own bash (`bash.exe FILE`, the file an argument, so
+ *   its standard input stays the tab's: the file's first line starts that bash
+ *   again as an interactive one on the same file, `bash -i`, the shell the usual
+ *   path types the line at; the first run is not interactive, so it has read no
+ *   start-up file when it writes the baseline below). The pipe's left side (`type`) runs in a child cmd.exe that reads
  *   its text a second time, so it is given the session's folder as
  *   `!AICC_STEP_FOLDER!` (`/v:on`), never `%AICC_STEP_FOLDER%`: a `%NAME%` in
  *   the folder's path is read once, by the line's own cmd.exe. A pipe and not
@@ -990,7 +992,10 @@ export const POST_CONNECT_CLI_WRAPPER = [
  * - the file ends with the step's own lines: the command's last status, a
  *   marker, the environment it leaves (cmd.exe's `set`, for Git Bash too, run
  *   through `cmd //c set`, so the CLI gets the values a Windows program
- *   started from that prompt gets) into POST_ENV_FILE, and for cmd.exe the
+ *   started from that prompt gets; in Git Bash from a subshell that leaves out
+ *   every function and every variable whose value holds a line end, which the
+ *   take below, reading line by line, cannot carry: a continuation line is no
+ *   `NAME=value`) into POST_ENV_FILE, and for cmd.exe the
  *   folder it leaves into POST_CD_FILE; the step ends with the command's
  *   last status;
  * - the line of cmd.exe that started the step takes back only what the
@@ -998,16 +1003,31 @@ export const POST_CONNECT_CLI_WRAPPER = [
  *   PRE_ENV_FILE (the environment as it stood without the command, written by
  *   the same `set`: by the line itself after the step for cmd.exe, so a
  *   `chcp` of the command's own leaves both in one code page; by the file's
- *   first line for Git Bash, so its additions to the environment, HOME,
- *   MSYSTEM and its PATH prefix, are not handed over unless the command
- *   changes them, as in a Git Bash tab with no command, and a command that
- *   runs `chcp` there makes the two differ in encoding). A value the command
- *   never touched is thus never read back through the console's code page; one
- *   it sets still is (a letter outside the page is lost; on the wide path every
- *   letter outside ASCII changes). Each changed line is set as
+ *   first line for Git Bash, written by the first run of its bash, which is not
+ *   interactive: what the account's start-up files export (~/.bashrc,
+ *   /etc/bash.bashrc) is read after it, so it reaches the CLI like a value the
+ *   command sets, while what Git Bash's own program adds to the environment on
+ *   its start, HOME, MSYSTEM and its PATH prefix, is in the baseline and not
+ *   handed over unless the command changes it, as in a Git Bash tab with no
+ *   command; a command that runs `chcp` there makes the two differ in
+ *   encoding). A value the command never touched is thus never read back
+ *   through the console's code page; one it sets still is (a letter outside
+ *   the page is lost; on the wide path every letter outside ASCII changes), and
+ *   so is one the start-up files set in Git Bash. The line that takes the
+ *   baseline for cmd.exe runs in a child cmd.exe (`for /f` over `set`), which
+ *   reads the machine's AutoRun as the line's own cmd.exe did; an AutoRun that
+ *   changes a variable every time it runs (a PATH it adds to) makes that one
+ *   variable differ from the step's, which runs `/d`, so it is set again
+ *   through the code page, as in the first round. Each changed line is set as
  *   `set "NAME=value"` (`for /f`); the folder the step left (a Terminal only tab's
  *   shell) is entered the same way, only when it differs from the folder the line
- *   is in (PRE_CD_FILE, written by a child cmd.exe, as the step's own `cd` is);
+ *   is in (PRE_CD_FILE, written by a child cmd.exe, as the step's own `cd` is):
+ *   a folder whose name holds a letter the machine's code page lacks is not
+ *   entered (the page reads it as another folder: "path not found", and the
+ *   shell stays where it started), and when the command itself holds a letter
+ *   outside ASCII (the step writes the folder as UTF-8, the line reads it in
+ *   the page) a folder whose name holds any letter outside ASCII is not
+ *   entered either;
  *   the line then empties the environment files and
  *   the command's file (the environment may hold secrets, and so may the
  *   command: neither stays on the machine's disk for the session), clears its
@@ -1085,12 +1105,17 @@ export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell
     return { name: POST_CONNECT_FILE, content: `${lines.join('\r\n')}\r\n` }
   }
   const out = `"$${STEP_FOLDER_ENV}/${POST_ENV_FILE}"`
+  const cmdExe = bashLiteral(windowsCmdExe(m))
   const lines = [
-    // The environment as it stands before the command, written by the same `set`, so the line sets again only what the command changed.
-    `${bashLiteral(windowsCmdExe(m))} //c set > "$${STEP_FOLDER_ENV}/${PRE_ENV_FILE}"`,
+    // The environment as it stands before the command, written by the same `set`, so the line sets again only what the command changed. The file runs
+    // as a script first (the step names no -i): that bash is not interactive, so it has read no ~/.bashrc and /etc/bash.bashrc, and what they export is
+    // not in the baseline and reaches the CLI. It then starts bash again as an interactive one on this very file (`exec`), which skips this line (`*i*`).
+    `case $- in *i*) ;; *) ${cmdExe} //c set > "$${STEP_FOLDER_ENV}/${PRE_ENV_FILE}"; exec "$BASH" -i "$0";; esac`,
     ...command.split(/\r\n|\r|\n/),
     'aicc_s=$?',
-    `${bashLiteral(windowsCmdExe(m))} //c set > ${out}`,
+    // The dump, in a subshell that leaves out every function and every variable whose value holds a line end: the take reads the dump line by line, and a
+    // continuation line (the rest of an exported function, a PEM or JSON value) is no `NAME=value`, so it made the take fail and the tab say the command failed.
+    `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; ${cmdExe} //c set) > ${out}`,
     `echo ${STEP_DONE}=1 >> ${out}`,
     'exit $aicc_s',
   ]
@@ -1136,7 +1161,7 @@ const STEP_UTF8 = 'chcp 65001>nul'
 /** The step's run: the ssh shell reading the command file (see the block's note). `wide`: a command with a letter outside ASCII, which cmd.exe reads from the file itself under UTF-8, not through a pipe. */
 function stepRun(m: RemoteMachineRecord, shell: FileStepShell, wide: boolean): string {
   const file = stepFile(POST_CONNECT_FILE)
-  if (shell === 'git-bash') return `"${windowsOuterShellProgram(m)}" -i ${file}`
+  if (shell === 'git-bash') return `"${windowsOuterShellProgram(m)}" ${file}`
   return wide ? `"${windowsCmdExe(m)}" /d /q /k "@echo off" < ${file}` : `"${windowsCmdExe(m)}" /d /v:on /c type "!${STEP_FOLDER_ENV}!\\${POST_CONNECT_FILE}" | "${windowsCmdExe(m)}" /d /q /k "@echo off"`
 }
 
@@ -1170,7 +1195,7 @@ export function windowsCmdPlainLine(m: RemoteMachineRecord, step?: { wide: boole
   if (step === undefined) return `"${windowsCmdExe(m)}" /s /k "${CMD_TAKE_COMMAND}"`
   // The folder is set only when the command moved it: read back through the console's code page, the folder the tab started in (a home with a letter the page lacks) would not be found, and `cd /d` would print an error at every start.
   // The folder the line is in is written by a child cmd.exe (`for /f` over `cd`), as the step's own `cd` is, so both files hold the same bytes: the line's own `cd >` writes in the code page it started with, which a `chcp` before the step leaves behind.
-  const cd = `(for /f "delims=" %e in ('cd') do @echo(%e) > ${stepFile(PRE_CD_FILE)}) & (for /f "usebackq delims=" %c in (${stepFile(POST_CD_FILE)}) do @(set "${STEP_SAME}=" & (for /f "usebackq delims=" %d in (${stepFile(PRE_CD_FILE)}) do @if "%c"=="%d" set "${STEP_SAME}=1") & if not defined ${STEP_SAME} cd /d "%c")) & set "${STEP_SAME}="`
+  const cd = `(for /f "delims=" %e in ('cd') do @echo(%e) > ${stepFile(PRE_CD_FILE)} & (for /f "usebackq delims=" %c in (${stepFile(POST_CD_FILE)}) do @(set "${STEP_SAME}=" & (for /f "usebackq delims=" %d in (${stepFile(PRE_CD_FILE)}) do @if "%c"=="%d" set "${STEP_SAME}=1") & if not defined ${STEP_SAME} cd /d "%c")) & set "${STEP_SAME}="`
   return `"${windowsCmdExe(m)}" /s /k "${stepLine(m, 'cmd', cd, step.wide)}"`
 }
 

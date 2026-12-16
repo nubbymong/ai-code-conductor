@@ -60,7 +60,7 @@ const PRE_FILE = '"%AICC_STEP_FOLDER%\\pre-env.txt"'
 const CMD_FILE = '"%AICC_STEP_FOLDER%\\post-connect.txt"'
 /** Both environment files emptied (`(break) >`: no bytes, the status kept). */
 const EMPTY_ENV = `(break) > ${ENV_FILE} & (break) > ${PRE_FILE}`
-/** The line's own environment as `set` prints it, written after a cmd.exe step (a Git Bash step writes it as its file's first line): what the take compares with. */
+/** The line's own environment as `set` prints it, written after a cmd.exe step (a Git Bash step's file writes it as its first line, while bash is not yet interactive): what the take compares with. */
 const BASELINE = `(for /f "eol== delims=" %b in ('set') do @echo(%b) > ${PRE_FILE}`
 /** The take: a line of the step's environment is set again only when no line of the baseline is the same (a value the command never touched is not read back through the code page). */
 const TAKE = `(for /f "usebackq eol== delims=" %a in (${ENV_FILE}) do @(set "AICC_K=" & (for /f "usebackq eol== delims=" %b in (${PRE_FILE}) do @if "%a"=="%b" set "AICC_K=1") & if not defined AICC_K set "%a")) & set "AICC_K="`
@@ -70,9 +70,14 @@ const stepAround = (run: string, baseline = true): string => `set "AICC_DONE=" &
 const PIPE_LEFT = `"${CMD}" /d /v:on /c type "!AICC_STEP_FOLDER!\\post-connect.txt"`
 const STEP = stepAround(`${PIPE_LEFT} | "${CMD}" /d /q /k "@echo off"`)
 const STEP_WIDE = stepAround(`chcp 65001>nul & "${CMD}" /d /q /k "@echo off" < ${CMD_FILE}`)
-const GIT_BASH_STEP = stepAround(`"C:\\Program Files\\Git\\bin\\bash.exe" -i ${CMD_FILE}`, false)
+/** Git Bash's step: its bash runs the file as a script (NOT interactive: no start-up file is read yet); the file's first line writes the baseline and starts bash again with -i. */
+const GIT_BASH_STEP = stepAround(`"C:\\Program Files\\Git\\bin\\bash.exe" ${CMD_FILE}`, false)
+/** The Git Bash file's first line. The first pass of bash is not interactive (`$-` holds no `i`: ~/.bashrc and /etc/bash.bashrc are not read yet), so it writes the baseline before any start-up file ran, then starts bash again as an interactive one on the same file. */
+const GB_FIRST_LINE = `case $- in *i*) ;; *) 'C:\\Windows\\System32\\cmd.exe' //c set > "$AICC_STEP_FOLDER/pre-env.txt"; exec "$BASH" -i "$0";; esac`
+/** The Git Bash dump: in a subshell, every function and every variable whose value holds a line end is left out (the take reads the dump line by line, and a continuation line is no `NAME=value`), then cmd.exe's `set`. */
+const GB_DUMP = `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; 'C:\\Windows\\System32\\cmd.exe' //c set) > "$AICC_STEP_FOLDER/post-env.txt"`
 /** What a Terminal only tab's line does after the step: the folder it started in is written by a child cmd.exe, and the folder the step left is entered only when it differs (a home with a letter the code page lacks would not be found, and `cd /d` would print an error at every start). */
-const CD_BACK = '(for /f "delims=" %e in (\'cd\') do @echo(%e) > "%AICC_STEP_FOLDER%\\pre-cd.txt") & (for /f "usebackq delims=" %c in ("%AICC_STEP_FOLDER%\\post-cd.txt") do @(set "AICC_K=" & (for /f "usebackq delims=" %d in ("%AICC_STEP_FOLDER%\\pre-cd.txt") do @if "%c"=="%d" set "AICC_K=1") & if not defined AICC_K cd /d "%c")) & set "AICC_K="'
+const CD_BACK = '(for /f "delims=" %e in (\'cd\') do @echo(%e) > "%AICC_STEP_FOLDER%\\pre-cd.txt" & (for /f "usebackq delims=" %c in ("%AICC_STEP_FOLDER%\\post-cd.txt") do @(set "AICC_K=" & (for /f "usebackq delims=" %d in ("%AICC_STEP_FOLDER%\\pre-cd.txt") do @if "%c"=="%d" set "AICC_K=1") & if not defined AICC_K cd /d "%c")) & set "AICC_K="'
 /** A command the one-line form carries (no `%`), and one it cannot (a `%`: the file's step). */
 const ONE_LINE = SPECIALS.filter((c) => !c.includes('%'))
 const FILE_STEP = ['set X=50%', 'set PATH=%PATH%;C:\\tools', 'cd %USERPROFILE%\\src', 'echo 100%', 'echo a^b & echo 50%']
@@ -442,7 +447,7 @@ describe('the post-connect file: what is written, for which tab, and what the st
   // The fix round 2 review (16 Dec 2026): the step dumped every variable and the line set every one again, so values the command never
   // touched went through the console's code page (a profile folder with a letter outside it reached the CLI as another folder). The
   // line takes back only the lines that differ from a baseline written by the same `set`, in the code page the step wrote in.
-  it('the environment is taken back against a baseline: cmd.exe\'s is written by the line after the step and before the take; Git Bash\'s is the file\'s first line, before the command', () => {
+  it('the environment is taken back against a baseline: cmd.exe\'s is written by the line after the step and before the take; Git Bash\'s is the file\'s first line, written before bash reads any start-up file', () => {
     expect(PRE_ENV_FILE).toBe('pre-env.txt')
     expect(PRE_ENV_FILE).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
     // The Terminal only tab's folder is written the same way, and entered only when the step moved it.
@@ -455,7 +460,7 @@ describe('the post-connect file: what is written, for which tab, and what the st
       const line = (plain
         ? remotePlainLaunchSpec(m, { partner: false, postCommand: 'set X=50%' }, TERMINAL, undefined, 80, 24, SUDO, FOLDER)
         : remoteLaunchSpec(m, CLI, TERMINAL, '~', 100, 30, FOLDER, { command: shell === 'cmd' ? 'set X=50%' : 'export X=1', name: 'Claude Code' })).line!
-      const run = line.indexOf(shell === 'cmd' ? '/c type "!AICC_STEP_FOLDER!' : 'bash.exe" -i ')
+      const run = line.indexOf(shell === 'cmd' ? '/c type "!AICC_STEP_FOLDER!' : 'bash.exe" "%AICC_STEP_FOLDER%')
       const base = line.indexOf(BASELINE)
       const take = line.indexOf(TAKE)
       expect(run, `${shell} ${plain}: the step runs`).toBeGreaterThan(0)
@@ -474,10 +479,79 @@ describe('the post-connect file: what is written, for which tab, and what the st
     // A value the command never touched is not set again: the take sets a line of the step's environment only when no line of the baseline is the same.
     expect(TAKE).toContain('if "%a"=="%b" set "AICC_K=1"')
     expect(TAKE).toContain('if not defined AICC_K set "%a"')
-    // Git Bash: the baseline is the file's first line, before the command (the same cmd.exe `set` as the post dump).
+    // Git Bash: the baseline is the file's first line, written by a bash that is NOT interactive (no ~/.bashrc and /etc/bash.bashrc read yet, so what they
+    // export is not in the baseline and reaches the CLI), which then starts bash again as an interactive one on the same file (the review of 16 Dec 2026).
     const gb = postConnectFileOf(GB, 'a\r\nb', 'git-bash').content.split('\n')
-    expect(gb[0]).toBe("'C:\\Windows\\System32\\cmd.exe' //c set > \"$AICC_STEP_FOLDER/pre-env.txt\"")
+    expect(gb[0]).toBe(GB_FIRST_LINE)
     expect(gb.indexOf('a')).toBe(1)
+  })
+
+  // The review of 16 Dec 2026, round 3 (MAJOR): a Git Bash step ran `bash.exe -i FILE`, and an interactive bash reads ~/.bashrc and /etc/bash.bashrc
+  // BEFORE the file's first line, so the baseline already held every variable they export and the CLI never got them (a proxy, a CA bundle, an
+  // API endpoint, a cloud profile). The step runs the file as a script first (not interactive: nothing read yet), which writes the baseline and
+  // starts bash again with -i. A second MAJOR: the dump was read line by line, so an exported function or a value of more than one line made the
+  // take fail and the tab report a failed command with no CLI.
+  it('Git Bash: the step runs the file as a script (no -i); the first line writes the baseline before bash reads a start-up file, then starts bash as an interactive one; the dump leaves out functions and values of more than one line', () => {
+    const line = remoteLaunchSpec(GB, CLI, TERMINAL, '~', 100, 30, FOLDER, { command: 'export X=1', name: 'Claude Code' }).line!
+    expect(line).toContain(`"${BASH}" "%AICC_STEP_FOLDER%\\post-connect.txt"`)
+    // The one -i of the step is the file's own, after the baseline.
+    expect(line).not.toMatch(/bash\.exe" -i/)
+    const content = postConnectFileOf(GB, 'export X=1', 'git-bash').content
+    const lines = content.split('\n')
+    expect(lines[0]).toBe(GB_FIRST_LINE)
+    expect(content.match(/-i/g) ?? []).toHaveLength(1)
+    // The first pass is the only one that writes the baseline: the interactive pass skips the line (`*i*`), so the command runs once.
+    expect(lines[0].indexOf('pre-env.txt')).toBeLessThan(lines[0].indexOf('exec "$BASH" -i "$0"'))
+    expect(lines.indexOf('export X=1')).toBe(1)
+    expect(lines).toContain(GB_DUMP)
+    // The dump is written by no bare `set` of cmd.exe: a value of more than one line never reaches the take.
+    expect(content.match(/\/\/c set/g) ?? []).toHaveLength(2)
+    expect(content.split(GB_DUMP).length - 1).toBe(1)
+    expect(GB_DUMP).toContain('unset -f $(compgen -A function)')
+    expect(GB_DUMP).toContain("[[ ${!aicc_n} == *$'\\n'* ]] && unset \"$aicc_n\"")
+    // A command line of its own, whatever the command holds, never changes the step's own lines.
+    for (const command of ['c_fn() { echo hi; }\nexport -f c_fn', 'export A=$\'x\\ny\'', 'case $- in *i*) echo i;; esac']) {
+      const l = postConnectFileOf(GB, command, 'git-bash').content.split('\n')
+      expect(l[0], command).toBe(GB_FIRST_LINE)
+      expect(l.slice(-5), command).toEqual(['aicc_s=$?', GB_DUMP, 'echo AICC_DONE=1 >> "$AICC_STEP_FOLDER/post-env.txt"', 'exit $aicc_s', ''])
+    }
+  })
+
+  // The review of 16 Dec 2026 (NIT): the Terminal only tab's line had a bracket too many after the pre-cd group, which closed the step's
+  // `else (` block early. cmd.exe's reading is by quotes and brackets, so every line of a cmd.exe launch must be balanced as cmd.exe counts.
+  it('every line of cmd.exe that runs a step is balanced: each bracket opened is closed once, none too many (a `echo(` opens none)', () => {
+    /** Brackets of a line as cmd.exe counts them: outside double quotes, a caret takes the next character, `echo(` opens none; the deepest and the last depth. */
+    const depthOf = (inner: string): { least: number; last: number } => {
+      let depth = 0
+      let least = 0
+      let quoted = false
+      for (let i = 0; i < inner.length; i++) {
+        const c = inner[i]
+        if (c === '"') { quoted = !quoted; continue }
+        if (quoted) continue
+        if (c === '^') { i++; continue }
+        if (c === '(' && /echo$/i.test(inner.slice(0, i))) continue
+        if (c === '(') depth++
+        if (c === ')') { depth--; least = Math.min(least, depth) }
+      }
+      return { least, last: depth }
+    }
+    const lines: string[] = []
+    for (const command of FILE_STEP) {
+      lines.push(remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand: command }, TERMINAL, undefined, 80, 24, SUDO, FOLDER).line!)
+      lines.push(remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30, FOLDER, { command, name: 'Claude Code' }).line!)
+    }
+    lines.push(remotePlainLaunchSpec(WINDOWS, { partner: false, postCommand: 'set AICC_U=Zo\u00eb%AICC_V%' }, TERMINAL, undefined, 80, 24, SUDO, FOLDER).line!)
+    lines.push(remoteLaunchSpec(GB, CLI, TERMINAL, '~', 100, 30, FOLDER, { command: 'export X=1', name: 'Claude Code' }).line!)
+    for (const line of lines) {
+      // The inner text of /k "..." (what /s leaves after it strips the outer quotes).
+      const at = line.indexOf('/k "')
+      expect(at, line).toBeGreaterThan(0)
+      const inner = line.slice(at + 4, -1)
+      expect(depthOf(inner), line).toEqual({ least: 0, last: 0 })
+    }
+    // The checker sees the fault: one bracket too many after a group closes.
+    expect(depthOf('if x (a) else (b)) & c').least).toBe(-1)
   })
 
   // The review's MINOR (cmd.exe runs a pipe's left side in a child cmd.exe that reads its text again): a %NAME% in the session's folder
@@ -751,7 +825,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
     expect(spec.cwd).toBe('C:\\Users\\ops')
     expect(postConnectFileOf(GIT_BASH, pre.command, 'git-bash')).toEqual({
       name: 'post-connect.txt',
-      content: `'C:\\Windows\\System32\\cmd.exe' //c set > "$AICC_STEP_FOLDER/pre-env.txt"\ncd /c/work; export X=1\naicc_s=$?\n'C:\\Windows\\System32\\cmd.exe' //c set > "$AICC_STEP_FOLDER/post-env.txt"\necho AICC_DONE=1 >> "$AICC_STEP_FOLDER/post-env.txt"\nexit $aicc_s\n`,
+      content: `${GB_FIRST_LINE}\ncd /c/work; export X=1\naicc_s=$?\n${GB_DUMP}\necho AICC_DONE=1 >> "$AICC_STEP_FOLDER/post-env.txt"\nexit $aicc_s\n`,
     })
     expect(checkLaunch(spec, 'windows')).toBeNull()
     expect(remoteLaunchSpec(GIT_BASH, CLI, TERMINAL, '~', 100, 30).argv).toEqual(remoteLaunchSpec(WINDOWS, CLI, TERMINAL, '~', 100, 30).argv)
