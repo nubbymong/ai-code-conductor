@@ -4,7 +4,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
-import { isClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS } from '../lib/claudeOff'
+import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
@@ -50,6 +50,12 @@ export function isConfigLaunchBlocked(
 /** The reason shown for a Claude config blocked because Claude Code is off
  *  (worded in claudeOff.ts, with the app's other Claude-off reasons). */
 export { CLAUDE_OFF_LAUNCH_REASON }
+
+/** Whether the first harness is switched off, and the reason a Terminal config on a
+ *  machine cannot be made Persistent while it is: the config editor's Session
+ *  behaviour group reads both here, so it names no harness file (WP1 R8). */
+export const useFirstHarnessOff = useClaudeOff
+export const PERSISTENT_HELD_REASON = PERSISTENT_CLAUDE_OFF
 
 /** Why this config cannot launch, naming its own provider, or undefined when
  *  it can. The rule is `isConfigLaunchBlocked`; this only words it. */

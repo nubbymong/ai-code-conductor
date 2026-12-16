@@ -5,7 +5,7 @@
 // control's (./model-control.ts); this file reads and writes only the saved
 // values.
 import type { TerminalConfig } from '../../stores/configStore'
-import type { ConfigForm, FormValues, PermissionChoice } from '../core/config-form'
+import type { ConfigForm, FormValues, PermissionChoice } from '../core'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import { effortsForModel, PERMISSION_MODES } from '../../lib/claude-cli-options'
 import { claudeExtraArgsProblem } from '../../../shared/extra-args'

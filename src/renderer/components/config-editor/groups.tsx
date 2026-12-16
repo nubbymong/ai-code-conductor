@@ -8,7 +8,7 @@ import React, { useState } from 'react'
 import { AddButton, ArgChip, Caret, InlineAdd, MoreRow, Switch } from '../ui/DialogFormParts'
 import { getRendererProvider } from '../../providers/core'
 import { useConfigStore } from '../../stores/configStore'
-import { useClaudeOff, PERSISTENT_CLAUDE_OFF } from '../../lib/claudeOff'
+import { useFirstHarnessOff, PERSISTENT_HELD_REASON } from '../../hooks/useLaunchConfig'
 import { generateId } from '../../utils/id'
 import { stepMultiSpawnCount } from '../../utils/multiSpawn'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
@@ -183,7 +183,7 @@ function OrganiseRows({ d, update }: Pick<GroupsProps, 'd' | 'update'>) {
 
 export function Groups(p: GroupsProps) {
   const { d, update, rows, problems } = p
-  const claudeOff = useClaudeOff()
+  const claudeOff = useFirstHarnessOff()
   const form = d.harness === 'terminal' ? undefined : getRendererProvider(d.harness).configForm
   const values = d.harness === 'terminal' ? undefined : d.values[d.harness]
   const prob = (row: string) => problems.find((x) => x.row === row)
@@ -303,7 +303,7 @@ export function Groups(p: GroupsProps) {
     session: (
       <>
         {only('session-persistent') && (
-          <MoreRow name="Persistent" uxId="session-persistent" disabled={persistentHeld} title={d.harness === 'terminal' && claudeOff ? PERSISTENT_CLAUDE_OFF : 'Keeps the session running when you disconnect'}>
+          <MoreRow name="Persistent" uxId="session-persistent" disabled={persistentHeld} title={d.harness === 'terminal' && claudeOff ? PERSISTENT_HELD_REASON : 'Keeps the session running when you disconnect'}>
             <Switch label="Persistent" checked={d.detachable} disabled={persistentHeld} onChange={(on) => update((x) => ({ ...x, detachable: on }))} testId="session-persistent-switch" />
           </MoreRow>
         )}

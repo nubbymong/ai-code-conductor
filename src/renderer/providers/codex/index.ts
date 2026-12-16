@@ -1,10 +1,9 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { RendererProviderDescriptor } from '../core'
+import type { ConfigForm, PermissionChoice, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { TerminalConfig } from '../../stores/configStore'
-import type { ConfigForm, PermissionChoice } from '../core/config-form'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
