@@ -1008,10 +1008,12 @@ export const POST_CONNECT_CLI_WRAPPER = [
  *   /etc/bash.bashrc) is read after it, so it reaches the CLI like a value the
  *   command sets, while what Git Bash's own program adds to the environment on
  *   its start, HOME, MSYSTEM and its PATH prefix, is in the baseline and not
- *   handed over unless the command changes it, as in a Git Bash tab with no
- *   command; a command that runs `chcp` there makes the two differ in
- *   encoding). A value the command never touched is thus never read back
- *   through the console's code page; one it sets still is (a letter outside
+ *   handed over unless the command or a start-up file changes it (a start-up
+ *   file that changes PATH hands the whole PATH over, through the code page,
+ *   and Git Bash's own prefix with it: `export PATH="$HOME/bin:$PATH"` does),
+ *   as in a Git Bash tab with no command; a command that runs `chcp` there
+ *   makes the two differ in encoding). A value the command never touched is
+ *   thus never read back through the console's code page; one it sets still is (a letter outside
  *   the page is lost; on the wide path every letter outside ASCII changes), and
  *   so is one the start-up files set in Git Bash. The line that takes the
  *   baseline for cmd.exe runs in a child cmd.exe (`for /f` over `set`), which

@@ -128,6 +128,32 @@ the lesser ones; its run is recorded in the PR (its head is the series' last com
   (below), not changed: starting the child with `/d` needs the program's path inside `for /f`'s own quotes
   and would add a second quoting layer to a line this lane has already had three rounds on.
 
+The independent recheck after the third round (no blocker, no major; one MINOR and two NITs) was folded
+in at the merge into beta.39, each measured with the real Git for Windows bash, a temporary home folder
+and the step's own lines, with the output captured and nothing printed:
+
+- MINOR, the step's interactive bash wrote the whole step file to the account's `~/.bash_history` when it
+  exited: the post-connect command (which may hold a secret) and the step's own lines, at every start of a
+  Git Bash tab (it did so since the first round's `bash -i FILE`; no earlier review named it). Before the
+  fix the history held the command and five step lines. The file's first line now unsets `HISTFILE` in the
+  interactive branch (`case $- in *i*) unset HISTFILE;; *) ...`), after the start-up files have run;
+  `HISTFILE` is not exported and the take never removes a variable, so the CLI's environment is unchanged.
+  After the fix no `~/.bash_history` is written. The unit test pins the first line and the real-shell round
+  (run by CI: host-quarantined, never run on the author's PC) checks the home folder holds no
+  `.bash_history`. The old path typed the command at the prompt, so the command landing in the history
+  matched it; the step's own lines in it were new, and the secrecy the doc comment states was not true.
+- NIT, the Feature Guide's known issue and the doc comment said Git Bash's own additions (HOME, MSYSTEM,
+  its PATH prefix) are not handed over unless the command changes them. A start-up file that changes PATH
+  hands them over too: `export PATH="$HOME/bin:$PATH"`, the commonest `.bashrc` line, sends the whole PATH
+  through the code page (an inherited entry with a letter outside the page, `José Łukasz`, arrives as
+  `José Lukasz`) with Git Bash's own prefix. Both now say so, and the sentence that read as
+  self-contradictory (a start-up file's export arrives "like any variable the command did not set", yet
+  "through the code page") says it comes back through the code page as a value the command sets does.
+- NIT, a command that left allexport on (`set -a`) exported the dump loop's own variable, `aicc_n`, to the
+  CLI (the third round's dump held it; the second round's tip, which had no loop, did not). The dump subshell now unsets it before
+  cmd.exe's `set`. `aicc_s` does not leak: the outer line's `set "AICC_S="` clears it (Windows variable
+  names ignore case).
+
 ### Deviation from the plan: the one-line cmd.exe form is kept where it ran before
 
 The plan said one mechanism, the file step, "in place of" the one-line form
@@ -277,7 +303,9 @@ before. All measured on Windows 11 (code page 850) with the real cmd.exe and Git
   the second round the dump handed those additions over. A change of behaviour for the orchestrator to
   accept at the merge (the escalated review named it, now correctly scoped: the earlier statement
   left out the start-up files, which the third round brings back): a command's own `cd` and `export` are
-  changes and still arrive.
+  changes and still arrive. Measured at the recheck: a start-up file that changes PATH
+  (`export PATH="$HOME/bin:$PATH"`) hands the whole PATH over, through the code page (an inherited entry
+  with a letter outside the page changes), and Git Bash's own PATH prefix with it.
 - Git Bash: an exported function and a value of more than one line do not reach the assistant (they are
   left out of the dump, and the tab starts all the same). Workaround: keep such a value in a file and give
   the assistant its path in a variable. A start-up file or a command that exports a function no longer ends
@@ -441,6 +469,12 @@ Security-sensitive paths touched (no adversarial pass run, per the beta rule):
   files have run, so the file is on disk from the command's start, as before; the dump runs in a subshell
   that unsets functions and multi-line variables (it changes nothing in the command's own shell, and the
   values it drops never reach a file). `$BASH` is bash's own path. No new file, no new variable.
+- Recheck, Git Bash history: the step's interactive bash wrote every line of the step file, the command
+  included, to the account's `~/.bash_history` at its exit (measured at the round 3 tip). The interactive
+  pass now unsets `HISTFILE` before the command, so the command, which may hold a secret, and the step's own
+  lines are kept in no history file; the old path typed the command at the prompt, which kept it in the
+  history, so this path now keeps less than it did. The dump subshell unsets its loop variable before the
+  dump, so a command that left allexport on hands the CLI no variable of the step's own.
 
 ### What this leaves for later PRs
 
