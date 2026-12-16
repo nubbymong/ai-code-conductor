@@ -63,9 +63,9 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   is U+203A, written as its code), a state only where the caller already
   knows it; nothing polls. No screen draws it yet (PR 2 and PR 3 do).
 - The new channel `machines:remote:saveContainer`
-  (`src/shared/ipc-channels.ts` :339; handler
+  (`src/shared/ipc-channels.ts` :344; handler
   `src/main/ipc/remote-machines-handlers.ts` :515; preload
-  `src/preload/index.ts` :1779; the request reader
+  `src/preload/index.ts` :1781; the request reader
   `src/shared/container-save.ts` :28; `RemoteMachines.saveContainer`
   `machines.ts` :2165). The request is exactly did, name, engine, mode, sudo
   and shell; the app window only; anything else is refused whole before the
