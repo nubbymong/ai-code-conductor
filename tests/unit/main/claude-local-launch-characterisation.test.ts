@@ -2,16 +2,21 @@
 // local Claude Code launch does, recorded BEFORE its body left the PTY manager
 // for its own package (providers/claude/local-launch.ts), as the second
 // harness's launch was recorded before it moved (local-launch-characterisation.test.ts).
-// The move itself edited neither this file nor its record
-// (tests/fixtures/claude-local-launch-characterisation.json): the table is
-// equal before and after, so a launch line that changed by one byte, a file
-// written in another order or a log line said another way fails a case here.
-// The record was taken again, always on the manager as it was and never on the
-// moved start, three times: for the five variables a launch stamps and the
-// length of a refused line (the machine's own spelling), and for the code-review
-// registration (below), which the first record held through a stand-in that this
-// file may not carry under the legacy-name gate. Each time the moved start
-// produced it case for case, which is what the move is held to.
+// The move commit did edit this file and its record
+// (tests/fixtures/claude-local-launch-characterisation.json), once: it dropped
+// the code-review registration observations (28 registrations and 71
+// releases) and the two review stand-ins that recorded them, because those
+// stand-ins name the second harness's review calls, which a new file may not
+// do under the legacy-name gate. It added no line to the record and changed
+// none of the rest, so a launch line that changed by one byte, a file written
+// in another order or a log line said another way fails a case here.
+// The record was taken again after that, always on the manager as it was and
+// never on the moved start, three times: for the five variables a launch
+// stamps, for the length a refused line states (the machine's own folder
+// spelling, now a placeholder), and for the code-review registration, which is
+// now read from the app's own registry (reviewRegistrationOf, below) in place
+// of a stand-in. Each time the moved start produced it case for case, which is
+// what the move is held to.
 //
 // What is recorded, for each case, in order: the program, arguments, folder
 // and the app's own environment names the terminal was started with (node-pty

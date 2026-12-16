@@ -137,8 +137,9 @@ function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { 
  * place (2.1.3-beta.8, plan section A4). The file was written as usual for
  * the hooks gateway (injectHooks) in the same synchronous run as the spawn
  * call (providers/claude/local-launch.ts: the spawn, then
- * writeLocalSessionSettings and injectHooks), so always before the holder answers term.launched. Once the
- * session's holder has launched it and before the launch line reaches it,
+ * writeLocalSessionSettings and injectHooks), so always before the holder
+ * answers term.launched. Once the session's holder has launched it and before
+ * the launch line reaches it,
  * this swaps the app's own entries of the nine events, PreToolUse included
  * (2.1.3-beta.14), for the hook mode and keeps every hook the session
  * inherited as it was. No gateway URL or token is left in the file. A file

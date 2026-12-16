@@ -12,6 +12,11 @@ kind stays in the definition, the judge and the table. Nothing here claims the
 list is closed or smaller; a part two is owed before the beta.39 cut (the jobs
 are under "What part two takes").
 
+PR 4 is therefore part one, and part two is a separate lane. The built-in list
+is 10 at this tip (`BUILT_IN_CEILING` 10): the eight rows part two takes besides
+the tab rows (launchLine, status x3, events x2, accountIsolation x2) and the two
+tab rows (local, helperHere) that stay until the prologue moves.
+
 An earlier tip of this branch took the two tab rows out of the list (10 to 8).
 The review found that the manager still holds code only Claude Code uses (the
 `claude-shell` row of the launch style table, the check that the id is the
@@ -110,7 +115,14 @@ If the aggregate takes this branch commit by commit, the history holds `f0712482
   start); skipped elsewhere.
 - `f07124821` (red): the conformance table at BUILT_IN 0, and
   `claude-launch-seams.test.ts` (14 cases red).
-- `10b79d803` (the move): the record held without a line changed.
+- `10b79d803` (the move): the move did edit the record and its test. The record
+  lost 480 lines and gained none: the code-review registration observations (28
+  registrations and 71 releases), because the two review stand-ins that recorded
+  them name the second harness's review calls, which the legacy-name gate
+  refuses in a new file; the test lost those two stand-ins (15 lines changed,
+  with the second harness's review name out of the log filter). Every other
+  observation held without a line changed. The registration came back in
+  `51ad311c6` (item 3 below).
 - The record was taken again three times after that, each time on the manager,
   package and types as they were before the move (never on the moved start),
   and each time the moved start produced it case for case:
@@ -121,7 +133,9 @@ If the aggregate takes this branch commit by commit, the history holds `f0712482
      five variables).
   2. `5f17ab4ba`: a refused command line's message states its length, which
      holds the test's own folders' spelling; it is `<n>` now.
-  3. The review round, below: the code-review registration.
+  3. `51ad311c6`, the review round (below): the code-review registration,
+     restored by reading `reviewRegistrationOf` from the app's own registry in
+     place of a stand-in.
 - `36be8f79b`, `15072edd6`, `c94b69608`: the list of the per-session writers'
   callers, the fresh-conversation wiring test, the CI-only stand-in session of
   the account characterisation and the Start in PowerShell test follow the code

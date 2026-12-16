@@ -4,8 +4,9 @@
 // prologue a tab shares with the start is still the manager's); this file holds
 // what that table cannot: that the session has the group, that the PTY manager
 // names none of the builders the start moved with, that the group refuses a
-// start nobody prepared, and that the start reaches the manager's records and
-// doors only through the core it is handed.
+// start nobody prepared, and that the start's file imports none of three of
+// the manager's modules (sessions/launch-bindings, sessions/process-gone,
+// ipc/setup-handlers), whose doors it is handed through its core instead.
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -45,7 +46,7 @@ describe('Claude Code starts a local tab through its package', () => {
     }
   })
 
-  it('the start reaches the manager\'s records and doors only through the core it is handed, never by importing them', () => {
+  it('the start\'s file imports none of sessions/launch-bindings, sessions/process-gone or ipc/setup-handlers', () => {
     const start = text('src/main/providers/claude/local-launch.ts')
     for (const module of ['sessions/launch-bindings', 'sessions/process-gone', 'ipc/setup-handlers']) {
       expect(start.includes(`/${module}'`), `local-launch.ts imports ${module}`).toBe(false)
