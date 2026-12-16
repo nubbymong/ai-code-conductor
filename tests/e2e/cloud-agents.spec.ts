@@ -44,7 +44,7 @@ test.describe('Cloud Agents page (retired)', () => {
     await closeIsolatedApp(ctx)
   })
 
-  test('keeps its place on the rail and shows the one message, with no control, and Earlier agents with 2 under it', async () => {
+  test('keeps its place on the rail and shows the one message, with no control in it, and Earlier agents with 2 under it as the page\'s only control', async () => {
     await rail().click()
     await expect(
       page.locator('[data-testid="page-tab"][data-page="cloud-agents"][aria-current="page"]'),
@@ -56,6 +56,10 @@ test.describe('Cloud Agents page (retired)', () => {
     const earlier = page.getByTestId('earlier-agents-open')
     await expect(earlier).toBeVisible({ timeout: 5000 })
     await expect(page.getByTestId('earlier-agents-count')).toHaveText('2')
+    // The line holds no control, and the whole page holds exactly one: the entry.
+    const controls = page.getByTestId('cloud-agents-page').locator('button, input, select, textarea, a, [role="button"]')
+    await expect(controls).toHaveCount(1)
+    await expect(controls.first()).toHaveAttribute('data-testid', 'earlier-agents-open')
   })
 
   test('the agent a quit left running is not counted as running: Earlier agents lists both, read-only, and the saved list is untouched', async () => {
@@ -76,8 +80,9 @@ test.describe('Cloud Agents page (retired)', () => {
     const detail = dialog.getByTestId('earlier-agent-detail')
     await expect(detail).toContainText('Tidy the imports')
     await expect(detail).toContainText('half way')
-    await expect(dialog.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Copy output' })).toBeVisible()
+    // Each copy button is on its block's label line, so it is on screen with the block's top.
+    await expect(dialog.getByRole('button', { name: 'Copy prompt' })).toBeInViewport()
+    await expect(dialog.getByRole('button', { name: 'Copy output' })).toBeInViewport()
     await dialog.getByTestId('earlier-agents-close').click()
     await expect(dialog).toHaveCount(0)
     expect(fs.readFileSync(savedFile(), 'utf8')).toBe(SAVED)
