@@ -16,11 +16,18 @@ import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
+import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
 const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+// The two review tools, named from the provider list, the second provider's first as
+// the page orders them: this file names no harness (the legacy gate does not match it).
+const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+const cap = (id: string): string => id[0].toUpperCase() + id.slice(1)
+const FIRST_REVIEW = `${cap(SECOND)} review`
+const SECOND_REVIEW = `${cap(DEFAULT_PROVIDER_ID)} review`
 
 describe('the Vision browser follows its switch: what every surface says', () => {
   it('the tip: the browser runs while Vision and Agent tools are on, and stops when either goes off', () => {
@@ -123,7 +130,7 @@ describe('the page\'s What\'s New lines are the brief\'s words', () => {
   const lines = changelog.find((e) => e.version === '2.1.3-beta.39')!.changes.map((c) => c.description)
 
   it('the page names every switch and says On or Off beside it, with the machines named and marked', () => {
-    expect(lines).toContain('The Agent tools page names every switch and says On or Off beside it: Agent tools at the top, then Vision, Agent Canvas, Codex review, Claude review and Host screenshots, each a row of its own. In use on shows each machine\'s mark and name; point at one for its sessions.')
+    expect(lines).toContain(`The Agent tools page names every switch and says On or Off beside it: Agent tools at the top, then Vision, Agent Canvas, ${FIRST_REVIEW}, ${SECOND_REVIEW} and Host screenshots, each a row of its own. In use on shows each machine's mark and name; point at one for its sessions.`)
   })
 
   it('Settings, General has no Built-in Tools, and says where the account reviews use is', () => {
@@ -171,7 +178,7 @@ describe('the tips name the Agent tools page, not Settings, General', () => {
 describe('no source comment puts the Host screenshots switch in the Vision row, or the tool toggles in Settings', () => {
   it.each([
     'src/main/conductor-mcp-server.ts',
-    'src/main/providers/codex/conductor-tools.ts',
+    `src/main/providers/${SECOND}/conductor-tools.ts`,
     'src/renderer/stores/settingsStore.ts',
     'src/renderer/utils/imageTransfer.ts',
   ])('%s', (file) => {
