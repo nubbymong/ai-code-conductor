@@ -23,6 +23,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { provisionalRecord } from '../../../src/main/remote-helper/container'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteSessionId, stepFailureWhy, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
 import { LOST_EXIT_CODE, NO_EXIT_CODE } from '../../../src/main/session-helper/helper-pty'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -202,5 +203,37 @@ describe('a container tab\'s step: the container is opened only when the command
     expect(r.step.attached?.ackedCaps).not.toContain('sudo')
     r.pty.kill()
     await r.pty.ended
+  })
+})
+
+// The container tab's own record is the PROVISIONAL one (a Linux container's: the Windows fields are gone, its os is the sh table's), but its
+// step runs on the MACHINE, with the machine's own record: a Windows machine's step is a Windows program, which a launch check against the
+// provisional record's (unix) rules refuses ("the program is not named by an absolute path"). Found by the upgrade spec on the windows-x64 leg.
+describe('a container tab on a Windows machine: the step runs from the machine\'s own record, never the provisional one', () => {
+  const WIN_SHA = 'b'.repeat(64)
+  const WIN: RemoteMachineRecord = {
+    ...MACHINE, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false,
+    claudePath: 'C:\\Users\\ops\\claude.exe', path: '', helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: WIN_SHA, folder: `0.1.0-${WIN_SHA.slice(0, 12)}`, hashes: [WIN_SHA, 'c'.repeat(64), 'd'.repeat(64)] },
+    flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
+  }
+
+  it('the tab is made with the provisional record and the step with the machine\'s: nothing throws, and the step\'s launch is a Windows program', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-step-'))
+    const provisional = provisionalRecord(WIN)
+    expect(provisional.flavour).toBeUndefined()
+    const made = machineStepLaunchSpec(WIN, 'echo ok', 'cmd', {}, 80, 24)
+    expect(made.spec.argv[0]).toBe('C:\\Windows\\System32\\cmd.exe')
+    const outer = machineStepLaunchSpec(MACHINE, 'true', 'sh', {}, 80, 24).spec
+    const ssh = new FakeSsh({ answer: () => ({ code: 1 }) })
+    const container: ContainerStart = { open: vi.fn(async () => ({ ok: false as const, reason: 'containerStopped' as const, why: 'a stand-in' })), rebuild: () => { throw new Error('not reached') }, refused: vi.fn() }
+    let pty: RemoteHelperPty | undefined
+    expect(() => {
+      pty = new RemoteHelperPty({
+        appPtyId: ID, machine: provisional, installId: 'f'.repeat(32), runner: ssh, spec: outer, log: () => {}, container,
+        step: { spec: made.spec, machine: WIN }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      })
+    }).not.toThrow()
+    pty?.kill()
+    await pty?.ended
   })
 })
