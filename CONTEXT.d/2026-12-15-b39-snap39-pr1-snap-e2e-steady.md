@@ -98,8 +98,8 @@ The SSH statusline blast radius is untouched. Owner questions: none, the default
     (hang-record.spec.ts "not armed", crash-keepers.spec.ts screenOf). The strip is cut before
     the text is cut, so no half of a code is kept. Class search: git grep for `.message` and
     `String(e)` over tests/e2e (the first 60 hits read). Outside this lane's files, and left as
-    they are because the lane may not edit them, among them: escape-stall-stress.spec.ts:181, snap-windows.spec.ts (lines 648, 701,
-    731, 1147, 1413, 1458, 1462, 1520, 2075, 2186, 2660) and remote-app-machine.spec.ts (lines 682,
+    they are because the lane may not edit them, among them: escape-stall-stress.spec.ts:181, snap-windows.spec.ts (lines 650, 703,
+    733, 1149, 1415, 1460, 1464, 1518, 2088, 2199, 2664) and remote-app-machine.spec.ts (lines 682,
     1076, 1118, 2325, 2346, 2357) keep a Playwright error text in a reading, so the same codes can
     reach their kept JSON. As far as read they are cosmetic there (nothing matches that text) and are
     named for a later pass.

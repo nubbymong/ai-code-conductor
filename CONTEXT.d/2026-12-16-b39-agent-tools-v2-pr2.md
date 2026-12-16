@@ -115,7 +115,7 @@ whole story":
   `agentTools.inUse` with the old row key `review` (:225-226) where the channel now
   answers `codexReview` and `claudeReview`. It does no harm (the page reads a key it
   does not find as nobody using the tool); PAGE39's owner can update it.
-- `docs/USER_GUIDE.md` :1234 ("turn Codex or the built-in tools off") and the
+- `docs/USER_GUIDE.md` :1237 ("turn Codex or the built-in tools off") and the
   generic "built-in tools" mentions in the Feature Guide (:232, :443, :449) name the
   master loosely and send nobody to Settings; left as they are.
 
@@ -135,20 +135,20 @@ WP1 settlement (the ledger and the manifest are untouched, as the brief says; th
 `legacy-codex-gate` and `traceability` runs check that a cited path exists, not that a
 quoted title does, so a green gate does not settle this). The ledger cites two test
 titles that this PR deleted, in nine rows (line numbers in
-`tests/wp1/legacy-codex-ledger.json` at the lane base), each by the `path` of the file
+`tests/wp1/legacy-codex-ledger.json` at the merge into the aggregate), each by the `path` of the file
 it was moved out of:
 - "one group, Bundled 3, and three rows in order: Vision, Agent Canvas, Code review"
   (`tests/unit/renderer/agent-tools-page.test.tsx`): quoted in the rows for
-  `conductor-mcp-canvas-card.test.tsx` (lines 338 and 12586), `vision-sub-tool.test.ts`
-  (343) and `conductor-mcp-page.test.ts` (12599: "one group, Bundled 3, and three rows in
+  `conductor-mcp-canvas-card.test.tsx` (lines 248 and 12626), `vision-sub-tool.test.ts`
+  (288) and `conductor-mcp-page.test.ts` (12639: "one group, Bundled 3, and three rows in
   order"). It is now "five rows in order: Vision, Agent Canvas, the two review tools,
   Host screenshots; each name is visible text" (describe `tools-list`), with "has no
   Bundled label and no count" (describe `tools-head`).
 - "the Agent tools page's review switches" (`tests/unit/renderer/code-review-tools.test.tsx`,
-  a describe): quoted in the rows for `ConductorMcpPage.tsx` (4488),
-  `ClaudeReviewSubTool.tsx` (4928), `CodexReviewSubTool.tsx` (4941),
-  `ReviewSubToolCard.tsx` (4954) and `codex-review-sub-tool.test.ts` (12428). Rows 4928 and
-  4941 also name `ReviewSwitches` in `CodeReviewTools.tsx`, which is deleted (the row's switch is
+  a describe): quoted in the rows for `ConductorMcpPage.tsx` (4498),
+  `ClaudeReviewSubTool.tsx` (4944), `CodexReviewSubTool.tsx` (4957),
+  `ReviewSubToolCard.tsx` (4970) and `codex-review-sub-tool.test.ts` (12468). Rows 4944 and
+  4957 also name `ReviewSwitches` in `CodeReviewTools.tsx`, which is deleted (the row's switch is
   now built in `AgentToolsPage.tsx` from `REVIEW_TOOL_ROWS` and `reviewToolView`). The evidence
   they point at now: the page's describe "a review that cannot run" in
   `agent-tools-page.test.tsx` (the switch disabled and reading off, its state word, its title
