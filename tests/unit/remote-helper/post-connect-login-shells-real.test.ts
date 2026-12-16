@@ -261,3 +261,38 @@ describe('where these rows run (LEG39 PR 2)', () => {
     expect(POSIX).toBe(process.platform !== 'win32' && fs.existsSync('/bin/sh'))
   })
 })
+
+// PROBE (temporary): which way a multi-line command reaches a csh-family shell through an environment variable.
+for (const name of ['tcsh', 'csh']) {
+  const shell = shellPath(name)
+  if (!POSIX || shell === '') continue
+  describe(`PROBE ${name}`, () => {
+    it('prints each transport', () => {
+      const two = 'cd /\nsetenv AICC_E2E_MARK from-command\necho "PROBE-OUT cwd="`pwd`" mark=$AICC_E2E_MARK"'
+      const block = 'foreach i (a b)\necho "i=$i"\nend\n# a comment\necho "PROBE-OUT done"'
+      const esc = (c: string): string => c.replace(/\n/g, '\\\n')
+      const semi = (c: string): string => c.split('\n').join('; ')
+      const T0 = 'eval "unsetenv V; $V"; echo STATUS=$status'
+      const T4 = 'eval "$V"; echo STATUS=$status'
+      const variants: Array<[string, string, string]> = [
+        ['P0 raw, eval "unsetenv; $V"', T0, two],
+        ['P1 NL escaped by backslash, eval "unsetenv; $V"', T0, esc(two)],
+        ['P2 NL joined by semicolon, eval "unsetenv; $V"', T0, semi(two)],
+        ['P3 raw, eval $V:q', 'eval $V:q; echo STATUS=$status', two],
+        ['P4 raw, eval "$V"', T4, two],
+        ['P5 NL escaped, eval "$V"', T4, esc(two)],
+        ['P6 raw, eval $V', 'eval $V; echo STATUS=$status', two],
+        ['P7 raw, eval `printenv V`', 'eval "`printenv V`"; echo STATUS=$status', two],
+        ['P8 block+comment, NL escaped, eval "unsetenv; $V"', T0, esc(block)],
+        ['P9 block+comment, NL joined, eval "unsetenv; $V"', T0, semi(block)],
+        ['P10 block+comment raw, eval "unsetenv; $V"', T0, block],
+        ['P11 NL escaped, eval $V:q', 'eval $V:q; echo STATUS=$status', esc(two)],
+      ]
+      for (const [label, text, value] of variants) {
+        const r = spawnSync(shell, ['-ic', text], { cwd: base, encoding: 'utf8', timeout: 20_000, env: { HOME: base, PATH: '/usr/bin:/bin', V: value } })
+        console.log(`PROBE ${name} ${label} => status=${r.status} out=${JSON.stringify(r.stdout)} err=${JSON.stringify(r.stderr)}`)
+      }
+      expect(true).toBe(true)
+    }, 120_000)
+  })
+}
