@@ -12,13 +12,13 @@ it. No screen changes. Branch `feat/b39-harness-builtin-part-1`, base
 | # | Row | Member now |
 |---|-----|------------|
 | 1, 2 | icon, both harnesses | `descriptor.icon` (`src/renderer/providers/claude/index.ts` :15, the second harness's :175) |
-| 3, 4 | Claude weeklyUsage local, helperHere | `usage.live` + `usage.lastSeen` (`providers/claude/usage.ts` `createClaudeUsageOperations`, wired at `claude/index.ts` :467; claim :390) |
-| 5, 6 | Claude switchCarry local, helperHere | `session.lifecycle.switchCarry` + `session.lifecycle.hookEvent` (`claude/lifecycle.ts` :245 and :247; claim :392) |
+| 3, 4 | Claude weeklyUsage local, helperHere | `usage.live` + `usage.lastSeen` (`providers/claude/usage.ts` `createClaudeUsageOperations`, wired at `claude/index.ts` :473; claim :396) |
+| 5, 6 | Claude switchCarry local, helperHere | `session.lifecycle.switchCarry` + `session.lifecycle.hookEvent` (`claude/lifecycle.ts` :245 and :247; claim :398) |
 | 7, 8 | Claude sentinel local, helperHere | `setup.supportedVersions` + `setup.versionCheck` (`claude/review-launch.ts`; the floors check is `claude/version-check.ts`; Sentinel asks the registry through `sentinel/supported-range.ts` `versionCheckOf`; claim `CLAUDE_SENTINEL`) |
-| seam | Claude tokenomics | `pricing` + `session.ingestSessionTelemetry` (`claude/pricing.ts` :96 `CLAUDE_PRICING`; claim :439) |
+| seam | Claude tokenomics | `pricing` + `session.ingestSessionTelemetry` (`claude/pricing.ts` :96 `CLAUDE_PRICING`; claim :445) |
 
 Rows 1 and 2 were the harness's icon in each package's claim (`claude/index.ts`
-:425, the second harness's claim :694). The ten left: Claude launchLine; tab at
+:430, the second harness's claim :694). The ten left: Claude launchLine; tab at
 local and helperHere; status at all three places; events at local and
 helperHere; accountIsolation at local and helperHere. They are PR 4's. The
 seam list is now options (both harnesses, PR 6) and agentTools at Claude's

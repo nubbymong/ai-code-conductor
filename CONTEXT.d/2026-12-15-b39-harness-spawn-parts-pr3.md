@@ -29,7 +29,7 @@ ten PRs, with no screen change and no user-visible change. Branch
 - Codex's part, 7 fields (`codex/spawn.ts:759`, contract `:835`): the window
   sends codexOptions (required for a Codex session); main builds realmLaunch,
   resume, codexHooks, codexOpenElsewhere, askProjectDocMaxBytes, codexSandbox.
-  `codex/local-launch.ts:125` builds the part directly; no flat step exists on
+  `codex/local-launch.ts:122` builds the part directly; no flat step exists on
   that path any more.
 - The strip list is kept: `MAIN_INTERNAL_SPAWN_FIELDS` (refreshAwaited,
   projectGate, projectGateDirs, codexLaunch, `ipc/pty-handlers.ts:195`) still
@@ -56,15 +56,15 @@ ten PRs, with no screen change and no user-visible change. Branch
 - The variables a terminal tab carries for a harness (Claude Code's four mouse,
   alternate-screen, mouse-click and background flags, stamped on a shell tab and
   a sign-in tab too) come from each registered package:
-  `SessionProvider.terminalTabEnv` (`types.ts:1092`, optional, Claude Code's at
-  `claude/index.ts:138`) and `terminalTabEnvOf` (`core/spawn-part.ts:41`) merge
+  `SessionProvider.terminalTabEnv` (`types.ts:1146`, optional, Claude Code's at
+  `claude/index.ts:139`) and `terminalTabEnvOf` (`core/spawn-part.ts:41`) merge
   them in the registry's order. The shared part names none. The second harness
   offers none, because a tab of it carries none today. `buildSpawnCommand` takes
   them as its second argument so an elevated shell's kept variables still see
   them before the elevated branches run.
 - One adapter folds today's flat fields: `foldFlatSpawn`
   (`providers/spawn-part.ts:103`), called at the one flat build site, the local
-  Claude Code launch in `pty-manager.ts:5605`. SSH and the remote helper keep
+  Claude Code launch in `pty-manager.ts:5601`. SSH and the remote helper keep
   their own flat options and are untouched.
 
 ### Two designs, one taken
@@ -182,7 +182,7 @@ Every finding was taken in new commits on top; one was wrong.
   one such as `fullyQualifedLookup`, or a harness's) still compiles and the
   fold drops it without a word, where the excess-property check on the
   `SpawnOptions` literal caught both before this PR. No misspelling exists at
-  `pty-manager.ts:5605` today. PR 4 closes this (see below).
+  `pty-manager.ts:5601` today. PR 4 closes this (see below).
 - MINOR, `parse`'s origin defaulted to the permissive branch. It is required,
   and any word but `'main'` gets the strict check, so a caller that leaves it
   out or misspells it is never given the unchecked one (a new case, red before).
