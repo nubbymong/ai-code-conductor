@@ -18,6 +18,7 @@ export default function CloudAgentsPage() {
     <div
       className="flex-1 min-h-0 h-full flex flex-col items-center justify-center gap-3 p-8"
       style={{ background: 'var(--surface-stage)' }}
+      data-testid="cloud-agents-page"
     >
       <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }} data-testid="cloud-agents-retired">{CLOUD_AGENTS_RETIRED}</p>
       <EarlierAgents />

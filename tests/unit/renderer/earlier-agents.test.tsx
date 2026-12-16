@@ -194,7 +194,8 @@ describe('the dialog', () => {
     await mount()
     await openDialog()
     const name = all('earlier-agent-row')[0].children[0] as HTMLElement
-    expect(name.title).toBe('A very long agent name that the row cuts with an ellipsis and shows nowhere else')
+    // The bidi character is a space of its own, beside the one already there.
+    expect(name.title).toBe('A very long agent name that the row cuts with an ellipsis  and shows nowhere else')
     expect(name.textContent).toBe(name.title)
   })
 
