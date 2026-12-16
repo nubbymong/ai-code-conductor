@@ -1241,7 +1241,8 @@ async function machineStepOn(r: Round, shell: ShellId): Promise<void> {
     await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
   }
   // 4. cmd.exe, a command that holds a %: it runs from its file (the one-line form would expand it on the line). Status 0 and 3 as above, the
-  //    file holds the command while the step runs and is emptied once the step ran, and the command is on no process's command line.
+  //    file holds the command while the step runs (it is emptied once the step ran, and the folder goes with its holder), and the command is on
+  //    no process's command line.
   if (shell === 'cmd') {
     const id = `e2e-${r.name}-step-file`
     const { t, sid, folder } = stepTab(r, id, stepWaits(shell, MARK, 25, true))
@@ -1251,12 +1252,13 @@ async function machineStepOn(r: Round, shell: ShellId): Promise<void> {
       expect(files.status, files.err).toBe(0)
       const fileText = TOOLS.readText(files.out).get(`${folder}\\post-connect.txt`) ?? ''
       readingsOf.file = { lines: fileText.split(/\r?\n/).length }
-      expect(fileText.trim(), 'the command file is emptied once the step ran').toBe('')
+      expect(fileText, 'the command file holds the command while the step runs').toContain(MARK)
       expect(processesWith(MARK), 'the command is on no process command line').toEqual([])
     } finally {
       await closeTab(t, id)
     }
     await untilHost(`${id}'s holder to end`, () => processesWith(sid), (v) => v.length === 0)
+    await untilHost(`${id}'s folder to go`, () => existsThere(r.a, folder), (v) => v === 'none')
     for (const [name, command, want] of [['ok', 'echo FILE-OK 100%', 0], ['fail', 'echo FILE-BEFORE 100%\ncmd /c exit 3', 3]] as const) {
       const fid = `e2e-${r.name}-step-file-${name}`
       const f = stepTab(r, fid, command)

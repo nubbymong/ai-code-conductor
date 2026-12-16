@@ -869,8 +869,8 @@ describe('CPC39: a container config\'s command, run on a Windows machine as a st
   const BASH_PATH = 'C:\\Program Files\\Git\\bin\\bash.exe'
   const PWSH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'pwsh', outerShellPath: PWSH_PATH }
   const GIT_BASH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'git-bash', outerShellPath: BASH_PATH }
-  /** The line of a step whose command is in a file: the shell reading the file, then the file emptied; `/c`, so cmd.exe ends with the step's status. */
-  const FILE_LINE = (run: string): string => `"${CMD}" /d /s /c "${run} & (break) > ${CMD_FILE}"`
+  /** The line of a step whose command is in a file: the shell reading the file, then the status read, the file emptied (a lone `(break) >` would leave exit code 0) and a child cmd.exe ended with the status; `/c`, so cmd.exe ends with it. */
+  const FILE_LINE = (run: string): string => `"${CMD}" /d /s /c "${run} & call set AICC_S=%^errorlevel%& (break) > ${CMD_FILE} & call "${CMD}" /d /c exit %^AICC_S%"`
 
   it('cmd.exe, a command with no %: /c with the command taken from the variable, never on the line; no file; the same line for every command', () => {
     const line = `"${CMD}" /d /s /c "set "AICC_POST_CONNECT=" & (call ) & %AICC_POST_CONNECT%"`

@@ -2381,7 +2381,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
   // 2.1.3-beta.39 (lane CPC39): a container config's own post-connect command runs on a Windows machine first, as a one-shot step of its
   // own through the real helper; each form the step takes (cmd.exe's one line and its file, Windows PowerShell's and PowerShell 7's encoded
   // script, Git Bash's wrapper) is run there by the live file's E14 round, under every shell the leg runs, after E13's.
-  it('the Windows live file runs the machine step through the real helper under every shell it runs (E14): its status 0 and 3, the command on no process\'s command line, the cmd.exe file emptied', () => {
+  it('the Windows live file runs the machine step through the real helper under every shell it runs (E14): its status 0 and 3, the command on no process\'s command line, the cmd.exe file holding the command while it runs', () => {
     const file = read('tests/live/remote-windows-host.live.ts')
     expect(file).toContain("{ id: 'E14', what: ")
     expect(file).toContain('async function machineStepOn(r: Round, shell: ShellId): Promise<void> {')
@@ -2390,13 +2390,13 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // Under every shell the leg runs: not gated to cmd.exe and Git Bash as E13 is.
     const at = file.indexOf("it(`E14 ")
     expect(file.slice(Math.max(0, at - 120), at)).not.toMatch(/if \(shell === /)
-    // Both statuses are read, and the cmd.exe file form and its emptied file.
+    // Both statuses are read, and the cmd.exe file form with its file.
     const round = file.slice(file.indexOf("const MARK = 'AICC-E14-MARK'"), file.indexOf('/** E6: a partner terminal opens'))
     expect(round).toContain('async function machineStepOn(r: Round, shell: ShellId): Promise<void> {')
     expect(round).toContain('expect(t.exit()).toBe(0)')
     expect(round).toContain('expect(t.exit()).toBe(3)')
     expect(round).toContain("expect(processesWith(MARK), 'the command is on no process command line').toEqual([])")
-    expect(round).toContain("expect(fileText.trim(), 'the command file is emptied once the step ran').toBe('')")
+    expect(round).toContain("expect(fileText, 'the command file holds the command while the step runs').toContain(MARK)")
     // The step is the app's own (session.ts), never a form made here.
     expect(round).toContain('machineStepLaunchSpec(')
     expect(round).toContain('asStep: true')

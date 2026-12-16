@@ -331,13 +331,14 @@ describe.skipIf(process.platform === 'win32')('the container script finds the en
   it('the script says what the machine is as one fixed fact, from its own uname test: 1 on Darwin, 0 on any other kernel and with no uname', () => {
     const home = join(dir, 'home')
     engineFile(join(home, '.docker', 'bin', 'docker'), ID_USER)
+    // Darwin finds the engine in the folders; a kernel that is not Darwin (or no uname at all) finds none there, so those rows give the engine on the machine's own PATH.
     expect(runWithFolders(home, join(dir, 'empty'), 'Darwin').get('mac')).toBe('1')
-    expect(runWithFolders(home, join(dir, 'empty'), 'Linux').get('mac')).toBe('0')
-    expect(runWithFolders(home, join(dir, 'empty'), 'darwin').get('mac')).toBe('0')
-    expect(runWithFolders(home, join(dir, 'empty'), null).get('mac')).toBe('0')
-    // Said on the engine on the machine's own PATH too (no folder looked in), and with no engine there is no fact: a refusal says its word alone.
     engineFile(join(dir, 'own', 'docker'), ID_ROOT)
     expect(runWithFolders(home, join(dir, 'own'), 'Darwin').get('mac')).toBe('1')
+    expect(runWithFolders(home, join(dir, 'own'), 'Linux').get('mac')).toBe('0')
+    expect(runWithFolders(home, join(dir, 'own'), 'darwin').get('mac')).toBe('0')
+    expect(runWithFolders(home, join(dir, 'own'), null).get('mac')).toBe('0')
+    // With no engine there is no fact: a refusal says its word alone.
     expect(runWithFolders(home, join(dir, 'empty'), 'Linux').has('mac')).toBe(false)
   })
 
