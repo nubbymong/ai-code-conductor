@@ -66,9 +66,7 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a config in a
-  container with a post-connect command of its own, a post-connect command on a login shell outside
-  the sh family or one that opens a shell of its own, a
+  the whole reason. A few saved shapes the helper cannot run yet (a post-connect command on a login shell outside the sh family or one that opens a shell of its own, a
   password sign-in the app cannot answer here) start on the usual SSH path as
   before, and say *Usual SSH path* every time; the Feature Guide's Known issues
   lists each, with what to change. A tab whose session an older version left
@@ -102,10 +100,7 @@ instance of it. You can run many sessions from the same config.
   says *Not supported*, and an engine the machine cannot run says *No engine*,
   with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
-  valid*, with *Edit config*. A config with an *After connecting, run* command
-  of its own beside the container keeps the usual SSH path for now (the command
-  runs on the machine, then the container step, as before); take the command
-  out and it goes through the helper. *Start stopped* starts the container when it is stopped and then opens
+  valid*, with *Edit config*. A config with an *After connecting, run* command of its own beside the container runs it on the machine first, as a step of its own through the helper, and enters the container only when it ends with exit status 0: a failed command says *Command failed*, with *Retry*, and starts nothing in the container; a sudo in it asks in the terminal, and what it exports does not reach the container's engine. *Start stopped* starts the container when it is stopped and then opens
   a shell in it; it no longer attaches to the container's main process. A
   container that has no Claude Code or Codex on the PATH of its login shell
   says *Not supported* and names the container: install the program there. An
@@ -262,9 +257,7 @@ instance of it. You can run many sessions from the same config.
   a tab ends with its connection and carries on its conversation at its next
   start. A post-connect command runs first in that shell, as that shell runs a
   line typed at its prompt (a cmd.exe command with %, rem or if included), and
-  the assistant starts with the folder and variables it left; the few cases the
-  helper cannot run there (a container with a post-connect command of its own, among
-  them) keep the usual SSH path, and the tab's toast says so (point at it for
+  the assistant starts with the folder and variables it left; the few cases the helper cannot run there (a post-connect command that opens a shell of its own, among them) keep the usual SSH path, and the tab's toast says so (point at it for
   why and what to change); a saved sudo password with a post-connect command
   goes through the helper, and that sudo asks in the terminal. A session's folder
   on such a machine is a drive path, with backslashes or forward slashes, or

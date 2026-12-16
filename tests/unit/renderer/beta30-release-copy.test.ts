@@ -316,25 +316,28 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   }
 
   it('names the Windows tabs that keep the usual SSH path, why, and what to change, in the route\'s own steps', () => {
-    const i = issue('on a Windows machine you added, a few tabs keep the usual SSH path')
+    const i = issue('on a Windows machine you added, a post-connect command that opens a shell or a session of its own')
     for (const part of [
       // 2.1.3-beta.38 fix round (the remote cutover's review, MAJOR): a saved
       // sudo password goes through the helper all the same; its sudo asks in
       // the terminal (the sudo entry), so it is no longer one of these tabs.
       'A config that saves a sudo password and has a post-connect command goes through the session helper all the same (from 2.1.3-beta.38), and its sudo asks in the terminal (Sudo asks in terminal; see the entry on the saved sudo password above).',
-      'a config in a container',
+      // 2.1.3-beta.39 (lane CPC39): a container config's own command runs on the machine first, so a container is no longer one of these tabs.
       // 2.1.3-beta.39 (lane LEG39, PR 3): the Git Bash and cmd.exe post-connect shapes went through the helper; the tail is what is left.
       'A machine whose record does not hold its SSH shell yet is read at the start (the tab waits for one Check), and one whose SSH shell the session helper does not run through says Shell not supported.',
       'Workaround: do what the line says.',
       'set the machine\'s OpenSSH DefaultShell to cmd.exe, PowerShell or Git Bash; or press Check on the Machines page; then Restart the tab.',
       // L9 fix round (the review's NIT 11): the Windows opens-a-shell reader
       // (post-connect-shape.ts windowsOpensShell) keeps the usual path too.
-      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), since the session helper starts the assistant only after that command ends.',
-      'make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
+      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example) keeps the usual SSH path',
+      'since the session helper starts the assistant only after that command ends.',
+      'Make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
     ]) expect(i, part).toContain(part)
+    expect(i).not.toContain('a config in a container')
+    expect(i).not.toContain('set its Runtime to On the host')
     expect(i).not.toContain('the usual SSH path types the saved password')
     expect(i).not.toContain('Remove the saved sudo password')
-    expect(section('machines')).toContain('and a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts.')
+    expect(section('machines')).toContain(': a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts.')
     expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
     expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
     const route = read('src/main/remote-helper/route.ts')

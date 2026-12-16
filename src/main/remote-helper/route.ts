@@ -737,7 +737,7 @@ function routeOf(i: RouteInput): Route {
 
 /** A config that names a container under its machine cannot start on the usual SSH path (which would run it
  *  on the machine itself, outside the container it names): given where the container's route is the usual
- *  path's (a Windows machine's), until a later lane lifts it. */
+ *  path's (a login shell or a sign-in the helper cannot take). */
 export const CONTAINER_REF_WHY = 'its config names a container on its machine, which the usual SSH path cannot enter'
 
 /**

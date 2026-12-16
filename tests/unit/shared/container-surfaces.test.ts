@@ -147,7 +147,8 @@ describe('the Feature Guide', () => {
     expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.39)')
     const at = known.indexOf('A container config\'s command on the machine (from 2.1.3-beta.39)')
     expect(at).toBeGreaterThan(-1)
-    const issue = known.slice(at, at + 2200)
+    const next = known.indexOf('Remote sessions on the usual SSH path', at)
+    const issue = known.slice(at, next > at ? next : at + 1100)
     expect(issue).toContain('After connecting, run command')
     expect(issue).toContain('exit status 0')
     expect(issue).toContain('Command failed, with Retry')
@@ -331,10 +332,10 @@ describe('the protocol, the threat model and the ADR after lane CPC39', () => {
     expect(protocol).not.toContain('keeps the usual SSH path (`containerPostCommand`, a NOT-YET reason)')
     expect(protocol).not.toContain('only a container config with a command of its own keeps the usual path')
     expect(protocol).not.toContain('A container named by a `containerRef` runs its command in the container\'s login shell, before the program.')
-    expect(protocol).toContain('runs on the machine first, as a one-shot step session of its own (kind `away`, the machine\'s own login shell, no plan and no sudo answer)')
+    expect(protocol).toContain('on the machine first, as a one-shot step session of its own (kind `away`, the machine\'s own login shell, no plan and no sudo answer')
     expect(protocol).toContain('the tab enters the container only when the step ends with exit status 0')
     expect(protocol).toContain('`containerCommandFailed`')
-    expect(protocol).toContain('the saved sudo password is the engine\'s alone')
+    expect(protocol).toContain('The saved sudo password is the engine\'s alone')
   })
 
   it('the threat model names the step: where it runs, what it holds, what reaches it, how it ends and what its end gates', () => {

@@ -481,6 +481,27 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   engine to an absolute path before a sudo call and refuse one that root does
   not own. A Windows container (Docker Desktop in Windows mode) is refused,
   never joined.
+- **A container config's own command (lane CPC39).** A config's own After
+  connecting, run command beside its container runs on the machine, as the
+  machine's login shell runs a command, in a one-shot session of its own, and
+  the tab enters the container only when that session ends with exit status 0.
+  What is built: the command's text reaches the machine only in the step's
+  launch environment (AICC_POST_CONNECT) or, for a Windows cmd.exe command
+  that holds a percent sign, in the session's own folder (emptied once it
+  ran), and a fixed wrapper evaluates it; it is on no process's command line;
+  the step holds no sudo token, no askpass and no sudo variable, so the saved
+  sudo password, which the engine's exec reads as the first line of its input,
+  never reaches the command (a test reads the step's launch for every sudo
+  name); the step is a new per-tab holder of kind away, anchored only where
+  logind ends a login's processes (the clean-up setting on), and only on a
+  machine whose helper file is this build's; an exit status gates the
+  container, and a missing exit status, a lost link and Ctrl-C all fail closed
+  (a step that was closed starts no container either), so a container is never
+  entered because a command's end could not be read; and the `container`
+  script prints one more fixed fact, `mac`, from its own `uname -s` test: a
+  number chosen from two fixed words, never text of a config. What is NOT
+  built: the step's own exports do not reach the engine, and a command that
+  sudo asks about asks in the terminal, as on any machine tab.
 - **Machines sharing a home.** Each spec names its machine identity (machine
   id, host name, node id) and boot (protocol 1). The app never ends or removes
   a session on another or an unknown machine; the removal script refuses while
