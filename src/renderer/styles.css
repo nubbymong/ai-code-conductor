@@ -2763,6 +2763,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-input::placeholder { color: var(--text-muted); opacity: 1; }
 .cb-input:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); }
 .cb-input[aria-invalid="true"] { border-color: color-mix(in srgb, var(--status-danger) 70%, var(--ctl-line)); }
+/* The Name row's input has a datalist (the machine's kept container names); Chromium draws an arrow on it that does not follow the dark theme. The names still list as you type. */
+.cb-input[list]::-webkit-calendar-picker-indicator { display: none; }
 .cb-input--mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; }
 .cb-text { height: auto; min-height: var(--ctl-h); max-height: 96px; padding-top: 5px; padding-bottom: 5px; resize: none; field-sizing: content; }
 .cb-kind { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); height: 30px; padding: 2px; border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background: var(--surface-sunken); }
