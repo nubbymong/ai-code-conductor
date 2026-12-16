@@ -2,9 +2,9 @@
  * P3.12 (row 31): the Codex rollout normalizer, beside Claude's
  * (transcript-normalizer.ts). What Codex shows as the conversation becomes the
  * same rows Claude's normalizer makes: the user's and the assistant's words, a
- * tool_call row per tool call with Claude's bounded preview, and an unknown
- * record type kept as an unsupported entry. Injected context, reasoning and tool
- * outputs are skipped, as Claude skips thinking and tool results.
+ * tool_call row per tool call with Claude's bounded preview. Injected context,
+ * reasoning and tool outputs are skipped, as Claude skips thinking and tool
+ * results; a record type the app does not read is counted and named, not stored.
  *
  * Fixtures: real rollouts recorded on the test VM (P3.1) for 0.153.4 and 0.155.1
  * (paginated history), and the older anonymised sample (legacy history).
@@ -37,7 +37,7 @@ const completed = (it: object, ts = T) => event({ type: 'item_completed', thread
 
 describe('the Codex rollout normalizer (P3.12, row 31)', () => {
   it('has its own parser version', () => {
-    expect(CODEX_PARSER_VERSION).toBe(1)
+    expect(CODEX_PARSER_VERSION).toBe(2)
   })
 
   it('0.155.1 edit rollout: the user turn, the assistant turns and the edit as a tool call, in order; nothing injected, no reasoning, no tool output', () => {
@@ -160,13 +160,55 @@ describe('the Codex rollout normalizer (P3.12, row 31)', () => {
     expect(stats.unknown).toBe(0)
   })
 
-  it('keeps an unknown record type as an unsupported entry with its line (Claude\'s rule), capped', () => {
+  it('does not store an unknown record type: no row, counted, its type named (LOG1)', () => {
     const raw = L({ timestamp: T, type: 'brand_new_record', payload: { big: 'y'.repeat(40_000) } })
-    const { rows, stats } = run([raw])
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ idx: 0, role: 'system', kind: 'unknown', content: '' })
-    expect(rows[0].raw!.length).toBeLessThanOrEqual(32 * 1024 + 20)
-    expect(stats.unknown).toBe(1)
+    const { rows, stats } = run([raw, raw])
+    expect(rows).toEqual([])
+    expect(stats.unknown).toBe(2)
+    expect(stats.unknownTypes).toEqual(['brand_new_record'])
+    expect(stats.skippedMeta).toBe(0)
+  })
+
+  it('an unknown record takes no idx, and the rows around it carry on from each other (LOG1)', () => {
+    const { rows } = run([
+      event({ type: 'user_message', message: 'one' }),
+      L({ timestamp: T, type: 'brand_new_record', payload: {} }),
+      event({ type: 'user_message', message: 'two' }),
+    ])
+    expect(rows.map((r) => [r.idx, r.content])).toEqual([[0, 'one'], [1, 'two']])
+  })
+
+  it('names are bounded: a type that is not 1 to 64 safe characters is (other), and at most 32 names are kept (LOG1)', () => {
+    const lines = [
+      L({ timestamp: T, type: 'x'.repeat(65), payload: {} }),
+      L({ timestamp: T, type: 'has space', payload: {} }),
+      L({ timestamp: T, payload: {} }),
+      L({ timestamp: T, type: 7, payload: {} }),
+      ...Array.from({ length: 40 }, (_, i) => L({ timestamp: T, type: `novel_${i}`, payload: {} })),
+    ]
+    const { stats } = run(lines)
+    expect(stats.unknown).toBe(44)
+    expect(stats.unknownTypes).toHaveLength(32)
+    expect(stats.unknownTypes[0]).toBe('(other)')
+    expect(stats.unknownTypes[1]).toBe('novel_0')
+  })
+
+  it('the line reader carries the unknown record\'s type, through the name bound (LOG1)', () => {
+    expect(readCodexRolloutLine(L({ timestamp: T, type: 'brand_new_record', payload: {} }))).toEqual({ ts: Date.parse(T), entries: [{ kind: 'unknown', type: 'brand_new_record' }] })
+    expect(readCodexRolloutLine(L({ timestamp: T, type: 'has space' }))!.entries).toEqual([{ kind: 'unknown', type: '(other)' }])
+    expect(readCodexRolloutLine(L({ timestamp: T }))!.entries).toEqual([{ kind: 'unknown', type: '(other)' }])
+  })
+
+  it('under skip, a stretch of only unknown records leaves no divider; one holding a message still does (LOG1)', () => {
+    const at = (ms: number) => new Date(ms).toISOString()
+    const inWindow = (ts: number | null) => ts !== null && ts >= 2000 && ts < 4000
+    const unknownAt = (ms: number) => L({ timestamp: at(ms), type: 'brand_new_record', payload: {} })
+    const only = makeCodexRolloutNormalizer({ skip: inWindow, skippedLabel: 'OFF' })
+    const onlyRows = [event({ type: 'user_message', message: 'kept-1' }, at(1000)), unknownAt(2000), unknownAt(2500), event({ type: 'user_message', message: 'kept-2' }, at(4000))].flatMap((l) => only.push(l))
+    expect(onlyRows.map((r) => [r.kind, r.content])).toEqual([['message', 'kept-1'], ['message', 'kept-2']])
+    const withMessage = makeCodexRolloutNormalizer({ skip: inWindow, skippedLabel: 'OFF' })
+    const rows = [unknownAt(2000), event({ type: 'user_message', message: 'skipped' }, at(2500)), event({ type: 'user_message', message: 'kept' }, at(4000))].flatMap((l) => withMessage.push(l))
+    expect(rows.map((r) => [r.kind, r.content])).toEqual([['clear', 'OFF'], ['message', 'kept']])
   })
 
   it('images in a turn read [image], as Claude\'s do; empty turns make no row', () => {
