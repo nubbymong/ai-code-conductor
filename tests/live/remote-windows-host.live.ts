@@ -990,11 +990,15 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
  * %NAME% expands once, `rem` takes its own line, `if` works, and a `chcp` of the command's own does not end the step). A cmd.exe
  * command with none of that (no %) keeps the one-line form of E5, and a Terminal only tab's is E13's fourth round. A letter outside
  * ASCII is read under UTF-8 (printed back by the command; the variables it sets come back through the machine's code page, which E13
- * does not pin). Git Bash: its bash's own rules, and the
+ * does not pin). A variable the launch gives the CLI and the command never touches (INHERITED_HOME, with letters the console's code page
+ * lacks) reaches the CLI byte for byte, also after a `chcp 65001` of the command's own (fix round 2: the step once read every variable
+ * back through the console's code page). Git Bash: its bash's own rules, and the
  * CLI's arguments reach it as the launch gave them (nothing went through bash). The command is on no process's command line; both
  * files are emptied once the step ran (they may hold secrets). A command that fails starts no CLI and says so; one that
  * runs `exit` ends the tab with its status.
  */
+/** A value the launch gives the CLI and a post-connect command never touches: letters outside the OEM code pages of the runners (437), as a profile folder may hold. */
+const INHERITED_HOME = 'C:\\Users\\Jos\u00e9 \u0141ukasz'
 async function postFileOn(r: Round, shell: ShellId): Promise<void> {
   const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
   const ssh = { host: hosts.host, port: hosts.port, username: r.a.user, remotePath: '~', detachable: false } as SSHOptions
@@ -1006,22 +1010,25 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
     'if exist "%SystemRoot%" (set AICC_E2E_IF=yes) else (set AICC_E2E_IF=no)',
     // The review's BLOCKER (run 49644973592): a chcp, the file's first line or the command's own, ended the step early.
     'chcp 437>nul',
+    // The fix round 2 (the independent review): a command that moves the console to UTF-8 must not make an inherited value arrive as other letters.
+    'chcp 65001>nul',
     'set "AICC_E2E_AFTER=ran-after-chcp"',
   ].join('\n')
   const bashText = ['export AICC_E2E_MARK=from-command', 'export AICC_E2E_PCT=100%', "export AICC_E2E_Q='a b'", 'export PATH="$PATH:/usr/local/aicc-e2e"', 'cd /c/Windows'].join('\n')
   const wants: Array<[string, string]> = shell === 'cmd'
-    ? [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_NAME', 'x%%'], ['AICC_E2E_IF', 'yes'], ['AICC_E2E_AFTER', 'ran-after-chcp']]
-    : [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_Q', 'a b']]
+    ? [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_NAME', 'x%%'], ['AICC_E2E_IF', 'yes'], ['AICC_E2E_AFTER', 'ran-after-chcp'], ['AICC_E2E_HOME', INHERITED_HOME]]
+    : [['AICC_E2E_MARK', 'from-command'], ['AICC_E2E_PCT', '100%'], ['AICC_E2E_Q', 'a b'], ['AICC_E2E_HOME', INHERITED_HOME]]
   const unsets = shell === 'cmd'
     ? ['AICC_E2E_REM', 'AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
     : ['AICC_STEP_FOLDER', 'AICC_DONE', 'AICC_S', 'AICC_SESSION_FOLDER', 'AICC_POST_CONNECT']
   const tabOf = (id: string, postCommand: string): { plan: ReturnType<typeof remoteLaunchOf>; t: Tab } => {
     const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false, postCommand }))
     const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model', ssh: { ...ssh, postCommand } }, null, () => true, remoteSessionId(id), 200, 30, true)
-    let spec = plan.spec
+    // The launch's own environment carries a variable the command never touches (INHERITED_HOME).
+    let spec = { ...plan.spec, env: { ...plan.spec.env, AICC_E2E_HOME: INHERITED_HOME } }
     // The mutation run's faults: the step read as a batch file would be (a lone % lost), and the environment it left not taken back.
-    if (mutant('batch-rules', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/type ("%AICC_STEP_FOLDER%\\post-connect\.txt") \| "[^"]*cmd\.exe" \/d \/q \/k "@echo off"/, 'call $1') }
-    if (mutant('drop-env', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/\(for \/f [^&]*?\) & /, '') }
+    if (mutant('batch-rules', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/"[^"]*cmd\.exe" \/d \/v:on \/c type "!AICC_STEP_FOLDER!(\\post-connect\.txt)" \| "[^"]*cmd\.exe" \/d \/q \/k "@echo off"/, 'call "%AICC_STEP_FOLDER%$1"') }
+    if (mutant('drop-env', r.name) && spec.line) spec = { ...spec, line: spec.line.replace(/\(for \/f "usebackq eol== delims=" %a in \(.*?set "%a"\)\) & set "AICC_K=" & /, '') }
     note(`${id}-line`, { argv: spec.argv, line: spec.line ?? null, ownFiles: (plan.ownFiles ?? []).map((f) => f.name) })
     inUse = 1
     return { plan, t: watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec, plan: { ...plan, spec }, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) })) }
@@ -1113,6 +1120,9 @@ async function postFileOn(r: Round, shell: ShellId): Promise<void> {
       expect(t.text(), 'the letter outside ASCII, read from the file').toContain('W:Zo\u00eb')
       t.pty.write('env AICC_E2E_AFTER\r')
       await until('env AICC_E2E_AFTER', () => t.text().includes('env AICC_E2E_AFTER=ran-after-wide'))
+      // The inherited value arrives unchanged on the wide path too (read under code page 65001).
+      t.pty.write('env AICC_E2E_HOME\r')
+      await until('env AICC_E2E_HOME', () => t.text().includes(`env AICC_E2E_HOME=${INHERITED_HOME}`))
     } finally {
       await closeTab(t, id)
     }
