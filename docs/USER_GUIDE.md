@@ -1340,7 +1340,7 @@ rest of the surface*; Codex accounts and code review are covered above.
 no agent starts, and the agents you saved are kept. If you saved any, **Earlier
 agents**, with its count, sits under the page's line and opens a read-only
 list: each agent's name, how it ended (Completed, Failed, Cancelled or Stopped;
-an agent that was running when you updated reads Stopped) and its date, and,
+an agent still saved as running reads Stopped) and its date, and,
 opened, its prompt, its output and its error if it saved one, with **Copy
 prompt** and **Copy output**.
 
