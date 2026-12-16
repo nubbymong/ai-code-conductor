@@ -225,16 +225,18 @@ export function pickMachine(d: Draft, m: MachineTarget, isNew: boolean, initial?
 /** A pick of this computer. */
 export const pickLocal = (d: Draft): Draft => ({ ...d, where: 'local', accountPick: null, machineAccountPick: null })
 
-/** The machine a saved config is on, as it was stored: its address as the editor reads it, and the name the config kept for it. Null for a new config and for one on this computer. */
-export function storedTarget(initial: Partial<TerminalConfig> | undefined): { host: string; port: number; user: string; name: string } | null {
+/** The machine a saved config is on, as it was stored: its address as the editor reads it (what the own row draws and what an added machine is compared with). Null for a new config and for one on this computer. */
+export function storedTarget(initial: Partial<TerminalConfig> | undefined): { host: string; port: number; user: string } | null {
   const ssh = initial?.sshConfig
   if (initial?.sessionType !== 'ssh' || !ssh?.host?.trim()) return null
-  return { host: ssh.host.trim(), port: ssh.port ?? 22, user: ssh.username?.trim() || 'root', name: initial.machineName ?? '' }
+  return { host: ssh.host.trim(), port: ssh.port ?? 22, user: ssh.username?.trim() || 'root' }
 }
 
 /**
  * A pick of the config's own saved machine (a target that is not an added one): host, port, user and machine name go
- * back to what openDraft read from the stored config, so a Save after a round trip through the other rows writes it unchanged.
+ * back to what openDraft read from the stored config, and the two account picks clear. Nothing else moves: a runtime
+ * the entry of a machine picked on the way moved (Engine, Mode, Needs sudo, Shell) stays as that pick left it, and
+ * shows in the container rows.
  */
 export function pickStored(d: Draft, initial: Partial<TerminalConfig>): Draft {
   const ssh = initial.sshConfig
