@@ -265,11 +265,14 @@ describe('the one-time clean-up, paced by the worker (LOG1)', () => {
   it('a new file (nothing removed, no room asked for) writes no line, and still posts its one health beat', () => {
     vi.useFakeTimers()
     files.set(DB, Buffer.alloc(MiB / 4))
-    fake.step = () => step('vacuum', 0)
+    const answers = [step('pending', 0), step('vacuum', 0)]
+    fake.step = () => answers.shift() ?? step('done')
     fake.reclaim = () => ({ state: 'done', bytesBefore: MiB / 4, bytesAfter: MiB / 4, needBytes: 0 })
     const { out } = boot({ dbPath: DB })
-    const beatsBefore = healthBeats(out).length
     vi.advanceTimersByTime(10_000)
+    expect(fake.reclaimCalls).toHaveLength(0)
+    const beatsBefore = healthBeats(out).length
+    vi.advanceTimersByTime(10)
     expect(fake.reclaimCalls).toHaveLength(1)
     expect(logs(out).filter((m) => m.startsWith('[cleanup]'))).toEqual([])
     expect(healthBeats(out)).toHaveLength(beatsBefore + 1)

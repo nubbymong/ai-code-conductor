@@ -651,10 +651,14 @@ export function createTranscriptsWorker(
       if (step.state !== 'vacuum') return // already done: nothing to say
       const r = db.reclaimSpace(hasRoom)
       if (r.state === 'done') {
-        log(
-          'info',
-          `[cleanup] removed ${cleanupRemoved} records the app does not read; transcripts.db ${(r.bytesBefore / MIB).toFixed(1)} MiB -> ${(r.bytesAfter / MIB).toFixed(1)} MiB`,
-        )
+        // A new file has nothing to remove and no copy to make (needBytes 0): there
+        // is nothing to report, so no line. The health beat still follows.
+        if (cleanupRemoved > 0 || r.needBytes > 0) {
+          log(
+            'info',
+            `[cleanup] removed ${cleanupRemoved} records the app does not read; transcripts.db ${(r.bytesBefore / MIB).toFixed(1)} MiB -> ${(r.bytesAfter / MIB).toFixed(1)} MiB`,
+          )
+        }
         healthNow() // the beat that reports the smaller file, at once
       } else if (r.state === 'no-room') {
         log(
