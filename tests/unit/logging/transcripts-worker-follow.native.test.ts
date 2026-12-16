@@ -321,15 +321,26 @@ describe('transcripts-worker follow (LG1)', () => {
       expect(h.starts().at(-1)).toEqual({ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 0 })
     })
 
-    it('a worker that starts again and resumes a tail says so for that session', () => {
+    it('a worker that starts again and resumes its tails says so for each session, and only after ready (a pane that flips at it asks a worker that answers)', () => {
       const first = makeWorker()
       start(first)
+      const t2 = join(dir, 't2.jsonl')
+      first.send({ type: 'run-start', meta: { sessionId: 's2', configId: 'cfg2', configLabel: 'OTHER', provider: 'claude', startedAt: 110 } })
       writeFileSync(tPath, jl('user', 'one'))
+      writeFileSync(t2, jl('user', 'uno'))
       first.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      first.send({ type: 'transcript-bind', sessionId: 's2', path: t2, confidence: 'exact' })
       first.worker.stop() // the worker dies: no run-end, no shutdown
       const second = makeWorker()
       second.send({ type: 'open', dbPath })
-      expect(second.starts()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 0 }])
+      const ready = second.out.findIndex((m) => m.type === 'ready')
+      expect(ready).toBeGreaterThanOrEqual(0)
+      const said = second.out.slice(ready + 1).filter((m) => m.type === 'new-messages')
+      expect(said).toHaveLength(2)
+      expect(said.map((m) => (m as { sessionId: string }).sessionId).sort()).toEqual(['s1', 's2'])
+      expect(said.every((m) => (m as { count: number }).count === 0)).toBe(true)
+      // None went out before ready: the supervisor answers no query until it has handled ready.
+      expect(second.starts()).toHaveLength(2)
     })
   })
 
