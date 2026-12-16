@@ -17,6 +17,8 @@ export interface MachineFocus {
   seq: number
   /** Open the Add panel, filled with this saved config's machine (its id). */
   addConfig?: string
+  /** Open the Add panel with nothing in it. */
+  add?: true
 }
 
 /** The window event that asks for the Machines page (a tab's Install, or a
@@ -26,13 +28,18 @@ export const OPEN_MACHINES_EVENT = 'app:openMachines'
 export interface OpenMachinesDetail {
   /** The Add panel, filled with this saved config (its id). */
   addConfig?: string
+  /** 2.1.3-beta.39 (the config editor's Machine secrets): this machine's own panel (its device id). */
+  did?: string
+  /** 2.1.3-beta.39 (the config editor's Add machine): the Add panel, with nothing in it. */
+  add?: true
 }
 
 /** The detail of an OPEN_MACHINES_EVENT, read: a config id of the saved
  *  config id shape, or none. */
 export function openMachinesDetailOf(e: Event): OpenMachinesDetail {
   const d = (e as CustomEvent).detail as Record<string, unknown> | undefined
-  return d && typeof d.addConfig === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(d.addConfig) ? { addConfig: d.addConfig } : {}
+  const ok = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v)
+  return { ...(d && ok(d.addConfig) ? { addConfig: d.addConfig } : {}), ...(d && ok(d.did) ? { did: d.did } : {}), ...(d && d.add === true ? { add: true as const } : {}) }
 }
 
 export interface MachineFocusControl {
@@ -59,8 +66,11 @@ export function useMachineFocus(showMachines: () => void): MachineFocusControl {
   // A tab's Install: the Add panel for its config (OPEN_MACHINES_EVENT).
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const { addConfig } = openMachinesDetailOf(e)
-      setFocus((f) => (addConfig ? { did: null, seq: (f?.seq ?? 0) + 1, addConfig } : { did: null, seq: (f?.seq ?? 0) + 1 }))
+      const { addConfig, did, add } = openMachinesDetailOf(e)
+      setFocus((f) => {
+        const seq = (f?.seq ?? 0) + 1
+        return addConfig ? { did: null, seq, addConfig } : add ? { did: null, seq, add } : { did: did ?? null, seq }
+      })
       show.current()
     }
     window.addEventListener(OPEN_MACHINES_EVENT, onOpen)

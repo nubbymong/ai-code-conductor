@@ -30,7 +30,7 @@ describe('What\'s New (2.1.3-beta.39)', () => {
   })
 
   it('says a config with a command of its own beside a container keeps the usual SSH path: the command runs on the machine, then the container step, as before, and does not say it runs in the container', () => {
-    const w = warnings.find((x) => x.startsWith('A config that runs in a container (its Runtime) and has an After connecting, run'))
+    const w = warnings.find((x) => x.startsWith('A config that runs in a container (its Runs on) and has an After connecting, run'))
     expect(w, 'a warning on After connecting, run').toBeDefined()
     expect(w).toContain('keeps the usual SSH path')
     expect(w).toContain('runs on the machine and then the container step runs, as before')
@@ -115,7 +115,7 @@ describe('the Feature Guide', () => {
     const at = known.indexOf('Remote sessions on the usual SSH path (from 2.1.3-beta.39)')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 1400)
-    expect(issue).toContain('After connecting, run command of its own')
+    expect(issue).toContain('After connecting command of its own')
     expect(issue).toContain('Usual SSH path')
     expect(issue).toContain('Workaround:')
     expect(issue).not.toContain(String.fromCharCode(0x2014))
@@ -167,15 +167,15 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known.split('which a container config takes only with a command of its own from 2.1.3-beta.39').length - 1).toBe(3)
   })
 
-  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a container config with a command of its own beside its Runtime', () => {
+  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a container config with a command of its own beside its Runs on', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     const at = known.indexOf('on a Windows machine you added, a few tabs keep the usual SSH path')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('a config in a container with a command of its own beside its Runtime; and a post-connect command that opens a shell')
-    expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runtime to On the host;')
+    expect(issue).toContain('a config in a container with a command of its own beside its Runs on; and a post-connect command that opens a shell')
+    expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runs on to Host;')
     expect(issue).not.toContain('a config in a container; and a post-connect command')
-    expect(ALL).toContain('): a container config with a command of its own beside its Runtime; and a post-connect command that opens a shell')
+    expect(ALL).toContain('): a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
     expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a container beside a post-connect command of its own,')
   })
 
@@ -223,7 +223,7 @@ describe('the Runtime tip', () => {
 
 // 2.1.3-beta.39 (containers under machines, PR 4), the review's fixes: what a user and a reviewer read says what the code does.
 describe('the review of PR 4: the sudo and containers tip, the saved password, and the docs', () => {
-  it('the sudo tip says a config with a command of its own beside its Runtime keeps the usual SSH path for now, as the Runtime tip and the route points say, and not that the command runs in the container', () => {
+  it('the sudo tip says a config with a command of its own beside its Runs on keeps the usual SSH path for now, as the Runtime tip and the route points say, and not that the command runs in the container', () => {
     const body = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!.variants.primary.body)
     expect(body).not.toContain('your command runs first in the container\'s shell')
     expect(body).not.toMatch(/command runs[^.]*in the container/)

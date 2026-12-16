@@ -12,7 +12,6 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ COLOR_SWATCHES: ['#00FFFF', '#FF00FF', '#00FF7F'], default: () => null }))
 vi.mock('../../../src/renderer/stores/commandStore', () => ({ useCommandStore: () => ({ sections: [], addSection: vi.fn() }) }))
 vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }))
 

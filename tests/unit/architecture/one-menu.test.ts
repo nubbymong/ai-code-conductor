@@ -94,7 +94,7 @@ const RETIRED: Record<number, string> = {
 }
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
-const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
+const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string; again?: true }> = {
   'src/renderer/components/Sidebar.tsx': { mounts: 5, menus: [2, 3, 5, 6, 9], what: "a config row's (Saved and Quick Start), a saved group's heading, a Running group's heading, the sidebar's own (its empty space, icon rail and top strip), and New" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
@@ -116,6 +116,9 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
   'src/renderer/components/CanvasQueuePopover.tsx': { mounts: 1, menus: [38], what: "the Agent Canvas's review queue" },
   'src/renderer/components/LaunchAckConfirm.tsx': { mounts: 1, menus: [39], what: "the launch notice's More menu" },
   'src/renderer/components/TipCard.tsx': { mounts: 1, menus: [40], what: "the tip card's \"...\"" },
+  // The config editor draws the same three menus again, from the same rows and the same words (2.1.3-beta.39): `again`.
+  'src/renderer/components/config-editor/ModelEffortFields.tsx': { mounts: 2, menus: [15, 42], again: true, what: "the config editor's Model and Effort menus: the status strip's two, drawn again beside the config's own model and effort (a pick is saved for the next start)" },
+  'src/renderer/components/config-editor/AccountField.tsx': { mounts: 1, menus: [41], again: true, what: "the config editor's Account menu: the Start session dialog's menu, drawn again in the editor" },
   'src/renderer/components/AccountLaunchGate.tsx': { mounts: 1, menus: [41], what: "the Start session dialog's Account menu" },
   'src/renderer/components/ScreenshotButton.tsx': { mounts: 1, menus: [23], what: "Snap's Rectangle and Window…" },
   'src/renderer/components/CommandBar.tsx': { mounts: 7, menus: [16, 17, 18, 19, 20, 21, 22], what: "a command button's (its chip's, and its row's in a band's N more), a core tool's, the Partner tool's two places, a section label's, the bar's own, a band's, and the Add caret's" },
@@ -130,6 +133,8 @@ const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string 
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },
   'src/renderer/components/AgentCanvasButton.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasQueuePopover.tsx', what: "the Canvas button's count, which opens the review queue" },
+  'src/renderer/components/config-editor/ModelEffortFields.tsx': { count: 2, mountedIn: 'src/renderer/components/config-editor/ModelEffortFields.tsx', what: "the config editor's Model and Effort controls, labelled fields that show the model and the effort the config starts with" },
+  'src/renderer/components/config-editor/AccountField.tsx': { count: 1, mountedIn: 'src/renderer/components/config-editor/AccountField.tsx', what: "the config editor's account control, a labelled field that draws the selected account" },
   'src/renderer/components/AccountLaunchGate.tsx': { count: 1, mountedIn: 'src/renderer/components/AccountLaunchGate.tsx', what: 'the account control, a labelled button that draws the selected account' },
   'src/renderer/components/ScreenshotButton.tsx': { count: 1, mountedIn: 'src/renderer/components/ScreenshotButton.tsx', what: 'the Snap button, a labelled tool of the bar that opens Rectangle and Window…' },
   'src/renderer/components/CommandBar.tsx': { count: 2, mountedIn: 'src/renderer/components/CommandBar.tsx', what: 'the Partner tool on a far tab, a labelled button that opens its two places; and the Add caret, "More ways to add", joined to Add' },
@@ -401,8 +406,11 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
 
   it('rule 4: every mount of the part is pinned to the menus it draws, and they add up to the menus moved, each once', () => {
     expect(unpinnedMounts(app, PINS)).toEqual([])
-    const menus = Object.values(MOUNTS).flatMap((m) => m.menus)
-    expect(new Set(menus).size, 'a menu pinned to two mounts').toBe(menus.length)
+    const menus = Object.values(MOUNTS).filter((m) => !m.again).flatMap((m) => m.menus)
+    expect(new Set(menus).size, 'a menu pinned to two mounts (a second surface of the same menu says `again`)').toBe(menus.length)
+    for (const [file, pin] of Object.entries(MOUNTS)) {
+      if (pin.again) for (const n of pin.menus) expect(menus, `${file}: again is a menu another mount already draws`).toContain(n)
+    }
     expect([...menus].sort((a, b) => a - b)).toEqual(MOVED)
     for (const [file, pin] of Object.entries(MOUNTS)) expect(pin.menus.length, `${file}: a mount draws at least one menu`).toBeGreaterThanOrEqual(pin.mounts)
   })

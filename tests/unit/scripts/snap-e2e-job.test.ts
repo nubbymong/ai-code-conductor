@@ -259,6 +259,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const commandButtons = slots('tests/e2e/command-buttons.spec.ts')
     expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
     expect(commandButtons.ms / MIN).toBe(5)
+    // 2.1.3-beta.39, the config editor (CFG39 PR 1): its start hook bound,
+    // seven tests, one with a bound of its own (the Terminal config's launch),
+    // and a close hook at the config timeout.
+    const configEditor = slots('tests/e2e/config-editor.spec.ts')
+    expect({ hooks: configEditor.hooks, tests: configEditor.tests, own: configEditor.own }, 'the config editor spec: its start hook, then its seven tests, one with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 7, own: [150_000, 180_000] })
+    expect(configEditor.ms / MIN).toBe(9)
     // 2.1.3-beta.37, Cloud Agents retired: the page check, two hooks and
     // three tests, all at the config timeout.
     const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
@@ -315,12 +321,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms
-    expect(checks / MIN).toBe(92.5)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms
+    expect(checks / MIN).toBe(101.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([138, 170, 185])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([147, 179, 194])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -756,6 +762,59 @@ describe('ci.yml: the Snap e2e dispatch also runs the command button spec', () =
 
   it('is named in the text of the dispatch input that starts it', () => {
     expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('command button shots')
+  })
+})
+
+// 2.1.3-beta.39, the config editor (CFG39 PR 1): after the command button
+// shots, the same dispatch runs the config editor spec against the built app,
+// with retries off, failing on a retried or flaky test as they do; its
+// readings, its shots and its report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the config editor spec', () => {
+  const EDITOR_SPEC = 'tests/e2e/config-editor.spec.ts'
+  const RUN = 'Run the config editor shots'
+  const CHECK = 'Fail a config editor run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the command button shots, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${EDITOR_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a command button run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.CONFIG_EDITOR_E2E_OUT ?? '')
+    expect(out, 'CONFIG_EDITOR_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(EDITOR_SPEC)
+    expect(spec).toContain('process.env.CONFIG_EDITOR_E2E_OUT')
+    for (const file of ['config-editor-readings.json', 'config-editor-new-1600.png', 'config-editor-more-1280.png']) expect(spec, file).toContain(`'${file}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('the config editor shots')
   })
 })
 

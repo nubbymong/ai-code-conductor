@@ -31,8 +31,9 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    or both. Choosing Codex adds a **Set up Codex** page (see
    [Installing or updating Codex](#installing-or-updating-codex) and
    [Codex accounts](#codex-accounts)).
-3. Create a **saved config** — a reusable launch template (working directory,
-   account, model, provider, options). Configs live in the sidebar.
+3. Create a **saved config** in the config editor (the sidebar's + New, then
+   Config) — a reusable launch template (machine, folder, account, model,
+   harness, options). Configs live in the sidebar.
 4. Click a config to start a **session**. Each session is a live terminal running
    Claude Code (or a plain shell / SSH / Codex, depending on the config).
 
@@ -87,12 +88,12 @@ instance of it. You can run many sessions from the same config.
   machine, its SSH shell), in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
-  close the tab. A Terminal only tab's *After connecting, run* command (a
+  close the tab. A Terminal only tab's *After connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
   yash) keeps the usual SSH path, which types the command at the first prompt.
-  A config whose *Runtime* is a container (a Terminal only, Claude Code or
+  A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
   the last tab there ends, so nothing of the app stays in the container. A
@@ -102,7 +103,7 @@ instance of it. You can run many sessions from the same config.
   says *Not supported*, and an engine the machine cannot run says *No engine*,
   with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
-  valid*, with *Edit config*. A config with an *After connecting, run* command
+  valid*, with *Edit config*. A config with an *After connecting* command
   of its own beside the container keeps the usual SSH path for now (the command
   runs on the machine, then the container step, as before); take the command
   out and it goes through the helper. *Start stopped* starts the container when it is stopped and then opens
@@ -174,8 +175,8 @@ instance of it. You can run many sessions from the same config.
   config only** for it. Settings, **Custom Commands** says *N configs* for
   such a button, and names them when you point at it.
 - **Sudo in a post-connect command on another machine.** Through the
-  session helper, a `sudo` in an *After connecting, run* command (and the
-  container engine's own sudo, *The container engine needs sudo* in Runtime,
+  session helper, a `sudo` in an *After connecting* command (and the
+  container engine's own sudo, *Needs sudo* under Runs on,
   which the machine's sudo runs and never the container)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
@@ -194,7 +195,7 @@ instance of it. You can run many sessions from the same config.
   password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
   A Claude Code or Codex SSH tab through the session helper whose config has an
-  *After connecting, run* command runs through the session helper too. The
+  *After connecting* command runs through the session helper too. The
   command runs first, in the machine's login shell in your home folder, as the
   usual path types it there. Claude Code or Codex then starts in the session's
   folder with what the command exported (an activated environment, or a PATH
@@ -571,10 +572,10 @@ session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
 The Feature Guide's known issues say which tabs get it at the end of the turn.
 
-### Extra CLI arguments, and channels
+### Arguments, and channels
 
-A Claude Code config's **Extra CLI arguments** field (in the session dialog,
-under **Session startup**) adds options to the `claude` command, after the
+A Claude Code config's **Arguments** row (in the config editor,
+under **More**, in **Startup**) adds options to the `claude` command, after the
 app's own. Start with an option. Each of Claude Code's options is either
 taken, with its value checked, or refused with its own reason under the
 field; other options, such as `--verbose`, `--add-dir=docs` or
@@ -608,7 +609,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   says why.
 - **Refused**, each with its own reason under the field. An option the app
   sets from a control of its own names that control (`--model` is
-  **Starting model**, `--permission-mode` is **Permission mode**, `--resume`
+  **Model**, `--permission-mode` is **Permissions**, `--resume`
   is the resume list); one that would not be a conversation in the tab,
   such as `--print`, says to run it in a **Terminal only** tab; one to do
   once, such as `--fork-session`, says a saved config would do it again at
@@ -906,7 +907,7 @@ Claude and Codex.
   conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
-  the tick in the session dialog or just before the session starts. A code
+  the tick in the config editor or just before the session starts. A code
   review, which nobody is there to confirm, never runs on it.
 - CCC never signs in to it. If it is signed out, run `codex login` in a
   terminal, then **Check sign-in** in its details. **Sign in again** is not
@@ -915,8 +916,8 @@ Claude and Codex.
   for everything else on this computer that uses it, while archiving only
   forgets it in CCC, and the archive confirmation says archiving is final.
 
-To start a Codex session, open **New saved config** (the sidebar's + New, then
-Config), choose the **Codex** card and an account. The default account is
+To start a Codex session, open **New config** (the sidebar's + New, then
+Config), choose the **Codex** tab and an account. The default account is
 listed first, an account you confirm at each launch says so, and an account
 signed in a different way or as another account cannot be picked until you
 confirm it (see *Sign-in recovery* below).

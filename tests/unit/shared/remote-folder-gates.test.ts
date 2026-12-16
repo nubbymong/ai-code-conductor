@@ -20,8 +20,8 @@
  *   - its partner shell's folder line (ssh-partner-folder.ts
  *     partnerFolderLine, POSIX only, null for a folder it does not type).
  * The New Session dialog asks remoteFolderRefusal itself
- * (SessionDialog.tsx remotePathProblem); its own table is in
- * tests/unit/renderer/session-dialog-credentials.test.tsx.
+ * (the config editor's draft.ts folder rule); its own table is in
+ * tests/unit/renderer/config-editor-folders.test.tsx.
  */
 import { describe, it, expect } from 'vitest'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'

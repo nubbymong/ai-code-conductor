@@ -4,7 +4,7 @@
  * must reach the launched program, not the bare shell that briefly precedes it.
  *
  * Driven through the app's own IPC rather than the UI, so it exercises
- * pty-manager end to end without depending on session-dialog selectors.
+ * pty-manager end to end without depending on the config editor's selectors.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'

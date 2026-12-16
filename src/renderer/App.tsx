@@ -42,7 +42,7 @@ import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
 import TrainingWalkthrough from './components/TrainingWalkthrough'
-import SessionDialog from './components/SessionDialog'
+import ConfigEditor from './components/ConfigEditor'
 import GuidedTour from './components/GuidedTour'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { useMachineFocus } from './components/machines/useMachineFocus'
@@ -118,7 +118,7 @@ import { reportCrashRestore } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
-import { saveConfigPassword } from './utils/passwordSaved'
+import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
 
@@ -1802,7 +1802,7 @@ export default function App() {
               />
               <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
                 {/* The live app is always what's behind — the first-config flow is
-                    the REAL SessionDialog rendered as an overlay (below), so the
+                    the REAL config editor rendered as an overlay (below), so the
                     user sees the workbench while creating their first session.
                     (The old full-column GuidedConfigView is retired.) */}
                 <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
@@ -1848,28 +1848,27 @@ export default function App() {
           />
         )}
         {/* First-config creation (from the onboarding tour, the sidebar
-            FirstRunCard, or the empty-state button). The REAL SessionDialog over
+            FirstRunCard, or the empty-state button). The REAL config editor over
             the live app — same create + launch path as the sidebar's New Session,
             so there is no behaviour drift and no dead controls (retires the old
             GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
-          <SessionDialog
+          <ConfigEditor
             initialProvider={guidedConfigProvider}
             onCancel={() => { setShowGuidedConfig(false); setGuidedConfigProvider(undefined) }}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
               const { generateId } = await import('./utils/id')
               const config = { ...data, id: generateId() }
               useConfigStore.getState().addConfig(config)
-              if (password) await saveConfigPassword(config.id, password)
-              if (sudoPassword) await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-              if (argSecret) await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
+              const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
               useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
               trackUsage('sessions.create-config')
               setShowGuidedConfig(false)
               setGuidedConfigProvider(undefined)
-              const sessionId = launchConfig(config)
-              // The dialog's ticked "launch with the sign-in already on this
-              // computer" covers exactly this launch, never a later one.
+              const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
+              if (notSaved.length) tellSecretsNotSaved(sessionId)
+              // The editor's ticked "confirm sign-in" covers exactly this
+              // launch, never a later one.
               if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
               setView('sessions')
             }}

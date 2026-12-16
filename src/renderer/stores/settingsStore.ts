@@ -206,7 +206,6 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
 }
 
 export interface AppSettings {
-  defaultModel: string
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
@@ -544,7 +543,6 @@ interface SettingsState {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  defaultModel: 'sonnet',
   defaultWorkingDirectory: '',
   terminalFontSize: 13,
   terminal: { ...DEFAULT_TERMINAL_SETTINGS },

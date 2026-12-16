@@ -26,9 +26,9 @@ function assistantsInUse(only: OnlyAssistant): string {
  *  helper only, a preview (2.1.3-beta.25 phase 2), in the app on every
  *  system from 2.1.3-beta.30, with no switch from 2.1.3-beta.38 (ADR-046:
  *  every remote tab through the helper). It names
- *  the two kinds by what a dropped link does, as the session dialog's cards
- *  do: "plain" read as "no AI", the word Terminal only uses. */
-const SSH_KINDS = 'over SSH, where a session ends if the link drops unless you choose SSH Persistent'
+ *  the two kinds by what a dropped link does, as the config editor's Persistent
+ *  switch does: "plain" read as "no AI", the word Terminal only uses. */
+const SSH_KINDS = 'over SSH, where a session ends if the link drops unless Persistent is on'
 function whereSessionsRun(only: OnlyAssistant): string {
   if (only === 'codex') return 'Codex, here or, as a preview, on another machine through the session helper'
   if (only === 'claude') return `Claude, here or on another machine ${SSH_KINDS}`

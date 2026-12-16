@@ -46,7 +46,7 @@ export default function LogsPane({ sessionId }: Props) {
   const isShell = !!session?.shellOnly
   const isSSH = session?.sessionType === 'ssh'
   const isCodex = provider === 'codex'
-  // Per-config opt-out (SessionDialog "Index conversation logs"): Claude's on
+  // Per-config opt-out (the config editor's Index logs row): Claude's on
   // claudeOptions, Codex's on codexOptions (P3.12); DEFAULT-TRUE (only false off).
   const perConfigOff = isCodex
     ? config?.codexOptions?.loggingEnabled === false

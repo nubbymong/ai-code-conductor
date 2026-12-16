@@ -40,7 +40,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
 ;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') } }
 // The New menu's Config action opens the real dialog — heavy and store-hungry;
 // the menu's own behaviour is what's under test.
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => React.createElement('div', { 'data-testid': 'config-editor' }) }))
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 
@@ -114,7 +114,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     act(() => { newButton().click() })
     act(() => { (document.querySelector('[data-testid="new-menu-config"]') as HTMLButtonElement).click() })
     expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
-    expect(container.querySelector('[data-testid="session-dialog"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="config-editor"]')).toBeTruthy()
   })
 
   it('the New menu dismisses on outside mousedown, Escape, and tab switch (#483)', () => {

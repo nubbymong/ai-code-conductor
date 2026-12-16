@@ -185,7 +185,7 @@ describe('the guide sweep fails a card that did not render', () => {
 
 describe("the Feature tour's summary", () => {
   it('its first card (Session Configuration) shows its bold names as bold', async () => {
-    expect(summaryOf('session-options')).toContain('**SSH Persistent**')
+    expect(summaryOf('session-options')).toContain('**Persistent**')
     await act(async () => { root.render(<TrainingWalkthrough onClose={() => {}} showAll mode="help" />) })
     const p = document.body.querySelector('[data-ux-id="tour-summary"]') as HTMLElement
     expect(p, 'the tour shows no summary').not.toBeNull()

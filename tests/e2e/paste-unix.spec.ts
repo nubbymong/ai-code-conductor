@@ -139,6 +139,7 @@ import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type Picture
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { createLocalClaudeConfig } from './helpers/config-editor'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -475,16 +476,7 @@ const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx
 
 async function openClaudeTab(projectDir: string): Promise<void> {
   const page = ctx!.page
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 30_000 })
-  await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="claude"])').click()
-  await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-  await page.locator('input[placeholder*="path"]').first().fill(projectDir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(tabs.claude.label)
-  await page.locator('[data-testid="session-dialog-submit"]').click()
-  await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: 30_000 })
+  await createLocalClaudeConfig(page, projectDir, tabs.claude.label, 30_000)
   await openSession(page, tabs.claude.label)
   tabs.claude.sid = await activeSessionId(page)
   const answered: string[] = []

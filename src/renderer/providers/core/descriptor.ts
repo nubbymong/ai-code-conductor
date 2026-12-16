@@ -10,6 +10,7 @@ import type { HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
+import type { RendererConfigForm } from './config-form'
 
 /** A harness's model and effort control as the core holds it
  *  (shared/providers/model-control.ts): read from the registry main hands
@@ -145,6 +146,11 @@ export interface RendererProviderDescriptor {
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.
    *  Absent: the strip shows neither control. */
   readonly modelControl?: RendererModelControl
+  /** 2.1.3-beta.39 (the config editor): the harness's own part of the config
+   *  editor (components/ConfigEditor.tsx): its options' values, its permission
+   *  list, the rule its extra arguments are held to, the rows it adds and where
+   *  each of its option fields is set. Absent: the editor draws it no tab. */
+  readonly configForm?: RendererConfigForm
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }

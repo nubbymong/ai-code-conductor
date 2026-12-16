@@ -40,7 +40,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
   useAppMetaStore.getState = () => STATE
   return { useAppMetaStore }
 })
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => React.createElement('div', { 'data-testid': 'config-editor' }) }))
 const orderCalls = vi.fn()
 vi.mock('../../../src/renderer/lib/sessionOrder', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/renderer/lib/sessionOrder')>()
@@ -314,7 +314,7 @@ describe('the remote e2e helpers\' contract with the row (review finding 8)', ()
     draw()
     act(() => { rowOf('alpha one').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })) })
     act(() => { (document.querySelector('[data-testid="ctx-edit"]') as HTMLElement).click() })
-    expect(document.querySelector('[data-testid="session-dialog"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="config-editor"]')).not.toBeNull()
   })
 })
 

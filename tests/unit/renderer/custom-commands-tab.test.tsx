@@ -82,11 +82,6 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => ({
   useSettingsStore: (sel: any) => sel({ settings: SETTINGS, updateSettings }),
 }))
 
-// --- the Snap card draws the SAME swatches the session dialog does; three is enough here.
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({
-  COLOR_SWATCHES: ['#00FFFF', '#FF00FF', '#00FF7F'],
-  default: () => null,
-}))
 
 // --- Toggle from SettingsPage, as a real button so aria-pressed and the click are observable.
 vi.mock('../../../src/renderer/components/SettingsPage', () => ({

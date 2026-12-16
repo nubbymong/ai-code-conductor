@@ -40,7 +40,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
   useAppMetaStore.getState = () => STATE
   return { useAppMetaStore }
 })
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => React.createElement('div', { 'data-testid': 'config-editor' }) }))
 ;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') } }
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')

@@ -212,8 +212,8 @@ describe('the 2.1.3-beta.31 entry on extra CLI arguments (#544 part 2)', () => {
   it('every refusal says its own reason, and the two options the fold-in holds back stay refused with theirs', () => {
     const refused = line('now says its own reason under the field')
     expect(refused).toContain('such as Starting model, Permission mode or the resume list')
-    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
-    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('Permission mode')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
+    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('from Permissions')
     expect(claudeExtraArgsProblem('--resume')).toContain('the resume list')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     // No two refusing rows share a reason: there is no catch-all left.
@@ -379,10 +379,10 @@ describe('the tips, the cards, the user guide and README', () => {
     const p = t.variants.primary
     expect(p.shortText.length).toBeLessThan(60)
     // A tip is read long after the release: no "more" or "now" that needs one.
-    expect(p.shortText).toBe('Extra CLI arguments take seven checked options')
+    expect(p.shortText).toBe('Arguments take seven checked options')
     expect(`${p.shortText} ${p.title}`).not.toMatch(/\bmore\b|\bnow\b/i)
     expect(flat(p.body)).not.toMatch(/\bnow take\b|\bnewly\b/)
-    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
+    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
     const body = flat(p.body)
     const [taken] = p.body.split('\n\n')[0].split(' Give a file or folder')
     const named = new Set([...taken.matchAll(/`--([a-z-]+)/g)].map((m) => m[1]))
@@ -394,8 +394,8 @@ describe('the tips, the cards, the user guide and README', () => {
     }
     expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
     expect(claudeExtraArgsProblem('--verbose')).toBeNull()
-    expect(body).toContain('such as **Starting model** for `--model`, or a **Terminal only** tab for one like `--print`.')
-    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
+    expect(body).toContain('such as **Model** for `--model`, or a **Terminal only** tab for one like `--print`.')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     expect(body).toContain('`--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
@@ -465,7 +465,7 @@ describe('the tips, the cards, the user guide and README', () => {
 
   it('the user guide: the session dialog\'s extra arguments field, and the Accounts page without its foot (#544 part 2, L2f)', () => {
     const g = read('docs/USER_GUIDE.md')
-    const at = g.indexOf('### Extra CLI arguments, and channels')
+    const at = g.indexOf('### Arguments, and channels')
     expect(at).toBeGreaterThan(g.indexOf('### Canvas decisions'))
     const part = g.slice(at, g.indexOf('### Naming the work in each window'))
     const named = new Set([...part.slice(0, part.indexOf('- **Channels.**')).matchAll(/`--([a-z-]+)=?<?[a-z-]*>?`/gi)].map((m) => m[1]))

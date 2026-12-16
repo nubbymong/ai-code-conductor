@@ -1,8 +1,11 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { RendererProviderDescriptor } from '../core'
+import type { ConfigForm, PermissionChoice, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
+import type { TerminalConfig } from '../../stores/configStore'
+import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
+import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
 import { codexModelLine, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
@@ -163,6 +166,72 @@ const codexModelControl: SessionModelControl = {
   },
 }
 
+// 2.1.3-beta.39 (the config editor): Codex's own part of it (the member
+// providers/core/config-form.ts describes): its options' values, its five
+// permission presets, the rule its extra arguments are held to, the rows it
+// adds (an account, the launch confirmation, logs on both places) and where each
+// option field is set.
+const CODEX_PRESETS: readonly PermissionChoice[] = [
+  { value: 'read-only', label: 'Read-only', hint: 'Safe browsing -- no file writes' },
+  { value: 'standard', label: 'Standard', hint: 'Recommended -- workspace writes, prompts on tool use' },
+  // Codex has no launch flag for Plan mode: the session starts read-only and
+  // Codex's own /plan is typed into its first ready prompt.
+  { value: 'plan', label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  // The two presets that never ask: a red state on the row and on the shut line (the editor's notes).
+  { value: 'auto', label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
+  { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
+]
+
+type Opts = NonNullable<TerminalConfig['codexOptions']>
+
+const codexConfigForm: ConfigForm<TerminalConfig> = {
+  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
+  optionPlaces: {
+    model: 'field-model',
+    reasoningEffort: 'field-effort',
+    permissionsPreset: 'permissions-mode',
+    extraArgs: 'startup-arguments',
+    loggingEnabled: 'session-logs',
+  } satisfies Record<keyof Opts, string>,
+  permissions: CODEX_PRESETS,
+  defaultPermission: 'standard',
+  hasAccount: true,
+  read: (config, registry) => {
+    // An edit reopens what is stored ('' is Default), a new config starts on
+    // the first model every supported version lists, at Default effort.
+    const o = config?.codexOptions
+    const model = config ? (o?.model ?? '') : codexNewConfigModel(registry)
+    const saved = config ? (o?.reasoningEffort ?? '') : ''
+    return {
+      model,
+      effort: codexEffortSupported(registry, model, saved) ? saved : '',
+      permission: o?.permissionsPreset ?? 'standard',
+      extraArgs: o?.extraArgs ?? '',
+      logging: o?.loggingEnabled !== false,
+      autoMemory: true,
+    }
+  },
+  effortRuns: (registry, model, effort) => effort === '' || codexEffortSupported(registry, model, effort),
+  write: (active, v) => {
+    if (!active) return { codexOptions: undefined }
+    const options: Opts = {
+      model: v.model || undefined,
+      reasoningEffort: (v.effort || undefined) as Opts['reasoningEffort'],
+      permissionsPreset: v.permission as Opts['permissionsPreset'],
+      extraArgs: v.extraArgs.trim() || undefined,
+      loggingEnabled: v.logging ? undefined : false,
+    }
+    return { codexOptions: options }
+  },
+  fromRecord: (record) => {
+    const r = (record as { codexOptions?: Opts }).codexOptions
+    return { model: r?.model ?? '', effort: r?.reasoningEffort ?? '' }
+  },
+  launchHost: () => undefined,
+  extraArgsProblem: (value) => codexExtraArgsProblem(value),
+  extraArgsWarnings: () => [],
+}
+
 export const codexDescriptor: RendererProviderDescriptor = {
   id: 'codex',
   displayName: 'Codex CLI',
@@ -216,5 +285,6 @@ export const codexDescriptor: RendererProviderDescriptor = {
   },
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
+  configForm: codexConfigForm,
   actions: (ctx) => defaultProviderActions(codexDescriptor, ctx),
 }

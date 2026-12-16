@@ -191,7 +191,7 @@ describe('app knowledge after P3.12', () => {
   it('says the Logs page indexes Codex conversations, each from its own account folder, with the per-config switch', () => {
     expect(body('codex')).toMatch(/The Logs page indexes a local Codex session's conversation as it does a Claude session's/)
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
-    expect(body('codex')).toMatch(/the Index conversation logs switch in a Codex config turns it off for that config/)
+    expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
     expect(body('pages')).toMatch(/Logs is a full chat-transcript viewer over your Claude and Codex sessions/)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
@@ -616,7 +616,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(codex).toMatch(/the models your installed Codex offers, permission presets/)
     expect(codex).toMatch(/Your installed Codex's own \*\*model list\*\*/)
     expect(codex).not.toMatch(/the supported Codex versions offer|The supported Codex versions' \*\*model list\*\*/)
-    expect(readme).toMatch(/the models your installed Codex offers in the model dropdown/)
+    expect(readme).toMatch(/the models your installed Codex offers in the Model menu/)
     expect(readme).not.toMatch(/the supported Codex versions offer/)
     expect(stepText('logs')).toMatch(/a local Codex session's conversation \(from its Codex account's sessions folder\)/)
     expect(stepText('logs')).not.toMatch(/tool calls, and thinking/)
@@ -3368,7 +3368,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).toContain("a Codex session's lists its Codex accounts, never this computer's own Codex sign-in, which no machine signs in")
     expect(all).toContain('Where the version of Claude Code there did not read at that Check, or is older than the app runs, the review is refused and the reply says why, with nothing run')
     // Fix round 2: a config on a Codex account that starts no session here starts none there either.
-    expect(all).toContain('A Codex config on a Codex account that starts no session on this computer now (made inactive or archived, or one that needs attention on the Accounts page) starts nothing on its machine either, even while it is signed in there: the tab says the account needs attention, and the session dialog marks it Needs attention. A session kept for such a tab on its machine until you end it (an SSH Persistent tab) is still re-attached when the tab opens again, because that starts nothing new.')
+    expect(all).toContain('A Codex config on a Codex account that starts no session on this computer now (made inactive or archived, or one that needs attention on the Accounts page) starts nothing on its machine either, even while it is signed in there: the tab says the account needs attention, and the config editor\'s Account row marks it Needs attention. A session kept for such a tab on its machine until you end it (an SSH Persistent tab) is still re-attached when the tab opens again, because that starts nothing new.')
     expect(k).toContain('A Codex session there can ask for a Claude review, and a Claude Code tab through the session helper for a Codex review, each run on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
     for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
       expect(text).not.toMatch(/—/)
@@ -4147,7 +4147,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
     "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
     'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
-    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Starting model, Starting effort, Permission mode, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
+    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
   ]
 
   it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
@@ -4183,9 +4183,9 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
   it('each app control the Sessions section says a refusal names is one a refusal does name', () => {
     const s = sessions()
     for (const [control, refused] of [
-      ['Starting model', '--model=x'],
-      ['Starting effort', '--effort=high'],
-      ['Permission mode', '--permission-mode=plan'],
+      ['Model', '--model=x'],
+      ['Effort', '--effort=high'],
+      ['Permissions', '--permission-mode=plan'],
       ['Working directory (Remote directory over SSH)', '--worktree'],
       ['the resume list a session opens with', '--resume'],
       ['Restart', '--continue'],
@@ -4206,16 +4206,17 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     for (const said of [
       'A **channel** is an MCP server that can push messages into a Claude Code conversation',
       'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
-      "Put it in the config's **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
+      "Put it in the config's **Arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
       '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
       "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
     ]) expect(p.body).toContain(said)
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
     // Its focus hint names the dialog's own section and field.
-    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
-    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SessionDialog.tsx'), 'utf8')
-    expect(dialog).toContain("sectionHead('Session startup', 'Claude Code only'")
-    expect(dialog).toContain('>Extra CLI arguments</label>')
+    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
+    const groups = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'groups.tsx'), 'utf8')
+    const places = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'places.ts'), 'utf8')
+    expect(places).toMatch(/startup: 'Startup'/)
+    expect(groups).toContain('name="Arguments"')
   })
 
   it('every channel the tip gives as an example is one the rule takes', () => {
@@ -4275,8 +4276,8 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
   it('each option it names as refused is refused, with the reason it gives', () => {
     const s = body('sessions')
     for (const [v, control] of [
-      ['--model=x', 'Starting model'], ['--effort=high', 'Starting effort'], ['--permission-mode=plan', 'Permission mode'],
-      ['--dangerously-skip-permissions', 'Permission mode'], ['--resume', 'the resume list a session opens with, and with Restart'],
+      ['--model=x', 'Model'], ['--effort=high', 'Effort'], ['--permission-mode=plan', 'Permissions'],
+      ['--dangerously-skip-permissions', 'Permissions'], ['--resume', 'the resume list a session opens with, and with Restart'],
       ['--continue', 'the resume list a session opens with, and with Restart'],
     ] as const) {
       expect(s, v).toContain(v.split('=')[0])
@@ -4351,7 +4352,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     ])
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('For Claude Code, that start says so in its tab\'s toast, CLI arguments left out (point at it for the reason), and the tab and its row in the sidebar wear a slashed circle that says why.')
-    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Starting model$/)
+    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Model$/)
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('On Claude Code it goes in only while Claude Code\'s prompt box is on the screen, ready or working on a turn (Claude Code queues a prompt sent while it works); while Claude Code shows a question of its own in its place, such as folder trust, an approval, or the warning it shows before it loads a development channel, a toast out of the tab\'s status line says so in a few words and nothing is typed. The same goes for Type it only and for Announce.')
     expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start (see Known issues and workarounds).')
@@ -4359,19 +4360,19 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
   })
 
   it('Known issues: what was not started for real, the warning the app does not answer, the path limits, and arguments left out', () => {
-    const tried = issue('Extra CLI arguments (Claude Code): the options taken from this release were started with the real Claude Code only through the session helper on a Linux machine')
+    const tried = issue('Arguments (Claude Code): the options taken from this release were started with the real Claude Code only through the session helper on a Linux machine')
     expect(tried).toContain('a channel loaded with --dangerously-load-development-channels on an x86-64 and an arm64 machine, and each of the seven other options on an x86-64 machine.')
     expect(tried).toContain('--channels itself, which loads only a channel on the approved list, was not started.')
     expect(tried).toContain('Not tried yet with the real Claude Code: a session on this computer, on any system')
     expect(tried).toContain('a tab on the usual SSH path (the line it types is checked by the app\'s tests only), and a Mac or a Windows machine through the session helper.')
     expect(tried).toContain('so that the app types nothing into that warning is shown by the app\'s unit tests only.')
     expect(CLAUDE_ALLOWED.size).toBe(7)
-    const warning = issue('Extra CLI arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
+    const warning = issue('Arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
     expect(warning).toContain('The app does not answer it for you, and the tab has no mark of its own for that warning yet')
     expect(warning).toContain('Workaround: after you start or restart such a session, open its tab and answer the warning.')
-    const paths = issue('Extra CLI arguments (Claude Code): the field cannot hold a space inside a value')
+    const paths = issue('Arguments (Claude Code): the field cannot hold a space inside a value')
     expect(paths).toContain('Workaround: copy the file or folder to a folder on the machine the session runs on whose full path has none of these, and give that full path.')
-    const sources = issue('Extra CLI arguments (Claude Code): --setting-sources and --restricted are refused for now.')
+    const sources = issue('Arguments (Claude Code): --setting-sources and --restricted are refused for now.')
     expect(sources).toContain('The settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, and Claude Code reads that file under both options, so neither would keep out what it names, and under --restricted a project\'s hooks would still run.')
     expect(sources).toContain('They are taken once the settings the app gives a session follow the options of its launch.')
     expect(sources).toContain('Workaround: run claude with either option in a Terminal only tab.')
@@ -4652,19 +4653,19 @@ describe('a Codex account held because its sign-in is already another account he
 // Mutation to prove this can fail: the guide's sentences as they were.
 describe('a Terminal only tab on another machine opens in its config\'s remote folder', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
-  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Remote directory empty, or set it to ~, on such a config. With an After connecting, run command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
+  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Folder empty, or set it to ~, on such a config. With an After connecting command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
 
   it('the Feature Guide says so on the usual SSH path and through the session helper', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain("the machine's login shell, in your home folder (a partner opens in the session's folder")
     expect(all).not.toContain("read with your rc files, in your home folder (a partner: in the session's folder")
-    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens in the config's remote folder: the app types cd and that folder at the first shell prompt, as in the partner terminal and on the same rules (see Known issues and workarounds), unless the config has an After connecting, run command, which opens it in your home folder, or runs in a container, which the tab enters at the container's working directory.")
-    expect(body('sessions')).toContain("opens through the session helper there instead, in the config's remote folder (in your home folder when that folder is not on the machine; a tab whose config runs in a container is that container's login shell, at the container's working directory, through the session helper placed in the container): nothing is typed into it, and its After connecting, run command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
-    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's remote folder with no cd line typed into it (in your home folder when that folder is not on the machine, and for a Terminal only tab whose config runs in a container), ended when you close the tab. A Claude Code tab's After connecting, run command goes with it: it runs first, in its login shell in your home folder,")
+    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens in the config's remote folder: the app types cd and that folder at the first shell prompt, as in the partner terminal and on the same rules (see Known issues and workarounds), unless the config has an After connecting command, which opens it in your home folder, or runs in a container, which the tab enters at the container's working directory.")
+    expect(body('sessions')).toContain("opens through the session helper there instead, in the config's remote folder (in your home folder when that folder is not on the machine; a tab whose config runs in a container is that container's login shell, at the container's working directory, through the session helper placed in the container): nothing is typed into it, and its After connecting command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
+    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's remote folder with no cd line typed into it (in your home folder when that folder is not on the machine, and for a Terminal only tab whose config runs in a container), ended when you close the tab. A Claude Code tab's After connecting command goes with it: it runs first, in its login shell in your home folder,")
     expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine, as on the usual SSH path; a Terminal only tab whose config runs in a container is that container's login shell, in the config's folder there or the container's home), and it ends when you close it or quit.")
   })
 
-  it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting, run command, each with its workaround', () => {
+  it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting command, each with its workaround', () => {
     const k = body('known-issues')
     expect(k.split('\n')).toContain(ISSUE)
     expect(k.indexOf(ISSUE)).toBeGreaterThan(k.indexOf("An SSH session's partner shell opens in your home folder there, not in the config's remote folder"))

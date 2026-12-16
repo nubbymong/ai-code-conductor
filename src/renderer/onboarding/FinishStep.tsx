@@ -5,7 +5,7 @@ const CHECK = String.fromCodePoint(0x2713)
 // The flow's last page. Both buttons settle the flow (stamp completion + retire
 // legacy popups) via the harness's onDone; they differ only in whether the
 // live-app guided tour runs next. There is no config write here — the first
-// config is created through the real SessionDialog once the app is revealed.
+// config is created through the real config editor once the app is revealed.
 export function FinishStep({ onTour, onSkip }: { onTour: () => void; onSkip: () => void }) {
   return (
     <>

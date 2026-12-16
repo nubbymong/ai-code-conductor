@@ -67,11 +67,11 @@ const runIt = (command: string): string => `run ${command} ${IN_A_TERMINAL_TAB}`
 /** Every option the table decides, but the channel options (claudeChannelOption). */
 export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   // -- the app sets it from a control of its own -----------------------------
-  { names: ['model'], decision: 'app-control', why: 'sets the model; the app sets it from Starting model' },
-  { names: ['effort'], decision: 'app-control', why: 'sets the effort; the app sets it from Starting effort' },
-  { names: ['permission-mode'], decision: 'app-control', why: 'sets the permission mode; the app sets it from Permission mode' },
-  { names: ['dangerously-skip-permissions'], decision: 'app-control', why: 'lets Claude Code do anything without asking; the app does that from Permission mode, as Bypass' },
-  { names: ['enable-auto-mode'], decision: 'app-control', why: 'turns on auto mode, the older way; the app does that from Permission mode, as Auto' },
+  { names: ['model'], decision: 'app-control', why: 'sets the model; the app sets it from Model' },
+  { names: ['effort'], decision: 'app-control', why: 'sets the effort; the app sets it from Effort' },
+  { names: ['permission-mode'], decision: 'app-control', why: 'sets the permission mode; the app sets it from Permissions' },
+  { names: ['dangerously-skip-permissions'], decision: 'app-control', why: 'lets Claude Code do anything without asking; the app does that from Permissions, as Bypass' },
+  { names: ['enable-auto-mode'], decision: 'app-control', why: 'turns on auto mode, the older way; the app does that from Permissions, as Auto' },
   { names: ['resume', 'resume-session-at', 'resume-drops-turn'], short: 'r', decision: 'app-control', why: `picks the conversation the session resumes; ${RESUME_LIST}` },
   { names: ['continue'], short: 'c', decision: 'app-control', why: `continues the folder's last conversation; ${RESUME_LIST}` },
   // -- the session would not be a conversation in this tab -------------------
@@ -120,7 +120,7 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['client-data-url'], decision: 'kept', why: 'loads a signed configuration document from a web address, and stops the start when it cannot' },
   { names: ['messaging-socket-path'], decision: 'kept', why: 'lets another program send messages into the conversation through a socket, which nothing in the tab shows; a channel does that in the open, with --channels or --dangerously-load-development-channels' },
   { names: ['watch-artifact', 'watch-artifact-no-autoreact'], decision: 'kept', why: 'watches a Claude artifact and puts its new versions and comments into the conversation, text nobody in the session typed' },
-  { names: ['dangerously'], decision: 'kept', why: 'lets Claude Code do more without asking; the app sets what it may do from Permission mode' },
+  { names: ['dangerously'], decision: 'kept', why: 'lets Claude Code do more without asking; the app sets what it may do from Permissions' },
   // -- passed by Claude Code to a copy of itself, a helper or its host -------
   { names: ['agent-id', 'agent-name', 'agent-type', 'agent-color', 'team-name', 'parent-session-id', 'lead-verify-key', 'inherit-permission-mode', 'plan-mode-required'], decision: 'internal', why: 'is one Claude Code passes to a teammate it starts in a team, not one to type' },
   { names: ['bg-pty-host', 'bg-spare', 'attach-serve', 'reply-on-resume', 'hold-repository-while-parked', 'agents-view-if-allowed'], decision: 'internal', why: 'is one Claude Code passes to a background session it starts itself, not one to type' },

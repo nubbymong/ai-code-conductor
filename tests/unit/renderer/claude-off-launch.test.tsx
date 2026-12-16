@@ -15,8 +15,9 @@
  *     Quick Start (a terminal-only pin still starts);
  *   - the Feature Guide's Ask card is disabled and says why while neither
  *     assistant is on, and live with Codex alone (P4.3: Ask runs on Codex);
- *   - the New session dialog: the Claude choice is disabled with the reason,
- *     and a new config starts on the provider that is on.
+ *   (The New session dialog's cases moved with it: the config editor's tabs
+ *   are held with the reason and a new config starts on the provider that is
+ *     on, in config-editor-carried.test.tsx.)
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -48,7 +49,6 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { default: StageEmptyState } = await import('../../../src/renderer/components/StageEmptyState')
 const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
-const { default: SessionDialog } = await import('../../../src/renderer/components/SessionDialog')
 const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
 const { snapshot } = await import('./accounts-snapshot-harness')
@@ -326,105 +326,3 @@ describe('the Feature Guide section heroes (P3.4 follow-up, row 14)', () => {
   })
 })
 
-describe('the New session dialog', () => {
-  function providerRadio(title: string): HTMLInputElement {
-    const g = container.querySelector('[role="radiogroup"][aria-label="Provider"]')!
-    const lab = Array.from(g.querySelectorAll('label')).find((l) => l.querySelector('span')?.textContent === title)!
-    return lab.querySelector('input[type="radio"]') as HTMLInputElement
-  }
-  const render = (props: Record<string, unknown> = {}) =>
-    act(() => { root.render(React.createElement(SessionDialog, { onConfirm: vi.fn(), onCancel: vi.fn(), ...props } as any)) })
-
-  it('with Claude Code off: the Claude choice is disabled with the reason, and a new config starts on Codex', () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    render()
-    expect(providerRadio('Claude Code').disabled).toBe(true)
-    expect(container.querySelector('[data-testid="claude-off-note"]')!.textContent).toBe(CLAUDE_COPY)
-    expect(providerRadio('Codex').checked).toBe(true)
-    expect(providerRadio('Codex').disabled).toBe(false)
-    // Terminal only runs no Claude and stays available.
-    expect(providerRadio('Terminal only').disabled).toBe(false)
-  })
-
-  it('with both on: nothing is disabled and a new config starts with no choice made, as before', () => {
-    setProviders({ claudeEnabled: true, codexEnabled: true })
-    render()
-    expect(providerRadio('Claude Code').disabled).toBe(false)
-    expect(container.querySelector('[data-testid="claude-off-note"]')).toBeNull()
-    for (const t of ['Claude Code', 'Codex', 'Terminal only']) expect(providerRadio(t).checked, t).toBe(false)
-  })
-
-  it('an edit keeps the provider it has, even one that is off', () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    render({ initial: cfg() })
-    expect(providerRadio('Claude Code').checked).toBe(true)
-    expect(providerRadio('Claude Code').disabled).toBe(true)
-  })
-
-  // P3.4 follow-up (row 14): SSH Persistent keeps a remote session alive by
-  // wrapping the remote claude command in tmux, which a terminal-only
-  // session never runs while Claude Code is off (every Launch Claude is
-  // refused). So with Claude Code off the card is disabled for Terminal only,
-  // as it is for Codex, with the reason in the same place.
-  function connectionRadio(title: string): HTMLInputElement {
-    const g = container.querySelector('[role="radiogroup"][aria-label="Connection"]')!
-    const lab = Array.from(g.querySelectorAll('label')).find((l) => l.querySelector('span')?.textContent === title)!
-    return lab.querySelector('input[type="radio"]') as HTMLInputElement
-  }
-  const PERSISTENT_COPY = 'SSH Persistent keeps a remote Claude Code session running, which needs Claude Code on.'
-  const persistentNote = () => container.querySelector('[data-testid="claude-off-persistent-note"]')
-
-  it('with Claude Code off, Terminal only: SSH Persistent is disabled with the reason; Local and SSH stay', () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    render()
-    // Codex (the start) offers SSH Persistent (2.1.3-beta.25 plan phase 2:
-    // through the session helper), with no note of this one.
-    expect(connectionRadio('SSH Persistent').disabled).toBe(false)
-    expect(persistentNote()).toBeNull()
-    act(() => { providerRadio('Terminal only').click() })
-    expect(providerRadio('Terminal only').checked).toBe(true)
-    expect(connectionRadio('SSH Persistent').disabled).toBe(true)
-    expect(connectionRadio('Local').disabled).toBe(false)
-    expect(connectionRadio('SSH').disabled).toBe(false)
-    expect(persistentNote()!.textContent).toBe(PERSISTENT_COPY)
-    expect(container.querySelector('[data-testid="codex-local-note"]')).toBeNull()
-  })
-
-  it('with Claude Code on (alone or beside Codex), Terminal only offers SSH Persistent as before, with no note', () => {
-    for (const on of [{ claudeEnabled: true, codexEnabled: true }, { claudeEnabled: true, codexEnabled: false }]) {
-      act(() => { root.unmount() })
-      root = createRoot(container)
-      setProviders(on)
-      render()
-      act(() => { providerRadio('Terminal only').click() })
-      for (const t of ['Local', 'SSH', 'SSH Persistent']) expect(connectionRadio(t).disabled, `${t} ${JSON.stringify(on)}`).toBe(false)
-      expect(persistentNote()).toBeNull()
-    }
-  })
-
-  it('an edit of a terminal-only SSH Persistent config with Claude Code off keeps its choice, says why it is off, and can move to plain SSH', () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    render({ initial: cfg({ shellOnly: true, sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } }) })
-    expect(connectionRadio('SSH Persistent').checked).toBe(true)
-    expect(connectionRadio('SSH Persistent').disabled).toBe(true)
-    expect(persistentNote()!.textContent).toBe(PERSISTENT_COPY)
-    act(() => { connectionRadio('SSH').click() })
-    expect(connectionRadio('SSH').checked).toBe(true)
-  })
-
-  it('an existing terminal-only SSH Persistent config can still be saved with Claude Code off, and stays persistent', () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    const onConfirm = vi.fn()
-    render({ onConfirm, initial: cfg({ shellOnly: true, sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } }) })
-    expect(connectionRadio('SSH Persistent').checked).toBe(true)
-    const submit = container.querySelector('[data-testid="session-dialog-submit"]') as HTMLButtonElement
-    expect(submit.disabled).toBe(false)
-    act(() => { submit.click() })
-    expect(onConfirm).toHaveBeenCalledTimes(1)
-    const saved = onConfirm.mock.calls[0][0]
-    expect(saved.shellOnly).toBe(true)
-    expect(saved.sessionType).toBe('ssh')
-    // Persistent is stored as the default (undefined); only plain SSH stores false.
-    expect(saved.sshConfig.detachable).toBeUndefined()
-  })
-})

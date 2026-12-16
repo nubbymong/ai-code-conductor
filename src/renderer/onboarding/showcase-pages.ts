@@ -135,14 +135,14 @@ export const SHOWCASES_21: ShowcasePage[] = [
     id: 'multiSpawn',
     since: '2.1.0-rc.12',
     heading: 'Several copies of one config, on purpose',
-    tagline: 'A saved config runs one session at a time unless you say otherwise. Mark it Allow Multi Spawn and it gains a copy count, a batch launcher, and a firm stop on the accidental double.',
+    tagline: 'A saved config runs one session at a time unless you say otherwise. Turn on Multi spawn and it gains a copy count, a batch launcher, and a firm stop on the accidental double.',
     points: [
       { lead: 'Off unless you ask.', rest: 'A running config that is not Multi Spawn declines a second launch, and offers to enable it.' },
       { lead: 'A copy count on the row.', rest: 'Set it to 3, press once, three sessions start. It remembers the number you chose.' },
       { lead: 'Select, then launch the lot.', rest: 'Tick boxes on Saved and Quick Start, with a bar that counts what you picked.' },
       { lead: 'It reads what you already run.', rest: 'Configs you genuinely keep several copies of are switched on for you, once, after an update.' },
     ],
-    where: { pre: "Where: a config's settings, under the ", em: 'connection cards', post: ' — then on the row itself.' },
+    where: { pre: "Where: a config's editor, under More, ", em: 'Session behaviour', post: ' — then on the row itself.' },
     art: 'multiSpawn',
   },
   {

@@ -410,6 +410,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
+import { createLocalClaudeConfig, editorOf, editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
@@ -1480,19 +1481,15 @@ test.describe('Snap on Windows', () => {
     test.setTimeout(TAB_MS + 10_000)
     const page = ctx!.page
     const started = performance.now()
-    await page.locator('[data-testid="panel-tab-saved"]').click()
-    await page.locator('[data-testid="new-button"]').click()
-    await page.locator('[data-testid="new-menu-config"]').click()
-    await expect(page.locator('text=New saved config')).toBeVisible({ timeout: TAB_MS })
-    await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="claude"])').click()
-    await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-    await page.locator('input[placeholder*="path"]').first().fill(ctx!.dataDir)
-    await page.locator('input[placeholder="e.g. App Dev"]').fill(LABEL)
-    await page.locator('[data-testid="session-dialog-submit"]').click()
+    await openNewConfigEditor(page, TAB_MS)
+    await pickEditorHarness(page, 'claude')
+    await fillEditorFolder(page, ctx!.dataDir)
+    await fillEditorName(page, LABEL)
+    await editorSave(page).click()
     // On the clock of the stand-in's `at` and part1-main-lines.json:
     // where the tab's start begins, whether or not the Snap button ever shows.
     readings.submitAt = Date.now()
-    await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
+    await expect(editorOf(page)).toHaveCount(0, { timeout: TAB_MS })
     await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
     readings.tabMs = Math.round(performance.now() - started)
     readings.snapButtonAt = Date.now()
@@ -2618,16 +2615,7 @@ async function claudeAtRest(): Promise<boolean> {
 /** Open a Claude Code tab (as D1 does) and wait for its prompt, answering its first screens. */
 async function openClaudePasteTab(projectDir: string, label: string): Promise<void> {
   const page = ctx!.page
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: TAB_MS })
-  await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="claude"])').click()
-  await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-  await page.locator('input[placeholder*="path"]').first().fill(projectDir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(label)
-  await page.locator('[data-testid="session-dialog-submit"]').click()
-  await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
+  await createLocalClaudeConfig(page, projectDir, label, TAB_MS)
   await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
   claudeSid = await activeSessionId(page)
   const answered: string[] = []

@@ -76,7 +76,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the command button shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -2021,6 +2021,10 @@ jobs:
   # runs C4 a second time with Claude Code's tab in a holder of the session
   # helper, its own start (3.5 min), 8 presses of 70 s (9.3 min) and its
   # close (2 min), 14.8 min, so `gate` is 185 (45 + 46.8 + 92.5 = 184.3,
+  # rounded up). The config editor check (2.1.3-beta.39, CFG39 PR 1: a start
+  # hook bound 150 s, seven tests, one bound 180 s, and a close hook at 30 s:
+  # 9 min) makes the checks 101.5, so 147, 179 and 194 (45 + 101.5 = 146.5,
+  # rounded up; 45 + 3.5 + 29 + 101.5 = 179; 45 + 46.8 + 101.5 = 193.3,
   # rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
@@ -2028,7 +2032,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 185 || inputs.snap_e2e_paste == 'probe' && 170 || 138 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 194 || inputs.snap_e2e_paste == 'probe' && 179 || 147 }}
     permissions:
       contents: read
     strategy:
@@ -2296,6 +2300,29 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/command-buttons-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.39, the config editor (CFG39 PR 1): New config at 1600 by
+      # 1000 and 1280 by 720 beside the approved Config editor v1 mockup, each
+      # harness tab's rows, the shut groups' lines, an edit of a config on a
+      # machine, a Terminal config's secret argument (saved, never in the
+      # config file, reaching the shell), and a config made by picking a
+      # machine. Each shot asserted on what it must show before it is taken.
+      # Same rules: retries off, and a retried or flaky test fails the job.
+      - name: Run the config editor shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/config-editor-report.json
+          CONFIG_EDITOR_E2E_OUT: ${{ runner.temp }}/snap-e2e/config-editor
+          CONFIG_EDITOR_RESULTS: ${{ runner.temp }}/snap-e2e/config-editor-results
+        run: npx playwright test tests/e2e/config-editor.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$CONFIG_EDITOR_RESULTS"
+
+      - name: Fail a config editor run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/config-editor-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.37, Cloud Agents retired: the page keeps its place on the

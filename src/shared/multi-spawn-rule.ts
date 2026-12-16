@@ -34,7 +34,7 @@ export function alreadyRunningCopy(label: string): { headline: string; body: str
  *  last full stop>, then Restart this tab." (refusedTabText). */
 export function alreadyRunningRefusalMessage(label: string): string {
   const copy = alreadyRunningCopy(label)
-  return `${copy.headline} ${copy.body} Close the other copy, or turn on Allow Multi Spawn for it.`
+  return `${copy.headline} ${copy.body} Close the other copy, or turn on Multi spawn for it.`
 }
 
 /** What main says when it refuses the partner shell of an SSH session it

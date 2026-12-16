@@ -10,7 +10,7 @@ import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
-import SessionDialog, { type SessionDialogLaunchAck } from './SessionDialog'
+import ConfigEditor, { type ConfigEditorLaunchAck } from './ConfigEditor'
 import { grantLaunchAcknowledgement } from '../stores/launchAckStore'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { ViewType } from '../types/views'
@@ -62,7 +62,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
-import { saveConfigPassword } from '../utils/passwordSaved'
+import { saveConfigSecrets, secretFlagsKept, tabToTell, tellSecretsNotSaved } from '../utils/configSecrets'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
@@ -534,7 +534,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: SessionDialogLaunchAck) => {
+  const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: ConfigEditorLaunchAck) => {
     const config: TerminalConfig = { ...data, id: generateId() }
     addConfig(config)
     // Same stamps as the guided first-config path (App.tsx): without them the
@@ -543,24 +543,19 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
     trackUsage('sessions.create-config')
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
-    if (password) {
-      await saveConfigPassword(config.id, password)
-    }
-    if (sudoPassword) {
-      await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-    }
-    if (argSecret) {
-      await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
-    }
+    // after the config, by the one helper: a value the keychain did not take puts its flag back and is told.
+    const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
     setShowNewDialog(false)
-    const sessionId = launchFromConfig(config)
-    // The dialog's ticked "launch with the sign-in already on this computer"
+    const sessionId = launchFromConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
+    if (notSaved.length) tellSecretsNotSaved(sessionId)
+    // The editor's ticked "confirm sign-in"
     // covers exactly this launch, never a later one (launchAckStore).
     if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
   }
 
   const handleEditConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string) => {
     if (!editingConfig) return
+    const had = secretFlagsKept(editingConfig, data)
     updateConfig(editingConfig.id, data)
     sessions.forEach((s) => {
       if (s.configId === editingConfig.id) {
@@ -568,15 +563,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       }
     })
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
-    if (password) {
-      await saveConfigPassword(editingConfig.id, password)
-    }
-    if (sudoPassword) {
-      await window.electronAPI.credentials.save(editingConfig.id + '_sudo', sudoPassword)
-    }
-    if (argSecret) {
-      await window.electronAPI.credentials.save(editingConfig.id + '_argsecret', argSecret)
-    }
+    const notSaved = await saveConfigSecrets(editingConfig.id, { password, sudoPassword, argSecret }, had)
+    if (notSaved.length) tellSecretsNotSaved(tabToTell(editingConfig.id, useSessionStore.getState().activeSessionId, useSessionStore.getState().sessions))
     setEditingConfig(null)
   }
 
@@ -2298,18 +2286,22 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       })()}
 
       {showNewDialog && (
-        <SessionDialog
+        <ConfigEditor
           onConfirm={handleCreateConfig}
           onCancel={() => setShowNewDialog(false)}
         />
       )}
 
       {editingConfig && (
-        <SessionDialog
+        <ConfigEditor
+          key={editingConfig.id}
           onConfirm={handleEditConfig}
           onCancel={() => setEditingConfig(null)}
           initial={editingConfig}
           liveSessionCount={runningCounts.get(editingConfig.id) ?? 0}
+          // The same two doors as the row menu's: the editor closes first, so nothing it holds is left to save. Duplicate opens the copy.
+          onDuplicate={() => { const copy = duplicateConfig(editingConfig.id); setEditingConfig(null); if (copy) requestEditConfig(copy); trackUsage('sessions.duplicate-config') }}
+          onDelete={() => { const id = editingConfig.id; setEditingConfig(null); void handleDeleteConfig(id) }}
         />
       )}
 

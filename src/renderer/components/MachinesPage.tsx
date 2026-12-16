@@ -345,13 +345,20 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const focused = useRef<number | null>(null)
   useEffect(() => {
     if (!focusMachine || focused.current === focusMachine.seq) return
-    const { did, addConfig } = focusMachine
+    const { did, addConfig, add } = focusMachine
     // 2.1.3-beta.38 (the remote cutover): a tab's Install opens the Add panel
     // filled with its config, once the list (and so its Add list) is read.
     if (addConfig) {
       if (!state && remote.door && !remote.readFailed) return
       focused.current = focusMachine.seq
       openBar({ kind: 'add', config: addConfig })
+      return
+    }
+    // 2.1.3-beta.39: the config editor's Add machine opens the Add panel with nothing in it.
+    if (add) {
+      if (!state && remote.door && !remote.readFailed) return
+      focused.current = focusMachine.seq
+      openBar({ kind: 'add' })
       return
     }
     if (did !== null) {
