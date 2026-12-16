@@ -1,10 +1,10 @@
-# ADR-056: The logs index keeps only what a transcript shows, and the timeline rail reads a summary
+# ADR-057: The logs index keeps only what a transcript shows, and the timeline rail reads a summary
 
 - Status: Accepted (2.1.3-beta.39, lane LOG1)
 - Date: 2026-12-16
 - Related: ADR-009 (the lane's fragment has the note; no path in its table is
-  touched). Numbered 056 because ADR-055 is the last ADR at this lane's base; the
-  number is the next free one at merge.
+  touched). Numbered 057: ADR-055 is the last ADR at this lane's base, and 056 is taken
+  by another lane's ADR that has not merged yet. The number is the next free one at merge.
 
 ## Context
 

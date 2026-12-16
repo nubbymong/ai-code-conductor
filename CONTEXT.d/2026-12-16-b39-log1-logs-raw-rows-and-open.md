@@ -4,7 +4,7 @@ Branch `fix/b39-logs-raw-rows-and-open`, base `ef74783ac`, one PR. Not started: 
 Logs page doing nothing while hidden) and PAGE39 PR 2 (a page keeps its view state);
 their merge notes are at the end. The owner's screen on 2.1.3-beta.38 was a page full of
 grey "unsupported entry" rows, and conversations that took many seconds to open or ended
-in "couldn't load this transcript". ADR-056 has the decision; this is what changed.
+in "couldn't load this transcript". ADR-057 has the decision; this is what changed.
 
 ### What changed
 
