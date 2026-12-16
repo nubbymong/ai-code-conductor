@@ -533,3 +533,23 @@ describe('it is display only', () => {
     expect(source).toMatch(/stripSpoofableText/)
   })
 })
+
+describe('what the user texts claim about Stopped', () => {
+  // An earlier version's own quit path could leave a running agent saved as Failed,
+  // with its own error ("Agent was interrupted (app restart)" or an exit code), so
+  // only what the reader does is certain: a record still saved as running or pending
+  // reads Stopped. The texts say that, and not "an agent that was running when you updated".
+  const root = resolve(__dirname, '../../..')
+  const texts = {
+    'src/renderer/changelog.ts': readFileSync(resolve(root, 'src/renderer/changelog.ts'), 'utf8'),
+    'CHANGELOG.md': readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8'),
+    'src/shared/app-knowledge.ts': readFileSync(resolve(root, 'src/shared/app-knowledge.ts'), 'utf8'),
+    'docs/USER_GUIDE.md': readFileSync(resolve(root, 'docs/USER_GUIDE.md'), 'utf8').replace(/\s*\n\s*/g, ' '),
+  }
+  for (const [file, text] of Object.entries(texts)) {
+    it(`${file} says an agent still saved as running reads Stopped, and does not say one that was running when you updated does`, () => {
+      expect(text).toMatch(/an agent still saved as running reads Stopped/i)
+      expect(text).not.toMatch(/(?:an agent that was running when you updated|agent that was running when you updated) reads Stopped/i)
+    })
+  }
+})
