@@ -752,16 +752,21 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const beforeAnchor = `(r.startedAt, r.runId, m.idx) < (@aStartedAt, @aRunId, @aIdx)`
   const afterAnchor = `(r.startedAt, r.runId, m.idx) > (@aStartedAt, @aRunId, @aIdx)`
 
+  // LOG1: a stored row of kind 'unknown' (one an older build wrote: empty
+  // content, the record's line in raw) is never part of a page, so a page holds
+  // the real rows it was asked for even where the one-time clean-up has not
+  // reached yet.
+  const realRow = `m.kind <> 'unknown'`
   const makePageStmts = (scopeCol: 'configId' | 'sessionId') => ({
     // tail: last @limit rows, fetched DESC then reversed to ASC by the caller
-    tail: sqlite.prepare(`${pageSelect} WHERE r.${scopeCol} = @scope ${orderDesc} LIMIT @limit`),
+    tail: sqlite.prepare(`${pageSelect} WHERE r.${scopeCol} = @scope AND ${realRow} ${orderDesc} LIMIT @limit`),
     // older: nearest @limit rows strictly before the anchor, DESC then reversed
     older: sqlite.prepare(
-      `${pageSelect} WHERE r.${scopeCol} = @scope AND ${beforeAnchor} ${orderDesc} LIMIT @limit`,
+      `${pageSelect} WHERE r.${scopeCol} = @scope AND ${realRow} AND ${beforeAnchor} ${orderDesc} LIMIT @limit`,
     ),
     // newer: first @limit rows strictly after the anchor, already ASC
     newer: sqlite.prepare(
-      `${pageSelect} WHERE r.${scopeCol} = @scope AND ${afterAnchor} ${orderAsc} LIMIT @limit`,
+      `${pageSelect} WHERE r.${scopeCol} = @scope AND ${realRow} AND ${afterAnchor} ${orderAsc} LIMIT @limit`,
     ),
   })
   const stmtPage = {
