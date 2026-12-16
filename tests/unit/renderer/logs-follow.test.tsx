@@ -325,6 +325,52 @@ describe('a session\'s Logs pane', () => {
       })
     })
 
+    describe('what the transcript view says is what its latest read found', () => {
+      // The transcript view draws "couldn't load this transcript" only for a read that failed,
+      // so a later read that succeeds, with no rows, must take the line away.
+      const COULDNT = /couldn.t load this transcript/
+      let down = true
+      const rejectedAtFirst = async (): Promise<void> => {
+        down = true
+        answers = {
+          'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')),
+          'logs2.readMessages': () => (down ? Promise.reject(new Error('logging worker not available')) : []),
+          'logs2.turnSummary': () => [],
+        }
+        await show(pane(true))
+        expect(container.textContent).toMatch(COULDNT)
+        down = false
+      }
+
+      it('the first question and the first read rejected, then the bind\'s push (count 0) and a read that finds no rows: no error line', async () => {
+        await rejectedAtFirst()
+        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
+        await settle()
+        expect(callsTo('logs2.readMessages')).toBe(2)
+        expect(container.textContent).not.toMatch(COULDNT)
+      })
+
+      it('the same, the pane hidden and shown again instead of a push: no error line', async () => {
+        await rejectedAtFirst()
+        await show(pane(false))
+        await show(pane(true))
+        expect(callsTo('logs2.readMessages')).toBe(2)
+        expect(container.textContent).not.toMatch(COULDNT)
+      })
+    })
+
+    it('indexing switched on while the pane is open, and its first question rejected: it does not say there is no conversation', async () => {
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, loggingEnabled: false } as never })
+      answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      await show(pane(true))
+      expect(emptyReason()).toBe('logging-off')
+      expect(callsTo('logs2.ingestStatus')).toBe(0)
+      await act(async () => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, loggingEnabled: true } as never }) })
+      await settle()
+      expect(callsTo('logs2.ingestStatus')).toBe(1)
+      expect(emptyReason()).toBeUndefined()
+    })
+
     it('a transcript that is already there shows at once, from the one answer', async () => {
       answers = { 'logs2.ingestStatus': () => ({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }), 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
       await show(pane(true))
