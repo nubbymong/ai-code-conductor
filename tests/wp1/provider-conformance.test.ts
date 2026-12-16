@@ -431,12 +431,16 @@ describe('the harness contract: each registered package claims a level, and is h
    *  needs an owner decision. The ceiling below is the count today and must
    *  equal it, as the provider-name ceilings do: a row taken out lowers it in
    *  the same change, so a freed row can never be added back without a changed
-   *  number in review. The launch move took the tab rows (Claude Code's start
-   *  is its package's local launch, providers/claude/local-launch.ts); the
-   *  rows left are what a later part of the move takes. */
-  const BUILT_IN_CEILING = 8
+   *  number in review. The launch move's first part moved Claude Code's start
+   *  into its package (providers/claude/local-launch.ts) and took no row: the
+   *  tab rows stay while the prologue a tab shares with it (the account, the
+   *  deferrals, the profile home's variables, the shell) is still the
+   *  manager's. A later part of the move takes the rows. */
+  const BUILT_IN_CEILING = 10
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
+    ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
+    ['claude', 'tab', 'helperHere', 'src/main/pty-manager.ts', 'spawnPty'],
     ['claude', 'status', 'local', 'src/main/attention-source.ts', 'attentionForEvent'],
     ['claude', 'status', 'helperHere', 'src/main/attention-source.ts', 'attentionForEvent'],
     ['claude', 'status', 'helperThere', 'src/main/attention-source.ts', 'attentionForEvent'],
