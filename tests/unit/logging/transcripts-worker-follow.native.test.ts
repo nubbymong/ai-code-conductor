@@ -396,6 +396,7 @@ describe('transcripts-worker follow (LG1)', () => {
       const f = synthetic(40 * MiB, LAST)
       const h = bindSynthetic(f)
       const bound = f.stats()
+      expect(bound).toBe(1) // the bind's one stat is continuationStart's: its size starts the tail, which does not stat again
       pass(999)
       expect(f.stats()).toBe(bound) // nothing before the first second
       pass(1) // the first pass reads 16 MiB and leaves more: at once, not a minute after the bind
