@@ -68,7 +68,8 @@ describe('LEG39 PR 2: shWords single-quotes each word, so an sh reads each back 
 describe('LEG39 PR 2: the fixed texts', () => {
   it('fish and csh take the command from its variable, erase it before it runs, run it in the login shell, and hand its status to the machine\'s sh', () => {
     expect(FISH_POST_CONNECT).toBe('eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status')
-    expect(CSH_POST_CONNECT).toBe('eval "unsetenv AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status')
+    // csh refuses a newline from a variable inside double quotes (Unmatched '"'), so its command is taken by :q (one word, newlines kept).
+    expect(CSH_POST_CONNECT).toBe('set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status')
     for (const text of [FISH_POST_CONNECT, CSH_POST_CONNECT]) {
       // One line, and nothing of the command or the CLI in it: both are in the environment.
       expect(text).not.toMatch(/[\r\n]/)
@@ -79,7 +80,7 @@ describe('LEG39 PR 2: the fixed texts', () => {
 
   it('the container step ends with the command\'s status, with no sh after it', () => {
     expect(FISH_STEP).toBe('eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exit $status')
-    expect(CSH_STEP).toBe('eval "unsetenv AICC_POST_CONNECT; $AICC_POST_CONNECT"; exit $status')
+    expect(CSH_STEP).toBe('set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exit $status')
   })
 
   it('the Terminal only tail takes the hand-over, drops its variables, and starts the login shell again', () => {

@@ -1067,14 +1067,21 @@ export const LOGIN_CLI_TAIL = [
  */
 export const FISH_POST_CONNECT = `eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
 
-/** 2.1.3-beta.39 (lane LEG39, PR 2): FISH_POST_CONNECT for csh and tcsh (`<shell> -ic CSH_POST_CONNECT`: `-l` is valid in the csh family only alone, so no start-up file for a login shell is read, as for the exec the Check and a CLI with no command run in): `unsetenv` for the variable, the rest as it is. */
-export const CSH_POST_CONNECT = `eval "unsetenv ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): FISH_POST_CONNECT for csh and tcsh (`<shell> -ic CSH_POST_CONNECT`: `-l` is valid in the csh family
+ * only alone, so no start-up file for a login shell is read, as for the exec the Check and a CLI with no command run in). The command
+ * is taken into a shell variable by `:q` (one quoted word, newlines kept) and read from it by `eval ...:q`, with its environment
+ * variable unset between: csh refuses a newline from a variable inside double quotes (`Unmatched '"'`, measured on tcsh in CI, run
+ * 49918011739), so the `eval "...$VAR"` form of fish does not carry a command of more than one line. The shell variable is the
+ * login shell's own and reaches no program.
+ */
+export const CSH_POST_CONNECT = `set aicc_command = $${POST_CONNECT_ENV}:q; unsetenv ${POST_CONNECT_ENV}; eval $aicc_command:q; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
 
 /** 2.1.3-beta.39 (lane LEG39, PR 2): a container config's own command on a fish login shell, as MACHINE_STEP_WRAPPER is for the sh family: it ends with the command's exit status, and starts nothing after it. */
 export const FISH_STEP = `eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exit $status`
 
-/** 2.1.3-beta.39 (lane LEG39, PR 2): FISH_STEP for csh and tcsh. */
-export const CSH_STEP = `eval "unsetenv ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exit $status`
+/** 2.1.3-beta.39 (lane LEG39, PR 2): FISH_STEP for csh and tcsh, the command taken as CSH_POST_CONNECT takes it. */
+export const CSH_STEP = `set aicc_command = $${POST_CONNECT_ENV}:q; unsetenv ${POST_CONNECT_ENV}; eval $aicc_command:q; exit $status`
 
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2): POST_CONNECT_WRAPPER for a login shell outside the sh family, fish and the csh family aside

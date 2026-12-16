@@ -1031,12 +1031,14 @@ eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST
 ```
 
 ```
-eval "unsetenv AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
+set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
 ```
 
 The wrapper's text is the same for every command and holds nothing of it. The
-command is in `AICC_POST_CONNECT` as for every shell, erased by the same `eval`
-that runs it; the text the machine's sh runs next (`AICC_POST_CONNECT_TAIL`,
+command is in `AICC_POST_CONNECT` as for every shell, erased before it runs (by
+the same `eval` in fish; csh takes it into a shell variable of its own by `:q`,
+one word with its newlines kept, because csh refuses a newline from a variable
+inside double quotes, and unsets the environment variable before the `eval`); the text the machine's sh runs next (`AICC_POST_CONNECT_TAIL`,
 `LOGIN_PLAIN_TAIL` here) and what it starts from (`AICC_POST_CONNECT_HAND`: the
 login shell, in single-quoted words as the CLI wrapper keeps its arguments) are
 in the launch's environment too, so no fish or csh quoting is ever in play:
@@ -1235,7 +1237,7 @@ eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exit $status
 ```
 
 ```
-eval "unsetenv AICC_POST_CONNECT; $AICC_POST_CONNECT"; exit $status
+set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exit $status
 ```
 
 The Windows step forms
