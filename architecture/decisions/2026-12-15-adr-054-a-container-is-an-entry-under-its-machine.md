@@ -289,11 +289,14 @@ refusal of a start whose step did not succeed (state Command failed, action Retr
    config's does; a docker or podman exec line in it stays the way in and is not run.
 5. **Exports of the step (question 4, default built).** What the command exports is not carried into the engine's
    execs: the engine is started by the app's own fixed wrapper, so exports of the step are not carried into the engine (a
-   `DOCKER_HOST`, say). A known issue names the workaround: set it where a command the app runs over ssh reads it (`.zshenv`
+   `DOCKER_HOST`, say). A known issue names the workaround. For which engine is used: a Docker context made the default on
+   that machine (`docker context create`, then `docker context use`; with `sudo` where Needs sudo is on), which Docker keeps in
+   its own settings, so it holds for every login shell and on Windows, as long as `DOCKER_HOST` is not set as well; Podman has
+   `podman system connection default`. For any other variable: set it where a command the app runs over ssh reads it (`.zshenv`
    for zsh; for bash, `.bashrc` above the line that returns early when the shell is not interactive, which the Debian and
    Ubuntu default has; a login-only file is not read there). A machine whose login shell is sh, dash, ksh or mksh reads no
    start-up file for a command run over ssh: there use the machine's own environment (`/etc/environment` on a Linux machine,
-   or `~/.ssh/environment` where sshd permits it) and let the command set what it needs itself or use a full path. On a
+   or `~/.ssh/environment` where sshd permits it). On a
    Windows machine no profile is read either (the engine's command is `powershell.exe -NoProfile ...`, in the environment the
    ssh sign-in gives it): set it as a user environment variable on that machine (setx, or System Properties).
 6. **A command that opens a shell, or ends with `exit 0` (question 5, default built).** The step is the tab until it
