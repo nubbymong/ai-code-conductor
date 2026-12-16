@@ -254,3 +254,10 @@ if (POSIX) describe('a post-connect command on a login shell of the other kind: 
     expect(spec.env).not.toHaveProperty(POST_CONNECT_TAIL_ENV)
   })
 })
+
+// Always registered, so a system with no /bin/sh (a Windows unit part runs the whole suite) has a row that passes, not a file with no test.
+describe('where these rows run (LEG39 PR 2)', () => {
+  it('on a system with a /bin/sh only: the rows above are registered there, each shell\'s where the shell is', () => {
+    expect(POSIX).toBe(process.platform !== 'win32' && fs.existsSync('/bin/sh'))
+  })
+})

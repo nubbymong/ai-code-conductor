@@ -137,7 +137,7 @@ describe('LEG39 PR 2: the fixed texts', () => {
   })
 })
 
-describe('LEG39 PR 2: a Claude Code or Codex tab with a command (remoteLaunchSpec)', () => {
+describe('LEG39 PR 2: a CLI tab with a command (remoteLaunchSpec)', () => {
   const handOf = (m: RemoteMachineRecord, bin = ''): string => shWords([m.shell, '/home/dev/work', bin, 'Claude Code', cli.program, ...cli.args])
 
   for (const [m, flag, text] of [[FISH, '-il', FISH_POST_CONNECT], [TCSH, '-ic', CSH_POST_CONNECT], [CSH, '-ic', CSH_POST_CONNECT]] as const) {

@@ -1173,14 +1173,14 @@ describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
     return { nodePty, underTmux }
   }
 
-  // 2.1.3-beta.38 (the remote cutover): on the usual path through its
-  // post-connect command on a login shell outside the sh family (on the
-  // NOT-YET list), as the switch off put it there until then.
-  it('a Terminal only tab of an SSH Persistent config on the usual path (a post-connect command on fish) puts its config under tmux for no other tab', () => {
+  // 2.1.3-beta.38 (the remote cutover): on the usual path through a shape on the
+  // NOT-YET list, as the switch off put it there until then (2.1.3-beta.39, lane LEG39 PR 2: a saved password the
+  // app's askpass cannot run, no longer a post-connect command on fish).
+  it('a Terminal only tab of an SSH Persistent config on the usual path (a saved password the app cannot sign in with) puts its config under tmux for no other tab', () => {
     const id = 'route-plain-usual'
     forgetRemoteHelperTab(id)
-    plugIn(true, { ...KEEPS, shell: '/usr/bin/fish', shellIsSh: false })
-    expect(spawnSsh(id, { ...PERSISTENT, postCommand: 'cd /srv' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    plugIn(true, KEEPS)
+    expect(spawnSsh(id, { ...PERSISTENT, password: 'pw' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
     expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
     forgetRemoteHelperTab(id)
   })

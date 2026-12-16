@@ -87,7 +87,8 @@ const ONE_LINE_PLAIN = `"${CMD}" /s /k "set "AICC_POST_CONNECT=" & %AICC_POST_CO
 describe('route.ts postConnectShell: the shell that runs a post-connect command', () => {
   it('the sh family\'s login shell; a Windows machine\'s ssh shell when it is cmd.exe or Windows PowerShell; none otherwise', () => {
     expect(postConnectShell(POSIX)).toBe('sh')
-    expect(postConnectShell({ ...POSIX, shell: '/usr/bin/fish', shellIsSh: false })).toBeUndefined()
+    // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family has its own kind (route-login-shells.test.ts).
+    expect(postConnectShell({ ...POSIX, shell: '/usr/bin/fish', shellIsSh: false })).toBe('fish')
     expect(postConnectShell(WINDOWS)).toBe('cmd')
     expect(postConnectShell(WINDOWS_PS)).toBe('powershell')
     for (const outerShell of ['pwsh', 'git-bash', undefined] as const) expect(postConnectShell({ ...WINDOWS, outerShell }), String(outerShell)).toBeUndefined()

@@ -39,14 +39,16 @@ describe('a post-connect command that fails for a harmless reason', () => {
   })
 })
 
-describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path', () => {
+describe('the Machines page names what a post-connect command does on each kind of login shell', () => {
   // A saved sudo password no longer stops a Codex
   // session. 2.1.3-beta.38 (the remote cutover): nor any tab: a sudo not
   // called by name goes through the helper all the same for every tab.
-  it('a login shell outside the sh family: a Codex session starts nothing and says what to change; a sudo not called by name asks in the terminal, for every tab', () => {
-    const line = REMOTE_ROUTE_POINTS.find((p) => p.includes('Any tab\'s post-connect command keeps the usual SSH path'))
-    expect(line).toContain('a Codex session, which has no usual path, starts nothing there and says what to change.')
+  // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs the command through the helper (no usual path, no Codex refusal).
+  it('a login shell outside the sh family: the command runs there for every tab, in fish, csh and tcsh as that shell reads it and in any other through the machine\'s sh; a sudo not called by name asks in the terminal, for every tab', () => {
+    const line = REMOTE_ROUTE_POINTS.find((p) => p.includes('Any tab\'s post-connect command runs in its machine\'s login shell too'))
+    expect(line).toContain('fish, csh and tcsh run it as that shell reads it, and any other login shell outside the sh family (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are not) runs it through the machine\'s own sh; a sudo on fish, csh or tcsh asks in the terminal.')
     expect(line).toContain('a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal.')
+    expect(line).not.toContain('keeps the usual SSH path')
     expect(line).not.toContain('then starts nothing')
   })
 })

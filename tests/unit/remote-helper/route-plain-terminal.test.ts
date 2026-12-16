@@ -365,8 +365,9 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
     )
   })
 
-  it('a post-connect command on a login shell outside the sh family is refused (the route never sends one)', () => {
-    expect(() => remotePlainLaunchSpec(FISH, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).toThrow(/not of the sh family/)
+  it('a post-connect command on a login shell outside the sh family has a form of its own (2.1.3-beta.39, lane LEG39 PR 2: post-connect-login-shells.test.ts), and a Windows machine whose shell is not read has none', () => {
+    expect(() => remotePlainLaunchSpec(FISH, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).not.toThrow()
+    expect(() => remotePlainLaunchSpec({ ...FISH, flavour: 'windows', os: 'Windows', home: 'C:\\Users\\dev', outerShell: undefined }, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).toThrow()
   })
 
   it('nothing of any provider: no CLI, no session folder on PATH, no variable of the app', () => {

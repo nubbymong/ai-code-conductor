@@ -23,7 +23,6 @@ const MACHINE: RemoteMachineRecord = {
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
   path: '/usr/local/bin:/usr/bin:/bin', lang: 'en_GB.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
-  codex: { path: '/usr/bin/codex', version: '0.157.1' },
 }
 const LOGIN_SHELLS: ReadonlyArray<readonly [string, 'fish' | 'csh' | 'other']> = [
   ['/usr/bin/fish', 'fish'], ['/usr/local/bin/fish', 'fish'], ['/bin/csh', 'csh'], ['/bin/tcsh', 'csh'], ['/usr/bin/tcsh', 'csh'],
@@ -61,7 +60,7 @@ describe('LEG39 PR 2: every kind of tab on such a machine goes through the helpe
     const AWAY = { via: 'helper', machine, kind: 'away' }
     const KEPT = { via: 'helper', machine, kind: 'until-ended' }
 
-    it(`${shell} (${kind}): a Claude Code tab, a Codex tab and a Terminal only tab with a command go through it, SSH away and SSH Persistent kept`, () => {
+    it(`${shell} (${kind}): a Claude Code tab, a helper-only tab and a Terminal only tab with a command go through it, SSH away and SSH Persistent kept`, () => {
       expect(tab({ machine, ssh: { ...PLAIN, postCommand: COMMAND } })).toEqual(AWAY)
       expect(tab({ machine, ssh: { ...PERSISTENT, postCommand: COMMAND } })).toEqual(KEPT)
       expect(tab({ machine, helperOnly: true, ssh: { ...PLAIN, postCommand: COMMAND } })).toEqual(AWAY)

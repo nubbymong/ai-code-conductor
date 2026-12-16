@@ -134,8 +134,8 @@ import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, 
 import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
-import { postConnectShell } from './route'
-import { cmdCommandTakesTheLine, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
+import { postConnectShell, type PostConnectShell } from './route'
+import { cmdCommandTakesTheLine } from '../../shared/post-connect-shape'
 import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
 import { routeStateLine } from '../../shared/remote-machines'
 import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
@@ -421,8 +421,14 @@ export class WindowsStartRefused extends Error {
  * command (`preLaunch`), the launch is `<shell> -il -c
  * POST_CONNECT_CLI_WRAPPER <shell> <folder> <stand-in folder or ''> <name>
  * <program> <args>` in the home folder, the command in POST_CONNECT_ENV
- * (never an argument). Throws for one on a login shell outside the sh family
- * (the route keeps such a tab off the helper).
+ * (never an argument). A login shell outside the sh family (2.1.3-beta.39, lane
+ * LEG39, PR 2): fish `<shell> -il -c FISH_POST_CONNECT`, csh and tcsh
+ * `<shell> -ic CSH_POST_CONNECT`, each with the tail LOGIN_CLI_TAIL and the hand-over
+ * (the shell, the folder, the stand-in's folder, the CLI's name, its program and
+ * arguments: shWords) in the environment (POST_CONNECT_TAIL_ENV,
+ * POST_CONNECT_HAND_ENV); any other, the machine's sh: `/bin/sh -il -c
+ * OTHER_POST_CONNECT_CLI_WRAPPER <shell> <folder> ...`, with the login shell as
+ * its `$0`.
  *
  * 2.1.3-beta.39 (lane LEG39, PR 1): `tmuxName` (tmuxSidOf's name) puts the
  * tmux re-attach step (tmux-reattach.ts TMUX_REATTACH_STEP) first in the
@@ -447,10 +453,14 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // only spaces. The route sends one only to a login shell of the sh family.
   const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
   // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
-  // (route.ts postConnectShell): a login shell of the sh family, or on a
-  // Windows machine its ssh shell, cmd.exe or Windows PowerShell.
+  // (route.ts postConnectShell): its login shell's kind, or on a
+  // Windows machine its ssh shell.
   const runsIn = command !== undefined ? postConnectShell(m) : undefined
   if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  // 2.1.3-beta.39 (lane LEG39, PR 2): a tab under tmux (tmuxName) runs none of it (the step ends the launch), so it takes the
+  // form a login shell outside the sh family has with no command.
+  const wrapped = command !== undefined && tmuxName === undefined
+  const login = wrapped && (runsIn === 'fish' || runsIn === 'csh') ? runsIn : undefined
   // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe and Git Bash run the command from its file (postConnectFileOf), the step of a line of cmd.exe's own.
   const fileStep = fileStepShellOf(runsIn, false, command)
   const folder = sessionFolderOn(m, remotePath)
@@ -470,25 +480,32 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
         : windowsProgramStart(m, cli.program, cli.args)
   const argv = windows
     ? windows.argv
-    : command !== undefined
-      ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
-      : !m.shellIsSh
+    : login !== undefined
+      ? loginShellArgv(m, login)
+      : wrapped && runsIn === 'other'
+        ? ['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
+        : command !== undefined && runsIn === 'sh'
+          ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
+          : !m.shellIsSh
         // A login shell outside the sh family runs no wrapper (the program starts itself); the step needs one, so the machine's sh runs it, as the wrapper's own text is the same one word.
         ? (tmuxName === undefined ? [cli.program, ...cli.args] : ['/bin/sh', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args])
         : bin
           ? [m.shell, '-il', '-c', step + CLIP_STAND_IN_WRAPPER, cli.program, ...sid, bin, ...cli.args]
           : [m.shell, '-il', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args]
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-  if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
+  // (A wrapper of a post-connect command puts it there itself, after the command.)
+  if (bin && !m.shellIsSh && !wrapped) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
-  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...Object.keys(windows?.env ?? {}), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
+  // 2.1.3-beta.39 (lane LEG39, PR 2): fish and csh have none: SUDO_STEP is sh text, and their command does not run in sh.
+  const sudoEnv = (runsIn === 'sh' || (runsIn === 'other' && wrapped)) && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...Object.keys(windows?.env ?? {}), ...(command !== undefined ? [POST_CONNECT_ENV, POST_CONNECT_TAIL_ENV, POST_CONNECT_HAND_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
+  const loginEnv: Record<string, string> = login !== undefined ? { [POST_CONNECT_TAIL_ENV]: LOGIN_CLI_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell, folder, bin ?? '', name, cli.program, ...cli.args]) } : {}
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}), ...loginEnv }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -533,7 +550,7 @@ export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
 function postConnectShellRefused(m: RemoteMachineRecord): string {
   return hostFlavour(m) === 'windows'
     ? 'its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card'
-    : 'its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper'
+    : 'its machine\'s login shell is not read, so its post-connect command cannot run through the session helper'
 }
 
 /** 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any
@@ -949,6 +966,20 @@ const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, en
  * soon as the command ends (SUDO_FORGET), before the CLI or a shell starts,
  * and its variables with the wrapper's own.
  */
+/** The function a CLI tab's wrapper (and, from 2.1.3-beta.39, LOGIN_CLI_TAIL) ends in when the CLI cannot be started: one line saying why, then the login shell, interactive, in its place. */
+const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`
+
+/** What a CLI tab's wrapper does once its command has ended with `$aicc_status`: the status's answer, the session's folder, the stand-in on PATH, the CLI's arguments back, its own variables unset, and the CLI in its place. Shared with LOGIN_CLI_TAIL. */
+const CLI_AFTER_COMMAND: readonly string[] = [
+  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
+  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
+  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  'eval "set -- $aicc_exec"',
+  `unset ${WRAPPER_VARIABLES}`,
+  forgetOnBash('exit logout aicc_plain'),
+  'exec "$@"',
+]
+
 export const POST_CONNECT_CLI_WRAPPER = [
   `aicc_post_connect=$${POST_CONNECT_ENV}`,
   `unset ${POST_CONNECT_ENV}`,
@@ -962,20 +993,102 @@ export const POST_CONNECT_CLI_WRAPPER = [
   KEEP_CLI_ARGS,
   // The command sees no positional parameters of the wrapper's.
   'set --',
-  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
+  CLI_PLAIN_FUNCTION,
   postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
   'eval "$aicc_post_connect"',
   'aicc_status=$?',
   'trap - INT EXIT HUP',
   SUDO_FORGET,
-  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
-  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
-  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
-  'eval "set -- $aicc_exec"',
-  `unset ${WRAPPER_VARIABLES}`,
-  forgetOnBash('exit logout aicc_plain'),
-  'exec "$@"',
+  ...CLI_AFTER_COMMAND,
 ].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): the words of `words`, each in single quotes with a `'` inside one written `'\''`
+ * (KEEP_CLI_ARGS's own form), so an sh reads each back whole with `eval "set -- $words"` (spaces, quotes, newlines and an empty
+ * one included). A login shell outside the sh family is handed the CLI's program and arguments this way, in an environment
+ * variable, so no fish or csh quoting is ever in play.
+ */
+export const shWords = (words: readonly string[]): string => words.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): the variable that carries the machine's-sh text a fish or csh launch hands its status to (LOGIN_PLAIN_TAIL, LOGIN_CLI_TAIL): fixed text of the app's, in the environment because a login shell of either kind would need its own quoting for it. */
+export const POST_CONNECT_TAIL_ENV = 'AICC_POST_CONNECT_TAIL'
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): the variable that carries what that tail starts from: the login shell, then for a CLI tab the session's folder, the stand-in's folder or empty, the CLI's name, its program and its arguments, each single-quoted (shWords). */
+export const POST_CONNECT_HAND_ENV = 'AICC_POST_CONNECT_HAND'
+
+/** What both tails begin with: the hand-over taken into the positional parameters, and the two variables gone. */
+const LOGIN_TAKE_HAND = [
+  `aicc_hand=$${POST_CONNECT_HAND_ENV}`,
+  `unset ${POST_CONNECT_TAIL_ENV} ${POST_CONNECT_HAND_ENV}`,
+  'eval "set -- $aicc_hand"',
+  'unset aicc_hand',
+]
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): what the machine's sh runs after a Terminal only tab's post-connect command ended in a fish or
+ * csh login shell (FISH_POST_CONNECT, CSH_POST_CONNECT): the login shell started again, interactive, in its place, with the folder
+ * and the environment the command left, as POST_CONNECT_WRAPPER's own last step does. Its first argument is the command's status,
+ * which a plain tab does not read (it is left at a shell whatever the command's status was).
+ */
+export const LOGIN_PLAIN_TAIL = [...LOGIN_TAKE_HAND, 'exec "$1" -i'].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): what the machine's sh runs after a CLI tab's post-connect command ended in a fish or csh login
+ * shell: its status is the first argument and what it starts from is POST_CONNECT_HAND_ENV (the login shell, the session's folder,
+ * the stand-in's folder, the CLI's name, the CLI and its arguments). It keeps the CLI's program and arguments as
+ * POST_CONNECT_CLI_WRAPPER does (KEEP_CLI_ARGS), clears the positional parameters, and then ends as that wrapper ends after its
+ * command (CLI_AFTER_COMMAND): on 0 the session's folder, the stand-in first on PATH after anything the command put there, the
+ * variables unset and the CLI in place; otherwise one line saying why and the login shell, interactive (`-i`), in its place. The
+ * command's exit and environment are the login shell's own: the CLI starts with what the command exported (`set -gx`, `setenv`)
+ * and not with its shell-only variables, and every sudo is the terminal's, since SUDO_STEP is sh text and the command did not run in sh.
+ */
+export const LOGIN_CLI_TAIL = [
+  'aicc_status=$1',
+  ...LOGIN_TAKE_HAND,
+  'aicc_sh=$1',
+  'aicc_dir=$2',
+  'aicc_bin=$3',
+  'aicc_cli=$4',
+  'shift 4',
+  KEEP_CLI_ARGS,
+  'set --',
+  CLI_PLAIN_FUNCTION,
+  ...CLI_AFTER_COMMAND,
+].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): the login shell's `-c` text for a post-connect command on a fish login shell
+ * (`<shell> -il -c FISH_POST_CONNECT`, in the home folder, as the sh family's wrappers run). After the rc files it takes the
+ * command from POST_CONNECT_ENV, erases that variable in the same `eval` (so no program the command starts is given it), runs the
+ * command in fish's own syntax, and hands the command's status to the machine's sh (`exec /bin/sh -c "$TAIL" sh $status`): the tail
+ * (LOGIN_PLAIN_TAIL, LOGIN_CLI_TAIL) is in POST_CONNECT_TAIL_ENV, the environment the command left goes on with the exec. `exit`
+ * in the command ends the launch with its status, as it ends the sh wrappers'. One line, with no quote and no `!`: the text is the
+ * same for every command and holds nothing of it.
+ */
+export const FISH_POST_CONNECT = `eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): FISH_POST_CONNECT for csh and tcsh (`<shell> -ic CSH_POST_CONNECT`: `-l` is valid in the csh family only alone, so no start-up file for a login shell is read, as for the exec the Check and a CLI with no command run in): `unsetenv` for the variable, the rest as it is. */
+export const CSH_POST_CONNECT = `eval "unsetenv ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): a container config's own command on a fish login shell, as MACHINE_STEP_WRAPPER is for the sh family: it ends with the command's exit status, and starts nothing after it. */
+export const FISH_STEP = `eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exit $status`
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): FISH_STEP for csh and tcsh. */
+export const CSH_STEP = `eval "unsetenv ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exit $status`
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): POST_CONNECT_WRAPPER for a login shell outside the sh family, fish and the csh family aside
+ * (nu, xonsh, a PowerShell on Linux and the like): the machine's own sh (`/bin/sh -il -c`) runs the wrapper, with the login shell
+ * as its `$0`, and starts the login shell again after the command with `-l`, the flag a plain tab starts it with (`-i` is the sh
+ * family's, which not every shell takes). The command is read as sh text.
+ */
+export const OTHER_POST_CONNECT_WRAPPER = POST_CONNECT_WRAPPER.split('exec "$0" -i').join('exec "$0" -l')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): POST_CONNECT_CLI_WRAPPER for the same kind of login shell: the shell it falls back to when the CLI cannot be started is started with `-l`. */
+export const OTHER_POST_CONNECT_CLI_WRAPPER = POST_CONNECT_CLI_WRAPPER.split('exec "$1" -i').join('exec "$1" -l')
+
+/** The argv of a post-connect command's launch on a fish or csh login shell: the shell itself with its own text (`-il` for fish; the csh family takes `-l` only alone, so `-ic`). */
+const loginShellArgv = (m: Pick<RemoteMachineRecord, 'shell'>, kind: 'fish' | 'csh'): string[] => (kind === 'fish' ? [m.shell, '-il', '-c', FISH_POST_CONNECT] : [m.shell, '-ic', CSH_POST_CONNECT])
 
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 3): a post-connect command on a Windows
@@ -1468,8 +1581,8 @@ export interface PlainTerminal {
    *  folder, as on the usual path. */
   partner: boolean
   /** A Terminal only tab's post-connect command (D20), run first; none when
-   *  it is only spaces. The route sends one only to a machine whose login
-   *  shell is of the sh family (route.ts postCommandShell). */
+   *  it is only spaces. Run by the machine's login shell's kind
+   *  (route.ts postConnectShell). */
   postCommand?: string
 }
 
@@ -1482,8 +1595,11 @@ export interface PlainTerminal {
  * remoteLaunchSpec gives a CLI. With a post-connect command (a Terminal only
  * tab's, D20): `<shell> -il -c POST_CONNECT_WRAPPER <shell>`, the command in
  * POST_CONNECT_ENV. Nothing of any provider: no CLI, no session files, no
- * status line, hooks or tools. Throws for a post-connect command on a login
- * shell outside the sh family (the route keeps such a tab on the usual path).
+ * status line, hooks or tools. A login shell outside the sh family (2.1.3-beta.39, lane
+ * LEG39, PR 2): fish `<shell> -il -c FISH_POST_CONNECT`, csh and tcsh
+ * `<shell> -ic CSH_POST_CONNECT` (each with LOGIN_PLAIN_TAIL and the shell as the
+ * hand-over, in the environment), any other `/bin/sh -il -c OTHER_POST_CONNECT_WRAPPER
+ * <shell>`.
  *
  * 2.1.3-beta.37 (the remote Terminal-only folder report; the owner's parity
  * rule): in the session's folder there (sessionFolderOn), a Terminal only
@@ -1508,7 +1624,11 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
       ? [windowsShell, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_PLAIN_SCRIPT)]
       : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
     : postCommand !== undefined
-      ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
+      ? runsIn === 'fish' || runsIn === 'csh'
+        ? loginShellArgv(m, runsIn)
+        : runsIn === 'other'
+          ? ['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_WRAPPER, m.shell]
+          : [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
       : [m.shell, m.shellIsSh ? '-il' : '-l']
   // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe runs the command from its file (postConnectFileOf), in the session's own folder, stepFolder.
   const fileStep = fileStepShellOf(runsIn, true, postCommand)
@@ -1518,8 +1638,10 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
-  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(fileStep !== undefined && stepFolder !== undefined ? { [STEP_FOLDER_ENV]: stepFolder.replace(/\\+$/, '') } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
+  // 2.1.3-beta.39 (lane LEG39, PR 2): none for fish and csh (SUDO_STEP is sh text, and their command does not run in sh).
+  const sudoEnv = (runsIn === 'sh' || runsIn === 'other') && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const loginEnv: Record<string, string> = postCommand !== undefined && (runsIn === 'fish' || runsIn === 'csh') ? { [POST_CONNECT_TAIL_ENV]: LOGIN_PLAIN_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell]) } : {}
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...loginEnv, ...(fileStep !== undefined && stepFolder !== undefined ? { [STEP_FOLDER_ENV]: stepFolder.replace(/\\+$/, '') } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
   return { argv, cwd: sessionFolderOn(m, remotePath), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
@@ -1552,6 +1674,9 @@ function stepEndLine(appPtyId: string, code: number): string {
  * status, and the tab enters its container only on 0.
  *
  * - the sh family (Linux and Mac): `<shell> -il -c MACHINE_STEP_WRAPPER <shell>`;
+ * - fish: `<shell> -il -c FISH_STEP`; csh and tcsh: `<shell> -ic CSH_STEP` (2.1.3-beta.39,
+ *   lane LEG39, PR 2: the command in that shell's own syntax, ending with its status);
+ *   any other login shell: `/bin/sh -il -c MACHINE_STEP_WRAPPER <shell>`, the command read as sh text;
  * - cmd.exe: windowsCmdStepLine, the command taken from POST_CONNECT_ENV (a
  *   command that holds `%`: from the session's own file, with its status-only
  *   ending, in `stepFolder`, the step's own session folder, which the caller names);
@@ -1563,11 +1688,10 @@ function stepEndLine(appPtyId: string, code: number): string {
  * It takes NO sudo parameter and makes no sudo answer: the step has no token and
  * no askpass, so a sudo in the command asks in the terminal, and the config's saved
  * sudo password is the container engine's alone. Nothing of the step's
- * environment or folder is handed on. Throws for a shell it has no form for
- * (a login shell outside the sh family, a Windows shell whose program the record
- * does not keep).
+ * does not keep). Throws for a shell it has no form for
+ * (a Windows shell whose program the record does not keep), and for a `shell` that is not the machine's own kind.
  */
-export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, shell: 'sh' | WindowsPostConnectShell, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number, stepFolder?: string): { spec: LaunchSpec; files: RemoteLaunch['files'] } {
+export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, shell: PostConnectShell, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number, stepFolder?: string): { spec: LaunchSpec; files: RemoteLaunch['files'] } {
   if (command.trim() === '') throw new Error('a step has a post-connect command to run')
   const runsIn = postConnectShell(m)
   if (runsIn === undefined) throw new Error(postConnectShellRefused(m))
@@ -1580,7 +1704,13 @@ export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, s
     ? runsIn === 'powershell' || runsIn === 'pwsh'
       ? [windowsShell, '-EncodedCommand', powershellEncoded(POWERSHELL_STEP_SCRIPT)]
       : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
-    : [m.shell, '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
+    : runsIn === 'fish'
+      ? [m.shell, '-il', '-c', FISH_STEP]
+      : runsIn === 'csh'
+        ? [m.shell, '-ic', CSH_STEP]
+        : runsIn === 'other'
+          ? ['/bin/sh', '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
+          : [m.shell, '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
   const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdStepLine(m, fileStep ? { wide: postConnectIsWide(command) } : undefined) : undefined
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
   const env: Record<string, string> = {
