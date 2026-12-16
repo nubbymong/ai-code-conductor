@@ -156,6 +156,9 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       .then((tail) => {
         if (genRef.current !== myGen) return
         if (!followRef.current) return
+        // A read that succeeded is what the view reports, with rows or none: an
+        // earlier read's failure (the first one, while the log worker started) is over.
+        setError(null)
         setPages((prev) => {
           const next = new Map(prev)
           next.set(0, tail)

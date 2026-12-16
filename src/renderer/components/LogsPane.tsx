@@ -79,7 +79,9 @@ export default function LogsPane({ sessionId }: Props) {
   // ---- no-transcript-yet detection via ingestStatus -------------------------
   // Only relevant when the session COULD index (no structural reason, logging on).
   const canIndex = !structuralReason && !loggingOff
-  const [hasTranscript, setHasTranscript] = useState<boolean | null>(canIndex ? null : false)
+  // null is not asked: it is also the state while the pane cannot index, so turning
+  // indexing on with the pane open starts there, not at no conversation.
+  const [hasTranscript, setHasTranscript] = useState<boolean | null>(null)
   // The pane works only while it is on screen (LG1): it holds the Logs follow, and it
   // looks for its transcript. A tab left behind does neither.
   const onScreen = useSurfaceOnScreen()
@@ -87,7 +89,7 @@ export default function LogsPane({ sessionId }: Props) {
   useEffect(() => (canIndex && onScreen ? acquireLogsFollow() : undefined), [canIndex, onScreen])
 
   useEffect(() => {
-    if (!canIndex) { setHasTranscript(false); return }
+    if (!canIndex) { setHasTranscript(null); return }
     if (!onScreen) return
     let active = true
     let heard = false
