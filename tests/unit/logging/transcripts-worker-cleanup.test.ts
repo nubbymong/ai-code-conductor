@@ -1,6 +1,7 @@
 /**
  * LOG1: what the transcripts worker does about the records the app does not
- * read, and (later in this file) how it paces the one-time clean-up.
+ * read, and how it paces the one-time clean-up of the rows an earlier build
+ * stored for them.
  *
  * Host-safe: the SQLite layer (transcripts-db, better-sqlite3 built for
  * Electron) is replaced by an in-memory fake with the same contract, and the
@@ -9,12 +10,27 @@
  * native tests (npm run test:unit:native).
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { tmpdir } from 'node:os'
 
 interface Run { runId: number; sessionId: string; configId: string | null; status: string }
 interface Tr { id: number; runId: number; path: string; status: string; cursor: number }
 interface Msg { runId: number; idx: number; ts: number; role: string; kind: string; content: string; toolName?: string; toolMeta?: string }
 
-const fake = vi.hoisted(() => ({ runs: [] as Run[], trs: [] as Tr[], msgs: [] as Msg[], next: 1 }))
+interface Step { state: string; removed: number }
+interface Reclaim { state: string; bytesBefore: number; bytesAfter: number; needBytes: number }
+
+const fake = vi.hoisted(() => ({
+  runs: [] as Run[],
+  trs: [] as Tr[],
+  msgs: [] as Msg[],
+  next: 1,
+  /** The clean-up: the maxIds each cleanupStep was called with, and what it answers. */
+  stepCalls: [] as number[],
+  step: ((_maxIds: number) => ({ state: 'done', removed: 0 })) as (maxIds: number) => unknown,
+  /** The hasRoom check each reclaimSpace was handed, and what it answers. */
+  reclaimCalls: [] as Array<(needBytes: number) => boolean>,
+  reclaim: ((_hasRoom: (needBytes: number) => boolean) => ({ state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })) as (hasRoom: (needBytes: number) => boolean) => unknown,
+}))
 
 vi.mock('../../../src/main/logging/transcripts-db', () => ({
   openTranscriptsDb: () => ({
@@ -45,6 +61,9 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
     },
     nextIdx: (runId: number) => { const own = fake.msgs.filter((m) => m.runId === runId); return own.length ? Math.max(...own.map((m) => m.idx)) + 1 : 0 },
     lastMessageTs: () => null,
+    cleanupStep: (maxIds: number) => { fake.stepCalls.push(maxIds); return fake.step(maxIds) },
+    reclaimSpace: (hasRoom: (needBytes: number) => boolean) => { fake.reclaimCalls.push(hasRoom); return fake.reclaim(hasRoom) },
+    checkpoint: () => {},
     close: () => {},
   }),
 }))
@@ -82,14 +101,15 @@ function memoryFs(files: Map<string, Buffer>) {
 
 const workers: Array<{ stop: () => void }> = []
 let files: Map<string, Buffer>
-function boot() {
+function boot(opts: { dbPath?: string; statfsSync?: unknown } = {}) {
   const t = new FakeTranscriptsWorkerTransport()
   const out: Out[] = []
   t.onMessage((m) => out.push(m))
-  const w = createTranscriptsWorker(t.asWorkerSide(), memoryFs(files))
+  const port = { ...memoryFs(files), ...(opts.statfsSync ? { statfsSync: opts.statfsSync } : {}) }
+  const w = createTranscriptsWorker(t.asWorkerSide(), port as never)
   workers.push(w)
   const send = (m: In) => t.post(m)
-  send({ type: 'open', dbPath: ':memory:' })
+  send({ type: 'open', dbPath: opts.dbPath ?? ':memory:' })
   return { w, out, send }
 }
 const logs = (out: Out[]): string[] => out.flatMap((m) => (m.type === 'log' ? [m.entry.message] : []))
@@ -100,10 +120,14 @@ const append = (path: string, ...lines: string[]): void => {
 
 beforeEach(() => {
   fake.runs = []; fake.trs = []; fake.msgs = []; fake.next = 1
+  fake.stepCalls = []; fake.reclaimCalls = []
+  fake.step = () => ({ state: 'done', removed: 0 })
+  fake.reclaim = () => ({ state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })
   files = new Map()
 })
 afterEach(() => {
   for (const w of workers.splice(0)) w.stop()
+  vi.useRealTimers()
 })
 
 describe('a record type the app does not read (LOG1)', () => {
@@ -164,5 +188,187 @@ describe('a record type the app does not read (LOG1)', () => {
     b.w.tickNow()
     expect(noted(b.out)).toHaveLength(64)
     expect(fake.msgs).toHaveLength(3)
+  })
+})
+
+describe('the one-time clean-up, paced by the worker (LOG1)', () => {
+  const DB = '/data/transcripts.db'
+  const MiB = 1024 * 1024
+  const step = (state: string, removed = 0): Step => ({ state, removed })
+  const healthBeats = (out: Out[]) => out.filter((m): m is Extract<Out, { type: 'health' }> => m.type === 'health')
+
+  it('the first step is 10 s after ready, not at open, and asks for 2048 ids', () => {
+    vi.useFakeTimers()
+    fake.step = () => step('pending', 1)
+    const { out } = boot({ dbPath: DB })
+    expect(out.some((m) => m.type === 'ready')).toBe(true)
+    expect(fake.stepCalls).toEqual([])
+    vi.advanceTimersByTime(9_999)
+    expect(fake.stepCalls).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(fake.stepCalls).toEqual([2048])
+  })
+
+  it('while pending, the next step comes 10 ms after the last, never sooner', () => {
+    vi.useFakeTimers()
+    fake.step = () => step('pending', 1)
+    boot({ dbPath: DB })
+    vi.advanceTimersByTime(10_000)
+    expect(fake.stepCalls).toHaveLength(1)
+    vi.advanceTimersByTime(9)
+    expect(fake.stepCalls).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(fake.stepCalls).toHaveLength(2)
+    vi.advanceTimersByTime(9)
+    expect(fake.stepCalls).toHaveLength(2)
+    vi.advanceTimersByTime(1)
+    expect(fake.stepCalls).toHaveLength(3)
+  })
+
+  it('a file whose clean-up is already done: one answer, then nothing is armed, nothing logged or compacted', () => {
+    vi.useFakeTimers()
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(60_000)
+    expect(fake.stepCalls).toHaveLength(1)
+    expect(fake.reclaimCalls).toHaveLength(0)
+    expect(logs(out).filter((m) => m.startsWith('[cleanup]'))).toEqual([])
+  })
+
+  it('at the vacuum state it asks to compact; done is logged once with the total and both sizes, and one health beat follows it', () => {
+    vi.useFakeTimers()
+    files.set(DB, Buffer.alloc(5 * MiB))
+    const answers = [step('pending', 3), step('pending', 4), step('vacuum', 5)]
+    fake.step = () => answers.shift() ?? step('done')
+    fake.reclaim = () => {
+      files.set(DB, Buffer.alloc(Math.round(2.5 * MiB)))
+      return { state: 'done', bytesBefore: 5 * MiB, bytesAfter: Math.round(2.5 * MiB), needBytes: 0 }
+    }
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(10_000)
+    expect(fake.reclaimCalls).toHaveLength(0)
+    const beatsBefore = healthBeats(out).length
+    vi.advanceTimersByTime(20)
+    expect(fake.reclaimCalls).toHaveLength(1)
+    expect(logs(out).filter((m) => m.startsWith('[cleanup]'))).toEqual([
+      '[cleanup] removed 12 records the app does not read; transcripts.db 5.0 MiB -> 2.5 MiB',
+    ])
+    // The beat that reports the smaller file is posted at once, not at the next interval.
+    const beats = healthBeats(out)
+    expect(beats.length).toBe(beatsBefore + 1)
+    expect(beats[beats.length - 1].dbBytes).toBe(Math.round(2.5 * MiB))
+    // Nothing is armed after it.
+    vi.advanceTimersByTime(60_000)
+    expect(fake.stepCalls).toHaveLength(3)
+    expect(fake.reclaimCalls).toHaveLength(1)
+  })
+
+  it('with no room to compact it says so once and arms nothing; the next worker life asks again', () => {
+    vi.useFakeTimers()
+    fake.step = () => step('vacuum', 2)
+    fake.reclaim = () => ({ state: 'no-room', bytesBefore: 0, bytesAfter: 0, needBytes: 700 * MiB })
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(10 * 60_000)
+    const said = logs(out).filter((m) => m.startsWith('[cleanup]'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).toMatch(/not enough free space.*700(\.0)? MiB/)
+    expect(fake.stepCalls).toHaveLength(1)
+    expect(fake.reclaimCalls).toHaveLength(1)
+  })
+
+  it('a step that throws is logged once and ends the clean-up for this worker life', () => {
+    vi.useFakeTimers()
+    fake.step = () => { throw new Error('disk I/O error') }
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(10 * 60_000)
+    expect(fake.stepCalls).toHaveLength(1)
+    const said = logs(out).filter((m) => m.startsWith('[cleanup]'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain('disk I/O error')
+  })
+
+  it('a reclaimSpace that throws ends it too, after one log line', () => {
+    vi.useFakeTimers()
+    fake.step = () => step('vacuum', 0)
+    fake.reclaim = () => { throw new Error('database or disk is full') }
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(10 * 60_000)
+    expect(fake.stepCalls).toHaveLength(1)
+    expect(fake.reclaimCalls).toHaveLength(1)
+    expect(logs(out).filter((m) => m.startsWith('[cleanup]'))).toHaveLength(1)
+  })
+
+  it('stop() clears the pending timer, the first one and the paced next one', () => {
+    vi.useFakeTimers()
+    fake.step = () => step('pending', 1)
+    const first = boot({ dbPath: DB })
+    first.w.stop()
+    vi.advanceTimersByTime(60_000)
+    expect(fake.stepCalls).toEqual([])
+    const second = boot({ dbPath: DB })
+    vi.advanceTimersByTime(10_000)
+    expect(fake.stepCalls).toHaveLength(1)
+    second.w.stop()
+    vi.advanceTimersByTime(60_000)
+    expect(fake.stepCalls).toHaveLength(1)
+  })
+
+  it('cleanupStepNow runs one step at once and puts the start timer out, so there is one chain, not two', () => {
+    vi.useFakeTimers()
+    fake.step = () => step('pending', 1)
+    const { w } = boot({ dbPath: DB }) as unknown as { w: { cleanupStepNow(): void } }
+    w.cleanupStepNow()
+    expect(fake.stepCalls).toHaveLength(1)
+    vi.advanceTimersByTime(100)
+    expect(fake.stepCalls).toHaveLength(11)
+    vi.advanceTimersByTime(9_900) // to 10 s: the start timer would have fired here
+    expect(fake.stepCalls).toHaveLength(1001)
+  })
+
+  describe('whether there is room: the folder of the database and the temp folder, both', () => {
+    const asked = (): boolean => {
+      const hasRoom = fake.reclaimCalls[0]
+      return hasRoom(100 * MiB)
+    }
+    const fsOf = (free: Record<string, number | 'throw'>) => {
+      const calls: string[] = []
+      const statfsSync = (p: string) => {
+        calls.push(p)
+        const v = free[p]
+        if (v === 'throw') throw new Error('EPERM')
+        return { bavail: Math.floor((v ?? 0) / 4096), bsize: 4096 }
+      }
+      return { statfsSync, calls }
+    }
+    const run = (free: (tmp: string) => Record<string, number | 'throw'>, withFs = true): { answer: boolean; calls: string[] } => {
+      for (const w of workers.splice(0)) w.stop()
+      fake.reclaimCalls = []
+      vi.useFakeTimers()
+      fake.step = () => step('vacuum', 0)
+      fake.reclaim = () => ({ state: 'no-room', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })
+      const tmp = tmpdir()
+      const fsp = fsOf(free(tmp))
+      boot({ dbPath: DB, statfsSync: withFs ? fsp.statfsSync : undefined })
+      vi.advanceTimersByTime(10_000)
+      return { answer: asked(), calls: fsp.calls }
+    }
+
+    it('room on both drives answers yes, and it is the database folder and the temp folder that were asked', () => {
+      const r = run((tmp) => ({ '/data': 500 * MiB, [tmp]: 500 * MiB }))
+      expect(r.answer).toBe(true)
+      expect(r.calls.sort()).toEqual(['/data', tmpdir()].sort())
+    })
+
+    it('no room on the database drive answers no', () => {
+      expect(run((tmp) => ({ '/data': 10 * MiB, [tmp]: 500 * MiB })).answer).toBe(false)
+    })
+
+    it('no room on the temp drive answers no', () => {
+      expect(run((tmp) => ({ '/data': 500 * MiB, [tmp]: 10 * MiB })).answer).toBe(false)
+    })
+
+    it('a statfs that throws answers no, and so does a port with none', () => {
+      expect(run((tmp) => ({ '/data': 'throw', [tmp]: 500 * MiB })).answer).toBe(false)
+      expect(run((tmp) => ({ '/data': 500 * MiB, [tmp]: 500 * MiB }), false).answer).toBe(false)
+    })
   })
 })
