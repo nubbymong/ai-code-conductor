@@ -45,6 +45,41 @@ a test-only commit:
   the mutant that sends none still sends none. Not shown red locally (a live round, CI only): the failed
   run is its red.
 
+The second fix round (16 Dec 2026, after the independent recheck and the escalated review of the
+first fix round's tip `6e80a8ea5`) took one MAJOR and four lesser findings, and its run is recorded
+in the PR (its head is the series' last commit):
+
+- MAJOR, inherited variables corrupted. The step dumped every variable and the line set every one
+  again, so a value the command never touched went through the console's code page: on cmd.exe's
+  wide path (a command with a letter outside ASCII, code page 65001) every letter outside ASCII of
+  USERPROFILE, APPDATA, TEMP, PATH arrived as other letters (an e with an acute accent became three box-drawing characters); on the pipe
+  path a letter outside the machine's code page was lost; an ASCII command that itself ran
+  `chcp 65001` garbled the pipe path too. These shapes ran right on the old path, and the owner's rule
+  is that Windows profile folders with accents work for every launch. Fixed: the line sets again only
+  what differs from a baseline written by the same `set` (below). Measured on this PC (code page 850),
+  by the real cmd.exe and Git Bash, before and after: see Proof.
+- Same class, found by searching for it (not named by either review): the folder a Terminal only tab's
+  shell goes to after the step (`post-cd.txt`, read back by `cd /d`) went through the code page too. A
+  tab starts in the machine's home; a home whose name holds a letter the page lacks (the account's own
+  name) was read back as another folder, `cd /d` failed, and the tab printed "The system cannot find the
+  path specified." at every start (reproduced at the tip on this PC, home named with an e with an acute accent
+  and a Polish L-with-stroke). Fixed the same way: the folder the line is in (`pre-cd.txt`) is
+  written by a child cmd.exe (`for /f` over `cd`; the line's own `cd >` writes in the code page the
+  outer cmd.exe started with, which a `chcp 65001` before the step does not change, so the two files
+  differed on the wide path: found by probe) and the folder is entered only when it differs.
+- MINOR, a `%NAME%` in the session's folder was read twice (the pipe's left side runs in a child
+  cmd.exe that reads its text again): `type "%AICC_STEP_FOLDER%\\post-connect.txt"` failed for a folder
+  named `x%OS%y`. Fixed: the left side reads the folder as `!AICC_STEP_FOLDER!` (below).
+- MINOR, the Known limits were not true (a value the command sets on the wide path always
+  changes; `timeout` and `choice` were not named; what a Git Bash tab's assistant receives was
+  stated the other way round). Rewritten from what was measured.
+- MINOR, the ADR-009 note lacked the new baseline file. Added.
+- MINOR, the Proof paragraph cited red logs of another PR. Rewritten (below).
+- NIT, the changelog said Git Bash was new for every tab; it is new for Claude Code and Codex tabs only.
+- Not changed, by the escalated ruling (the orchestrator's decision): the notice that says Updating
+  helper while the ssh shell is read (it crosses the helper-update IPC notice and its pinned D57
+  words), and a live mutation run (needs a commit of its own and a red-by-design dispatch).
+
 ### Deviation from the plan: the one-line cmd.exe form is kept where it ran before
 
 The plan said one mechanism, the file step, "in place of" the one-line form
@@ -98,15 +133,35 @@ ssh shell. The file ends with the step's own lines: the status, a marker, the en
 leaves (`post-env.txt`; for Git Bash through `cmd //c set`) and, for cmd.exe, the folder it
 leaves (`post-cd.txt`). No line the app writes runs `chcp` (the first-run defect).
 
-- cmd.exe, ASCII command: `type FILE | cmd /d /q /k "@echo off"`. A pipe, not `< FILE`: reading
-  a file as input drops every line after a `chcp`, the command's own included; a pipe does not.
+- cmd.exe, ASCII command: `"cmd" /d /v:on /c type "!AICC_STEP_FOLDER!\post-connect.txt" | "cmd" /d /q /k "@echo off"`.
+  A pipe, not `< FILE`: reading a file as input drops every line after a `chcp`, the command's own
+  included; a pipe does not. The pipe's left side runs in a child cmd.exe that reads its text a second
+  time, so the folder rides as `!NAME!` there (delayed expansion of the child, `/v:on`): a `%NAME%` in
+  the folder's path is expanded once, by the line's own cmd.exe, nowhere twice. Class search for the same
+  fault (every place a child cmd.exe is given text that holds the folder): the pipe's left side is the
+  only one; the baseline's `for /f ... in ('set')` and the pipe's right side are given no folder, the
+  wide path's `< FILE`, the `for /f` file names and `(break) >` are read by the line's own cmd.exe once,
+  and Git Bash reads `"$AICC_STEP_FOLDER/..."` as its own variable.
 - cmd.exe, a command with a letter outside ASCII: `chcp 65001>nul` on the OUTER line before the
   step, then `cmd /d /q /k "@echo off" < FILE`. A pipe would hand a multibyte letter to the
   command one byte at a time (replacement characters). Such a command that runs `chcp`
   itself ends the step early (a known limit below).
+- The environment comes back by DIFFERENCE. A baseline of the environment as it stood without the
+  command (`pre-env.txt`) is written by the same `set` that writes the step's dump (`post-env.txt`),
+  and the line sets again only the lines of the dump that are not lines of the baseline
+  (`for /f` over the dump, a nested `for /f` over the baseline, `if "%a"=="%b"`). A value the command
+  never touched is therefore never read through the code page. cmd.exe: the line writes the baseline
+  itself, AFTER the step (`(for /f ... in ('set') do @echo(%b) > pre-env.txt`), in the code page the
+  step's own `set` wrote in, so a `chcp` of the command's own does not make the two differ (the
+  escalated review: a baseline written inside the step, before the command, breaks again on a
+  `chcp 65001`). Git Bash: the file's first line (`cmd //c set > pre-env.txt`), before the command.
+  Cost: the compare is quadratic; measured about 130 ms with this PC's own environment and 420 ms with 300 more variables.
+  Hostile values were fuzzed (a lone `"`, `" & echo X & "`, `==`, `" == "`, `%PATH%`, `!x!`, `^`,
+  `|`, `<>`, a 3000-letter value, `)(`): each inherited value arrives unchanged, each changed one
+  arrives as set, and nothing is run (no `PWNED` line in any output).
 - Git Bash: `bash.exe -i FILE` (the file is an argument; bash's standard input stays the tab's,
   so a `read` there takes its answer from the tab).
-- The outer line imports the environment (`for /f ... do set`), empties both files with
+- The outer line takes the changed lines of the environment back (above), empties the files with
   `(break) >` (no bytes, the status kept; `echo.>` left a line of one space that the import
   read as `set " "`, which printed the whole environment into the tab), then, only if the step
   reached its end (`AICC_DONE`), clears its own variables and starts the tail. The step's
@@ -140,18 +195,41 @@ Before (9): `containerPostCommand`, `password`, `postCommandOpens`, `postCommand
 ### Known limits (in the Feature Guide's known issues)
 
 Only a command that runs from a file (above) has them; every other cmd.exe command is as
-before.
+before. All measured on Windows 11 (code page 850) with the real cmd.exe and Git Bash.
 
-- cmd.exe: a command that reads the keyboard (`pause`, `set /p`) reads the next lines of the
-  step's own input: `pause` takes a character of the next line, `set /p` can take the rest and
-  end the tab at once with the assistant not started (a silent close, as if the command had run
-  `exit`). A `chcp` in a command that holds a non-ASCII letter ends the step early too (an ASCII
-  one is safe). Git Bash has none of this (its standard input stays the tab's).
+- A variable that was set when the session started and that the command does not change reaches the
+  assistant byte for byte, whatever letters it holds (the fix of this round), on cmd.exe's pipe and
+  wide paths and in Git Bash. One exception, Git Bash: a command that itself runs `chcp` (for
+  example `cmd //c chcp 65001`) makes the baseline (written before the command) and the dump
+  (written after it) differ in encoding, so an inherited value with a letter outside ASCII arrives
+  changed. A cmd.exe command's `chcp` does not have this (the baseline is written after the step).
+- A value the command sets or changes comes back through the machine's code page: a letter outside
+  it is lost or replaced (a Polish L-with-stroke becomes a plain L, a CJK letter becomes `?`); and on the
+  wide path (the command holds a letter outside ASCII) EVERY letter outside ASCII in a value it sets
+  changes (an e with a diaeresis becomes three box-drawing characters). The command's own text is read right. The tab keeps code page 65001 there.
+- cmd.exe: a command that reads the keyboard (`pause`, `set /p`, `choice`) reads the next lines of
+  the step's own input: `pause` takes a character of the next line, `set /p` can take the rest and
+  end the tab at once with the assistant not started (a silent close), and `choice` took the next
+  line as its answer. `timeout` fails ("Input redirection is not supported") and the assistant is not
+  started (the failed-command line). A `chcp` in a command that holds a non-ASCII letter ends the step
+  early too (an ASCII one is safe). Git Bash has none of this (its standard input stays the tab's).
 - A variable the command clears is still set for the assistant (the dump lacks it, so the old
-  value stays). A value that holds a double quote may reach the assistant changed.
-- cmd.exe: a non-ASCII letter in a VALUE the command sets comes back through the machine's own
-  code page (the outer `for /f` reads the dump in that page), so it may change, and the tab keeps
-  code page 65001. The command's own text is read right.
+  value stays).
+- Git Bash: the assistant receives what the command changed over bash's own starting environment,
+  not Git Bash's additions (HOME, MSYSTEM, its PATH prefix) unless the command changes them. This
+  matches a Git Bash tab with no command, whose assistant starts from cmd.exe's line (session.ts, the
+  `windowsProgramStart` path). Before this round the dump handed those additions over. A change of
+  behaviour for the orchestrator to accept at the merge (the escalated review named it): a command's
+  own `cd` and `export` are changes and still arrive.
+- The pipe's left side reads `!AICC_STEP_FOLDER!` with delayed expansion on in its own cmd.exe. A
+  Terminal only tab's outer line does not turn delayed expansion off (the CLI tab's does,
+  `/v:off`): on a machine whose registry turns delayed expansion on for every cmd.exe, a `!`
+  in that tab's session folder name would be read by the outer line first. A folder under the
+  account's profile with a `!` and that registry setting together; not seen, not built for.
+- A Terminal only tab's shell goes to the folder the command moved to only when that folder's name
+  holds nothing outside the machine's code page (a folder the command moves to with such a letter
+  is not found: the `cd /d` prints its error and the shell stays where it was). The folder the tab
+  started in is never read back.
 - A Terminal only tab with such a cmd.exe command: Ctrl-C while the step runs leaves the
   tab's shell with `AICC_STEP_FOLDER` set and none of what the command set (the line that takes
   them is the one Ctrl-C aborts). Its start also needs the Windows `files` script and the
@@ -159,6 +237,9 @@ before.
   is refused with "press Check", where such a tab started before. A cmd.exe command with no `%`
   is not affected.
 - A command that opens a shell is still PR 4's (`postCommandOpens`).
+- Removed from the list this round: "a value that holds a double quote may reach the assistant
+  changed". Fuzzed with values holding one or more `"`, with `&`, `==`, `^`, `%` and `!`, set by the
+  command and inherited: each arrived exactly (cmd.exe and Git Bash).
 
 ### Proof
 
@@ -167,21 +248,50 @@ before.
   the failed-read Retry (`helper-update.test.ts`). The cmd.exe leg of the live round and the
   CI-only real-shell test (`session-folder-real-shell.test.ts`: a `%` command with a `chcp` of
   its own, `exit 3`, a failing command, a wide command, each through the real cmd.exe) are
-  proved on the fix round's run, not on this PC. Each regression test added in the fix round was
-  shown red against the code without its fix (logs in the lane's scratch folder).
-- The pipe and `chcp` facts were measured on Windows 11 : `chcp` in a file on
-  input drops the later lines; in a pipe it does not; `pause` takes one byte in both; `set /p`
-  drains a pipe; a `chcp` on the same line does not change `for /f`'s decoding.
+  proved on the fix round's run, not on this PC.
+- The first fix round's tests are red by construction, not by a log of their own: the
+  cited logs of that round (`fix1-red1`, `red-review`, `red-index`, `red-route`) are PR 1's tmux
+  tests, and `red-run`/`mutant-*` are the build's. By inspection each new pin of that round fails on the
+  pre-fix code (`cmdCommandNeedsFile` and `postConnectIsWide` did not exist; the step text and the file's
+  first line differ; `shellRead` was added before the read). The failed run 49660967020 is the red of
+  the real-shell cases and the PowerShell E5 miss.
+- The second fix round, red first, with logs in the lane's scratch folder (`r2/`):
+  - Unit pins: the updated `windows-post-connect.test.ts` run against the pre-fix `session.ts` (the
+    tip's, put back from git for the run, then the fix restored): 6 failed, 39 passed (`red-unit-old2.log`);
+    against the fix: 45 passed (`green-unit-new.log`).
+  - The real shells: `session-folder-real-shell.test.ts` is host-quarantined and was NOT run here. Its
+    new cases were reproduced by a scratch probe that builds the same launch line with the tip's and the
+    fixed `session.ts` (esbuild bundles) and runs it on this PC's real cmd.exe and Git Bash with the same
+    inputs and the same assertions (an inherited `AICC_E2E_HOME` with letters outside the code page, a
+    folder named `x%AICC_E2E_NAME%y`, one named with `%PATH% a&b ^^ !c! (d)`). At the tip (`r2/old-probe.log`,
+    `r2/old-named.log`): the inherited value arrived as box-drawing characters (wide path, and the pipe path after a
+    `chcp 65001`) or with `L` and `??` (pipe path, Git Bash); both folder names started no CLI. With the fix
+    (`r2/new-probe.log`, `r2/new-named.log`): every inherited value unchanged, on the pipe path, the pipe
+    path after `chcp 437` and `chcp 65001`, the wide path, Git Bash, a Terminal only tab, and in both folder
+    names; changed values arrived as set; `exit 3` ended with 3 and a failing command started no CLI and
+    said so. Their red in CI is the next run's if the fix were absent; the proof that the new cases pass is
+    this round's run.
+  - The Terminal only tab's folder (the class search's find): scratch probes on this PC, a home named
+    with letters outside code page 850, at the tip: "The system cannot find the path specified." printed
+    in the tab on the pipe and the wide path; with the fix `r2/plaincwd.cjs` and `r2/plaincwd2.cjs`: no
+    error, the shell ends in the home, in an ASCII folder the command moved to (also after a
+    `chcp 65001`). The CI-only real-shell case for it is new in this round.
+  - The live E13 round (CI only): an inherited `AICC_E2E_HOME` with letters outside code page 437 is
+    now checked on the pipe path after a `chcp 65001` of the command's own, on the wide path and on
+    Git Bash. The batch-rules and drop-env mutants were re-pointed at the new line text (the drop-env
+    regex was matched against the new line by a scratch script, `r2/mut.cjs`); they stay undispatched.
 - Live mutants (`tests/live/remote-windows-host.live.ts`, `batch-rules`, `drop-env`, `exit-4`)
-  exist for E13 but were not dispatched on a Windows leg: each needs its own commit that sets
-  `MUTANTS` and a run that goes red by design (the project's mutation-run convention), which
-  the single final dispatch of this round does not allow. Open point.
+  exist for E13 but were not dispatched on a Windows leg: a mutant needs a commit that sets
+  `MUTANTS`, a run that goes red by design, and a revert commit, which this round's single final
+  dispatch does not allow. Left to the orchestrator (the escalated review agreed).
 
 ### Commits
 
-Written red-then-green locally; the fix round is a series of new commits on the build's:
-the step (no `chcp` in the file, the pipe form, the kept one-line form, emptied files), the
-helper-update fix, the live and real-shell rounds, the surfaces, then this fragment.
+Written red-then-green locally; the fix rounds are series of new commits on the build's:
+round 1: the step (no `chcp` in the file, the pipe form, the kept one-line form, emptied files), the
+helper-update fix, the live and real-shell rounds, the surfaces, then this fragment; round 2: the
+step takes the environment back by difference and reads the folder once, the tests that pin and run
+it, the known issue and What's New wording, then this fragment.
 
 ### ADR-009 note
 
@@ -195,12 +305,23 @@ Security-sensitive paths touched (no adversarial pass run, per the beta rule):
   step ran (it was left for the whole session in the first build). If the tab is killed before
   the line empties it, it stays until the session's folder goes at the session's end.
 - The step dumps the WHOLE environment, which may hold secrets, to `post-env.txt` in that
-  folder. The outer line empties it once taken (and before the step, so a stale one is never
-  read), but it stays on disk if Ctrl-C or a kill lands between the dump and the emptying, and
-  until the folder goes. `post-cd.txt` holds only the folder the command ended in and is never
-  emptied (no secret by itself; a folder name).
-- The environment the step leaves is imported by the outer line; a value that holds a double
-  quote may be changed (a known limit, above), not executed.
+  folder, and (this round) the line, or for Git Bash the file's first line, writes the environment
+  as it stood without the command to `pre-env.txt` there. The outer line empties both files once
+  the environment is taken (and before the step, so a stale one is never read), but they stay on
+  disk if Ctrl-C or a kill lands between the write and the emptying, and until the folder goes.
+  `pre-env.txt` exists for cmd.exe only after the step ran (the line writes it then); for Git Bash it
+  is on disk from the command's start, so a Ctrl-C during the command leaves it (and the command
+  file, as before) until the session's folder goes at the session's end. An alternative that holds the
+  Git Bash baseline in a shell variable and writes only the changed lines was not built (untested).
+  `post-cd.txt` holds only the folder the command ended in and `pre-cd.txt` (a Terminal only tab
+  only) the folder the line is in; neither is emptied (no secret by itself; a folder name).
+- The environment the step leaves is imported by the outer line, only the lines that differ from the
+  baseline, each as `set "NAME=value"` with the value as a `for` variable, and compared with
+  `if "%a"=="%b"`. The values come from the machine's own account, but the compare was fuzzed
+  with hostile values (quotes, `&`, `==`, `" & echo X & "`, `^`, `%`, `!`): none was executed and
+  none changed. The pipe's left side is a child cmd.exe with delayed expansion on, given the folder
+  as `!AICC_STEP_FOLDER!`; the folder is the session's own (under the account's profile).
+- The compare is quadratic in the number of variables (about 420 ms with 300 more than this PC's own).
 
 ### What this leaves for later PRs
 
