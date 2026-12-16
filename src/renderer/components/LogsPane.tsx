@@ -8,6 +8,9 @@ import { sessionCapabilities } from '../lib/session-capabilities'
 import { useConfigStore } from '../stores/configStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { stripSpoofableText } from '../../shared/safe-text'
 import { acquireLogsFollow } from '../lib/logs-follow'
 
 interface Props {
@@ -22,7 +25,7 @@ interface Props {
  * The pane renders an honest empty state INSTEAD of the transcript when there is
  * nothing (or nothing that will ever be) indexed for this session:
  *   - shell-only      — shells don't run Claude, no transcript
- *   - SSH remote      — the transcript lives on the remote host (named regression)
+ *   - SSH remote      — a session on another machine: its machine, Not read
  *   - Codex           — different format, not indexed (named regression)
  *   - indexing off    — global master switch OR per-config opt-out
  *   - no transcript   — nothing detected yet; shows the watched cwd (diagnosable)
@@ -63,6 +66,15 @@ export default function LogsPane({ sessionId }: Props) {
   const caps = sessionCapabilities(session)
   const structuralReason: LogEmptyReason | null = caps.logsEmptyReason
   void isShell; void isSSH
+  // A session on another machine is named by the machine's own short name, as the
+  // session header names it; a machine that was never added by its host.
+  const addedName = useHostAccountsStore((s) => {
+    const m = session?.sshConfig ? sessionMachine(session, s.machines) : undefined
+    return m ? machineLabel(m) : undefined
+  })
+  const machine = structuralReason === 'ssh'
+    ? stripSpoofableText(addedName || session?.sshConfig?.host || '', 120).trim() || undefined
+    : undefined
 
   // ---- no-transcript-yet detection via ingestStatus -------------------------
   // Only relevant when the session COULD index (no structural reason, logging on).
@@ -138,7 +150,7 @@ export default function LogsPane({ sessionId }: Props) {
         </button>
       </div>
       {emptyReason !== null ? (
-        <LogEmptyState reason={emptyReason} watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null} agentName={caps.agentName || undefined} />
+        <LogEmptyState reason={emptyReason} watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null} agentName={caps.agentName || undefined} machine={machine} />
       ) : (
         <SessionTranscript scope={scope} />
       )}
