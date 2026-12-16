@@ -39,10 +39,9 @@ import {
   type Draft, type Problem, type SaveCtx,
 } from './config-editor/draft'
 import { AccountField, useAccountView } from './config-editor/AccountField'
-import { MachineField, Pill, sameTarget } from './config-editor/MachineField'
+import { MachineField, Pill, editorTargetParts, sameTarget } from './config-editor/MachineField'
 import { ModelEffortFields } from './config-editor/ModelEffortFields'
 import { Groups } from './config-editor/groups'
-import { targetParts } from '../utils/hostAccounts'
 
 /** The one launch the editor's ticked "confirm sign-in" covers: the caller grants it to the session it starts. Never saved with the config. */
 export interface ConfigEditorLaunchAck {
@@ -208,7 +207,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const lines = summaries(d, summaryNames())
   const heldNames = groupIds.filter((g) => holdsValue(d, g)).map((g) => GROUP_NAMES[g])
 
-  const matched = onMachine ? machines.find((m) => { const t = targetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
+  const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
   const folderValue = onMachine ? d.remotePath : d.folder
 
   const browse = async () => {

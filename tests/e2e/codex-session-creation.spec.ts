@@ -163,9 +163,8 @@ test.describe('Codex saved config (WP2 account binding)', () => {
     await expect(page.locator('[data-ux-id="permissions-mode"]')).toBeVisible()
 
     // The Account row, with the seeded account preselected (the default).
-    const picker = page.locator('[data-testid="account-launch-select"]')
-    await expect(picker, 'the Account row shows no account: the Accounts snapshot has not reached the editor').toBeVisible({ timeout: 15000 })
-    await expect(picker).toContainText(ACCOUNT_NAME)
+    const picker = page.locator('[data-testid="account-launch-control"]')
+    await expect(picker, 'the Account row shows no account: the Accounts snapshot has not reached the editor').toContainText(ACCOUNT_NAME, { timeout: 15000 })
 
     await fillEditorFolder(page, ctx.dataDir)
     await fillEditorName(page, CONFIG_LABEL)

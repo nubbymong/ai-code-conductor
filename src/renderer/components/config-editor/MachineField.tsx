@@ -15,7 +15,7 @@ import { MachineGlyph } from '../MachineMark'
 import { CardGlyph } from '../sidebar/Badges'
 import { AddButton, MoreRow, Switch } from '../ui/DialogFormParts'
 import { remoteState, REMOTE_STATE_WORDS } from '../machines/model'
-import { machineLabel, targetParts } from '../../utils/hostAccounts'
+import { machineLabel } from '../../utils/hostAccounts'
 import { REMOTE_ROUTE_STATES } from '../../../shared/remote-machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import type { TerminalConfig } from '../../stores/configStore'
@@ -30,8 +30,21 @@ export function Pill({ problem, tone = 'warn' }: { problem: Problem | null | und
 
 interface Target { m: RemoteMachineView; host: string; port: number; user: string }
 
+/** A machine's address as the editor writes it into a config: the user, the host and the port. The user may hold a space (a Windows account such as "aicc sp"; the old dialog took any typed user). Refused: an address ssh could read as an option (a leading `-` on the user or the host), a control character, any other white space, and a space in the host. The Machines page's sign-in tabs keep their stricter reading (utils/hostAccounts targetParts). */
+export function editorTargetParts(target: string): { user: string; host: string; port: number } | null {
+  const at = target.indexOf('@')
+  const colon = target.lastIndexOf(':')
+  if (at <= 0 || colon <= at + 1 || colon === target.length - 1) return null
+  const user = target.slice(0, at)
+  const host = target.slice(at + 1, colon)
+  if (/^-|@-/.test(target) || user !== user.trim() || /[\s\x00-\x1f\x7f]/.test(user.replace(/ /g, '')) || /[\s\x00-\x1f\x7f]/.test(host)) return null
+  const port = Number(target.slice(colon + 1))
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null
+  return { user, host, port }
+}
+
 const targetsOf = (machines: readonly RemoteMachineView[]): Target[] =>
-  machines.flatMap((m) => { const t = targetParts(m.target); return t ? [{ m, host: t.host, port: t.port, user: t.user }] : [] })
+  machines.flatMap((m) => { const t = editorTargetParts(m.target); return t ? [{ m, host: t.host, port: t.port, user: t.user }] : [] })
 
 export const sameTarget = (d: Draft, t: { host: string; port: number; user: string }): boolean =>
   d.host.trim() === t.host && d.port === t.port && (d.user.trim() || 'root') === t.user

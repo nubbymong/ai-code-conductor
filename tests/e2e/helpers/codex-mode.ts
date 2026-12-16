@@ -155,9 +155,9 @@ export async function createCodexConfig(page: Page, o: { label: string; dir: str
   await openNewConfigEditor(page)
   await pickEditorHarness(page, 'codex')
   // The Account row shows the seeded account, the default, once the Accounts snapshot has reached the editor.
-  const picker = page.locator('[data-testid="account-launch-select"]')
+  const picker = page.locator('[data-testid="account-launch-control"]')
   await expect(picker, 'no account on the Account row: the Accounts snapshot has not reached the editor').toBeVisible({ timeout: 15000 })
-  await expect(picker).toContainText(CODEX_ACCOUNT.name)
+  await expect(picker, 'the Account row shows no account: the Accounts snapshot has not reached the editor').toContainText(CODEX_ACCOUNT.name, { timeout: 15000 })
   await fillEditorFolder(page, o.dir)
   await fillEditorName(page, o.label)
   await expect(editorSave(page), 'Create is held back').toBeEnabled()

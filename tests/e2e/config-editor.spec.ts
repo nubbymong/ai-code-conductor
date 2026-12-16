@@ -282,10 +282,11 @@ test.describe('The config editor (beta.39, PR 1)', () => {
   test('the groups, shut: each line says what is set; an edit of a config on a machine picks the machine and a Save changes nothing', async () => {
     await editConfig(MAPS.label)
     await openEditorMore(page())
-    const lines = { permissions: await lineOf('permissions'), secrets: await lineOf('secrets'), startup: await lineOf('startup'), session: await lineOf('session'), organise: await lineOf('organise') }
+    // A Claude Code config on This computer has no secret to keep: its Secrets group is not drawn.
+    await expect(hasUx('group-secrets')).toHaveCount(0)
+    const lines = { permissions: await lineOf('permissions'), startup: await lineOf('startup'), session: await lineOf('session'), organise: await lineOf('organise') }
     record('maps-group-lines', lines)
     expect(lines.permissions.length).toBeGreaterThan(0)
-    expect(lines.secrets).toBe('None')
     expect(lines.startup).toBe('2 arguments')
     expect(lines.session).toBe('Multi spawn ×3 · logs indexed · Quick Start pin')
     expect(lines.organise).toBe('None')
