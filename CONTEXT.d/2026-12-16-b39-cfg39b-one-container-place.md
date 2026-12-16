@@ -93,6 +93,10 @@ An independent review of the first build found six things; all six are fixed her
   `config-editor-machine.test.tsx` and `config-editor-review.test.tsx`, as they stood at
   5524445a7) in place of the pins that say the tray has none. The Name row's help (the
   kept names and On machine) goes with it: the tray's rows say it then.
+  The rule `.cb-input[list]::-webkit-calendar-picker-indicator` in `styles.css` (beside
+  `.cb-input`'s own) goes with the list: it hides Chromium's arrow on the Name row's
+  `datalist`, the renderer's only one, which nothing styled (the recheck's one NIT, folded in
+  at the merge into the aggregate; pinned in `config-editor-round2.test.tsx`, R2 STYLES).
 
 ### Proof
 
