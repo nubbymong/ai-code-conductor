@@ -2391,7 +2391,8 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const at = file.indexOf("it(`E14 ")
     expect(file.slice(Math.max(0, at - 120), at)).not.toMatch(/if \(shell === /)
     // Both statuses are read, and the cmd.exe file form and its emptied file.
-    const round = file.slice(file.indexOf('async function machineStepOn('), file.indexOf("it(`E14 "))
+    const round = file.slice(file.indexOf("const MARK = 'AICC-E14-MARK'"), file.indexOf('/** E6: a partner terminal opens'))
+    expect(round).toContain('async function machineStepOn(r: Round, shell: ShellId): Promise<void> {')
     expect(round).toContain('expect(t.exit()).toBe(0)')
     expect(round).toContain('expect(t.exit()).toBe(3)')
     expect(round).toContain("expect(processesWith(MARK), 'the command is on no process command line').toEqual([])")
