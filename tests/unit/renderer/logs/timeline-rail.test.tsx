@@ -450,6 +450,35 @@ describe('TimelineRail (component)', () => {
     expect(turnSummary.mock.calls[1][0]).toEqual({ scope: { sessionId: 's2' } })
   })
 
+  // LOG1 (found on the way): the cells were 1 px (2 px for a divider) with a 1 px gap in
+  // a column as tall as the panel. An empty cell's minimum height is 0, so past
+  // about half the rail's height in cells flexbox shrank every cell towards 0
+  // while the gaps alone overflowed: a long slot's rail drew little or nothing,
+  // though the viewport band is placed by percent as if the cells shared the
+  // height. jsdom lays nothing out, so this reads the styles.
+  it('the cells share the rail\'s height: no gap, each cell grows 1 (a divider 2), shrinks, basis 0, min-height 0, no fixed height (LOG1)', async () => {
+    const turns = [makeTurn(0, 'message'), makeTurn(1, 'tool_call'), makeTurn(2, 'clear'), makeTurn(3, 'message')]
+    ;(globalThis as any).window.electronAPI = { logs2: { turnSummary: vi.fn(async () => turns) } }
+    await act(async () => {
+      root.render(React.createElement(TimelineRail, { scope: { sessionId: 's1' }, onJump: vi.fn() }))
+    })
+    await flush()
+
+    const rail = container.querySelector('[data-testid="timeline-rail"]') as HTMLElement
+    expect(rail.className).not.toMatch(/(^|\s)gap-/)
+    const cells = [...container.querySelectorAll('[data-testid="rail-cell"]')] as HTMLElement[]
+    expect(cells).toHaveLength(4)
+    cells.forEach((cell, i) => {
+      expect(cell.style.flexGrow).toBe(turns[i].kind === 'clear' ? '2' : '1')
+      expect(cell.style.flexShrink).toBe('1')
+      expect(cell.style.flexBasis).not.toBe('')
+      expect(parseFloat(cell.style.flexBasis)).toBe(0)
+      expect(cell.style.minHeight).not.toBe('')
+      expect(parseFloat(cell.style.minHeight)).toBe(0)
+      expect(cell.style.height).toBe('')
+    })
+  })
+
   it('re-fetches when scope changes', async () => {
     const turnSummary = vi.fn(async () => makeTurns(5))
     ;(globalThis as any).window.electronAPI = { logs2: { turnSummary } }
