@@ -13,7 +13,7 @@ import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
-import type { TranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
+import type { TranscriptsWorker, TranscriptsWorkerFs } from '../../../src/main/logging/transcripts-worker'
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
 import type { FromTranscriptsWorker, ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
@@ -946,5 +946,112 @@ describe('transcripts-worker', () => {
     expect(cleanupLines(h)).toEqual([])
     h.send({ type: 'query', id: 71, kind: 'turn-summary', args: { configId: 'cfg1' } })
     expect(h.out.some((m) => m.type === 'query-result' && m.id === 71)).toBe(true)
+  })
+
+  // -------------------------------------------------------------------------
+  // LG1: the final drain reads to the end of the file
+  //
+  // A tick reads at most 16 MiB of a transcript (MAX_TICK_BYTES) and the rest on
+  // the next ticks; the drain at a run's end and at unbind was ONE such read, so
+  // a run that ended with more than that unread kept the rest unread for good.
+  // The transcript here is synthetic (an in-memory file port: 40 MiB of
+  // records the app skips, then one real line), so no 40 MiB file is written.
+  // -------------------------------------------------------------------------
+
+  describe('LG1: the final drain', () => {
+    const MiB = 1024 * 1024
+    const PAD = Buffer.from(JSON.stringify({ type: 'progress', pad: 'x'.repeat(64_000) }) + '\n')
+    const finalDrainsAt = (bodyBytes: number, finalBytes: Buffer): { size: number; port: TranscriptsWorkerFs; stats: () => number } => {
+      const lines = Math.ceil(bodyBytes / PAD.length)
+      const body = lines * PAD.length
+      let stats = 0
+      const FAKE = join(dir, 'synthetic.jsonl')
+      const port: TranscriptsWorkerFs = {
+        statSync: (path) => {
+          if (path !== FAKE) return statSync(path)
+          if (++stats > 60) throw new Error('the final drain did not end')
+          return { size: body + finalBytes.length }
+        },
+        openSync: (path, flags) => (path === FAKE ? 9999 : openSync(path, flags)),
+        readSync: (fd, buf, offset, length, position) => {
+          if (fd !== 9999) return readSync(fd, buf, offset, length, position)
+          const total = body + finalBytes.length
+          const n = Math.max(0, Math.min(length, total - position))
+          let done = 0
+          while (done < n) {
+            const at = position + done
+            if (at < body) {
+              const from = at % PAD.length
+              const take = Math.min(n - done, PAD.length - from, body - at)
+              PAD.copy(buf, offset + done, from, from + take)
+              done += take
+            } else {
+              const take = n - done
+              finalBytes.copy(buf, offset + done, at - body, at - body + take)
+              done += take
+            }
+          }
+          return n
+        },
+        closeSync: (fd) => { if (fd !== 9999) closeSync(fd) },
+      }
+      return { size: body + finalBytes.length, port, stats: () => stats }
+    }
+    const boundSynthetic = (port: TranscriptsWorkerFs) => {
+      const fake = new FakeTranscriptsWorkerTransport()
+      const out: FromTranscriptsWorker[] = []
+      fake.onMessage((m) => out.push(m))
+      const worker = createTranscriptsWorker(fake.asWorkerSide(), port)
+      liveWorkers.push(worker)
+      const send = (m: ToTranscriptsWorker) => fake.post(m)
+      const FAKE = join(dir, 'synthetic.jsonl')
+      send({ type: 'open', dbPath })
+      send({ type: 'run-start', meta: { sessionId: 's1', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      send({ type: 'transcript-bind', sessionId: 's1', path: FAKE, confidence: 'exact' })
+      return { send, out, FAKE }
+    }
+    const cursor = (): number => inspect((raw) => (raw.prepare('SELECT ingestCursor AS c FROM transcripts').get() as { c: number }).c)
+    const stored = (): string[] => inspect((raw) => (raw.prepare("SELECT content FROM messages WHERE kind = 'message' ORDER BY id").all() as { content: string }[]).map((r) => r.content))
+    const LAST = Buffer.from(jl('user', 'the last line'))
+
+    it('a run that ends with 40 MiB unread stores all of it, not the first 16 MiB', () => {
+      const f = finalDrainsAt(40 * MiB, LAST)
+      const h = boundSynthetic(f.port)
+      expect(cursor()).toBe(0)
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      expect(cursor()).toBe(f.size)
+      expect(stored()).toEqual(['the last line'])
+      expect(inspect((raw) => raw.prepare('SELECT status FROM transcripts').get())).toEqual({ status: 'complete' })
+    })
+
+    it('a transcript let go (unbind) with 40 MiB unread stores all of it too', () => {
+      const f = finalDrainsAt(40 * MiB, LAST)
+      const h = boundSynthetic(f.port)
+      h.send({ type: 'transcript-unbind', sessionId: 's1', path: h.FAKE })
+      expect(cursor()).toBe(f.size)
+      expect(stored()).toEqual(['the last line'])
+      expect(inspect((raw) => raw.prepare('SELECT status FROM transcripts').get())).toEqual({ status: 'complete' })
+    })
+
+    it('a trailing partial line ends the drain where the last whole line ends, without looping', () => {
+      const partial = Buffer.from('{"type":"user","timestamp":"2026-06-06T10:00:00.000Z","message":{"role":"user","content":"half a li')
+      const f = finalDrainsAt(20 * MiB, partial)
+      const h = boundSynthetic(f.port)
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      expect(cursor()).toBe(f.size - partial.length)
+      expect(stored()).toEqual([])
+      // Two bounded reads moved the cursor and a third did not: stat once for the bind, once per read.
+      expect(f.stats()).toBeLessThanOrEqual(4)
+    })
+
+    it('control: a file that fits in one read is drained, and the drain asks at most once more', () => {
+      const f = finalDrainsAt(2 * MiB, LAST)
+      const h = boundSynthetic(f.port)
+      const before = f.stats()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      expect(stored()).toEqual(['the last line'])
+      // The read that moved the cursor, and at most one more that finds nothing left.
+      expect(f.stats() - before).toBeLessThanOrEqual(2)
+    })
   })
 })
