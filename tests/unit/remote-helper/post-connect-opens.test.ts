@@ -1,0 +1,238 @@
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens
+ * a shell of its own goes through the session helper when the shell is one of a
+ * closed table (nix develop, nix-shell, poetry shell, pipenv shell, scl enable,
+ * a plain bash, zsh or sh): the CLI is made that shell's own command, so it runs
+ * inside it as the usual SSH path started it. Any other command that opens a
+ * shell (another user, another machine, a session of its own, a shell outside the
+ * table) is refused: the tab says Opens a shell, with Edit config, and starts
+ * nothing. The reader's own rows are post-connect-opens-reader.test.ts.
+ *
+ * - Route: the table's commands go through the helper for Claude Code and Codex,
+ *   SSH and SSH Persistent, a kept tab too; a refused one starts nothing, whoever
+ *   the assistant is, and a Windows machine's are all refused. A Terminal only
+ *   tab, a partner and a container config's own command are not read.
+ * - State: the key left the NOT-YET list; its class is `refused`, its state
+ *   Opens a shell, its one action Edit config.
+ * - Launch (remoteLaunchSpec): the login shell with POST_CONNECT_OPENS_WRAPPER in
+ *   the home folder, the rewritten command (the CLI's start made the shell's own
+ *   command) in POST_CONNECT_ENV only, never an argument.
+ *
+ * Real shells run the wrapper and the rewritten commands in
+ * post-connect-opens-real-shell.test.ts (CI).
+ */
+import { describe, it, expect } from 'vitest'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { POST_CONNECT_ENV, POST_CONNECT_OPENS_WRAPPER, SUDO_STEP, SUDO_ENV, newSudoToken, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, sudoLaunchEnv } from '../../../src/main/remote-helper/session'
+import { remoteLaunchOf } from '../../../src/main/remote-helper'
+import { TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
+import { checkLaunch } from '../../../src/main/session-helper/protocol'
+import { REMOTE_NOT_YET, REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+
+const SHA = 'a'.repeat(64)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'linux-box.lan', port: 22, user: 'dev', label: 'Linux box', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude',
+  path: '/usr/local/bin:/usr/bin:/bin', lang: 'en_GB.UTF-8', helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+  codex: { path: '/usr/bin/codex', version: '0.157.1' },
+}
+const WINDOWS: RemoteMachineRecord = {
+  ...MACHINE, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+  claudePath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\claude.cmd', path: '', logind: undefined,
+  flavour: 'windows', outerShell: 'cmd', jobReading: 'left', systemRoot: 'C:\\Windows', local: 'C:\\Users\\dev\\AppData\\Local\\aicc',
+}
+const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work' }
+const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
+const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
+const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
+
+const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const codexTab = (o: Partial<RouteInput> = {}) => claudeTab({ helperOnly: true, ...o })
+
+/** The table's commands, one each, as a config saves them. */
+const TABLE = ['nix develop', 'cd ~/proj && nix develop .#dev', 'nix-shell -p git', 'poetry shell', 'cd app && pipenv shell', 'scl enable rh-python38 bash', 'cd /srv && bash', 'zsh', 'sh']
+/** Commands that open a shell the table does not take. */
+const REFUSED = ['su - app', 'sudo -i', 'cd /srv && ssh inner', 'tmux attach -t main', 'screen -r main', 'exec zsh', 'env FOO=1 nix develop', 'nix develop; echo done', 'dash', 'bash -i', 'nix develop 2>/dev/null']
+
+describe('route: a command that opens a shell of the table goes through the session helper', () => {
+  it.each(TABLE)('%s: Claude Code and Codex, SSH with the away clock and SSH Persistent kept until it is ended', (postCommand) => {
+    for (const tab of [claudeTab, codexTab]) {
+      expect(tab({ ssh: { ...PLAIN, postCommand } })).toEqual(AWAY)
+      expect(tab({ ssh: { ...PERSISTENT, postCommand } })).toEqual(KEPT)
+    }
+    // A kept tab goes on through the helper too.
+    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand }, standing: { ...NEW, marked: true } })).toEqual(KEPT)
+  })
+
+  it('a Terminal only tab and a partner terminal read no command: a shell comes after it either way', () => {
+    for (const postCommand of [...TABLE, ...REFUSED]) expect(claudeTab({ ssh: { ...PLAIN, postCommand }, shellOnly: true })).toEqual(AWAY)
+  })
+
+  it('a container config\'s own command is a step of the machine, held until it ends: the rule does not read it', () => {
+    const machine = { ...MACHINE, containers: [{ name: 'maps-dev', engine: 'docker' as const, sudo: false, mode: 'join' as const, shell: 'bash', addedAt: 5 }] }
+    const runtime = { type: 'container' as const, engine: 'docker' as const, container: 'maps-dev' }
+    for (const postCommand of ['su - app', 'nix develop', 'bash']) {
+      expect(claudeTab({ machine, ssh: { ...PLAIN, postCommand, runtime } }), postCommand).toMatchObject({ via: 'helper', container: { entry: { name: 'maps-dev' } }, step: { shell: 'sh' } })
+    }
+  })
+
+  it('a tab with a saved sudo password goes on through the helper as any command\'s does', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo systemctl start app && nix develop', sudoPassword: 'pw' } })).toEqual(AWAY)
+  })
+})
+
+describe('route: any other command that opens a shell starts nothing, and the tab says Opens a shell', () => {
+  const nothing = (extra: Record<string, unknown> = {}) => ({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens, ...extra })
+
+  it.each(REFUSED)('%s: for Claude Code, for Codex, kept or not', (postCommand) => {
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual(nothing())
+    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual(nothing())
+    expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual(nothing())
+    // A kept tab names the step that mends it.
+    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand }, standing: { ...NEW, marked: true } })).toEqual(nothing({ step: MARKED_STEP.end }))
+  })
+
+  it('a Windows machine\'s command that opens a shell is refused, whatever its ssh shell: the table is the POSIX shells\'', () => {
+    const gitBash = { ...WINDOWS, outerShell: 'git-bash' as const, outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' }
+    expect(claudeTab({ machine: WINDOWS, ssh: { ...PLAIN, postCommand: 'cmd /k' } })).toEqual(nothing())
+    expect(claudeTab({ machine: { ...WINDOWS, outerShell: 'powershell' }, ssh: { ...PLAIN, postCommand: 'powershell -NoExit' } })).toEqual(nothing())
+    // Git Bash's bash is the table's bash by name, and is refused there all the same.
+    expect(claudeTab({ machine: gitBash, ssh: { ...PLAIN, postCommand: 'bash' } })).toEqual(nothing())
+    expect(codexTab({ machine: gitBash, ssh: { ...PLAIN, postCommand: 'bash' } })).toEqual(nothing())
+    // A command that opens no shell there goes through the helper, as before.
+    expect(claudeTab({ machine: gitBash, ssh: { ...PLAIN, postCommand: 'cd ~/proj' } })).toMatchObject({ via: 'helper' })
+  })
+
+  it('the words: no assistant named (Codex is refused with the same sentence), the way through named', () => {
+    expect(HELPER_ONLY_WHY).not.toHaveProperty('postCommandOpens')
+    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does')
+    expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command end, or add that machine, or that user on it, as a machine of its own and point the config at it, then Restart')
+    expect(ROUTE_WHY.postCommandOpens).not.toMatch(/usual SSH path/i)
+    expect(ROUTE_WHY.postCommandOpens).not.toMatch(/Claude Code|Codex/)
+  })
+})
+
+describe('the key left the NOT-YET list: refused, Opens a shell, with Edit config', () => {
+  it('its class, its state and its action; the list holds neither', () => {
+    expect(REMOTE_ROUTE_REASONS.postCommandOpens).toEqual({ class: 'refused' })
+    expect(REMOTE_ROUTE_STATES.postCommandOpens).toEqual({ state: 'Opens a shell', action: 'editConfig' })
+    expect(REMOTE_ROUTE_ACTION_WORDS.editConfig).toBe('Edit config')
+    expect(REMOTE_NOT_YET).not.toContain('postCommandOpens')
+  })
+})
+
+describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', () => {
+  const cli = { program: '/usr/bin/claude', args: ['--model', 'opus', '--settings', "/home/dev/.aicc/it's/settings.json"], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }
+  const env = { COLORFGBG: '15;0' }
+  const q = (s: string): string => `'${s.split("'").join("'\\''")}'`
+  /** The CLI's start as the launch writes it: the folder, the stand-in's folder if any, the program and its arguments, each quoted. */
+  const start = (folder: string, bin?: string): string => [
+    `cd -- ${q(folder)} || exit 1`,
+    ...(bin ? [`PATH=${q(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    `exec ${[cli.program, ...cli.args].map(q).join(' ')}`,
+  ].join('; ')
+  const launch = (postCommand: string, more: { folder?: string; remotePath?: string; sudo?: Parameters<typeof remoteLaunchSpec>[8]; tmux?: string; cli?: typeof cli & { clipStandIn?: boolean } } = {}) =>
+    remoteLaunchSpec(MACHINE, more.cli ?? cli, env, more.remotePath ?? '~/work', 100, 30, more.folder, { command: postCommand, name: 'Claude Code' }, more.sudo, more.tmux)
+
+  it.each([
+    ['nix develop', "nix develop -c sh -c"],
+    ['cd ~/proj && nix develop .#dev', "cd ~/proj && nix develop .#dev -c sh -c"],
+    ['nix-shell -p git', 'nix-shell -p git --run'],
+    ['poetry shell', 'poetry run sh -c'],
+    ['cd app && pipenv shell', 'cd app && pipenv run sh -c'],
+    ['scl enable rh-python38 bash', 'scl enable rh-python38 -- sh -c'],
+    ['cd /srv && bash', 'cd /srv && bash -lc'],
+    ['zsh', 'zsh -lc'],
+    ['sh', 'sh -lc'],
+  ])('%s: the command ends with the CLI\'s start, quoted, as the shell\'s own command', (command, head) => {
+    const spec = launch(command)
+    expect(spec.env[POST_CONNECT_ENV]).toBe(`${head} ${q(start('/home/dev/work'))}`)
+    expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
+    expect(spec.cwd).toBe('/home/dev')
+    expect(checkLaunch(spec, 'unix')).toBeNull()
+  })
+
+  it('the command in its variable only: never an argument; every other variable as without a command', () => {
+    const without = remoteLaunchSpec(MACHINE, cli, env, '~/work', 100, 30)
+    const spec = launch('cd /srv && nix develop')
+    const { [POST_CONNECT_ENV]: _, ...rest } = spec.env
+    expect(rest).toEqual(without.env)
+    expect(spec.argv.join('\n')).not.toContain('nix develop')
+    expect(spec.argv.join('\n')).not.toContain('/srv')
+  })
+
+  it('with the clipboard stand-in: its folder is first on PATH inside the shell, after what the shell\'s environment set', () => {
+    const folder = remoteHelperCommands(MACHINE, remoteSessionId('t-1')).folder
+    const spec = launch('nix develop', { folder, remotePath: '/srv/app', cli: { ...cli, clipStandIn: true } })
+    expect(spec.env[POST_CONNECT_ENV]).toBe(`nix develop -c sh -c ${q(start('/srv/app', `${folder}/bin`))}`)
+    // Not on the login shell's own PATH: the wrapper puts it there after the command.
+    expect(spec.env.PATH).toBe(MACHINE.path)
+  })
+
+  it('a Codex tab: its program is the shell\'s command, the same wrapper', () => {
+    const plan = remoteLaunchOf(codexRemoteLaunch, MACHINE, { provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' }, ssh: { ...PLAIN, postCommand: 'cd /srv && nix develop' } }, null, () => true, remoteSessionId('opens-codex'), 100, 30)
+    expect(plan.spec.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
+    expect(plan.spec.env[POST_CONNECT_ENV]).toContain(`exec ${q(plan.first.program)}`)
+    expect(plan.spec.env[POST_CONNECT_ENV]?.startsWith('cd /srv && nix develop -c sh -c ')).toBe(true)
+  })
+
+  it('a Claude Code tab through remoteLaunchOf: the same wrapper and a start that names its program', () => {
+    const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { ...PLAIN, postCommand: 'bash' } }, null, () => true, remoteSessionId('opens-claude'), 100, 30)
+    expect(plan.spec.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
+    expect(plan.spec.env[POST_CONNECT_ENV]).toContain(`exec ${q(MACHINE.claudePath)}`)
+    expect(plan.spec.env[POST_CONNECT_ENV]?.startsWith('bash -lc ')).toBe(true)
+  })
+
+  it('a command that opens no shell keeps the CLI wrapper, as before; a refused one is never launched', () => {
+    const spec = launch('cd /srv && export X=1')
+    expect(spec.argv[3]).not.toBe(POST_CONNECT_OPENS_WRAPPER)
+    expect(spec.env[POST_CONNECT_ENV]).toBe('cd /srv && export X=1')
+    for (const command of REFUSED) expect(() => launch(command), command).toThrow(/opens a shell/)
+  })
+
+  it('a session left under tmux: the step comes first in the text and takes the name; the wrapper follows it', () => {
+    const spec = launch('nix develop', { tmux: 'sess-1' })
+    expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${POST_CONNECT_OPENS_WRAPPER}`, '/bin/bash', 'sess-1'])
+  })
+
+  it('a saved sudo password: its variables reach the wrapper as they reach the CLI wrapper, and the command\'s own sudo is answered', () => {
+    const sudo = { token: newSudoToken(), helperPath: '/home/dev/.aicc/h/aicc-helper', store: '/home/dev/.aicc/store', sid: 'sid-1' }
+    const spec = launch('sudo systemctl start app && nix develop', { sudo })
+    for (const k of Object.values(SUDO_ENV)) expect(spec.env[k]).toBe(sudoLaunchEnv(sudo)[k])
+    expect(POST_CONNECT_OPENS_WRAPPER).toContain(SUDO_STEP)
+  })
+})
+
+describe('the wrapper: the command from its variable, then the command\'s own status', () => {
+  it('its text is fixed: the command taken from its variable and unset, the sudo answer, the stop guard that ends the tab with 130, the command, its status passed on', () => {
+    const own = 'aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
+    expect(POST_CONNECT_OPENS_WRAPPER).toBe([
+      'aicc_post_connect=$AICC_POST_CONNECT',
+      'unset AICC_POST_CONNECT',
+      SUDO_STEP,
+      // The guard's own functions on bash are never exported with an rc file's `set -a`: the CLI runs inside the command.
+      'case $- in *a*) aicc_all=1; set +a ;; *) aicc_all= ;; esac',
+      postConnectStopGuard(`[ -z "\${aicc_sudo-}" ] || unset -f sudo; unset ${own}; exit 130`),
+      'case $aicc_all in 1) set -a ;; esac',
+      'unset aicc_all',
+      'eval "$aicc_post_connect"',
+      'aicc_status=$?',
+      'trap - INT EXIT HUP',
+      '[ -z "${aicc_sudo-}" ] || unset -f sudo',
+      `unset ${own}`,
+      'exit $aicc_status',
+    ].join('; '))
+  })
+
+  it('it starts no shell and no CLI after the command: the CLI ran inside it', () => {
+    const after = POST_CONNECT_OPENS_WRAPPER.slice(POST_CONNECT_OPENS_WRAPPER.indexOf('eval "$aicc_post_connect"'))
+    expect(after).not.toMatch(/exec /)
+    expect(after.endsWith('exit $aicc_status')).toBe(true)
+  })
+})
