@@ -39,6 +39,7 @@ describe('What\'s New (2.1.3-beta.39)', () => {
     expect(w).toContain('The saved sudo password never reaches the command, so a sudo in it asks in the terminal')
     expect(w).toContain('does not reach the container\'s engine')
     expect(w).toContain('DOCKER_HOST')
+    expect(w).toContain('A config that names its container on its machine runs its command on the machine too.')
     expect(w).not.toContain('keeps the usual SSH path')
     expect(w).not.toContain('A later beta')
     expect(w).not.toMatch(/runs in the container/)
@@ -48,21 +49,16 @@ describe('What\'s New (2.1.3-beta.39)', () => {
   it('no longer sends the one who relied on Start stopped\'s output to a path that keeps the usual SSH path', () => {
     const w = warnings.find((x) => x.includes('Start stopped'))!
     expect(w).not.toContain('usual SSH path')
-    expect(w).toContain('run its command from After connecting, run instead, which runs on the machine first (the next note), where it attaches as before')
+    // An attach in After connecting, run is a step that holds the tab until the container's main process ends: the words promise only the order.
+    expect(w).toContain('run its command from After connecting, run instead, which runs on the machine first (the next note), before the tab enters the container')
+    expect(w).not.toContain('where it attaches as before')
   })
 
-  it('says it in the highlights and a change of its own, and names the Mac fact: the container\'s execs follow what the machine says it is now', () => {
+  it('says it in the highlights and the warning, and in no change line of its own: a fix of a path this beta ships first is no entry, and the warning already says the step', () => {
     expect(flat(entry.highlights ?? '')).toContain('A config\'s own After connecting, run command beside its container now runs on the machine first, and the container opens only when it succeeds.')
-    const step = changes.find((x) => x.startsWith('A container config\'s own After connecting, run command runs on its machine first'))
-    expect(step, 'a change on the machine step').toBeDefined()
-    expect(step).toContain('exit status 0')
-    expect(step).toContain('Command failed, with Retry')
-    expect(step).toContain('a shell of its own')
-    expect(step).toContain('The app\'s own tests run it on real shells')
-    expect(step).not.toContain(String.fromCharCode(0x2014))
-    const mac = changes.find((x) => x.startsWith('On a Mac whose saved record says another system'))
-    expect(mac, 'a change on the Mac fact').toBeDefined()
-    expect(mac).toContain('what the machine says it is now')
+    expect(changes.find((x) => x.startsWith('A container config\'s own After connecting, run command runs on its machine first'))).toBeUndefined()
+    expect(changes.find((x) => x.startsWith('On a Mac whose saved record says another system'))).toBeUndefined()
+    expect(changes.join(' ')).not.toContain('The app\'s own tests run it on real shells')
   })
 
   it('says an engine that needs a sudo password the config does not save, or the machine refuses, is Needs sudo password with Edit config, and the saved password goes nowhere but the machine\'s sudo', () => {
@@ -142,23 +138,60 @@ describe('the Feature Guide', () => {
     expect(ALL).not.toContain('in a container config it runs first, inside the container\'s login shell')
   })
 
-  it('has a known issue for the command that runs on the machine: its sudo asks in the terminal, what it exports does not reach the engine, and what to do about each', () => {
+  // Each thing that differs from 2.1.2 is its own known issue with its own workaround (the sudo and the exports were one entry, and a review asked for two).
+  const knownIssue = (title: string): string => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.39)')
-    const at = known.indexOf('A container config\'s command on the machine (from 2.1.3-beta.39)')
-    expect(at).toBeGreaterThan(-1)
-    const next = known.indexOf('Remote sessions on the usual SSH path', at)
-    const issue = known.slice(at, next > at ? next : at + 1100)
+    const at = known.indexOf(title)
+    expect(at, title).toBeGreaterThan(-1)
+    // An entry runs to the next one (each starts, after a full stop, at a title with its own version).
+    const rest = known.slice(at + title.length)
+    const next = rest.search(/(?<=\.) [A-Z][^:]{8,120} \(from 2\.1\.3-beta\.\d+\): /)
+    return known.slice(at, next < 0 ? at + title.length + 2400 : at + title.length + next)
+  }
+
+  it('has a known issue for the command that runs on the machine: its order and failure, what the step ends that 2.1.2\'s machine shell kept, and the Windows AutoRun difference, each with its workaround', () => {
+    const issue = knownIssue('A container config\'s command on the machine (from 2.1.3-beta.39):')
     expect(issue).toContain('After connecting, run command')
     expect(issue).toContain('exit status 0')
     expect(issue).toContain('Command failed, with Retry')
-    expect(issue).toContain('its sudo asks in the terminal')
-    expect(issue).toContain('never reaches the command')
-    expect(issue).toContain('DOCKER_HOST')
+    // The step ends what the command left running in the background: 2.1.2's machine shell lived on around the container.
+    expect(issue).toContain('a process the command leaves running in the background')
+    expect(issue).toContain('is ended with the step, before the container opens')
+    expect(issue).toContain('docker compose up -d')
+    expect(issue).toContain('systemd-run')
+    expect(issue).toContain('scheduled task on Windows')
+    // cmd.exe's AutoRun is not run by the step (/d), which a typed line ran.
+    expect(issue).toContain('AutoRun')
     expect(issue).toContain('Workaround:')
-    expect(issue).toContain('NOPASSWD')
-    expect(issue).toContain('shell start-up files')
+    expect(issue).toContain('; true')
     expect(issue).not.toContain('Usual SSH path')
+    expect(issue).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('has a known issue for a sudo in that command: it asks in the terminal, and what to do instead', () => {
+    const issue = knownIssue('A sudo in a container config\'s command (from 2.1.3-beta.39):')
+    expect(issue).toContain('asks in the terminal')
+    expect(issue).toContain('never reaches the command')
+    expect(issue).toContain('Workaround:')
+    expect(issue).toContain('The container engine needs sudo')
+    expect(issue).toContain('NOPASSWD')
+    expect(issue).not.toContain('DOCKER_HOST')
+    expect(issue).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('has a known issue for what that command exports: it does not reach the engine, and where to set it so a command run over ssh reads it', () => {
+    const issue = knownIssue('What a container config\'s command exports (from 2.1.3-beta.39):')
+    expect(issue).toContain('DOCKER_HOST')
+    expect(issue).toContain('does not reach the container\'s engine')
+    expect(issue).toContain('Workaround:')
+    // Where a command run over ssh reads it: zsh's .zshenv, and bash's .bashrc ABOVE the early return of a shell that is not interactive (Debian and Ubuntu's default has one); never a login-only file.
+    expect(issue).toContain('.zshenv')
+    expect(issue).toContain('.bashrc')
+    expect(issue).toContain('above the line that returns early when the shell is not interactive')
+    // .profile is named only to say it is not read there.
+    expect(issue).toContain('a login-only file such as .profile is not read there')
+    expect(issue).not.toContain('asks in the terminal')
     expect(issue).not.toContain(String.fromCharCode(0x2014))
   })
 
