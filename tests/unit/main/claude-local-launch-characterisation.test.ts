@@ -26,6 +26,15 @@ import os from 'node:os'
 import path from 'node:path'
 
 type Rec = Record<string, unknown>
+// The names a launch stamps are the app's own; a machine that runs a session of the app already carries them (this
+// test is often run from one), and the record holds what a launch ADDS, so those names are cleared before anything is
+// read: the record is then the same on every machine. The two names the test setup puts back before each test stay,
+// and so does the switch that writes the record.
+vi.hoisted(() => {
+  for (const k of Object.keys(process.env)) {
+    if (/^(CLAUDE|CCC_|ANTHROPIC_|COLORFGBG$)/i.test(k) && !/^(CLAUDE_CONFIG_DIR|CCC_E2E_DATA_DIR|CCC_RECORD_CLAUDE_LAUNCH)$/i.test(k)) delete process.env[k]
+  }
+})
 const h = vi.hoisted(() => ({
   journal: [] as Array<[string, unknown]>,
   root: '',

@@ -64,7 +64,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -177,7 +182,12 @@
           "args": "--agents \"{/\"reviewer/\":{/\"description/\":/\"Reviews ///\"it///\"/\",/\"prompt/\":/\"O'Neil's 100% & C://temp/////\"}}\" --settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -286,7 +296,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -377,7 +392,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -488,7 +508,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -600,7 +625,12 @@
           "env": {
             "CCC_AGENTS": "\"{\"\"reviewer\"\":{\"\"description\"\":\"\"Reviews /u0022it/u0022\"\",\"\"prompt\"\":\"\"O'Neil's 100/u0025 & C://temp/u005c\"\"}}\"",
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -731,7 +761,12 @@
           "args": "--effort high --model opus[1m] --permission-mode plan --settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json --verbose --add-dir C:/x",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -824,7 +859,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -935,7 +975,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -1050,7 +1095,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -1165,7 +1215,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -1280,7 +1335,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -1408,7 +1468,12 @@
           "env": {
             "CCC_ASK_PROMPT": "How do I add a machine? ",
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "GIT_CEILING_DIRECTORIES": "<root>",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
@@ -1522,7 +1587,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -1635,7 +1705,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "GIT_CEILING_DIRECTORIES": "<root>",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
@@ -1745,7 +1820,10 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -1854,7 +1932,11 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -1963,7 +2045,11 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -2057,6 +2143,7 @@
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -2167,6 +2254,10 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
             "COLORFGBG": "0;15",
             "HOME": "<root>/home",
@@ -2440,7 +2531,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json --plugin-dir \"<root>/plugin dir\"",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -2690,7 +2786,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -2944,7 +3045,12 @@
           "args": "--mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -3057,7 +3163,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -3150,7 +3261,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
@@ -3584,7 +3700,12 @@
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
             "CCC_GATED_DIRS": "[\"<root>//Zoë O'Neil [proj] (1)\"]",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/profiles/prof-1",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -3740,7 +3861,12 @@
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
             "CCC_GATED_DIRS": "[\"<root>//Zoë O'Neil [proj] (1)\"]",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/profiles/prof-1",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/profiles/prof-1"
@@ -3840,7 +3966,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "USERPROFILE": "<root>/home"
           }
@@ -4287,7 +4418,12 @@
           "args": "--settings <root>/sessions/settings-<sid>.json --mcp-config <root>/sessions/mcp-<sid>.json",
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "HTTPS_PROXY": "http://profile-proxy",
             "MY_TOKEN": "sk-made-up-profile-value-91c2",
@@ -4408,7 +4544,12 @@
           "args": [],
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
             "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
             "HOME": "<root>/home",
             "NoDefaultCurrentDirectoryInExePath": "1",
             "USERPROFILE": "<root>/home"
