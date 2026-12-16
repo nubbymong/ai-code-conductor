@@ -1254,13 +1254,17 @@ export function windowsCmdPlainLine(m: RemoteMachineRecord, step?: { wide: boole
  * line itself. With `step` (a command that holds `%`: cmdCommandNeedsFile) the
  * command runs from its file (postConnectFileOf's status-only ending) by
  * the same read as a Terminal only tab's (stepRun), under code page 65001
- * when `wide`; the line then empties the file (`(break) >` keeps the status),
- * so the step's status is cmd.exe's exit code.
+ * when `wide`; the line then empties the file and ends with the step's
+ * status (the tail's note), so the step's status is cmd.exe's exit code.
  */
 export function windowsCmdStepLine(m: RemoteMachineRecord, step?: { wide: boolean }): string {
   if (step === undefined) return `"${windowsCmdExe(m)}" /d /s /c "${CMD_STEP_COMMAND}"`
   const utf8 = step.wide ? `${STEP_UTF8} & ` : ''
-  return `"${windowsCmdExe(m)}" /d /s /c "${utf8}${stepRun(m, 'cmd', step.wide)} & (break) > ${stepFile(POST_CONNECT_FILE)}"`
+  // The file is emptied once the step ran, and the status is kept: a lone `(break) >` leaves cmd.exe's exit code at 0 (measured on
+  // Windows 11: the step's status was lost), so the status is read first (`call set`, which expands `%^errorlevel%` on its second
+  // pass, with no space before the `&` that follows, so the value has none), and the line ends with a child cmd.exe that exits with it.
+  const tail = `call set ${STEP_STATUS}=%^errorlevel%& (break) > ${stepFile(POST_CONNECT_FILE)} & call "${windowsCmdExe(m)}" /d /c exit %^${STEP_STATUS}%`
+  return `"${windowsCmdExe(m)}" /d /s /c "${utf8}${stepRun(m, 'cmd', step.wide)} & ${tail}"`
 }
 
 /** Text for a cmd.exe `echo` inside a bracketed block of its line: the
