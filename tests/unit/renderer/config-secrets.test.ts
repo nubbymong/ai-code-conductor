@@ -14,9 +14,10 @@ import { readFileSync } from 'node:fs'
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 
 const credSave = vi.fn((_key: string, _value: string): Promise<boolean> => Promise.resolve(true))
-;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, credentials: { save: credSave, delete: vi.fn(() => Promise.resolve(true)) } }
+const credDelete = vi.fn((_key: string): Promise<boolean> => Promise.resolve(true))
+;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, credentials: { save: credSave, delete: credDelete } }
 
-const { saveConfigSecrets, tellSecretsNotSaved, secretFlagsOf } = await import('../../../src/renderer/utils/configSecrets')
+const { saveConfigSecrets, tellSecretsNotSaved, secretFlagsOf, secretFlagsKept } = await import('../../../src/renderer/utils/configSecrets')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { SECRET_SAVE_WORDS } = await import('../../../src/renderer/lib/command-secret-save')
@@ -87,6 +88,52 @@ describe('saveConfigSecrets: a value the keychain did not take', () => {
   })
 })
 
+describe('a failed write at a changed endpoint leaves nothing stored for the new one (rule 5.7)', () => {
+  const moved = (over: Record<string, unknown> = {}) => ({
+    label: 'Maps', workingDirectory: '~', color: '', sessionType: 'ssh', provider: 'claude',
+    sshConfig: { host: 'other-box', port: 22, username: 'builder', remotePath: '~', hasPassword: true, hasSudoPassword: true },
+    ...over,
+  }) as never
+
+  it('secretFlagsKept: the stored password and sudo password stay valid only for the same host, port and user', () => {
+    expect(secretFlagsKept(stored(), moved())).toMatchObject({ password: false, sudoPassword: false })
+    const same = moved({ sshConfig: { host: 'build-box', port: 22, username: 'builder', remotePath: '~', hasPassword: true, hasSudoPassword: true } })
+    expect(secretFlagsKept(stored(), same)).toMatchObject({ password: true, sudoPassword: true })
+    expect(secretFlagsKept(stored(), moved({ sshConfig: { host: 'build-box', port: 2222, username: 'builder', remotePath: '~' } }))).toMatchObject({ password: false })
+    expect(secretFlagsKept(stored(), moved({ sshConfig: { host: 'build-box', port: 22, username: 'other', remotePath: '~' } }))).toMatchObject({ password: false })
+  })
+
+  it('secretFlagsKept: the secret argument stays valid only while the config is still a Terminal config here', () => {
+    expect(secretFlagsKept(stored(), moved({ terminalOptions: undefined })).argSecret).toBe(false)
+    expect(secretFlagsKept(stored(), moved({ terminalOptions: { command: 'make' } })).argSecret).toBe(true)
+  })
+
+  it('a new password for a new machine that the keychain refuses: its flag is false and the earlier machine\'s entry is deleted', async () => {
+    credSave.mockImplementation(() => Promise.resolve(false))
+    const had = secretFlagsKept(stored(), moved())
+    const failed = await saveConfigSecrets('cfg-1', { password: 'pw-1' }, had)
+    expect(failed).toEqual(['password'])
+    expect(stored().sshConfig?.hasPassword).toBe(false)
+    expect(credDelete).toHaveBeenCalledWith('cfg-1')
+  })
+
+  it('the same for the sudo password: its flag is false and <id>_sudo is deleted', async () => {
+    credSave.mockImplementation(() => Promise.resolve(false))
+    const had = secretFlagsKept(stored(), moved())
+    await saveConfigSecrets('cfg-1', { sudoPassword: 'pw-2' }, had)
+    expect(stored().sshConfig?.hasSudoPassword).toBe(false)
+    expect(credDelete).toHaveBeenCalledWith('cfg-1_sudo')
+  })
+
+  it('on the same machine a refused write keeps the earlier entry and deletes nothing', async () => {
+    credSave.mockImplementation(() => Promise.resolve(false))
+    const same = moved({ sshConfig: { host: 'build-box', port: 22, username: 'builder', remotePath: '~', hasPassword: true } })
+    await saveConfigSecrets('cfg-1', { password: 'pw-1' }, secretFlagsKept(stored(), same))
+    expect(stored().sshConfig?.hasPassword).toBe(true)
+    expect(credDelete).not.toHaveBeenCalled()
+  })
+})
+
 describe('tellSecretsNotSaved: the tab says it', () => {
   it('Secret not saved on the tab, once for the save', () => {
     tellSecretsNotSaved('s-1')
@@ -111,6 +158,8 @@ describe('the three callers write through the one helper', () => {
       expect(s, `${p}: the password written outside the helper`).not.toContain('saveConfigPassword(')
     }
     expect((src(CALLERS[0]).match(/saveConfigSecrets\(/g) ?? []).length).toBe(2)
+    // The edit asks what this save keeps valid, not what the config held before it.
+    expect(src(CALLERS[0])).toContain('secretFlagsKept(editingConfig, data)')
     expect((src(CALLERS[1]).match(/saveConfigSecrets\(/g) ?? []).length).toBe(1)
   })
 })
