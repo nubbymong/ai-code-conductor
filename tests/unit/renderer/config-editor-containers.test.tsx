@@ -63,7 +63,7 @@ describe('CONTAINERS: the tray draws each container under its machine', () => {
     }
   })
 
-  it('never says a container is running or stopped: the editor knows no run state', async () => {
+  it('draws no run state while none is known: the machine record keeps none, and the editor never guesses one (the approved mockup draws Running)', async () => {
     const n = await mount({ machines: [withBoxes(MAPS)], initial: remote() })
     const row = n.ux(rowId('maps-dev'))!
     expect(row.textContent).not.toMatch(/running|stopped/i)
@@ -84,18 +84,23 @@ describe('CONTAINERS: the seven rows are gone, so a container is chosen in the t
     }
   })
 
-  it('the table says the same: none of the seven is a row, and the fields they held are the machine row\'s', () => {
+  it('the table says the same: none of the seven is a row; the pick names the container, Folder is its folder, and the rest are its entry\'s, set by no row here', () => {
     for (const id of SEVEN) expect(Object.keys(ROWS), id).not.toContain(id)
-    for (const name of ['Runtime', 'Engine', 'Container name', 'Container mode', 'Container directory', 'Container shell', 'Container needs sudo']) {
-      expect(FIELDS.find((f) => f.name === name)?.row, name).toBe('field-machine')
+    for (const name of ['Runtime', 'Container name']) expect(FIELDS.find((f) => f.name === name)?.row, name).toBe('field-machine')
+    expect(FIELDS.find((f) => f.name === 'Container directory')?.row).toBe('field-folder')
+    for (const name of ['Engine', 'Container mode', 'Container shell', 'Container needs sudo']) {
+      const f = FIELDS.find((x) => x.name === name)!
+      expect(f.row, name).toBeNull()
+      expect('entry' in f && f.entry, name).toBe(true)
     }
     for (const h of [...PROVIDER_IDS, 'terminal'] as const) for (const w of ['local', 'machine'] as const) for (const id of SEVEN) expect(rowsFor(h, w).has(id), `${h} ${w} ${id}`).toBe(false)
   })
 
-  it('a container is named by the tray row: containerRef is set there, and the Runtime\'s leaves are carried, not set by any row', () => {
+  it('a container is named by the tray row: containerRef is set there; the Runtime\'s folder is Folder\'s, and its other leaves are carried, not set by any row', () => {
     const table = placeTable()
     expect(table.get('sshConfig.containerRef')).toEqual({ row: 'field-machine' })
-    for (const leaf of ['type', 'engine', 'container', 'mode', 'sudo', 'containerDir', 'shell']) {
+    expect(table.get('sshConfig.runtime.containerDir')).toEqual({ row: 'field-folder' })
+    for (const leaf of ['type', 'engine', 'container', 'mode', 'sudo', 'shell']) {
       const place = table.get(`sshConfig.runtime.${leaf}`)
       expect(place && 'carried' in place, leaf).toBe(true)
     }

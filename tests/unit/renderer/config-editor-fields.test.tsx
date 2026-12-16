@@ -76,7 +76,8 @@ describe('FIELDS (c): the rows and groups each harness draws on each place', () 
     const withAccount = PROVIDER_IDS.filter((id) => tryGetRendererProvider(id)?.configForm?.hasAccount).length
     const total = FIELDS.reduce((n, f) => n + (f.each ? PROVIDER_IDS.length : f.account ? withAccount : 1), 0)
     expect(total).toBe(42)
-    for (const f of FIELDS) expect(Object.keys(ROWS), f.name).toContain(f.row)
+    // A container's own settings (engine, mode, shell, sudo) are its entry's under the machine: no row of this editor sets them.
+    for (const f of FIELDS) { if ('entry' in f && f.entry) expect(f.row, f.name).toBeNull(); else expect(Object.keys(ROWS), f.name).toContain(f.row) }
   })
 
   it('the three rows that were set elsewhere have a row of their own', () => {
@@ -86,7 +87,8 @@ describe('FIELDS (c): the rows and groups each harness draws on each place', () 
 
   it('every field of the keep-list is drawn by some harness on some place', () => {
     for (const f of FIELDS) {
-      const drawn = HARNESSES.some((h) => PLACES.some((w) => rowsFor(h, w).has(f.row)))
+      if ('entry' in f && f.entry) continue
+      const drawn = HARNESSES.some((h) => PLACES.some((w) => rowsFor(h, w).has(f.row as string)))
       expect(drawn, f.name).toBe(true)
     }
   })
