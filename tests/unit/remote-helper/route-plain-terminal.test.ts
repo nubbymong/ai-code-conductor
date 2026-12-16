@@ -224,9 +224,11 @@ describe('route: a Claude Code tab', () => {
   it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a login shell outside the sh family keeps the usual path with that reason; so does an attach', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing (Opens a shell).
+    const REFUSED = { via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens }
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(REFUSED)
     expect(shellTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual(REFUSED)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
     expect(Object.keys(ROUTE_WHY)).not.toContain('postCommand')
   })

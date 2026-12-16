@@ -75,7 +75,7 @@ describe('every reason key has a state and at most one action', () => {
       containerSudo: ['Needs sudo password', 'Edit config'],
       containerCommandFailed: ['Command failed', 'Retry'],
       postCommandShell: ['Usual SSH path', null],
-      postCommandOpens: ['Usual SSH path', null],
+      postCommandOpens: ['Opens a shell', 'Edit config'],
       password: ['Usual SSH path', null],
       sessionUnderTmux: ['Under tmux', 'End'],
       restoredUnmarked: ['Under tmux', 'End'],

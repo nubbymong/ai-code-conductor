@@ -49,8 +49,10 @@ const MACHINE: RemoteMachineRecord = {
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 /** 2.1.3-beta.38 (the remote cutover): a shape on the NOT-YET list, which
  *  still starts on the usual path (a machine not added starts nothing now). */
-// 2.1.3-beta.39: a container goes through the helper placed in it; a command that opens a shell of its own is the shape that still takes the usual path.
-const OPENS_A_SHELL: Partial<SSHOptions> = { postCommand: 'su -' }
+// 2.1.3-beta.39: a container goes through the helper placed in it; (LEG39, PR 4) a command that opens a shell starts nothing now (Opens a shell); a saved password
+// the app cannot sign in with is the shape that still takes the usual path (NOT-YET, after the shell of a login outside the sh family).
+const NOT_YET_SHAPE: Partial<SSHOptions> = { password: 'pw' }
+const NOT_YET_WHY = `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`
 /** The message the Claude Code launch throws on a machine whose Check found none (remote-launch.ts claudeRemoteProgram). */
 const NO_CLAUDE = 'Claude Code was not found on its machine at its last Check (not on the PATH of its login shell there); install Claude Code there'
 
@@ -91,16 +93,16 @@ afterEach(() => setRemoteHelperDeps(null))
 
 describe('a tab that takes the usual SSH path while the switch is on says why on the tab', () => {
   // 2.1.3-beta.38 (the remote cutover): a machine not added took the usual
-  // path until then; a command that opens a shell (on the NOT-YET list) does now.
-  it('a config whose command opens a shell: one line, the log\'s reason, on the tab\'s own channel, and the usual path', () => {
+  // path until then; a saved password the app cannot sign in with (on the NOT-YET list) does now.
+  it('a config with a saved password the app cannot sign in with: one line, the log\'s reason, on the tab\'s own channel, and the usual path', () => {
     const id = 'upn-not-added'
     forgetRemoteHelperTab(id)
     const ssh = plugIn(true, MACHINE)
-    expect(remoteHelperPty(win, id, { ssh: { ...SSH_TAB, ...OPENS_A_SHELL } }, 100, 30)).toBeNull()
+    expect(remoteHelperPty(win, id, { ssh: { ...SSH_TAB, ...NOT_YET_SHAPE } }, 100, 30)).toBeNull()
     expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.postCommandOpens}`)
-    expect(notes(id)).toEqual([routeNoteOf('postCommandOpens', ROUTE_WHY.postCommandOpens)])
-    expect(notes(id)[0]).toBe(`postCommandOpens: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.postCommandOpens}.`)
+    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${NOT_YET_WHY}`)
+    expect(notes(id)).toEqual([routeNoteOf('password', NOT_YET_WHY)])
+    expect(notes(id)[0]).toBe(`password: This tab took the usual SSH path, not the session helper, because ${NOT_YET_WHY}.`)
     // Its own channel only: no other tab hears it.
     expect(ptyUsualPathNoteChannel(id)).toBe(`${IPC.PTY_USUAL_PATH_NOTE}:${id}`)
     expect(sends.filter(([ch]) => ch.startsWith(IPC.PTY_USUAL_PATH_NOTE)).every(([ch]) => ch === ptyUsualPathNoteChannel(id))).toBe(true)
@@ -189,15 +191,15 @@ describe('a tab the usual SSH path cannot take records nothing of a start on tha
     ['a folder the rule refuses', 'folder', { ...SSH_TAB, remotePath: '~/a&b' }, 'does not take its folder'],
   ]
   // 2.1.3-beta.38 (the remote cutover): reached through a machine not added
-  // until then (which starts nothing now); a command that opens a shell (NOT YET) here.
+  // until then (which starts nothing now); a saved password the app cannot sign in with (NOT YET) here.
   for (const [what, key, ssh, said] of cases) {
     it(`${what}, the switch on: no usual-path line is sent, the restored conversation is kept, and the tab says it cannot start`, () => {
       const id = `upn-refused-${key}`
       forgetRemoteHelperTab(id)
       plugIn(true, MACHINE)
-      const pty = remoteHelperPty(win, id, { ssh: { ...ssh, ...OPENS_A_SHELL }, resume: RESUME }, 100, 30)
+      const pty = remoteHelperPty(win, id, { ssh: { ...ssh, ...NOT_YET_SHAPE }, resume: RESUME }, 100, 30)
       expect(pty, 'a note, not node-pty').not.toBeNull()
-      expect(logs, logs.join('\n')).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${ROUTE_WHY.postCommandOpens}) ${said}`)
+      expect(logs, logs.join('\n')).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${NOT_YET_WHY}) ${said}`)
       expect(notes(id), 'the usual-path line says a start happened').toEqual([])
       expect(remoteTabResumeTarget(id), 'the saved conversation was dropped').toEqual(RESUME)
       pty?.kill()
@@ -209,8 +211,8 @@ describe('a tab the usual SSH path cannot take records nothing of a start on tha
     const id = 'upn-refused-control'
     forgetRemoteHelperTab(id)
     plugIn(true, MACHINE)
-    expect(remoteHelperPty(win, id, { ssh: { ...SSH_TAB, ...OPENS_A_SHELL }, resume: RESUME }, 100, 30)).toBeNull()
-    expect(notes(id)).toEqual([routeNoteOf('postCommandOpens', ROUTE_WHY.postCommandOpens)])
+    expect(remoteHelperPty(win, id, { ssh: { ...SSH_TAB, ...NOT_YET_SHAPE }, resume: RESUME }, 100, 30)).toBeNull()
+    expect(notes(id)).toEqual([routeNoteOf('password', NOT_YET_WHY)])
     expect(remoteTabResumeTarget(id)).toBeUndefined()
     forgetRemoteHelperTab(id)
   })
@@ -220,9 +222,9 @@ describe('the line\'s words', () => {
   // 2.1.3-beta.38 (the remote cutover): the key, then the sentence of its
   // class (route-states.test.ts reads it back).
   it('the key, then the reason as the log says it, with one full stop; none given reads as the helper not taking it', () => {
-    expect(routeNoteOf('postCommandOpens', 'it opens a shell')).toBe('postCommandOpens: This tab took the usual SSH path, not the session helper, because it opens a shell.')
-    expect(routeNoteOf('postCommandOpens', '  it failed.  ')).toBe('postCommandOpens: This tab took the usual SSH path, not the session helper, because it failed.')
-    expect(routeNoteOf('postCommandOpens', '')).toBe('postCommandOpens: This tab took the usual SSH path, not the session helper, because the session helper could not take it.')
+    expect(routeNoteOf('postCommandShell', 'it opens a shell')).toBe('postCommandShell: This tab took the usual SSH path, not the session helper, because it opens a shell.')
+    expect(routeNoteOf('postCommandShell', '  it failed.  ')).toBe('postCommandShell: This tab took the usual SSH path, not the session helper, because it failed.')
+    expect(routeNoteOf('postCommandShell', '')).toBe('postCommandShell: This tab took the usual SSH path, not the session helper, because the session helper could not take it.')
   })
 
   it('reads true for every reason: the usual path for a NOT-YET one only, cannot start for any other (part 1\'s recheck, NIT)', () => {
@@ -236,12 +238,12 @@ describe('the line\'s words', () => {
   })
 
   it('bounded to REMOTE_USUAL_PATH_NOTE_MAX, never cut inside a character', () => {
-    const long = routeNoteOf('postCommandOpens', 'x'.repeat(5000))
+    const long = routeNoteOf('postCommandShell', 'x'.repeat(5000))
     expect(long.length).toBe(REMOTE_USUAL_PATH_NOTE_MAX)
     expect(long.endsWith('...')).toBe(true)
-    const lead = 'postCommandOpens: This tab took the usual SSH path, not the session helper, because '.length
+    const lead = 'postCommandShell: This tab took the usual SSH path, not the session helper, because '.length
     for (let shift = 0; shift < 2; shift++) {
-      const s = routeNoteOf('postCommandOpens', 'y'.repeat(shift) + '\u{1F600}'.repeat(2000))
+      const s = routeNoteOf('postCommandShell', 'y'.repeat(shift) + '\u{1F600}'.repeat(2000))
       expect(s.length, String(shift)).toBeLessThanOrEqual(REMOTE_USUAL_PATH_NOTE_MAX)
       const body = s.slice(0, -3)
       // No lone half of a surrogate pair is left at the cut.
@@ -264,7 +266,7 @@ describe('a note that stands as the tab\'s terminal: once to the window, counted
     forgetRemoteHelperTab(id)
     plugIn(true, MACHINE)
     readers = recordOutputReaders()
-    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, ...OPENS_A_SHELL, remotePath: '~/a&b' } }, 100, 30)
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, ...NOT_YET_SHAPE, remotePath: '~/a&b' } }, 100, 30)
     expect(pty, 'a note, not node-pty').not.toBeNull()
     await new Promise((r) => setTimeout(r, 30))
     const chunks = sends.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d))

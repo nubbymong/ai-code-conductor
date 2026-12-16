@@ -162,6 +162,16 @@
  * `windowsPostCommandShell` are gone (the last is `readShell`: the start reads
  * the record's ssh shell itself, as the helper update does).
  *
+ * 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab's command that opens a shell of its own
+ * no longer keeps the usual path. A shell of a closed table (nix develop, nix-shell, poetry
+ * shell, pipenv shell, scl enable <collections> bash, a plain bash, zsh or sh) is given the
+ * CLI as its own command (./session.ts remoteLaunchSpec, POST_CONNECT_OPENS_WRAPPER), as the
+ * usual path typed it into the shell; any other (another user or machine, a session of its
+ * own, a shell outside the table, one that is not the last thing the command does) starts
+ * nothing, and the tab says Opens a shell, with Edit config (`postCommandOpens`, class
+ * `refused`). Every one on a Windows machine is refused. A Terminal only tab's command and a
+ * container config's own command are not read.
+ *
  * 2.1.3-beta.38 (the remote cutover, lane CUT38; the owner, 13 Dec 2026:
  * "the goal is to remove legacy methods from the app", "We should stick to
  * migratijng to helper"): no tab has the old path to choose. Each reason
@@ -186,7 +196,7 @@ import { containerTargetOf, type ContainerTarget } from './container-target'
 import type { SSHOptions } from '../ssh-options'
 import { logoutCleanUp, type RemoteMachineRecord } from './machines'
 import type { HostPair } from './manifest'
-import { postCommandOpensShell, windowsCommandOpensShell, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
+import { postCommandOpensRewrite, windowsCommandOpensShell, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
 import { hostFlavour } from './host-flavour'
 import { persistentTab } from '../../shared/ssh-persistent'
 import type { HolderKind } from './scripts'
@@ -381,8 +391,11 @@ export const ROUTE_WHY = {
   postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview',
   /** 2.1.3-beta.26 (D8, D14): a CLI tab's post-connect command
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
-   *  where the usual path starts the CLI inside it. */
-  postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends',
+   *  where the usual path started the CLI inside it. 2.1.3-beta.39 (lane LEG39, PR 4): the
+   *  session helper starts it inside a shell of a closed table (the CLI is that shell's own
+   *  command: postCommandOpensRewrite); this is given for any other, for a Windows machine's
+   *  too, and starts nothing. */
+  postCommandOpens: 'its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does',
   /** 2.1.3-beta.26: a config that saves a sudo
    *  password, whose own post-connect command (with a Terminal only tab's
    *  container entry after it) calls no sudo by that name
@@ -439,7 +452,6 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
   /** Never given to a helper-only tab (it goes
    *  through the helper not kept), worded for one all the same. */
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
-  postCommandOpens: 'its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it',
   /** Never given to a helper-only tab (it goes
    *  through the helper all the same), worded for one all the same. */
   sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview',
@@ -484,7 +496,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   containerSudo: 'save the sudo password the machine\'s sudo takes in its config (Edit config), then Restart',
   containerCommandFailed: 'make its config\'s post-connect command succeed on the machine (end it with ; true if it can fail for a harmless reason), then Restart',
   postCommandShell: 'remove its config\'s post-connect command, then Restart',
-  postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
+  postCommandOpens: 'make its config\'s post-connect command end, or add that machine, or that user on it, as a machine of its own and point the config at it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
@@ -679,9 +691,11 @@ function routeOf(i: RouteInput): Route {
   // shell of its own would hold the CLI back until that shell ends (D14: no
   // saved shape worse off). A plain terminal's shell comes after it either way.
   // 2.1.3-beta.30 (plan step L6.5): read as the shell that runs it reads it.
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a shell of the closed table is given the CLI as its own command (session.ts
+  // remoteLaunchSpec), so only a command the table does not take is refused here; a Windows machine's every one is.
   // 2.1.3-beta.39 (lane CPC39): not for a container's step, which the tab holds until it ends (a shell opened is the step until it
   // ends; the container opens when the step ends with exit status 0), whatever the tab's kind.
-  if (postCommand && !container && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
+  if (postCommand && !container && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensRewrite(own).kind === 'refused' : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
   // The helper answers only a sudo its command calls
   // by that name (SUDO_STEP), where the usual path types the saved password
   // at any sudo prompt after the command; and (2.1.3-beta.30, plan step

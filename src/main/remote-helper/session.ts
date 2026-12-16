@@ -135,7 +135,7 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
-import { cmdCommandTakesTheLine, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
+import { cmdCommandTakesTheLine, postCommandOpensRewrite, type WindowsPostConnectShell } from '../../shared/post-connect-shape'
 import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
 import { routeStateLine } from '../../shared/remote-machines'
 import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
@@ -454,6 +454,11 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe and Git Bash run the command from its file (postConnectFileOf), the step of a line of cmd.exe's own.
   const fileStep = fileStepShellOf(runsIn, false, command)
   const folder = sessionFolderOn(m, remotePath)
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of the closed table is given the CLI's start as that shell's own command,
+  // and the login shell only runs it (POST_CONNECT_OPENS_WRAPPER). Only a login shell of the sh family reads it: no other machine's command is.
+  const opens = command !== undefined && runsIn === 'sh' ? postCommandOpensRewrite(command) : undefined
+  if (opens?.kind === 'refused') throw new Error(POST_CONNECT_OPENS_REFUSED)
+  const opened = opens?.kind === 'table' ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args)) : undefined
   if (fileStep !== undefined && sessionFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
@@ -470,7 +475,9 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
         : windowsProgramStart(m, cli.program, cli.args)
   const argv = windows
     ? windows.argv
-    : command !== undefined
+    : opened !== undefined
+      ? [m.shell, '-il', '-c', step + POST_CONNECT_OPENS_WRAPPER, m.shell, ...sid]
+      : command !== undefined
       ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
       : !m.shellIsSh
         // A login shell outside the sh family runs no wrapper (the program starts itself); the step needs one, so the machine's sh runs it, as the wrapper's own text is the same one word.
@@ -488,7 +495,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: opened ?? command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -879,6 +886,63 @@ export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
 
 /** 2.1.3-beta.39 (lane CPC39): MACHINE_STEP_WRAPPER for a Git Bash machine's step, in GIT_BASH_WRAPPER_ENV as GIT_BASH_PLAIN_WRAPPER is, its own variable unset first. It needs no file: it ends with the command's status and hands nothing on. */
 export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_STEP_WRAPPER}`
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): the login shell's `-c` text for a CLI tab
+ * whose post-connect command opens a shell of the closed table (nix develop,
+ * nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh;
+ * shared/post-connect-shape.ts postCommandOpensRewrite). The command it runs
+ * has the CLI's start already made that shell's own command (opensCliStart:
+ * the session's folder, the stand-in's folder first on PATH, the CLI by
+ * `exec`), so the CLI runs INSIDE the shell the command opened, as the usual
+ * path typed it in, and nothing is left to start after the command: the text
+ * ends with the command's own status, as MACHINE_STEP_WRAPPER does. After the
+ * rc files it takes the command from POST_CONNECT_ENV and unsets that, makes
+ * SUDO_STEP's answer for a sudo the command calls by that name (its function
+ * goes with the wrapper's variables once the command ends), and runs the
+ * command (`eval`) with no positional parameters, in the home folder. Ctrl-C
+ * ends the wrapper as postConnectStopGuard does, with 130, after the CLI's own
+ * handling of it. The guard's own functions on bash are made with an rc file's
+ * `set -a` off, so none is exported into the CLI, which runs inside the
+ * command (the CLI wrapper's forgetOnBash does that for what runs after it).
+ * The command is the user's own saved text, never an argument; this text is
+ * fixed.
+ */
+export const POST_CONNECT_OPENS_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  SUDO_STEP,
+  'case $- in *a*) aicc_all=1; set +a ;; *) aicc_all= ;; esac',
+  postConnectStopGuard(`${SUDO_FORGET}; unset aicc_post_connect ${SUDO_VARIABLES}; exit 130`),
+  'case $aicc_all in 1) set -a ;; esac',
+  'unset aicc_all',
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  SUDO_FORGET,
+  `unset aicc_post_connect ${SUDO_VARIABLES}`,
+  'exit $aicc_status',
+].join('; ')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 4): why a launch refuses a command that opens a shell the table does not take (route.ts gives `postCommandOpens` for it and never sends one). */
+const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the session helper cannot start the assistant inside'
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): the CLI's start as the shell its
+ * post-connect command opened is to run it (postCommandOpensRewrite's `start`),
+ * a shell text: the session's folder, the clipboard stand-in's folder first on
+ * PATH where there is one (after what the shell's environment put there), and
+ * the CLI's program and arguments, each in single quotes, in the process's own
+ * place (`exec`). A folder that cannot be opened ends it with 1, the shell's
+ * own message above.
+ */
+function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[]): string {
+  return [
+    `cd -- ${bashLiteral(folder)} || exit 1`,
+    ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
+  ].join('; ')
+}
 
 /**
  * 2.1.3-beta.26: the `-c` text that

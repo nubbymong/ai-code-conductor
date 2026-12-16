@@ -132,11 +132,12 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   const env = { COLORFGBG: '15;0' }
   const q = (s: string): string => `'${s.split("'").join("'\\''")}'`
   /** The CLI's start as the launch writes it: the folder, the stand-in's folder if any, the program and its arguments, each quoted. */
-  const start = (folder: string, bin?: string): string => [
+  const startOf = (c: { program: string; args: readonly string[] }, folder: string, bin?: string): string => [
     `cd -- ${q(folder)} || exit 1`,
     ...(bin ? [`PATH=${q(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
-    `exec ${[cli.program, ...cli.args].map(q).join(' ')}`,
+    `exec ${[c.program, ...c.args].map(q).join(' ')}`,
   ].join('; ')
+  const start = (folder: string, bin?: string): string => startOf(cli, folder, bin)
   const launch = (postCommand: string, more: { folder?: string; remotePath?: string; sudo?: Parameters<typeof remoteLaunchSpec>[8]; tmux?: string; cli?: typeof cli & { clipStandIn?: boolean } } = {}) =>
     remoteLaunchSpec(MACHINE, more.cli ?? cli, env, more.remotePath ?? '~/work', 100, 30, more.folder, { command: postCommand, name: 'Claude Code' }, more.sudo, more.tmux)
 
@@ -178,15 +179,17 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   it('a Codex tab: its program is the shell\'s command, the same wrapper', () => {
     const plan = remoteLaunchOf(codexRemoteLaunch, MACHINE, { provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' }, ssh: { ...PLAIN, postCommand: 'cd /srv && nix develop' } }, null, () => true, remoteSessionId('opens-codex'), 100, 30)
     expect(plan.spec.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
-    expect(plan.spec.env[POST_CONNECT_ENV]).toContain(`exec ${q(plan.first.program)}`)
-    expect(plan.spec.env[POST_CONNECT_ENV]?.startsWith('cd /srv && nix develop -c sh -c ')).toBe(true)
+    // The session's folder and the stand-in's, as the Codex launch names them.
+    const bin = plan.first.clipStandIn ? `${remoteHelperCommands(MACHINE, remoteSessionId('opens-codex')).folder}/bin` : undefined
+    expect(plan.spec.env[POST_CONNECT_ENV]).toBe(`cd /srv && nix develop -c sh -c ${q(startOf(plan.first, '/home/dev/work', bin))}`)
   })
 
   it('a Claude Code tab through remoteLaunchOf: the same wrapper and a start that names its program', () => {
     const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { ...PLAIN, postCommand: 'bash' } }, null, () => true, remoteSessionId('opens-claude'), 100, 30)
     expect(plan.spec.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
-    expect(plan.spec.env[POST_CONNECT_ENV]).toContain(`exec ${q(MACHINE.claudePath)}`)
-    expect(plan.spec.env[POST_CONNECT_ENV]?.startsWith('bash -lc ')).toBe(true)
+    const bin = `${remoteHelperCommands(MACHINE, remoteSessionId('opens-claude')).folder}/bin`
+    expect(plan.first.program).toBe(MACHINE.claudePath)
+    expect(plan.spec.env[POST_CONNECT_ENV]).toBe(`bash -lc ${q(startOf(plan.first, '/home/dev/work', bin))}`)
   })
 
   it('a command that opens no shell keeps the CLI wrapper, as before; a refused one is never launched', () => {

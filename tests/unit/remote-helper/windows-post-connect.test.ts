@@ -662,14 +662,16 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   it('the opens-a-shell rule reads a CLI tab\'s command as cmd.exe or PowerShell reads it', () => {
     for (const machine of [WINDOWS, WINDOWS_PS]) {
       for (const postCommand of ['pwsh', 'cmd /k', 'wsl', '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo', 'C:\\Windows\\System32\\bash.exe']) {
-        expect(route({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+        // 2.1.3-beta.39 (lane LEG39, PR 4): refused on a Windows machine, as every command that opens a shell there is (Opens a shell).
+        expect(route({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
         // A Terminal only tab's shell comes after it either way.
         expect(route({ machine, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(machine))
       }
       for (const postCommand of ['C:\\tools\\x.exe --go', 'pwsh -File C:\\s\\x.ps1', 'wsl ls']) expect(route({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(machine))
     }
-    // The sh reader still reads a POSIX machine's.
-    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'su -' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    // The sh reader still reads a POSIX machine's: one outside the table is refused, one the table takes goes through the helper.
+    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'su -' } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'nix develop' } })).toEqual(helper(POSIX))
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'C:\\Windows\\System32\\bash.exe' } })).toEqual(helper(POSIX))
   })
 
@@ -811,7 +813,8 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
     expect(route({ shellOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual(helper(GIT_BASH))
     expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual(helper(GIT_BASH))
     expect(route({ helperOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual(helper(GIT_BASH))
-    expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'bash' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    // 2.1.3-beta.39 (lane LEG39, PR 4): the table is the POSIX shells' (a login shell of the sh family); Git Bash's bash is refused all the same.
+    expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'bash' } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
     // The same CLI tab with a command on cmd.exe or PowerShell machines goes through the helper.
     for (const m of [WINDOWS, { ...WINDOWS, outerShell: 'powershell' as const }]) expect(route({ machine: m, ssh: { ...PLAIN, postCommand: 'echo ready' } }), m.outerShell).toEqual(helper(m))
   })
@@ -853,7 +856,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
 
   it('the opens-a-shell rule reads a PowerShell 7 CLI tab\'s command as Windows PowerShell reads it', () => {
     for (const postCommand of ['pwsh', 'cmd /k', 'wsl', 'powershell -NoExit -File a.ps1', 'Enter-PSSession srv', "echo 'a b'; pwsh"]) {
-      expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+      expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
       expect(route({ machine: PWSH, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))
     }
     for (const postCommand of ['C:\\tools\\x.exe --go', 'pwsh -File C:\\s\\x.ps1', 'wsl ls', "echo 'pwsh'"]) expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))

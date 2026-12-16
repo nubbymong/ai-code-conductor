@@ -117,19 +117,21 @@ describe('route: a CLI tab with a post-connect command goes through the session 
 
   // D14: no saved shape worse off. A command that opens a shell or a session
   // of its own would hold the CLI back until that shell ends; the usual path
-  // starts it inside (post-connect-shape.test.ts has the reading itself).
-  it('a command that opens a shell or a session of its own: the usual path for Claude Code, nothing and its step for Codex; a Terminal only tab\'s still goes through the helper', () => {
+  // started it inside (post-connect-shape.test.ts has the reading itself).
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a shell of the closed table has the CLI as its own command (post-connect-opens.test.ts),
+  // and any other starts nothing, for Claude Code and for Codex alike, with one sentence and one step.
+  it('a command that opens a shell or a session of its own the table does not take: nothing and its step for Claude Code and for Codex; a Terminal only tab\'s still goes through the helper', () => {
     for (const postCommand of ['sudo -i', 'cd /srv && ssh inner', 'tmux attach -t main', 'exec zsh']) {
-      expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
-      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
-      expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: HELPER_ONLY_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
       expect(claudeTab({ ssh: { ...PLAIN, postCommand }, shellOnly: true })).toEqual(AWAY)
       // A kept tab never takes the usual path: nothing, and the step that mends it.
       expect(claudeTab({ ssh: { ...PERSISTENT, postCommand }, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: MARKED_STEP.end })
     }
-    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends')
-    expect(HELPER_ONLY_WHY.postCommandOpens).toBe('its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it')
-    expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart')
+    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does')
+    expect(Object.keys(HELPER_ONLY_WHY)).not.toContain('postCommandOpens')
+    expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command end, or add that machine, or that user on it, as a machine of its own and point the config at it, then Restart')
   })
 
   it('a docker command typed as the post-connect command is the way into a container (not a command), and every other check is the tab\'s own', () => {

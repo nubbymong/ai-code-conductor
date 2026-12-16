@@ -94,7 +94,9 @@ const ROWS: Row[] = [
   r('winCd', 'cli', 'gitBash', 'helper'), r('winCd', 'terminal', 'gitBash', 'helper'), r('winCd', 'second', 'gitBash', 'helper'),
   r('cmdRem', 'cli', 'windows', 'helper'), r('cmdRem', 'terminal', 'windows', 'helper'), r('cmdRem', 'second', 'windows', 'helper'),
   r('percent', 'cli', 'windows', 'helper'), r('percent', 'terminal', 'windows', 'helper'), r('percent', 'second', 'windows', 'helper'),
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of another user is refused (Opens a shell, Edit config); one that ends in a shell of the same user (nix develop) has the CLI start inside it.
   r('opens', 'cli', 'linux', 'postCommandOpens'), r('opens', 'terminal', 'linux', 'helper'),
+  r('nixDevelop', 'cli', 'linux', 'helper'), r('nixDevelop', 'terminal', 'linux', 'helper'), r('nixDevelop', 'second', 'linux', 'helper'),
   r('password', 'cli', 'linux', 'password', { oldSsh: true }),
   // A runtime the app does not compose: refused, its config to edit.
   r('runtimeBad', 'cli', 'linux', 'containerUnread'),
@@ -151,7 +153,8 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['password', 'postCommandOpens', 'postCommandShell']
+    // 2.1.3-beta.39 (lane LEG39, PR 4): postCommandOpens is refused (it starts nothing), not NOT YET.
+    const notYet = ['password', 'postCommandShell']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

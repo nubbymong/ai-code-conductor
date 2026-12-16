@@ -170,8 +170,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   const cases: Array<[string, SSHOptions, boolean, RemoteMachineRecord | null, string]> = [
     // SSH Persistent on a machine whose logind ends the user's
     // processes at logout goes through the helper, not kept (no-reattach-anchor.test.ts).
-    // 2.1.3-beta.39 (containers under machines): a container goes through the helper placed in it (below), so the usual path is reached by a post-connect command that opens a shell.
-    ['a post-connect command that opens a shell of its own', { ...SSH_TAB, postCommand: 'su -' }, true, MACHINE, ROUTE_WHY.postCommandOpens],
+    // 2.1.3-beta.39 (containers under machines): a container goes through the helper placed in it (below). (2.1.3-beta.39, lane LEG39, PR 4: a post-connect command that opens a shell the table does not take starts nothing: nothingCases below.)
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
     // through the helper (below), and so does one with a sudo
     // password saved for it too; this one keeps the usual path.
@@ -196,6 +195,8 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['a config that names a container its machine keeps, with a saved password the app cannot sign in with', { ...SSH_TAB, containerRef: 'maps-dev', password: 'pw' }, { ...MACHINE, containers: [{ name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }] }, CONTAINER_REF_WHY],
     ['a config that names a container whose name does not read', { ...SSH_TAB, containerRef: 'bad name' }, MACHINE, ROUTE_WHY.containerUnread],
     ['a machine not added', SSH_TAB, null, ROUTE_WHY.notAdded],
+    // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take (another user, another machine) is refused: nothing starts, and the tab says Opens a shell.
+    ['a post-connect command that opens a shell the table does not take', { ...SSH_TAB, postCommand: 'su -' }, MACHINE, ROUTE_WHY.postCommandOpens],
     ['a machine not checked', SSH_TAB, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
   ]
   for (const [name, tab, machine, why] of nothingCases) {
@@ -330,11 +331,11 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
   // 2.1.3-beta.38 (the remote cutover): a machine not added took the tab to
   // the usual path until then; now it starts nothing whatever the folder
   // (Needs helper), so the usual path is reached by a shape on the NOT-YET
-  // list, a post-connect command that opens a shell (an expected value of these cases is unchanged;
-  // 2.1.3-beta.39: a container went to the helper, so it is no longer the shape that reaches it).
-  const OPENS_A_SHELL: Partial<SSHOptions> = { postCommand: 'su -' }
+  // list (an expected value of these cases is unchanged; 2.1.3-beta.39: a container went to the helper, so it is no longer the shape that
+  // reaches it, and a command that opens a shell is refused, LEG39 PR 4), here a password sign-in the app cannot answer (the last on the list).
+  const PASSWORD_SIGN_IN: Partial<SSHOptions> = { password: 'pw' }
   const cases: Array<[string, () => void, string, Partial<SSHOptions>?]> = [
-    ['a config whose command opens a shell', () => plugIn(true), ROUTE_WHY.postCommandOpens, OPENS_A_SHELL],
+    ['a config with a saved password the app cannot sign in with', () => plugIn(true), `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`, PASSWORD_SIGN_IN],
   ]
   for (const [remotePath, sentence] of REFUSED) {
     for (const [name, plug, why, shape] of cases) {
@@ -617,9 +618,9 @@ describe('pty-manager SSH branch: a tab that goes through the session helper', (
     // Over, and still no SSH flow: the overlay's catch-up reads 'through-helper', not 'connecting'.
     expect(getSshFlow(id)).toBeUndefined()
     expect(isRemoteHelperTab(id)).toBe(true)
-    // Started again on the usual path (a command that opens a shell, on the NOT-YET list;
+    // Started again on the usual path (a password sign-in the app cannot answer, on the NOT-YET list;
     // the switch off until 2.1.3-beta.38): forgotten.
-    expect(spawnSsh(id, { ...SSH_TAB, postCommand: 'su -' })).not.toBeNull()
+    expect(spawnSsh(id, { ...SSH_TAB, password: 'pw' })).not.toBeNull()
     expect(isRemoteHelperTab(id)).toBe(false)
     // Closed (the kill door forgets it; killPty does not reach a terminal that is over).
     plugIn(true)

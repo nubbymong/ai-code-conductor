@@ -110,8 +110,12 @@ describe('every other rule still comes first', () => {
 
   it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
     expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
-    expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take is refused, not on the NOT-YET list: nothing starts, and the reason is its own, not the tmux one.
+  it('a command that opens a shell the table does not take starts nothing, saying its own reason, not the tmux one', () => {
+    expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
   })
 
   it('a saved password the app cannot use: nothing starts', () => {

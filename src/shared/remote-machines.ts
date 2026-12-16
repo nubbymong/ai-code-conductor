@@ -26,7 +26,7 @@ export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
  *  2.1.3-beta.38 (the remote cutover): with no switch, and only the NOT-YET
  *  shapes (REMOTE_NOT_YET) on the usual SSH path. */
 export const REMOTE_ROUTE_POINTS: readonly string[] = [
-  'A Claude Code or Codex config that signs in by key or with its saved password runs its tabs through the session helper on a checked machine. Its post-connect command runs first in the machine\'s login shell, and the assistant then starts in the session\'s folder; where the command fails or is stopped, the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true). A command that opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach and the like) keeps the usual SSH path for Claude Code, and starts nothing for Codex. A config that runs in a container (Runs on set to Container, a container saved under its machine, or a docker or podman exec line in its post-connect command) runs through the session helper the app places in the container, on a Linux machine, a Mac or a Windows machine with a Linux container: nothing of the app stays in the container once its last tab ends, a config with a post-connect command of its own beside Runs on set to Container runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (a failed command says Command failed, with Retry, and starts nothing in the container), and a container that is not running, is not there, is not a Linux one, or whose engine the machine cannot run for it starts nothing and says which.',
+  'A Claude Code or Codex config that signs in by key or with its saved password runs its tabs through the session helper on a checked machine. Its post-connect command runs first in the machine\'s login shell, and the assistant then starts in the session\'s folder; where the command fails or is stopped, the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true). A command that opens a shell of the same user on the same machine (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), as the last thing it does, has the assistant start inside that shell, as its own command; a command that opens any other shell or session (su, sudo -i, ssh, a tmux or screen attach and the like) starts nothing, and the tab says Opens a shell, with Edit config (add that machine, or that user on it, as a machine of its own). A config that runs in a container (Runs on set to Container, a container saved under its machine, or a docker or podman exec line in its post-connect command) runs through the session helper the app places in the container, on a Linux machine, a Mac or a Windows machine with a Linux container: nothing of the app stays in the container once its last tab ends, a config with a post-connect command of its own beside Runs on set to Container runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (a failed command says Command failed, with Retry, and starts nothing in the container), and a container that is not running, is not there, is not a Linux one, or whose engine the machine cannot run for it starts nothing and says which.',
   'A Terminal only tab, and the partner terminal beside any SSH tab (on the machine itself, also for a container config), go through it too on the same sign-in, and end when you close them; a Terminal only tab whose config runs in a container is that container\'s login shell, and it ends when that shell ends. A Terminal only tab\'s post-connect command runs first in the machine\'s login shell too (a container config\'s command runs there too, as the step before its container). A sudo a post-connect command calls by that name is answered with the config\'s saved sudo password, once, on a machine; for a container config the saved sudo password is the container engine\'s only, read by the machine\'s sudo and goes nowhere else; a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal. Any tab\'s post-connect command keeps the usual SSH path when that shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash); a Codex session, which has no usual path, starts nothing there and says what to change.',
   'With Connection set to SSH it ends when you close it. SSH Persistent (the default for a config that never chose) runs until you end it: close it and choose Leave running, quit the app, or lose the connection, and it waits there for you. Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it goes through the helper not kept; on one whose logind no Check of this build read, it starts nothing until you press Check.',
   'A tab whose own session still runs under tmux (an older version left it running, or the app brought the tab back with no mark of the session helper) goes through the helper too: it attaches to that session and says Under tmux, with End.',
@@ -86,7 +86,10 @@ export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Cod
  *   (REMOTE_UNDER_TMUX_REASONS) are given by a rule (route.ts Route.tmux):
  *   the tab is attached to its session under tmux, in a state of its own.
  *   No rule gives any other.
- * - `refused`: the old path refuses it too. Nothing starts.
+ * - `refused`: nothing starts, and the tab says its state. The old path
+ *   refuses it too (`containerUnread`), or it is a shape no way is built
+ *   to run (`postCommandOpens`, from 2.1.3-beta.39: a shell the session
+ *   helper cannot start the assistant inside).
  * - `notYet`: a shape the session helper cannot run yet. (Until
  *   2.1.3-beta.39, a session that already runs under tmux was one.) It starts
  *   on the old path, as before the
@@ -134,7 +137,10 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   // the container step); one that does not succeed starts nothing in the container. Given by the start, not by a route rule.
   containerCommandFailed: { class: 'machine' },
   postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
-  postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
+  // 2.1.3-beta.39 (lane LEG39, PR 4): lifted. A command that opens a shell of a closed table (nix develop, nix-shell, poetry shell, pipenv
+  // shell, scl enable, a plain bash, zsh or sh) goes through the helper with the CLI made that shell's own command (shared/post-connect-shape.ts
+  // postCommandOpensRewrite); any other starts nothing, and the tab says Opens a shell.
+  postCommandOpens: { class: 'refused' },
   password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
   // 2.1.3-beta.39 (lane LEG39, PR 1): lifted. The helper attaches to the session (remote-helper/tmux-reattach.ts).
   sessionUnderTmux: { class: 'helper' },
@@ -243,7 +249,7 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   containerSudo: { state: 'Needs sudo password', action: 'editConfig' },
   containerCommandFailed: { state: 'Command failed', action: 'retry' },
   postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  postCommandOpens: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  postCommandOpens: { state: 'Opens a shell', action: 'editConfig' },
   password: { state: REMOTE_USUAL_PATH_STATE, action: null },
   // 2.1.3-beta.39 (lane LEG39, PR 1): the tab is attached to its session
   // under tmux (the helper's holder runs tmux's attach): End ends that

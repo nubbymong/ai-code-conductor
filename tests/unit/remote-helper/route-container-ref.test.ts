@@ -173,8 +173,8 @@ describe('route: a Runtime of type container', () => {
       for (const opens of ['su -', 'sudo -i', 'bash -l']) {
         expect(tab({ ...withRuntime('maps-dev'), postCommand: opens }, shellOnly), opens).toMatchObject({ via: 'helper', container: { from: 'runtime' }, step: { shell: 'sh' } })
       }
-      // A machine's own tab with such a command still keeps its rule, a CLI tab only.
-      expect(tab({ ...PLAIN, postCommand: 'su -' }, false)).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
+      // A machine's own tab with such a command still keeps its rule, a CLI tab only: refused (2.1.3-beta.39, LEG39 PR 4: Opens a shell).
+      expect(tab({ ...PLAIN, postCommand: 'su -' }, false)).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
     })
 
     it('an SSH Persistent config takes the container route with no re-attach and a step: the step is never kept', () => {
