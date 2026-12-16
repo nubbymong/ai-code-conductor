@@ -95,6 +95,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -110,6 +117,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -213,6 +224,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -228,6 +246,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -325,6 +347,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -340,6 +369,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -441,6 +474,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; & '<root>/bin/claude.exe' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -456,6 +496,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -557,6 +601,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -572,6 +623,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -678,6 +733,13 @@
       [
         "write",
         "$PSNativeCommandArgumentPassing = 'Legacy'; Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --agents ${env:CCC_AGENTS} --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -693,6 +755,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -792,6 +858,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -807,6 +880,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -908,6 +985,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --effort high --model 'opus[1m]' --permission-mode acceptEdits --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json' '--verbose' '--add-dir' 'C:/x'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -923,6 +1007,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1024,6 +1112,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1039,6 +1134,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1144,6 +1243,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1159,6 +1265,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1264,6 +1374,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/elsewhere'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --resume 0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/elsewhere",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1279,6 +1396,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1384,6 +1505,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1399,6 +1527,138 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ]
+  },
+  "launch: a launch in the home folder: started, and registered for no code review": {
+    "launched": [
+      [
+        "log",
+        "[pty] Spawning PTY for session <sid> (ssh=false, shellOnly=false, cwd=<root>/home)"
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "withProfileHome",
+        {
+          "cwd": "<root>/home",
+          "home": null,
+          "launchId": "<sid>",
+          "probe": false,
+          "projectGate": null
+        }
+      ],
+      [
+        "log",
+        "[profiles] session <sid> account spawn: requestedProfileId=(none) resolvedProfileId=(none/bare-global) shellOnly=undefined USERPROFILE=(real home)"
+      ],
+      [
+        "log",
+        "[pty-manager] Claude <sid> starts through PowerShell: Claude Code is not a native claude.exe (an npm install starts through PowerShell)"
+      ],
+      [
+        "log",
+        "[pty-manager] Launching Claude via shell in PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe -> <root>/npm/claude.cmd cwd=<root>/home (resumePicker=false, resume=none)"
+      ],
+      [
+        "spawn",
+        {
+          "cols": 100,
+          "conpty": true,
+          "cwd": "<root>/home",
+          "file": "<sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "kind": "node-pty",
+          "rows": 30
+        }
+      ],
+      [
+        "spawn args",
+        {
+          "args": [],
+          "env": {
+            "CCC_CONFIG_DIR": "<root>/resources",
+            "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE": "1",
+            "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1",
+            "CLAUDE_MULTI_SESSION_ID": "<sid>",
+            "COLORFGBG": "15;0",
+            "HOME": "<root>/home",
+            "NoDefaultCurrentDirectoryInExePath": "1",
+            "USERPROFILE": "<root>/home"
+          }
+        }
+      ],
+      [
+        "captureClaudeAccount",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "pushAccountIdentity",
+        "<sid>"
+      ],
+      [
+        "startWatchingAccountIdentity",
+        {
+          "profile": null,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "log",
+        "[pty] canvas serving root NOT registered for <sid>: the configured project directory resolves to (or above) the home directory (workingDirectory is '.', empty, a stale path, or points at home)."
+      ],
+      [
+        "writeLocalSessionSettings",
+        {
+          "allowCanvasTools": false,
+          "disableWorkflows": false,
+          "resourcesDir": "<root>/resources",
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "writeLocalSessionMcpConfig",
+        {
+          "conductorOn": false,
+          "sid": "<sid>"
+        }
+      ],
+      [
+        "write",
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/home'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        null
+      ]
+    ],
+    "threw": null,
+    "unbound": [
+      [
+        "log",
+        "[pty] Killing PTY for session <sid>"
+      ],
+      [
+        "kill",
+        1
+      ],
+      [
+        "releaseMcpSessionProvider",
+        "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1500,6 +1760,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1515,6 +1782,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1618,6 +1889,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1633,6 +1911,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1737,6 +2019,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1752,6 +2041,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1849,6 +2142,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1864,6 +2164,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -1962,6 +2266,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -1977,6 +2288,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -2075,6 +2390,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -2090,6 +2412,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -2187,6 +2513,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -2202,6 +2535,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -2303,6 +2640,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -2318,6 +2662,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -2562,6 +2910,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -2577,6 +2932,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -2817,6 +3176,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -2832,6 +3198,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3076,6 +3446,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -3091,6 +3468,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3194,6 +3575,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -3209,6 +3597,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3451,6 +3843,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -3466,6 +3865,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3731,6 +4134,13 @@
           "profile": "prof-1",
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -3746,6 +4156,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3762,6 +4176,10 @@
       [
         "log",
         "[profiles] session <sid>: the account it names is not set up here (folder missing, or not an account id); the session is not started"
+      ],
+      [
+        "review registration",
+        null
       ]
     ],
     "threw": "This session's Claude account is no longer set up here. Choose an account for it and start it again.",
@@ -3769,6 +4187,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3781,6 +4203,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ],
     "threw": "inactive account prof-1",
@@ -3788,6 +4214,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3880,6 +4310,10 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; & '<root>/bin/claude.exe'; exit\r"
+      ],
+      [
+        "review registration",
+        null
       ]
     ],
     "threw": null,
@@ -3895,6 +4329,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3911,6 +4349,10 @@
       [
         "log",
         "[profiles] session <sid>: a sign-in tab names no account; Claude Code is not started"
+      ],
+      [
+        "review registration",
+        null
       ]
     ],
     "threw": "This sign-in tab has no Claude account set up here to sign in to, so Claude Code was not started. Add the account again on the Accounts page.",
@@ -3918,6 +4360,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -3980,6 +4426,10 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'\r"
+      ],
+      [
+        "review registration",
+        null
       ]
     ],
     "threw": null,
@@ -3995,6 +4445,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -4202,6 +4656,10 @@
       [
         "remove status-url file",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ],
     "threw": "Cannot start Claude Code with these agent templates: they make Claude Code's command line about <n> characters long, and Windows allows 32766 there. Shorten the templates.",
@@ -4209,6 +4667,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -4449,6 +4911,13 @@
           "profile": null,
           "sid": "<sid>"
         }
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "threw": null,
@@ -4484,6 +4953,10 @@
       [
         "stopWatchingAccountIdentity",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   },
@@ -4593,6 +5066,13 @@
       [
         "write",
         "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; $env:Path = @($env:Path -split ';' -replace '^/s+|/s+$' -replace '^\"(.*)\"$', '$1' -replace '^/s+|/s+$' -match '^(?:[A-Za-z]:[///]|[///]{2}[^///?.][^///]*[///][^///]+)') -join ';'; $env:NoDefaultCurrentDirectoryInExePath = '1'; & '<root>/npm/claude.cmd' --settings '<root>/sessions/settings-<sid>.json' --mcp-config '<root>/sessions/mcp-<sid>.json'; exit\r"
+      ],
+      [
+        "review registration",
+        {
+          "folder": "<root>/Zoë O'Neil [proj] (1)",
+          "reviews": 1
+        }
       ]
     ],
     "unbound": [
@@ -4607,6 +5087,10 @@
       [
         "releaseMcpSessionProvider",
         "<sid>"
+      ],
+      [
+        "review registration",
+        null
       ]
     ]
   }

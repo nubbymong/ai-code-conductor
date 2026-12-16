@@ -1,11 +1,17 @@
-// 2.1.3-beta.39 (the harness definition, built-in list 10 to 0): what a local
-// Claude Code launch does today, recorded BEFORE its body leaves the PTY
-// manager for its own package (providers/claude/local-launch.ts), as the second
+// 2.1.3-beta.39 (the harness definition, the launch move, part one): what a
+// local Claude Code launch does, recorded BEFORE its body left the PTY manager
+// for its own package (providers/claude/local-launch.ts), as the second
 // harness's launch was recorded before it moved (local-launch-characterisation.test.ts).
-// No move edits this file or its record
+// The move itself edited neither this file nor its record
 // (tests/fixtures/claude-local-launch-characterisation.json): the table is
 // equal before and after, so a launch line that changed by one byte, a file
 // written in another order or a log line said another way fails a case here.
+// The record was taken again, always on the manager as it was and never on the
+// moved start, three times: for the five variables a launch stamps and the
+// length of a refused line (the machine's own spelling), and for the code-review
+// registration (below), which the first record held through a stand-in that this
+// file may not carry under the legacy-name gate. Each time the moved start
+// produced it case for case, which is what the move is held to.
 //
 // What is recorded, for each case, in order: the program, arguments, folder
 // and the app's own environment names the terminal was started with (node-pty
@@ -13,7 +19,9 @@
 // per-session file the launch asked for (settings, tool config, status line
 // address, plugin folder), the settings file's hooks block as it was written,
 // the gateway token, the account identity the launch captured, the
-// telemetry it subscribed to, the Ask question, the log lines; then what the
+// telemetry it subscribed to, the Ask question, the log lines, and the session's
+// code-review registration (the folder it was registered for, read from the
+// app's own registry, after the launch and again after the end); then what the
 // session's kill unbound, and the throw when the launch refused.
 //
 // Windows only: Claude Code's direct start, the PowerShell line and its quoting
@@ -101,7 +109,8 @@ vi.mock('../../../src/main/session-helper/manager', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/debug-logger', () => {
-  const keep = (line: string): void => { if (/\[pty|\[profiles|\[hooks|Claude|claude_review|canvas|took over|kept for this tab/.test(line)) rec('log', line) }
+  // The refusal to register the home folder for a review is read as the registration itself (reviewReading below), not as the line that says it.
+  const keep = (line: string): void => { if (!/_review NOT registered/.test(line) && /\[pty|\[profiles|\[hooks|Claude|claude_review|canvas|took over|kept for this tab/.test(line)) rec('log', line) }
   return { logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
@@ -214,6 +223,7 @@ const { composeProviders } = await import('../../../src/main/providers/compose')
 const { _setProfileReadingForTest, _configureLoginEnvForTest } = await import('../../../src/main/login-env')
 const { HelperPty } = await import('../../../src/main/session-helper/helper-pty')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
+const { reviewRegistrationOf } = await import('../../../src/main/conductor-mcp-server')
 
 /** The environment the machine gave this test, before the test set anything: a launch's recorded environment holds
  *  what the launch added or changed (the app's own names and values), never what the machine already had. */
@@ -277,6 +287,13 @@ function realOrSame(p: string): string {
 }
 
 const tick = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** The session's code-review registration as the app's own reader gives it: the folder its review would run in (a launch
+ *  registers the folder it ACTUALLY started in, after any resume override, and never the home folder) and how many reviews
+ *  the session is registered for, or null (none). The real registry is read; nothing is stood in. */
+function reviewReading(): unknown {
+  const reading = reviewRegistrationOf(SID)
+  return reading === null ? null : { folder: reading.cwd, reviews: reading.tools.length }
+}
 function snapshot(): unknown {
   const out = normal([...h.journal]) as unknown[]
   h.journal.length = 0
@@ -298,9 +315,11 @@ function launchCase(name: string, setup: () => void, options: () => Rec = () => 
       let threw: string | null = null
       try { spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: project(), ...options() } as never) } catch (e) { threw = (e as Error).message }
       await tick(wait)
+      rec('review registration', reviewReading())
       const launched = snapshot()
       if (tail === 'kill') { try { killPty(SID) } catch { /* not started */ } } else { h.exits.at(-1)?.() }
       await tick(20)
+      rec('review registration', reviewReading())
       return { launched, threw: normal(threw), unbound: snapshot() }
     },
   }
@@ -339,6 +358,8 @@ const cases: Case[] = [
     fs.writeFileSync(path.join(dir, `${UUID_A}.jsonl`), `${JSON.stringify({ cwd: folder })}\n`)
   }, () => ({ resume: { uuid: UUID_A, cwd: path.join(h.root, 'elsewhere') } })),
   launchCase('exact resume whose transcript is not there: dropped, the launch goes on', () => { h.bin = NPM() }, () => ({ resume: { uuid: UUID_A, cwd: path.join(h.root, 'no-such-folder') } })),
+  // A configured folder that is the user's home (or above it) is never registered for a code review: the root would be the home folder.
+  launchCase('a launch in the home folder: started, and registered for no code review', () => { h.bin = NPM() }, () => ({ cwd: path.join(h.root, 'home') })),
   launchCase('Ask Conductor with its opening question', () => { h.bin = NATIVE(); readingInHand() }, () => ({ isAsk: true, askPrompt: 'How do I add a machine?' })),
   launchCase('an opening question on a launch that is not Ask Conductor\'s', () => { h.bin = NATIVE(); readingInHand() }, () => ({ askPrompt: 'ignored' })),
   launchCase('Ask Conductor carries no extra arguments', () => { h.bin = NATIVE(); readingInHand() }, () => ({ isAsk: true, extraArgs: '--verbose' })),
@@ -369,9 +390,11 @@ const cases: Case[] = [
       snapshot()
       spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: project() } as never)
       await tick(450)
+      rec('review registration', reviewReading())
       const launched = snapshot()
       killPty(SID)
       await tick(20)
+      rec('review registration', reviewReading())
       return { launched, unbound: snapshot() }
     },
   },
