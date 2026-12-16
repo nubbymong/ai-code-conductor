@@ -24,7 +24,6 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
 vi.mock('../../../src/main/logging/session-name-sidecar', () => ({
   rememberSessionName: vi.fn(), forgetSessionName: vi.fn(), writeNameSidecar: vi.fn(), nodeNameSidecarDeps: {}, writeRealmNameSidecar: vi.fn(), nodeRealmNameFs: {},
 }))
-vi.mock('../../../src/main/logging/codex-log-binder', () => ({ getCodexLogBinder: () => null }))
 vi.mock('../../../src/main/logging/logs-wipe', () => ({ detectOldLogArtifacts: vi.fn(), executeWipe: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
