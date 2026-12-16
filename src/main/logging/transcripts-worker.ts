@@ -409,6 +409,21 @@ export function createTranscriptsWorker(
     }
   }
 
+  /**
+   * LG1: the final drain, to the file's end. A tick reads at most MAX_TICK_BYTES
+   * of a transcript and leaves the rest for the next, but a run that has ended
+   * has no next tick; so this asks again while a read moved the cursor, and a
+   * read that moves nothing (the end of the file, or a trailing partial line,
+   * which stays unconsumed) ends it. Each step is bounded as a tick's is.
+   */
+  function drainTailToEnd(tail: TailState): ReturnType<typeof drainTail> {
+    for (;;) {
+      const before = tail.cursor
+      const res = drainTail(tail)
+      if (res !== 'ok' || tail.cursor === before) return res
+    }
+  }
+
   /** Whether the open file `fd` is the one with `identity` (dev:ino). A file
    *  system that cannot say is not the same file. */
   function sameFile(fd: number, identity: string): boolean {
@@ -535,7 +550,7 @@ export function createTranscriptsWorker(
     for (const tail of [...tails.values()]) {
       if (tail.runId !== runId || tail.transcriptId === exceptTranscriptId) continue
       try {
-        drainTail(tail) // pick up any lines written just before the run ended
+        drainTailToEnd(tail) // pick up everything written before the run ended
       } catch {
         /* best-effort final drain */
       }
@@ -1151,7 +1166,7 @@ export function createTranscriptsWorker(
         const tail = tails.get(found.transcriptId)
         if (tail) {
           try {
-            drainTail(tail)
+            drainTailToEnd(tail)
           } catch {
             /* best-effort final drain */
           }
