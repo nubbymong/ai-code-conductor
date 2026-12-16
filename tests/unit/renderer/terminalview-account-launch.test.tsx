@@ -1328,9 +1328,9 @@ describe('main refuses a launch because its provider is off', () => {
 
   // P3.13 round 1 (M7): main enforces the one-at-a-time rule from the SAVED config; when the
   // screen's toggle says Multi Spawn is on but the saved config says it is not (a save that did
-  // not land), the refusal says "turn on Allow Multi Spawn" beside a toggle that is already on.
+  // not land), the refusal says "turn on Multi spawn" beside a toggle that is already on.
   describe('a copy main refused because the config is not Multi Spawn (already-running)', () => {
-    const REFUSED = (label: string) => ({ started: false, refused: { code: 'already-running', providerId: 'claude', message: `${label} is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it.` } })
+    const REFUSED = (label: string) => ({ started: false, refused: { code: 'already-running', providerId: 'claude', message: `${label} is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it.` } })
     const cfg = { id: 'cfg-1', label: 'api-server', workingDirectory: 'C:/proj', color: '', sessionType: 'local', provider: 'claude', allowMultiSpawn: true }
     let loadAll: ReturnType<typeof vi.fn>
     const mountConfig = () => {
@@ -1349,7 +1349,7 @@ describe('main refuses a launch because its provider is off', () => {
       await settle()
       await act(async () => { settles[0].resolve(REFUSED('api-server')) })
       await settle()
-      expect(termLines()).toContain("Not started. api-server is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it, then Restart this tab.")
+      expect(termLines()).toContain("Not started. api-server is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it, then Restart this tab.")
       expect(loadAll).toHaveBeenCalledTimes(1)
       expect((useConfigStore as any).getState().configs[0].allowMultiSpawn).toBe(false)
       expect(exitedMarks()).toHaveLength(1)

@@ -1158,7 +1158,7 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Run several copies of one config at once',
-        title: 'Allow Multi Spawn',
+        title: 'Multi spawn',
         body: 'A saved config runs **one session at a time** unless you say otherwise, so a stray second click cannot start another Claude or Codex session on the same project by accident.\n\nTurn on **Multi spawn** in the config\'s **Session behaviour** group, and its row gains a **copy count**: set it to 3, click the row once, and three sessions start together. It remembers the number for next time.\n\nWithout it, a click on a config that is already running opens its session, and **Start another** in its menu does not launch a second one. A small note says exactly that, and offers **Enable Multi Spawn & launch** if that is what you meant.\n\nAfter an update the app turns Multi Spawn on by itself for any config it already finds several copies of -- sessions left running on a remote host included -- and shows a one-time page so you can change any of it. A config you switch off stays off.',
         focusHint: 'Edit config -- More, Session behaviour, Multi spawn',
       },

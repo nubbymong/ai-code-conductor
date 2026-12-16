@@ -54,14 +54,14 @@ describe('the words', () => {
 
   it('main\'s refusal says it and then what to do, and reads as a whole sentence in the tab', () => {
     const message = alreadyRunningRefusalMessage('App Dev')
-    expect(message).toBe("App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it.")
-    expect(refusedTabText({ message })).toBe("Not started. App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it, then Restart this tab.")
+    expect(message).toBe("App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it.")
+    expect(refusedTabText({ message })).toBe("Not started. App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it, then Restart this tab.")
   })
 
-  it('the words name the setting by the label the config dialog shows', () => {
-    const dialog = readFileSync(resolve(ROOT, 'src/renderer/components/config-editor/groups.tsx'), 'utf8')
-    expect(dialog).toContain('Allow Multi Spawn')
-    expect(alreadyRunningRefusalMessage('x')).toContain('Allow Multi Spawn')
+  it('the words name the setting by the label the config editor shows', () => {
+    const editor = readFileSync(resolve(ROOT, 'src/renderer/components/config-editor/groups.tsx'), 'utf8')
+    expect(editor).toContain('<MoreRow name="Multi spawn"')
+    expect(alreadyRunningRefusalMessage('x')).toContain('turn on Multi spawn for it')
   })
 
   it('every refusal is plain ASCII', () => {

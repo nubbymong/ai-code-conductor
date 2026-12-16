@@ -56,7 +56,7 @@ describe('claimConfigLaunch', () => {
     expect(ask('s2')).toEqual({
       code: 'already-running',
       providerId: 'claude',
-      message: "App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it.",
+      message: "App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it.",
     })
   })
 

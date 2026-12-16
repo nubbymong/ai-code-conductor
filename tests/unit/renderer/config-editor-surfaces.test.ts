@@ -34,6 +34,7 @@ const GONE: ReadonlyArray<readonly [RegExp, string]> = [
   [/Choose a preset in the session dialog/, 'Mode, under More, Permissions'],
   [/choose the \w+ card and an account/, 'choose the harness at the top, then a folder and an account'],
   [/\*\*Extra CLI arguments\*\*/, 'Arguments'],
+  [/(?:turn on|Mark it|Turn on) Allow Multi Spawn/, 'Multi spawn'],
   [/\bStarting model\b|\bStarting effort\b/, 'Model, Effort'],
 ]
 
