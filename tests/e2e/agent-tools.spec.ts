@@ -93,12 +93,26 @@ async function size(width: number, height: number): Promise<{ width: number; hei
   return drawn
 }
 
-/** A screenshot into the output folder, and attached to the test. */
+/** The pointer off the rail and every control, on the empty page under the
+ *  tray, so no tooltip (the rail's) and no hover is in a picture of the page. */
+async function pointerAway(): Promise<void> {
+  const box = await tray().boundingBox()
+  if (!box) return
+  const height = await page().evaluate(() => window.innerHeight)
+  await page().mouse.move(box.x + box.width / 2, Math.min(box.y + box.height + 60, height - 40))
+  await page().waitForTimeout(250)
+}
+
+/** A screenshot into the output folder, and attached to the test. A picture of
+ *  the whole page is taken with the pointer away from it. */
 async function shoot(name: string, target?: Locator): Promise<void> {
   fs.mkdirSync(OUT, { recursive: true })
   const file = path.join(OUT, name)
   if (target) await target.screenshot({ path: file })
-  else await page().screenshot({ path: file })
+  else {
+    await pointerAway()
+    await page().screenshot({ path: file })
+  }
   await test.info().attach(name, { path: file, contentType: 'image/png' })
 }
 

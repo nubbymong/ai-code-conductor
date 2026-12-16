@@ -1821,6 +1821,17 @@ test.describe('Snap on Windows', () => {
     await expect(chips('vision')).toHaveCount(0)
     await expect(chips('codex-review')).toHaveCount(0)
     await expect(chips('claude-review')).toHaveCount(0)
+    // A picture of the built page with a chip on it (the other pictures of the
+    // page are of a fresh app, with nothing in use), the pointer off the rail so
+    // its tooltip is not in it.
+    const trayBox = await page.locator('[data-testid="mcp-tools"]').boundingBox()
+    if (trayBox) {
+      const innerHeight = await page.evaluate(() => window.innerHeight)
+      await page.mouse.move(trayBox.x + trayBox.width / 2, Math.min(trayBox.y + trayBox.height + 60, innerHeight - 40))
+      await page.waitForTimeout(250)
+    }
+    fs.mkdirSync(OUT, { recursive: true })
+    await page.screenshot({ path: path.join(OUT, 'agent-tools-in-use.png') })
     readings.agentToolsChips = {
       canvas: await chips('canvas').allTextContents(),
       vision: await chips('vision').count(),
