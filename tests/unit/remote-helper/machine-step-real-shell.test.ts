@@ -72,6 +72,11 @@ afterAll(() => { if (base) fs.rmSync(base, { recursive: true, force: true }) })
 
 interface Ended { code: number | null; signal: NodeJS.Signals | null; out: string }
 
+/** Signals the process GROUP a step's shell leads (it was started detached, so its pid is its group's): bash's own `kill` (dash's takes no `--` after a signal name), never a bare pid of this process. */
+function signalGroup(leader: number, signal: 'INT' | 'KILL'): void {
+  spawnSync('/bin/bash', ['-c', `kill -${signal} -- "-$0"`, String(leader)], { stdio: 'ignore' })
+}
+
 /** The step as the helper's holder starts it (an interactive shell, `-c`), the home folder `base`, nothing of this process's environment but what the launch gives and HOME. `during`: called once the command printed `ready`, to signal it. */
 function runSh(sh: string, command: string, during?: (pid: number) => void): Promise<Ended & { cwd: string }> {
   const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: sh }
@@ -82,7 +87,7 @@ function runSh(sh: string, command: string, during?: (pid: number) => void): Pro
     const child = spawn(spec.argv[0], ['-i', ...spec.argv.slice(2)], { cwd: spec.cwd, env: { ...spec.env, HOME: base, PATH: '/usr/bin:/bin', ZDOTDIR: base, ENV: path.join(base, '.kshrc') }, stdio: ['ignore', 'pipe', 'pipe'], detached: during !== undefined })
     let out = ''
     let signalled = false
-    const timer = setTimeout(() => { try { process.kill(during ? -child.pid! : child.pid!, 'SIGKILL') } catch { /* gone */ } reject(new Error(`the step did not end: ${out}`)) }, 60_000)
+    const timer = setTimeout(() => { if (during) signalGroup(child.pid!, 'KILL'); else child.kill('SIGKILL'); reject(new Error(`the step did not end: ${out}`)) }, 60_000)
     const take = (b: Buffer): void => {
       out += b.toString('utf8')
       if (during && !signalled && out.includes('ready')) { signalled = true; during(child.pid!) }
@@ -116,7 +121,7 @@ if (POSIX) describe('the machine step on the real sh family (CPC39: MACHINE_STEP
     }, 60_000)
 
     it(`${name}: a SIGINT to the command's process group (Ctrl-C) ends the step with 130`, async () => {
-      const r = await runSh(sh, 'echo ready; sleep 30; echo not-reached', (pid) => process.kill(-pid, 'SIGINT'))
+      const r = await runSh(sh, 'echo ready; sleep 30; echo not-reached', (pid) => signalGroup(pid, 'INT'))
       expect(r.out).not.toContain('not-reached')
       expect(r.code, `${r.out} (signal ${r.signal})`).toBe(130)
     }, 90_000)
