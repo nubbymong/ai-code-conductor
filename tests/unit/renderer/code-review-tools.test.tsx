@@ -6,8 +6,8 @@
  * General no longer has a Code review group).
  *
  * Verifies, for each review direction: the switch is live only while that
- * review could run, and says why not in the exact words (tools master off,
- * the reviewing provider off by its saved setting OR the live snapshot, the
+ * review could run, and says why not in the exact words (the reviewing
+ * provider off by its saved setting OR the live snapshot, the
  * snapshot not here yet, and each reason no account can review); the reason
  * is also one short state word from a closed list, chosen by the cause and
  * never by the message; the reviewer line names the reviewer or the default,
@@ -75,9 +75,9 @@ function snapshot(over: Partial<AccountsSnapshot> = {}, providers?: { claude?: P
   }
 }
 
-type Ctx = { masterOn?: boolean; platform?: string; loaded?: boolean; settings?: { claudeEnabled?: boolean; codexEnabled?: boolean } }
+type Ctx = { platform?: string; loaded?: boolean; settings?: { claudeEnabled?: boolean; codexEnabled?: boolean } }
 const view = (tool: ReviewToolKey, snap: AccountsSnapshot | null = snapshot(), ctx: Ctx = {}) =>
-  reviewToolView(snap, tool, { masterOn: true, platform: 'win32', loaded: true, settings: {}, ...ctx })
+  reviewToolView(snap, tool, { platform: 'win32', loaded: true, settings: {}, ...ctx })
 
 const CODEX_OFF = 'Codex is off. Turn it on in Settings, Accounts.'
 const CLAUDE_OFF = 'Claude Code is off. Turn it on in Settings, Accounts.'

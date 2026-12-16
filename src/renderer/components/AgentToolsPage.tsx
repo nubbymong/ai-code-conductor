@@ -170,11 +170,12 @@ function useThisComputerSystem(active: boolean): ThisComputerSystem | undefined 
 }
 
 /** A state word: On or Off, Always on, or for a review that cannot run its
- *  short reason. The app's state word: 12 px, regular, secondary, and muted
- *  when the thing is off or cannot run. */
+ *  short reason. The app's state word: 12 px (in px, as the names beside it
+ *  are, so Font & Size scales both alike), regular, secondary, and muted when
+ *  the thing is off or cannot run. */
 function StateWord({ id, word, muted }: { id: string; word: string; muted: boolean }) {
   return (
-    <span className="text-xs whitespace-nowrap" style={{ color: muted ? 'var(--text-muted)' : 'var(--text-secondary)' }} data-testid={`${id}-state`}>{word}</span>
+    <span className="text-[12px] leading-4 whitespace-nowrap" style={{ color: muted ? 'var(--text-muted)' : 'var(--text-secondary)' }} data-testid={`${id}-state`}>{word}</span>
   )
 }
 
@@ -213,14 +214,17 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
       title="Agent tools"
       onClose={onClose}
     >
-      <div className="max-w-[680px] mx-auto p-5">
+      {/* The column's padding and the head row's are px, as the rows' are: a rem
+          size follows Font & Size and left the master switch out of the rows'
+          column (by up to 3.6 px at a global scale of 1.3). */}
+      <div className="max-w-[680px] mx-auto" style={{ padding: 20 }}>
         <section
           aria-labelledby="at-master-name"
           className="flex flex-col p-[3px] rounded-[9px] border"
           style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-panel)' }}
           data-testid="mcp-tools"
         >
-          <div className="flex items-center gap-2.5 min-h-12 px-3 py-1.5" data-testid="tools-head">
+          <div className="flex items-center" style={{ columnGap: 10, minHeight: 48, padding: '6px 12px' }} data-testid="tools-head">
             <h2 id="at-master-name" className="m-0 min-w-0 text-[14px] leading-5 font-semibold" style={{ color: 'var(--text-primary)' }} data-testid="tools-label">Agent tools</h2>
             <span className="flex items-center justify-end gap-2 ml-auto">
               <StateWord id="tools-master" word={masterOn ? 'On' : 'Off'} muted={!masterOn} />
@@ -246,13 +250,15 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
               const here = using[row.id]
               // Agent Canvas has no switch: it is on while the master is, and
               // reads Off with it. A review that cannot run draws its reason's
-              // short word and keeps the whole reason as its switch's title.
-              // With the master off the rows are inert and dim and move
-              // nothing: the rule is asked as it is asked with the master on
-              // (the master's dimming is this page's own), so a review that
-              // cannot run keeps its place, its word and its reason.
-              const view = row.review ? reviewToolView(snapshot, row.review, { masterOn: true, platform: platform ?? '', loaded: accountsLoaded, settings }) : null
+              // short word and keeps the whole reason as the title of the
+              // row's end (the word and the switch), so pointing at either
+              // says it. With the master off the rows are inert and dim and
+              // move nothing (the dimming is this page's own; the rule has no
+              // master), so a review that cannot run keeps its place, its word
+              // and its reason.
+              const view = row.review ? reviewToolView(snapshot, row.review, { platform: platform ?? '', loaded: accountsLoaded, settings }) : null
               const blocked = !!view?.disabled
+              const why = blocked && view?.message ? view.message : undefined
               const saved = row.saved ? tools[row.saved] !== false : false
               const on = saved && !blocked
               const word = row.saved === null ? (masterOn ? 'Always on' : 'Off') : blocked ? (view?.reason ?? 'Unavailable') : saved ? 'On' : 'Off'
@@ -273,7 +279,7 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
                     {here.length > 0 && <span className="text-[11px] leading-5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }} aria-hidden="true" data-testid={`${id}-in-use-label`}>In use on</span>}
                     {here.map((m) => <MachineChip key={m.id} row={row.id} m={m} />)}
                   </span>
-                  <span className="flex items-center justify-end gap-2 ml-auto">
+                  <span className="flex items-center justify-end gap-2 ml-auto" title={why}>
                     <StateWord id={id} word={word} muted={muted} />
                     {row.saved !== null && (
                       <ToggleSwitch
@@ -282,7 +288,7 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
                         onToggle={() => { if (!blocked && row.saved) void writeConductorToolSwitch(row.saved, !saved) }}
                         label={row.name}
                         labelledBy={`at-n-${row.id}`}
-                        title={blocked && view?.message ? view.message : undefined}
+                        title={why}
                         testId={`${id}-switch`}
                       />
                     )}

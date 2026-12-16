@@ -101,7 +101,7 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
   // title, the reason reviewToolView gives (code-review-tools.test.tsx pins
   // that the title is that reason).
   it('the Agent tools page\'s Codex review switch, with Codex off', () => {
-    const view = reviewToolView(null, 'codexReview', { masterOn: true, platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
+    const view = reviewToolView(null, 'codexReview', { platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
     expect(view.message).toBe('Codex is off. Turn it on in Settings, Accounts.')
     expect(view.message).not.toMatch(OLD_POINTER)
   })

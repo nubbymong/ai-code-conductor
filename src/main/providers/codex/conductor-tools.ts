@@ -37,7 +37,7 @@ export interface CodexConductorTool {
 
 export const CODEX_CONDUCTOR_TOOLS: ReadonlyArray<CodexConductorTool> = [
   // Under Host screenshots (hostTransfer), as the server registers it: the
-  // switch is on the Agent tools page's Vision row since 2.1.3-beta.38, and a
+  // switch is a row of its own on the Agent tools page (2.1.3-beta.39), and a
   // saved off is read.
   { name: 'fetch_host_screenshot', offered: (s) => switchOn(s, 'hostTransfer') },
   { name: 'claude_review', offered: (s) => switchOn(s, 'claudeReview') },

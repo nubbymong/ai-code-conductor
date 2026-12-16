@@ -58,7 +58,6 @@ export interface ReviewToolView {
 const REVIEWER_OF = Object.fromEntries(REVIEW_TOOL_ROWS.map((r) => [r.key, r.harness])) as Record<ReviewToolKey, ProviderId>
 
 export interface ReviewToolContext {
-  masterOn: boolean
   platform: string
   /** The first snapshot request has answered (a null answer included). */
   loaded?: boolean
@@ -128,8 +127,10 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
 }
 
 /**
- * What a review switch shows. In order: the tools master; the reviewing
- * provider off (saved or live); the account snapshot not here yet; the
+ * What a review switch shows. The tools master is not asked: it is the Agent
+ * tools page's own (it dims and makes inert every row and moves no switch), so
+ * a review that cannot run says so whatever the master is. In order: the
+ * reviewing provider off (saved or live); the account snapshot not here yet; the
  * reviewing provider not set up (never answered); whether a
  * review could run on the reviewer account now, and why not. A refused
  * account is never named as the reviewer.
@@ -137,7 +138,6 @@ function noReviewMessage(snapshot: AccountsSnapshot, id: ProviderId, review: Rev
 export function reviewToolView(snapshot: AccountsSnapshot | null, tool: ReviewToolKey, ctx: ReviewToolContext): ReviewToolView {
   const id = REVIEWER_OF[tool]
   const isCodex = id === 'codex'
-  if (!ctx.masterOn) return { disabled: true, message: null, reason: null, reviewer: null, notice: null }
   const p = providerView(snapshot, id)
   if (savedOff(ctx.settings, id) || (p !== undefined && !p.enabled)) {
     return { disabled: true, message: providerOffMessage(isCodex ? 'Codex' : 'Claude Code'), reason: isCodex ? 'Codex off' : 'Claude off', reviewer: null, notice: null }

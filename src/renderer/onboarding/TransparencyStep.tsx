@@ -94,7 +94,6 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     ['Agent Canvas', true],
   ]
   const toolsOn = toolGates.filter(([, on]) => on).map(([name]) => name)
-  const toolCount = toolsOn.length
   const themeLabel = settings.theme === 'system' ? 'System' : settings.theme === 'light' ? 'Light' : 'Dark'
 
   const channel = settings.updateChannel === 'beta' ? 'beta' : 'stable'
@@ -129,12 +128,10 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     {
       icon: GEAR,
       label: 'Agent tools',
-      // Counted from the gate list above so adding a tool can never leave this
-      // reading "3 of 3" while four are advertised.
-      value:
-        settings.conductorToolsEnabled !== false
-          ? `On: ${toolCount} of ${toolGates.length} tools${toolCount ? ` (${toolsOn.join(', ')})` : ''}`
-          : 'Off (Agent tools page)',
+      // The names that are on, from the gate list above, and no count: the
+      // Agent tools page lists one row more than setup chooses (Host
+      // screenshots has no card here), so an "N of M" would not match it.
+      value: settings.conductorToolsEnabled !== false ? `On: ${toolsOn.join(', ')}` : 'Off (Agent tools page)',
     },
     {
       icon: REFRESH,

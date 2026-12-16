@@ -174,7 +174,7 @@ describe('Transparency recap', () => {
 })
 
 // 2.1.3-beta.38: Host screenshots has its switch on the Agent tools page
-// alone (its Vision row), not in onboarding or Settings; main still reads a
+// alone (a row of its own), not in onboarding or Settings; main still reads a
 // saved off (conductor-mcp-review-switches.test.ts).
 describe('no Host screenshots in onboarding', () => {
   it('the tools step has no screenshots card', () => {

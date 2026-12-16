@@ -654,10 +654,10 @@ describe('the switches', () => {
     expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, hostTransfer: false, [REVIEW_FIRST]: false })
   })
 
-  // Host screenshots is its own row (it was a camera and a bare switch in the
-  // Vision row): drawn as every other row, writing the key Settings and
-  // onboarding wrote (hostTransfer) through the one writer; main reads that
-  // key and is the gate.
+  // Host screenshots is its own row (in the beta.38 build it was a camera and a
+  // bare switch in the Vision row): drawn as every other row, writing the key
+  // Settings and onboarding wrote (hostTransfer) through the one writer; main
+  // reads that key and is the gate.
   it('Host screenshots is a row of its own with its camera icon, writing hostTransfer', async () => {
     await render()
     expect(t('tool-vision').contains(t('tool-host-screenshots'))).toBe(false)
