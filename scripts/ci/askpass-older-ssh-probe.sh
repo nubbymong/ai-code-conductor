@@ -40,10 +40,10 @@ fail() { printf '::error::%s\n' "$*"; FAILS=$((FAILS + 1)); }
 
 cleanup() {
   set +e
-  if [ -f "$D/sshd.pid" ]; then sudo kill "$(cat "$D/sshd.pid")" 2>/dev/null; fi
+  if sudo test -f "$D/sshd.pid"; then sudo kill "$(sudo cat "$D/sshd.pid")" 2>/dev/null || true; fi
   docker rm -f aicc-older-ssh-tty >/dev/null 2>&1
   sudo userdel -r "$USER_NAME" >/dev/null 2>&1
-  rm -rf -- "${D:?}"
+  sudo rm -rf -- "${D:?}"
 }
 trap cleanup EXIT
 
@@ -141,7 +141,7 @@ if ! printf '%s' "$OUT_D" | grep -q PASSWORD_OK && [ "$N_D" = 0 ]; then say "D: 
 cat > "$D/detached.cjs" <<'EOF'
 const { spawn } = require('child_process')
 const reads = (opts) => new Promise((resolve) => {
-  const c = spawn('sh', ['-c', ': < /dev/tty && echo TTY || echo NOTTY'], { stdio: ['pipe', 'pipe', 'pipe'], ...opts })
+  const c = spawn('sh', ['-c', '{ true < /dev/tty; } 2>/dev/null && echo TTY || echo NOTTY'], { stdio: ['pipe', 'pipe', 'pipe'], ...opts })
   let out = ''
   c.stdout.on('data', (d) => { out += d })
   c.on('close', () => resolve(out.trim()))
