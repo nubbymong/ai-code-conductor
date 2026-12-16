@@ -174,8 +174,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['a post-connect command that opens a shell of its own', { ...SSH_TAB, postCommand: 'su -' }, true, MACHINE, ROUTE_WHY.postCommandOpens],
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
     // through the helper (below), and so does one with a sudo
-    // password saved for it too; this one keeps the usual path.
-    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
+    // password saved for it too; from 2.1.3-beta.39 (lane LEG39, PR 2) on a login shell outside the sh family too (route-login-shells.test.ts).
     // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
@@ -272,7 +271,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   // through the helper whatever calls it (route tests), so their rows here
   // are gone.
   const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
-    ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {

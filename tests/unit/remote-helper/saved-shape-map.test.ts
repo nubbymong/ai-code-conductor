@@ -97,7 +97,12 @@ const MACHINES = {
   /** Linux, ksh as the login shell. */
   ksh: { record: { ...LINUX, shell: '/usr/bin/ksh' } },
   /** A login shell outside the sh family. */
+  /** Linux, fish as the login shell (2.1.3-beta.39, lane LEG39 PR 2: a post-connect command runs in it through the helper). */
   fish: { record: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false } },
+  /** Linux, tcsh as the login shell (the csh family: its own wrapper). */
+  tcsh: { record: { ...LINUX, shell: '/bin/tcsh', shellIsSh: false } },
+  /** Linux, a login shell outside sh, fish and the csh family (the machine's sh runs the command). */
+  nu: { record: { ...LINUX, shell: '/usr/bin/nu', shellIsSh: false } },
   /** macOS. */
   mac: { record: { ...LINUX, os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', logind: undefined } },
   /** Windows, cmd.exe, a holder outlives its connection. */
@@ -269,10 +274,17 @@ const ROWS: Row[] = [
   // A post-connect command.
   r('cd', 'cli', 'linuxOff', H('away')),
   r('cd', 'cli', 'mac', H('away')),
-  r('cd', 'cli', 'fish', OLD('postCommandShell')),
-  r('cd', 'terminal', 'fish', OLD('postCommandShell')),
-  r('cd', 'second', 'fish', NONE('postCommandShell')),
+  // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs the command through the helper, each kind of tab on each kind of shell.
+  r('cd', 'cli', 'fish', H('away')),
+  r('cd', 'terminal', 'fish', H('away')),
+  r('cd', 'second', 'fish', H('away')),
   r('cd', 'signIn', 'fish', H('away')),
+  r('cd', 'cli', 'tcsh', H('away')),
+  r('cd', 'terminal', 'tcsh', H('away')),
+  r('cd', 'second', 'tcsh', H('away')),
+  r('cd', 'cli', 'nu', H('away')),
+  r('cd', 'terminal', 'nu', H('away')),
+  r('cd', 'second', 'nu', H('away')),
   r('winCd', 'cli', 'winCmd', H('away')),
   r('winCd', 'cli', 'winPs', H('away')),
   r('winCd', 'cli', 'winPwsh', H('away')),
@@ -352,9 +364,13 @@ const ROWS: Row[] = [
   r('runtimeCmd', 'cli', 'winCmdOn', STEP('web', 'cmd+anchored')),
   r('runtimeCmd', 'cli', 'winPwshOld', H('away', { readShell: true })),
   r('runtimeCmd', 'cli', 'winPwshOldRead', NONE('windowsShell')),
-  r('runtimeCmd', 'cli', 'fish', OLD('postCommandShell')),
-  r('runtimeCmd', 'second', 'fish', NONE('postCommandShell')),
-  r('runtimeCmd', 'terminal', 'fish', OLD('postCommandShell')),
+  r('runtimeCmd', 'cli', 'fish', STEP('web', 'fish')),
+  r('runtimeCmd', 'second', 'fish', STEP('web', 'fish')),
+  r('runtimeCmd', 'terminal', 'fish', STEP('web', 'fish')),
+  r('runtimeCmd', 'cli', 'tcsh', STEP('web', 'csh')),
+  r('runtimeCmd', 'terminal', 'tcsh', STEP('web', 'csh')),
+  r('runtimeCmd', 'cli', 'nu', STEP('web', 'other')),
+  r('runtimeCmd', 'terminal', 'nu', STEP('web', 'other')),
   r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
@@ -457,7 +473,6 @@ const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSud
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
   postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
   password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
 }
@@ -477,9 +492,9 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(3)
-    expect(REMOTE_NOT_YET).toHaveLength(3)
+    // 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(2)
+    expect(REMOTE_NOT_YET).toHaveLength(2)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)
