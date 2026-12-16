@@ -256,7 +256,9 @@ function TimelineRail({
     <div
       data-testid="timeline-rail"
       className={[
-        'relative flex flex-col gap-px overflow-hidden',
+        // No gap and no fixed cell height: the cells share the rail's height
+        // (each flex 1 1 0, min-height 0), as the viewport band below assumes.
+        'relative flex flex-col overflow-hidden',
         'w-3 min-w-3',
         'select-none',
         className ?? '',
@@ -292,7 +294,10 @@ function TimelineRail({
             onClick={() => onJump({ runId: bucket.firstTurn.runId, idx: bucket.firstTurn.idx })}
             className="relative cursor-pointer"
             style={{
-              height: isDivider ? 2 : 1,
+              flexGrow: isDivider ? 2 : 1,
+              flexShrink: 1,
+              flexBasis: 0,
+              minHeight: 0,
               backgroundColor: colour,
               opacity: isDivider ? 1 : 0.55,
               transition: 'opacity 150ms ease',
