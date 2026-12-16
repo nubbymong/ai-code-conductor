@@ -1147,7 +1147,10 @@ ends (a command that opens a shell of its own, or ends with `exit 0`). The
 saved sudo password is the engine's alone: the step has no token, no askpass
 and no sudo variable, so a sudo in the command asks in the terminal, and what
 the command exports does not reach the engine, which the machine's own
-start-up files give instead. A legacy docker or podman exec line in the
+start-up files give instead (the ones a command run over ssh reads). When the
+step's shell exits, the holder ends what the command left running in the step's
+session (a hang-up, then a kill; on Windows the job), so a background process
+does not live on into the container's phase. A legacy docker or podman exec line in the
 command is the way in and is not run. A partner terminal never enters one. A Runtime the app does not compose (a
 container name or folder it refuses, a Runtime of a kind it does not know) is
 refused with its state. A container on a Windows machine takes the same route (2.1.3-beta.39, CON39 PR

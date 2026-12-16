@@ -289,14 +289,18 @@ refusal of a start whose step did not succeed (state Command failed, action Retr
    config's does; a docker or podman exec line in it stays the way in and is not run.
 5. **Exports of the step (question 4, default built).** What the command exports is not carried into the engine's
    execs: the engine is started by the app's own fixed wrapper, so exports of the step are not carried into the engine (a
-   `DOCKER_HOST`, say). A known issue names the workaround: set it in the account's shell start-up files on the machine.
+   `DOCKER_HOST`, say). A known issue names the workaround: set it where a command the app runs over ssh reads it (`.zshenv`
+   for zsh; for bash, `.bashrc` above the line that returns early when the shell is not interactive, which the Debian and
+   Ubuntu default has; a login-only file is not read there).
 6. **A command that opens a shell, or ends with `exit 0` (question 5, default built).** The step is the tab until it
    ends, and the container opens when it ends with 0. `postCommandOpens` does not apply to a container step (the usual
    path starts a CLI inside that shell; there is no CLI in the step).
 7. **The Windows forms.** The step takes the post-connect command's own Windows forms and ends with the command's status:
    cmd.exe's one line, its file for a command that holds a percent sign (emptied once it ran), Windows PowerShell's and
-   PowerShell 7's encoded script, Git Bash's wrapper. `/d` keeps cmd.exe's AutoRun out of the step, as the other cmd.exe
-   lines do.
+   PowerShell 7's encoded script, Git Bash's wrapper. `/d` keeps cmd.exe's AutoRun out of the step. A machine tab's own plain and CLI
+   lines (and 2.1.2's typed line) run without `/d`, so AutoRun ran there first: on a Windows machine whose AutoRun sets
+   something the command needs (a PATH entry, `DOCKER_HOST`), a container config's step does not get it. The behaviour follows
+   the plan's form; the known issue (A container config's command on the machine) names it, with its workaround.
 8. **The Mac's engine folders follow the live fact.** The `container` script prints one more fixed fact, `mac` (from
    its own `uname -s` test, 1 only on Darwin; a Windows machine's table says 0), the reader takes it strictly, and a
    Mac's execs carry the engine's folders from it at a start and at a Check's sweep, never from the saved system. The known
@@ -306,3 +310,9 @@ refusal of a start whose step did not succeed (state Command failed, action Retr
    and through the real helper on each Windows shell in the Windows legs' live file; the upgrade spec shows the order
    (command, then container) and a failing command on every leg. NOT shown: fish and csh as login shells of a machine
    (they keep `postCommandShell`, owed to LEG39 PR 2), and a real engine on a Mac or a Windows machine.
+10. **What the step ends (review round 1).** When the step's shell exits, the holder ends what is left in the step's session
+    (a hang-up, then a kill; on Windows the job object). A process the command left running in the background (a
+    port-forward, a tunnel) does not live on into the container's phase, where 2.1.2's machine shell stayed around the
+    container for the whole session. The known issue says so, with the workaround (start such a process as a service, or
+    with the tool's own detach). The status of a step that ended with `-1` is either a lost link or a status the holder could
+    not read (the holder reports `-1` for both), so the tab's words name both causes; both fail closed.

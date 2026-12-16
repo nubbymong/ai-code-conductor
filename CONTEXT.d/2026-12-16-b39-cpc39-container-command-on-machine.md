@@ -60,12 +60,15 @@ tab enters the container only when the step ends with exit status 0.
 1. A failed command says Command failed, with Retry; its output stays above; no
    machine shell.
 2. A sudo in the step asks in the terminal; there is no tab state for it. The
-   Feature Guide has a known issue with its workaround (NOPASSWD, or type the
-   password).
+   Feature Guide has a known issue of its own with its workaround (tick The container
+   engine needs sudo in the Runtime where the command only needs sudo to reach the
+   engine; otherwise NOPASSWD for that command, or type the password).
 3. A `containerRef` config's command runs on the machine too.
 4. What the step exports is not carried into the engine (a `DOCKER_HOST`, say). Known
-   issue; workaround: the account's shell start-up files on the machine (.bashrc for
-   bash, .zshenv for zsh, which a command run over ssh reads).
+   issue of its own; workaround: where a command the app runs over ssh reads it
+   (.zshenv for zsh; for bash, .bashrc above the line that returns early when the shell
+   is not interactive, which the Debian and Ubuntu default has; .profile is not read
+   there).
 5. A command that opens a shell, or ends with `exit 0`: the step is the tab until
    it ends, and the container opens on 0. `postCommandOpens` does not apply to a
    container step.
@@ -119,8 +122,10 @@ fixed words. No file of the SSH blast radius is touched.
 ### Open points
 
 - cmd.exe's step line uses `/d`, which skips AutoRun; a machine whose AutoRun sets
-  something the command needs does not get it in the step (the same as for the other
-  cmd.exe lines).
+  something the command needs does not get it in the step. This differs from a machine
+  tab's own plain and CLI cmd.exe lines (no `/d`: AutoRun runs first, as for `ssh host`)
+  and from 2.1.2's typed line; the plan's form was kept and the known issue names the
+  difference with its workaround (review round 1, finding 3).
 - `hostLang` and the log-out clean-up still read the saved system, not a live fact.
 - fish and csh as login shells of a machine keep `postCommandShell` (owed to LEG39
   PR 2); the step does not run there.
