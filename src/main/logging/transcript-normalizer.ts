@@ -8,8 +8,13 @@
  *  - NEVER throws on any input, including shape drift, unknown types, or
  *    malformed JSON.
  *  - Maps the real 605k-line histogram (2026-06-06) faithfully.
- *  - PARSER_VERSION is bumped whenever the output shape or mapping rules change,
- *    allowing the worker to re-ingest stale transcripts.
+ *  - PARSER_VERSION is bumped whenever the output shape or mapping rules change.
+ *  - What is not kept: a record type the app does not read (Claude Code's
+ *    internal records, its copies of API requests among them, and any type a
+ *    later version adds) and a user or assistant entry this cannot read give NO
+ *    row. They are counted (stats.unknown) and their type is named
+ *    (stats.unknownTypes, bounded by recordTypeName); nothing of the line is
+ *    stored. Thinking, tool results and metadata are skipped as before.
  */
 
 import type { NewMessage } from './transcripts-db'
@@ -18,17 +23,45 @@ import type { NewMessage } from './transcripts-db'
 // Public API
 // ---------------------------------------------------------------------------
 
-export const PARSER_VERSION = 1
+export const PARSER_VERSION = 2
 
 /** Message kind produced by the normalizer. transcripts-db keeps kind as string. */
-export type MessageKind = 'message' | 'tool_call' | 'sidechain' | 'unknown'
+export type MessageKind = 'message' | 'tool_call' | 'sidechain'
 
 export interface NormalizerStats {
   malformed: number
   skippedMeta: number
+  /** Records it does not read (no row is made for them). */
   unknown: number
   /** Count of individual content parts that hit the unknown fall-through. */
   unknownParts: number
+  /** The type names of the records counted in `unknown`, each once, through
+   *  recordTypeName, at most UNKNOWN_TYPES_MAX of them. */
+  unknownTypes: string[]
+}
+
+/** The most record-type names one normalizer keeps in stats.unknownTypes. */
+const UNKNOWN_TYPES_MAX = 32
+
+const RECORD_TYPE_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/
+
+/**
+ * A record type's name as it may be kept and logged: 1 to 64 characters of
+ * letters, digits, underscore, dot and dash as it is; anything else (too long,
+ * empty, a space or a control character, not a string) is '(other)'. A
+ * transcript is untrusted text: no other form of a name reaches the log.
+ */
+export function recordTypeName(type: unknown): string {
+  return typeof type === 'string' && RECORD_TYPE_NAME_RE.test(type) ? type : '(other)'
+}
+
+/** Count one record the normalizer does not read, and keep its type's name
+ *  (once, up to UNKNOWN_TYPES_MAX names). The Codex rollout normalizer counts
+ *  its unread records the same way. */
+export function countUnknownRecord(stats: NormalizerStats, type: unknown): void {
+  stats.unknown++
+  const name = recordTypeName(type)
+  if (stats.unknownTypes.length < UNKNOWN_TYPES_MAX && !stats.unknownTypes.includes(name)) stats.unknownTypes.push(name)
 }
 
 export interface Normalizer {
@@ -93,19 +126,19 @@ function recordTime(value: unknown): number | null {
 }
 
 /** P3.16 (M1): whether a record would give rows (so leaving it out leaves a
- *  divider): not metadata, and a conversation entry only with content that
- *  shows (text, an image, a tool call); an entry of another type gives an
- *  unknown row. */
+ *  divider): only a conversation entry, and only with content that shows
+ *  (text, an image, a tool call). Metadata, an entry of any other type (a
+ *  record the app does not read gives no row) and a conversation entry it
+ *  cannot read give none. */
 function yieldsRows(obj: Record<string, unknown>): boolean {
   if (obj['isMeta'] === true) return false
   const type = typeof obj['type'] === 'string' ? obj['type'] : undefined
-  if (type !== undefined && SKIP_TYPES.has(type)) return false
-  if (type !== 'user' && type !== 'assistant') return true
+  if (type !== 'user' && type !== 'assistant') return false
   const message = obj['message']
-  if (message === null || typeof message !== 'object' || Array.isArray(message)) return true
+  if (message === null || typeof message !== 'object' || Array.isArray(message)) return false
   const content = (message as Record<string, unknown>)['content']
   if (typeof content === 'string') return content.trim() !== ''
-  if (!Array.isArray(content)) return true
+  if (!Array.isArray(content)) return false
   return content.some((p) => {
     if (p === null || typeof p !== 'object' || Array.isArray(p)) return false
     const part = p as Record<string, unknown>
@@ -117,7 +150,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
   let nextIdx = opts?.startIdx ?? 0
   let lastTs = opts?.startTs ?? 0
 
-  const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0 }
+  const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] }
 
   function push(line: string): NewMessage[] {
     // 0. Blank/whitespace-only line — not malformed, just empty (e.g. trailing newline)
@@ -156,21 +189,12 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
 
     // 4. Conversation entries: user / assistant
     if (entryType === 'user' || entryType === 'assistant') {
-      return processConversationEntry(obj, entryType, line)
+      return processConversationEntry(obj, entryType)
     }
 
-    // 5. Unknown / novel type
-    stats.unknown++
-    const rawCapped = capRaw(line)
-    const msg: NewMessage = {
-      idx: nextIdx++,
-      ts: resolveTs(obj),
-      role: 'system',
-      kind: 'unknown' as MessageKind,
-      content: '',
-      raw: rawCapped,
-    }
-    return [msg]
+    // 5. A record type the app does not read: counted and named, no row.
+    countUnknownRecord(stats, entryType)
+    return []
   }
 
   // -------------------------------------------------------------------------
@@ -198,22 +222,12 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
   function processConversationEntry(
     obj: Record<string, unknown>,
     entryType: string,
-    rawLine: string,
   ): NewMessage[] {
     const messageField = obj['message']
     if (messageField === null || typeof messageField !== 'object' || Array.isArray(messageField)) {
-      // No message field or wrong shape → unknown; preserve verbatim input line as raw
-      stats.unknown++
-      return [
-        {
-          idx: nextIdx++,
-          ts: resolveTs(obj),
-          role: 'system',
-          kind: 'unknown' as MessageKind,
-          content: '',
-          raw: capRaw(rawLine),
-        },
-      ]
+      // No message field or wrong shape: not readable, counted, no row.
+      countUnknownRecord(stats, entryType)
+      return []
     }
 
     const msgObj = messageField as Record<string, unknown>
@@ -242,18 +256,9 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
       return processContentArray(content, role, ts, isSidechain, obj)
     }
 
-    // --- Unrecognizable content shape — preserve verbatim input line as raw ---
-    stats.unknown++
-    return [
-      {
-        idx: nextIdx++,
-        ts,
-        role: 'system',
-        kind: 'unknown' as MessageKind,
-        content: '',
-        raw: capRaw(rawLine),
-      },
-    ]
+    // --- Unrecognizable content shape: counted, no row ---
+    countUnknownRecord(stats, entryType)
+    return []
   }
 
   function processContentArray(
@@ -370,23 +375,17 @@ const SKIP_TYPES = new Set([
   'worktree-state',
   'file-history-snapshot',
   'summary',
+  // LOG1: Claude Code's internal records, written since about October. The app
+  // never shows them; the biggest are its copies of API requests (and the
+  // blobs of those). Skipped as metadata, not counted as unknown.
+  'api-request',
+  'api-request-blob',
+  'data-flow-records',
+  'file-history-delta',
+  'atis-latch',
+  'session-owner',
+  'bridge-session',
 ])
-
-/** UTF-16 char cap (32*1024 chars, not KiB — JS strings are UTF-16 code units). */
-const RAW_CAP = 32 * 1024
-const TRUNCATION_SUFFIX = '…[truncated]'
-
-/** Cap a raw string at RAW_CAP UTF-16 code units with a truncation suffix.
- *  Guards against a lone high surrogate at the cut boundary. The Codex rollout
- *  normalizer (P3.12) keeps an unknown line with the same cap. */
-export function capRaw(s: string): string {
-  if (s.length <= RAW_CAP) return s
-  let cut = RAW_CAP
-  // If the last char of the slice is a lone high surrogate, drop it
-  const lastCode = s.charCodeAt(cut - 1)
-  if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut--
-  return s.slice(0, cut) + TRUNCATION_SUFFIX
-}
 
 /** Safely stringify any value without throwing. */
 function safeStringify(v: unknown): string {

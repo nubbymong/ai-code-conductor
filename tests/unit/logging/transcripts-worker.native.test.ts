@@ -872,4 +872,76 @@ describe('transcripts-worker', () => {
     h.send({ type: 'transcript-unbind', sessionId: 'cx1', path: rollout })
     expect(inspect((raw) => raw.prepare('SELECT status FROM transcripts').get())).toEqual({ status: 'complete' })
   })
+
+  // -------------------------------------------------------------------------
+  // LOG1: the one-time clean-up, driven by the handle's cleanupStepNow()
+  // -------------------------------------------------------------------------
+
+  const cleanupLines = (h: Harness): string[] =>
+    h.out.flatMap((m) => (m.type === 'log' && m.entry.message.startsWith('[cleanup]') ? [m.entry.message] : []))
+  const cleanupState = (): string | undefined =>
+    inspect((raw) => (raw.prepare("SELECT value FROM meta WHERE key = 'cleanup'").get() as { value: string } | undefined)?.value)
+  const readable = (): unknown[] =>
+    inspect((raw) => raw.prepare("SELECT runId, idx, kind, content FROM messages WHERE kind <> 'unknown' ORDER BY id").all())
+
+  it('LOG1: cleanupStepNow takes a file an earlier build made from pending to done, logs it once, and leaves every readable row', () => {
+    openTranscriptsDb(dbPath).close()
+    inspect((raw) => {
+      raw.exec("DROP TRIGGER IF EXISTS messages_rail; DROP TABLE IF EXISTS rail_buckets; DELETE FROM meta WHERE key IN ('cleanup', 'cleanupCursor')")
+      raw.pragma('auto_vacuum = 0')
+      raw.exec('VACUUM')
+      const run = Number(raw.prepare("INSERT INTO runs (sessionId, configId, configLabel, provider, startedAt, status) VALUES ('old', 'cfgOld', 'APP', 'claude', 1, 'exited')").run().lastInsertRowid)
+      const insert = raw.prepare('INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      raw.transaction(() => {
+        for (let i = 0; i < 5000; i++) {
+          if (i % 10 === 0) insert.run(run, i, 100 + i, 'user', 'message', 'old row ' + i, null)
+          else insert.run(run, i, 0, 'system', 'unknown', '', 'x'.repeat(2000))
+        }
+      })()
+    })
+    const keep = readable()
+    expect(keep).toHaveLength(500)
+    const sizeBefore = statSync(dbPath).size
+    const unknownRows = (): number =>
+      inspect((raw) => (raw.prepare("SELECT COUNT(*) AS c FROM messages WHERE kind = 'unknown'").get() as { c: number }).c)
+
+    const h = makeWorker()
+    h.send({ type: 'open', dbPath })
+    expect(cleanupState()).toBe('pending')
+    // Right after open nothing is removed: the first step waits.
+    expect(unknownRows()).toBe(4500)
+    h.worker.cleanupStepNow()
+    expect(cleanupState()).toBe('pending')
+    expect(unknownRows()).toBeLessThan(4500)
+    expect(unknownRows()).toBeGreaterThan(0)
+    // A query posted between two steps is answered.
+    h.send({ type: 'query', id: 70, kind: 'list-slots', args: {} })
+    expect(h.out.some((m) => m.type === 'query-result' && m.id === 70)).toBe(true)
+    for (let i = 0; i < 20 && cleanupState() !== 'done'; i++) h.worker.cleanupStepNow()
+    expect(cleanupState()).toBe('done')
+    expect(readable()).toEqual(keep)
+    expect(unknownRows()).toBe(0)
+    expect(statSync(dbPath).size).toBeLessThan(sizeBefore)
+    const lines = cleanupLines(h)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^\[cleanup\] removed 4500 records the app does not read; transcripts\.db [\d.]+ MiB -> [\d.]+ MiB$/)
+    // One health beat followed it, carrying the smaller file.
+    const beats = h.out.filter((m) => m.type === 'health') as Extract<FromTranscriptsWorker, { type: 'health' }>[]
+    expect(beats).toHaveLength(1)
+    expect(beats[0].dbBytes).toBe(statSync(dbPath).size)
+    // Another call is a no-op once it is done.
+    h.worker.cleanupStepNow()
+    expect(cleanupLines(h)).toHaveLength(1)
+  })
+
+  it('LOG1: a file this build made reaches done at once with nothing removed and nothing said, and the rail still answers', () => {
+    const h = makeWorker()
+    bootWithRun(h)
+    expect(cleanupState()).toBe('pending')
+    for (let i = 0; i < 5 && cleanupState() !== 'done'; i++) h.worker.cleanupStepNow()
+    expect(cleanupState()).toBe('done')
+    expect(cleanupLines(h)).toEqual([])
+    h.send({ type: 'query', id: 71, kind: 'turn-summary', args: { configId: 'cfg1' } })
+    expect(h.out.some((m) => m.type === 'query-result' && m.id === 71)).toBe(true)
+  })
 })

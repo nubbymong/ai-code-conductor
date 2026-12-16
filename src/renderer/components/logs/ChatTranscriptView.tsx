@@ -16,7 +16,9 @@
 //   - live auto-stick to the bottom while following.
 //
 // Rendering reuses the T12 components (MarkdownMessage / ToolCallRow); dividers
-// and unknown rows are rendered inline here per the spec.
+// are rendered inline here per the spec. A row of an unknown kind (one an older
+// build stored) draws nothing: the page query leaves it out, and this does not
+// draw one that reaches it.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import MarkdownMessage from './MarkdownMessage'
 import ToolCallRow from './ToolCallRow'
@@ -87,19 +89,6 @@ function DividerRow({ kind, content }: { kind: 'clear' | 'relaunch'; content: st
   )
 }
 
-/** A muted, collapsed diagnostic row for genuinely unsupported entries. */
-function UnknownRow({ content }: { content: string }) {
-  return (
-    <div
-      data-unknown="true"
-      className="my-1 rounded px-2 py-1 text-xs italic text-[var(--text-muted)] bg-[var(--surface-sunken)]/40"
-      title={content}
-    >
-      unsupported entry
-    </div>
-  )
-}
-
 function MessageRow({ m }: { m: Logs2Message }) {
   const r = roleLabel(m.role, m.provider)
   return (
@@ -127,9 +116,8 @@ function TranscriptRow({ m }: { m: Logs2Message }) {
       return <DividerRow kind="clear" content={m.content} />
     case 'relaunch':
       return <DividerRow kind="relaunch" content={m.content} />
-    case 'unknown':
     default:
-      return <UnknownRow content={m.content} />
+      return null
   }
 }
 
@@ -308,6 +296,7 @@ export function ChatTranscriptView({
 
       <div className="flex flex-col gap-0.5 pb-4">
         {messages.map((m) => {
+          if (m.kind === 'unknown') return null
           const k = `${m.runId}:${m.idx}`
           return (
             <div key={k} data-msgkey={k} className={highlight?.key === k ? 'cct-jump-flash' : undefined}>

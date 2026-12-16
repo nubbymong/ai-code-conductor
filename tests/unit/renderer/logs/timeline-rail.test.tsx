@@ -6,6 +6,8 @@
 //   2. TimelineRail component: self-fetch, click → onJump, searchHits markers,
 //      viewportRange renders without crash.
 //   3. Multi-run regression: idxToBucket must match on (runId,idx), not idx alone.
+//   4. LOG1: an item stands for a group of rows, so idxToBucket maps by
+//      containment; and the rail reads nothing until it is enabled.
 //
 // Mock window.electronAPI.logs2.turnSummary — no real IPC.
 
@@ -201,6 +203,49 @@ describe('idxToBucket (multi-run correctness)', () => {
 })
 
 // ---------------------------------------------------------------------------
+// 2b. idxToBucket by containment (LOG1): an item is a group of rows, so a hit or
+// the viewport's end maps to the item whose group holds it.
+// ---------------------------------------------------------------------------
+
+describe('idxToBucket (containment, LOG1)', () => {
+  // Run 1's items start at idx 0, 32 and 64 (one an item of 32 rows); run 2's at 0.
+  const items: TurnSummaryItem[] = [makeTurn(0, 'message', 1), makeTurn(32, 'message', 1), makeTurn(64, 'message', 1), makeTurn(0, 'message', 2)]
+
+  it('a row inside an item\'s group maps to that item', () => {
+    expect(idxToBucket(1, 40, items, 4)).toBe(1)
+    expect(idxToBucket(1, 31, items, 4)).toBe(0)
+    expect(idxToBucket(1, 33, items, 4)).toBe(1)
+  })
+
+  it('an idx at an item\'s start maps to it; one past the run\'s last item maps to the last item of that run', () => {
+    expect(idxToBucket(1, 0, items, 4)).toBe(0)
+    expect(idxToBucket(1, 64, items, 4)).toBe(2)
+    expect(idxToBucket(1, 500, items, 4)).toBe(2)
+  })
+
+  it('the run is respected: (2, 7) is the fourth item, never one of run 1\'s', () => {
+    expect(idxToBucket(2, 7, items, 4)).toBe(3)
+  })
+
+  it('an idx before a run\'s first item maps to that run\'s first item', () => {
+    const later: TurnSummaryItem[] = [makeTurn(5, 'message', 1), makeTurn(37, 'message', 1), makeTurn(9, 'message', 2)]
+    expect(idxToBucket(1, 2, later, 3)).toBe(0)
+    expect(idxToBucket(2, 0, later, 3)).toBe(2)
+  })
+
+  it('a run with no item stays -1', () => {
+    expect(idxToBucket(99, 5, items, 4)).toBe(-1)
+  })
+
+  it('on a decimated rail it maps the contained item to its cell', () => {
+    // 4 items over 2 cells (2 items a cell): items 0 and 1 are in cell 0, items 2 and 3 in cell 1.
+    expect(idxToBucket(1, 40, items, 2)).toBe(0)
+    expect(idxToBucket(1, 70, items, 2)).toBe(1)
+    expect(idxToBucket(2, 7, items, 2)).toBe(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 3. TimelineRail — component tests
 // ---------------------------------------------------------------------------
 
@@ -362,6 +407,76 @@ describe('TimelineRail (component)', () => {
     // Viewport highlight present
     const viewport = container.querySelector('[data-testid="rail-viewport"]')
     expect(viewport).toBeTruthy()
+  })
+
+  it('with enabled false it reads nothing; enabled, it reads once; a new scope reads again; the same scope does not (LOG1)', async () => {
+    const turnSummary = vi.fn(async () => makeTurns(5))
+    ;(globalThis as any).window.electronAPI = { logs2: { turnSummary } }
+    const render = async (scope: { sessionId: string }, enabled?: boolean) => {
+      await act(async () => {
+        root.render(React.createElement(TimelineRail, { scope, onJump: vi.fn(), ...(enabled === undefined ? {} : { enabled }) }))
+      })
+      await flush()
+    }
+    await render({ sessionId: 's1' }, false)
+    expect(turnSummary).not.toHaveBeenCalled()
+    await render({ sessionId: 's1' }, true)
+    expect(turnSummary).toHaveBeenCalledTimes(1)
+    await render({ sessionId: 's1' }, true)
+    expect(turnSummary).toHaveBeenCalledTimes(1)
+    await render({ sessionId: 's2' }, true)
+    expect(turnSummary).toHaveBeenCalledTimes(2)
+    expect(turnSummary.mock.calls[1][0]).toEqual({ scope: { sessionId: 's2' } })
+    // Enabled by default (the in-session views pass nothing).
+    await render({ sessionId: 's3' })
+    expect(turnSummary).toHaveBeenCalledTimes(3)
+  })
+
+  it('a rail disabled for a new scope reads that scope only once enabled', async () => {
+    const turnSummary = vi.fn(async () => makeTurns(5))
+    ;(globalThis as any).window.electronAPI = { logs2: { turnSummary } }
+    const render = async (scope: { sessionId: string }, enabled: boolean) => {
+      await act(async () => {
+        root.render(React.createElement(TimelineRail, { scope, onJump: vi.fn(), enabled }))
+      })
+      await flush()
+    }
+    await render({ sessionId: 's1' }, true)
+    expect(turnSummary).toHaveBeenCalledTimes(1)
+    await render({ sessionId: 's2' }, false)
+    expect(turnSummary).toHaveBeenCalledTimes(1)
+    await render({ sessionId: 's2' }, true)
+    expect(turnSummary).toHaveBeenCalledTimes(2)
+    expect(turnSummary.mock.calls[1][0]).toEqual({ scope: { sessionId: 's2' } })
+  })
+
+  // LOG1 (found on the way): the cells were 1 px (2 px for a divider) with a 1 px gap in
+  // a column as tall as the panel. An empty cell's minimum height is 0, so past
+  // about half the rail's height in cells flexbox shrank every cell towards 0
+  // while the gaps alone overflowed: a long slot's rail drew little or nothing,
+  // though the viewport band is placed by percent as if the cells shared the
+  // height. jsdom lays nothing out, so this reads the styles.
+  it('the cells share the rail\'s height: no gap, each cell grows 1 (a divider 2), shrinks, basis 0, min-height 0, no fixed height (LOG1)', async () => {
+    const turns = [makeTurn(0, 'message'), makeTurn(1, 'tool_call'), makeTurn(2, 'clear'), makeTurn(3, 'message')]
+    ;(globalThis as any).window.electronAPI = { logs2: { turnSummary: vi.fn(async () => turns) } }
+    await act(async () => {
+      root.render(React.createElement(TimelineRail, { scope: { sessionId: 's1' }, onJump: vi.fn() }))
+    })
+    await flush()
+
+    const rail = container.querySelector('[data-testid="timeline-rail"]') as HTMLElement
+    expect(rail.className).not.toMatch(/(^|\s)gap-/)
+    const cells = [...container.querySelectorAll('[data-testid="rail-cell"]')] as HTMLElement[]
+    expect(cells).toHaveLength(4)
+    cells.forEach((cell, i) => {
+      expect(cell.style.flexGrow).toBe(turns[i].kind === 'clear' ? '2' : '1')
+      expect(cell.style.flexShrink).toBe('1')
+      expect(cell.style.flexBasis).not.toBe('')
+      expect(parseFloat(cell.style.flexBasis)).toBe(0)
+      expect(cell.style.minHeight).not.toBe('')
+      expect(parseFloat(cell.style.minHeight)).toBe(0)
+      expect(cell.style.height).toBe('')
+    })
   })
 
   it('re-fetches when scope changes', async () => {

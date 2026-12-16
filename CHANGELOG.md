@@ -35,12 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Agent Canvas tools are always on while Agent tools are on. An Agent Canvas switch turned off in an earlier build no longer applies.
 - Turning Vision off now stops its browser, and turning it on starts it. Start browser in Services says when Vision or Agent tools is off.
 - An off switch on the Agent tools page, on the Providers card in Settings, Accounts and in the GitHub panel now has a thin ring, so it reads as off.
+- A Logs transcript opens at once: its newest page loads first, and the timeline rail reads a small summary instead of every row of the conversation, so a long one no longer takes over ten seconds or ends in couldn't load. Deleting a conversation or clearing all now gives the space back on disk.
 
 ### Fixed
 - Tokenomics switched off in Settings now reads off in Services, with Off in Settings on its Restart, as the hooks gateway does. It read stopped, as if it had failed.
 - On a Mac, the container's engine is looked for in the usual install folders of Docker Desktop, Homebrew and podman, and in .docker/bin in your home folder, after the machine's own PATH. The machine's non-login shell does not hold those folders, so a container on a Mac said No engine. Nothing of the config or the container goes into that lookup. An engine installed in another folder is still not found, and a Mac with Docker Desktop has not been tried on a real engine.
 - Sentinel no longer calls Codex's change to -c and --config breaking: every setting the app passes that way is on the list Codex still takes, and the app's tests prove it. A finding already shown for it closes at the next start; one you muted stays muted.
 - A dialog opened on a page (Add account, Add profile, the question before you sign out of a provider's own sign-in) now hides with its page when you switch tab and is back when you return. The identity editor in Settings, Accounts closes when you leave the page.
+- Logs no longer fills a transcript with grey unsupported entry rows. They were Claude Code's internal records, its copies of API requests among them, which the app never showed; they are no longer kept, and the first start after this update removes the ones already stored and compacts the index once, in the background (one 2.4 GB index became about 0.5 GB). No prompt, reply or tool call is removed.
 
 ## [2.1.3-beta.38] - 2026-12-13
 

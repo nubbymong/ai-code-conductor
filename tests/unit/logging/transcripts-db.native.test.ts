@@ -81,7 +81,7 @@ describe('transcripts-db', () => {
     expect(typeof runId).toBe('number')
     db.close()
 
-    const { metaValue, tables } = (() => {
+    const { metaValue, tables, autoVacuum } = (() => {
       const raw = new Database(dbPath)
       try {
         const m = raw.prepare(`SELECT value FROM meta WHERE key = 'schemaVersion'`).get() as
@@ -90,13 +90,15 @@ describe('transcripts-db', () => {
         const t = (
           raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]
         ).map((r) => r.name)
-        return { metaValue: m?.value, tables: t }
+        return { metaValue: m?.value, tables: t, autoVacuum: raw.pragma('auto_vacuum', { simple: true }) }
       } finally {
         raw.close()
       }
     })()
     expect(metaValue).toBe('1')
-    expect(tables).toEqual(expect.arrayContaining(['runs', 'transcripts', 'messages', 'meta']))
+    expect(tables).toEqual(expect.arrayContaining(['runs', 'transcripts', 'messages', 'meta', 'rail_buckets']))
+    // LOG1: a file made by this build gives space back (INCREMENTAL = 2) from the start.
+    expect(autoVacuum).toBe(2)
 
     // Reopen — CREATE IF NOT EXISTS / INSERT OR IGNORE guards make this a no-op
     db = openTranscriptsDb(dbPath)
@@ -488,29 +490,54 @@ describe('transcripts-db', () => {
   // 7. turnSummary
   // -------------------------------------------------------------------------
 
-  it('turnSummary returns ordered summaries without content', () => {
+  it('turnSummary returns one item a bucket of 32 rows from the rail summary, in stitched order, without content (LOG1)', () => {
     const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
-    db.appendMessages(r1, [
-      msg(0),
-      msg(1, { role: 'assistant', kind: 'tool_use', toolName: 'Bash', content: 'running ls' }),
-    ])
+    db.appendMessages(r1, Array.from({ length: 70 }, (_, i) => {
+      if (i >= 32 && i < 52) return msg(i, { role: 'assistant', kind: 'tool_call', toolName: 'Bash', content: '' })
+      if (i >= 64 && i % 2 === 1) return msg(i, { role: 'system', kind: 'clear', content: '' })
+      return msg(i)
+    }))
     const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
     db.appendMessages(r2, [msg(0)])
 
     const summ = db.turnSummary({ configId: 'cfg1' })
-    expect(summ.map((s) => [s.runId, s.idx])).toEqual([
-      [r1, 0],
-      [r1, 1],
-      [r2, 0],
+    // Run 1's idx 0..31 are one bucket, 32..63 the next, 64..69 the third; run 2 has one.
+    expect(summ.map((s) => [s.runId, s.idx, s.kind])).toEqual([
+      [r1, 0, 'message'],
+      [r1, 32, 'tool_call'],
+      [r1, 64, 'message'], // 3 messages and 3 clears tie: message first
+      [r2, 0, 'message'],
     ])
-    expect(summ[1]).toMatchObject({ role: 'assistant', kind: 'tool_use', toolName: 'Bash', ts: 1001 })
-    expect(summ[0].toolName).toBeNull()
-    // no content payload in a summary row
-    expect(Object.keys(summ[1])).not.toContain('content')
+    expect(summ[1]).toEqual({ runId: r1, idx: 32, role: '', kind: 'tool_call', ts: 1032, toolName: null })
+    expect(Object.keys(summ[1]).sort()).toEqual(['idx', 'kind', 'role', 'runId', 'toolName', 'ts'])
+    // Each idx is a stored row's (a click on a rail cell can jump to it).
+    for (const s of summ) {
+      const n = inspect((raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM messages WHERE runId = ? AND idx = ?`).get(s.runId, s.idx) as { c: number }).c)
+      expect(n).toBe(1)
+    }
 
     // sessionId scope works too
-    expect(db.turnSummary({ sessionId: 's1' }).length).toBe(3)
+    expect(db.turnSummary({ sessionId: 's1' }).length).toBe(4)
   })
+
+  it('the rail never reads messages: a scope of 100,000 rows in 3 runs gives at most 2000 items, and the same items once its messages are gone (LOG1)', () => {
+    const runs = [1, 2, 3].map((n) => db.insertRun(runMeta({ configId: 'big', sessionId: `big${n}`, startedAt: 100 * n })))
+    inspect((raw) => {
+      const ins = raw.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+        INSERT INTO messages (runId, idx, ts, role, kind, content) SELECT ?, i, 1000 + i, 'user', 'message', 'row ' || i FROM n`)
+      ins.run(33_332, runs[0])
+      ins.run(33_332, runs[1])
+      ins.run(33_333, runs[2])
+    })
+    const items = db.turnSummary({ configId: 'big' })
+    expect(items.length).toBeGreaterThan(1000)
+    expect(items.length).toBeLessThanOrEqual(2000)
+    expect(new Set(items.map((i) => i.runId))).toEqual(new Set(runs))
+    // The messages of the scope go (the summary's foreign key is to runs, so it stays).
+    inspect((raw) => raw.prepare(`DELETE FROM messages WHERE runId IN (?, ?, ?)`).run(...runs))
+    expect(inspect((raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM messages`).get() as { c: number }).c)).toBe(0)
+    expect(db.turnSummary({ configId: 'big' })).toEqual(items)
+  }, 120_000)
 
   // -------------------------------------------------------------------------
   // 8. searchMessages (FTS)
@@ -671,18 +698,17 @@ describe('transcripts-db', () => {
   // 11. raw column
   // -------------------------------------------------------------------------
 
-  it('appendMessages stores raw only when provided (kind=unknown rows); others NULL', () => {
+  it('raw is never written (LOG1): a stored row reads NULL, even when a caller passes one', () => {
     const r1 = db.insertRun(runMeta())
     db.appendMessages(r1, [
       msg(0, { content: 'normal row' }),
-      msg(1, { role: 'system', kind: 'unknown', content: '', raw: '{"unparsed":true}' }),
+      msg(1, { content: 'second row', raw: '{"unparsed":true}' }),
     ])
 
     const rows = inspect((raw) =>
       raw.prepare(`SELECT idx, kind, raw FROM messages WHERE runId = ? ORDER BY idx`).all(r1),
     ) as { idx: number; kind: string; raw: string | null }[]
-    expect(rows[0].raw).toBeNull()
-    expect(rows[1]).toMatchObject({ kind: 'unknown', raw: '{"unparsed":true}' })
+    expect(rows.map((r) => r.raw)).toEqual([null, null])
   })
 
   // -------------------------------------------------------------------------
@@ -1101,6 +1127,137 @@ describe('transcripts-db', () => {
       } finally {
         db2.close()
       }
+    })
+  })
+  // LOG1: a stored row of kind 'unknown' (one an older build wrote, content ''
+  // and the line in raw) is never part of a page, so a page holds the real rows
+  // it was asked for even where the one-time clean-up has not reached yet.
+  describe('a page holds no unknown row (LOG1)', () => {
+    const addUnknown = (runId: number, idx: number, ts: number): void => {
+      inspect((raw) =>
+        raw
+          .prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', ?)`)
+          .run(runId, idx, ts, '{"type":"future-record"}'),
+      )
+    }
+    /** Run 1: 150 real rows at even idx with an unknown row at each odd idx; run 2: 20 of each. */
+    const fill = () => {
+      const r1 = db.insertRun(runMeta({ configId: 'cfg', startedAt: 100 }))
+      const r2 = db.insertRun(runMeta({ configId: 'cfg', sessionId: 's2', startedAt: 200 }))
+      for (const [run, n] of [[r1, 150], [r2, 20]] as const) {
+        for (let k = 0; k < n; k++) {
+          db.appendMessages(run, [msg(2 * k, { content: `real ${run}:${2 * k}`, ts: 1000 + 2 * k })])
+          addUnknown(run, 2 * k + 1, k % 3 === 0 ? 0 : 1000 + 2 * k + 1)
+        }
+      }
+      return { r1, r2 }
+    }
+    const keys = (page: { runId: number; idx: number; kind: string }[]) => page.filter((m) => m.kind !== 'relaunch').map((m) => [m.runId, m.idx])
+
+    it('the tail page holds the last 100 real rows, none unknown, in order, with the relaunch row at the run seam', () => {
+      const { r1, r2 } = fill()
+      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: 'tail', dir: 'older', limit: 100 })
+      expect(page.some((m) => m.kind === 'unknown')).toBe(false)
+      const expected = [
+        ...Array.from({ length: 20 }, (_, k) => [r2, 2 * k]),
+      ]
+      const tailOfR1 = Array.from({ length: 80 }, (_, k) => [r1, 2 * (70 + k)])
+      expect(keys(page)).toEqual([...tailOfR1, ...expected])
+      expect(keys(page)).toHaveLength(100)
+      // The relaunch row sits between run 1's last row and run 2's first.
+      const seam = page.findIndex((m) => m.kind === 'relaunch')
+      expect(page[seam - 1]).toMatchObject({ runId: r1, idx: 298 })
+      expect(page[seam + 1]).toMatchObject({ runId: r2, idx: 0 })
+      expect(page.filter((m) => m.kind === 'relaunch')).toHaveLength(1)
+    })
+
+    it('an older page holds the real rows just before its anchor, none unknown', () => {
+      const { r1 } = fill()
+      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 140 }, dir: 'older', limit: 30 })
+      expect(page.some((m) => m.kind === 'unknown')).toBe(false)
+      expect(keys(page)).toEqual(Array.from({ length: 30 }, (_, k) => [r1, 80 + 2 * k]))
+    })
+
+    it('a newer page holds the real rows just after its anchor, none unknown, with the relaunch row between runs', () => {
+      const { r1, r2 } = fill()
+      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 296 }, dir: 'newer', limit: 5 })
+      expect(page.some((m) => m.kind === 'unknown')).toBe(false)
+      expect(keys(page)).toEqual([[r1, 298], [r2, 0], [r2, 2], [r2, 4], [r2, 6]])
+      expect(page.map((m) => m.kind === 'relaunch')).toEqual([false, true, false, false, false, false])
+    })
+
+    it('control: a scope of only unknown rows reads as empty, and a real row is still found among them', () => {
+      const r1 = db.insertRun(runMeta({ configId: 'only', startedAt: 100 }))
+      for (let k = 0; k < 5; k++) addUnknown(r1, k, 1000 + k)
+      expect(db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+      db.appendMessages(r1, [msg(9, { content: 'the one real row' })])
+      const page = db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })
+      expect(page.map((m) => m.content)).toEqual(['the one real row'])
+    })
+  })
+  // LOG1: the rail summary (rail_buckets) the timeline rail reads instead of
+  // every row of a slot; one trigger keeps it for every insert path.
+  describe('the rail summary (LOG1)', () => {
+    const RECOUNT = `
+      SELECT runId, idx >> 5 AS bucket, MIN(idx) AS firstIdx, MIN(ts) AS firstTs,
+             SUM(kind = 'message') AS nMessage, SUM(kind = 'tool_call') AS nTool,
+             SUM(kind = 'sidechain') AS nSidechain, SUM(kind = 'clear') AS nClear
+      FROM messages WHERE kind <> 'unknown' GROUP BY runId, idx >> 5 ORDER BY runId, bucket`
+    const STORED = `SELECT runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear FROM rail_buckets ORDER BY runId, bucket`
+    const railRows = () => inspect((raw) => raw.prepare(STORED).all())
+    const recount = () => inspect((raw) => raw.prepare(RECOUNT).all())
+
+    it('rows added through appendBatch and appendMessages give rail rows equal to a recount over messages', () => {
+      const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
+      const { transcriptId } = db.bindTranscript(r1, 'C:/t/r1.jsonl', { confidence: 'exact', parserVersion: 2 })
+      const kinds = ['message', 'tool_call', 'sidechain', 'clear']
+      const batch = Array.from({ length: 100 }, (_, i) => msg(i, { kind: kinds[i % 4], role: 'assistant' }))
+      db.appendBatch(r1, transcriptId, batch.slice(0, 60), 111)
+      db.appendMessages(r1, batch.slice(60))
+      const r2 = db.insertRun(runMeta({ configId: 'cfg1', sessionId: 's2', startedAt: 200 }))
+      db.appendMessages(r2, [msg(0), msg(5, { kind: 'tool_call' }), msg(40)])
+
+      const stored = railRows()
+      expect(stored).toEqual(recount())
+      // 100 rows of run 1 (idx 0..99) are 4 buckets; run 2 holds idx 0..5 and 40: 2 buckets.
+      expect(stored).toHaveLength(6)
+      expect(stored[0]).toEqual({ runId: r1, bucket: 0, firstIdx: 0, firstTs: 1000, nMessage: 8, nTool: 8, nSidechain: 8, nClear: 8 })
+    })
+
+    it('an insert out of order keeps the earliest first idx and time', () => {
+      const r1 = db.insertRun(runMeta({ startedAt: 100 }))
+      db.appendMessages(r1, [msg(7, { ts: 700 }), msg(3, { ts: 300 }), msg(9, { ts: 900 })])
+      expect(railRows()).toEqual([{ runId: r1, bucket: 0, firstIdx: 3, firstTs: 300, nMessage: 3, nTool: 0, nSidechain: 0, nClear: 0 }])
+      expect(railRows()).toEqual(recount())
+    })
+
+    it('a row of kind unknown adds nothing to the summary, not even a bucket', () => {
+      const r1 = db.insertRun(runMeta({ startedAt: 100 }))
+      db.appendMessages(r1, [msg(0)])
+      inspect((raw) => {
+        raw.prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', 'x')`).run(r1, 1, 1001)
+        raw.prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', 'x')`).run(r1, 500, 1500)
+      })
+      expect(railRows()).toEqual([{ runId: r1, bucket: 0, firstIdx: 0, firstTs: 1000, nMessage: 1, nTool: 0, nSidechain: 0, nClear: 0 }])
+      expect(railRows()).toEqual(recount())
+    })
+
+    it('Delete slot and Clear all remove the scope\'s rail rows; a running run keeps its own', () => {
+      const a = db.insertRun(runMeta({ configId: 'cfgA', sessionId: 'sa', startedAt: 100 }))
+      db.appendMessages(a, [msg(0), msg(40)])
+      db.closeRun('sa', 150, 'exited')
+      const b = db.insertRun(runMeta({ configId: 'cfgB', sessionId: 'sb', startedAt: 200 }))
+      db.appendMessages(b, [msg(0)])
+      db.closeRun('sb', 250, 'exited')
+      const live = db.insertRun(runMeta({ configId: 'cfgL', sessionId: 'sl', startedAt: 300 }))
+      db.appendMessages(live, [msg(0), msg(1)])
+      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([a, a, b, live])
+
+      db.deleteSlot({ configId: 'cfgA' })
+      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([b, live])
+      db.clearAll()
+      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([live])
+      expect(railRows()).toEqual(recount())
     })
   })
 })

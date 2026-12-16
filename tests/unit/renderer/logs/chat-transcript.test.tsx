@@ -2,8 +2,9 @@
 // tests/unit/renderer/logs/chat-transcript.test.tsx
 //
 // Render tests for the split transcript:
-//   - ChatTranscriptView (PRESENTATIONAL): role headers (you/claude), a tool row,
-//     dividers and an unknown row render from injected props — NO hook, NO IPC.
+//   - ChatTranscriptView (PRESENTATIONAL): role headers (you/claude), a tool row
+//     and dividers render from injected props — NO hook, NO IPC. A row of an
+//     unknown kind (one an older build stored) draws nothing (LOG1).
 //   - ChatTranscript (CONTAINER): wires ONE useWindowedTurns to the view (we
 //     assert exactly one readMessages('tail') + one onNewMessages subscription,
 //     i.e. the hook is single-instanced, not double-mounted).
@@ -79,7 +80,7 @@ async function flush() {
 }
 
 describe('ChatTranscriptView (presentational)', () => {
-  it('renders you/claude role headers, a tool row, dividers and an unknown row', async () => {
+  it('renders you/claude role headers, a tool row and dividers; a row of an unknown kind draws nothing, not even a wrapper (LOG1)', async () => {
     await act(async () => {
       root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW)))
     })
@@ -98,9 +99,12 @@ describe('ChatTranscriptView (presentational)', () => {
     // Dividers.
     expect(container.querySelector('[data-divider="clear"]')).toBeTruthy()
     expect(container.querySelector('[data-divider="relaunch"]')).toBeTruthy()
-    // Unknown muted row.
-    expect(container.querySelector('[data-unknown="true"]')).toBeTruthy()
-    expect(text).toContain('unsupported entry')
+    // The unknown row (idx 5) is not drawn: no muted row, no words, no empty wrapper.
+    expect(container.querySelector('[data-unknown="true"]')).toBeNull()
+    expect(text).not.toContain('unsupported entry')
+    expect(container.querySelector('[data-msgkey="1:5"]')).toBeNull()
+    // The other five rows of the window still draw.
+    expect([...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:0', '1:1', '1:2', '1:3', '1:4'])
   })
 
   it('P3.12: an assistant turn of a Codex run reads codex with the Codex mark; a Claude run\'s still reads claude', async () => {
