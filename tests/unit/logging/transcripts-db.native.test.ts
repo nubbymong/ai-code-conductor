@@ -671,18 +671,17 @@ describe('transcripts-db', () => {
   // 11. raw column
   // -------------------------------------------------------------------------
 
-  it('appendMessages stores raw only when provided (kind=unknown rows); others NULL', () => {
+  it('raw is never written (LOG1): a stored row reads NULL, even when a caller passes one', () => {
     const r1 = db.insertRun(runMeta())
     db.appendMessages(r1, [
       msg(0, { content: 'normal row' }),
-      msg(1, { role: 'system', kind: 'unknown', content: '', raw: '{"unparsed":true}' }),
+      msg(1, { content: 'second row', raw: '{"unparsed":true}' }),
     ])
 
     const rows = inspect((raw) =>
       raw.prepare(`SELECT idx, kind, raw FROM messages WHERE runId = ? ORDER BY idx`).all(r1),
     ) as { idx: number; kind: string; raw: string | null }[]
-    expect(rows[0].raw).toBeNull()
-    expect(rows[1]).toMatchObject({ kind: 'unknown', raw: '{"unparsed":true}' })
+    expect(rows.map((r) => r.raw)).toEqual([null, null])
   })
 
   // -------------------------------------------------------------------------

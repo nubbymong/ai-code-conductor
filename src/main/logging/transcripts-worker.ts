@@ -66,6 +66,10 @@ const MAX_BATCH_BYTES = 1024 * 1024
  *  the remainder is picked up on subsequent ticks. */
 const MAX_TICK_BYTES = 16 * 1024 * 1024
 const READ_BUF_SIZE = 256 * 1024
+/** LOG1: the most record-type names this worker logs, once each, as a tail
+ *  meets a record it does not read (a transcript is untrusted text: a flood of
+ *  novel names cannot flood the log). */
+const UNKNOWN_TYPES_LOGGED_MAX = 64
 
 // ---------------------------------------------------------------------------
 // Injectable fs surface (tests can substitute; defaults to node:fs)
@@ -151,6 +155,8 @@ export function createTranscriptsWorker(
   const tails = new Map<number, TailState>()
   /** transcriptIds that have already emitted the "shrank below cursor" warn (once each). */
   const shrinkWarned = new Set<number>()
+  /** LOG1: the record-type names already logged as not read (once each a worker life). */
+  const unknownTypesLogged = new Set<string>()
   /** P3.12 (Y1): when each Codex conversation (its rollout id) was written
    *  while not indexed, from main: windows [start, end), end null while
    *  open; and `before`, every record stamped earlier. */
@@ -333,6 +339,14 @@ export function createTranscriptsWorker(
       }
       // The partial trailing line (carry) is intentionally NOT consumed: the
       // cursor stays at the last '\n', so the completed line is read next tick.
+      // LOG1: a record type the normalizer does not read makes no row; its
+      // name (already bounded by recordTypeName) is said once, the first time a
+      // tail meets it, so a type that later carries conversation text is seen.
+      for (const name of tail.normalizer.stats.unknownTypes) {
+        if (unknownTypesLogged.has(name) || unknownTypesLogged.size >= UNKNOWN_TYPES_LOGGED_MAX) continue
+        unknownTypesLogged.add(name)
+        log('info', `[normalize] skipped a record type it does not read: ${name}`)
+      }
       return 'ok'
     } catch (err) {
       // A drain that failed part-way: its digest no longer matches the cursor.
@@ -670,6 +684,7 @@ export function createTranscriptsWorker(
     tails.clear()
     sessionToRun.clear()
     shrinkWarned.clear()
+    unknownTypesLogged.clear()
   }
 
   // -------------------------------------------------------------------------

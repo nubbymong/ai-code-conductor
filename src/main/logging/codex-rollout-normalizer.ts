@@ -24,7 +24,8 @@
  *    query, and any of Claude's preview keys the arguments carry;
  *  - tool outputs and reasoning are skipped, as Claude skips tool results and
  *    thinking; every known record type is metadata; a record type this does not
- *    know is kept as an unsupported entry with its line, capped (Claude's rule).
+ *    know is counted and its type named (Claude's rule), and nothing of it is
+ *    stored.
  *
  * `readCodexRolloutLine` is the line reader both the normalizer and the GitHub
  * Session Context loader use (row 65), so the two read a rollout alike.
@@ -34,10 +35,10 @@
  * one seen. No imports beyond types and the shared bounds; no default export.
  */
 import type { NewMessage } from './transcripts-db'
-import { buildToolMeta, capRaw, type Normalizer, type NormalizerStats } from './transcript-normalizer'
+import { buildToolMeta, countUnknownRecord, recordTypeName, type Normalizer, type NormalizerStats } from './transcript-normalizer'
 
 /** Bumped when the rows this makes, or the rules that make them, change. */
-export const CODEX_PARSER_VERSION = 1
+export const CODEX_PARSER_VERSION = 2
 
 /** A file an edit names, and what the edit does to it. */
 export interface CodexFileTouch {
@@ -64,8 +65,8 @@ export type CodexRolloutEntry =
     }
   /** The files an edit changed, as its completion records them (not a call). */
   | { kind: 'files'; files: CodexFileTouch[] }
-  /** A record type this does not know. */
-  | { kind: 'unknown' }
+  /** A record type this does not know, with its name (recordTypeName). */
+  | { kind: 'unknown'; type?: string }
 
 /** The top-level record types Codex writes (snake_case wire names, 0.153.4
  *  and 0.155.1); every one but the two read here is metadata. */
@@ -270,7 +271,7 @@ export function readCodexRolloutLine(line: string): { ts: number | null; entries
   if (!isObject(rec)) return null
   const ts = parseRolloutTime(rec.timestamp)
   const type = rec.type
-  if (typeof type !== 'string' || !KNOWN_RECORDS.has(type)) return { ts, entries: [{ kind: 'unknown' }] }
+  if (typeof type !== 'string' || !KNOWN_RECORDS.has(type)) return { ts, entries: [{ kind: 'unknown', type: recordTypeName(type) }] }
   const payload = rec.payload
   if (!isObject(payload)) return { ts, entries: [] }
   try {
@@ -312,7 +313,12 @@ export function makeCodexRolloutNormalizer(opts?: { startIdx?: number; startTs?:
   /** The last record time this read has seen (its own records only). */
   let lastOwnTs: number | null = null
   let skipped = false
-  const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0 }
+  const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] }
+
+  /** Whether an entry gives a row: a message or a tool call (a record it does
+   *  not read and the files an edit names give none, so leaving one out
+   *  leaves no divider). */
+  const givesRows = (e: CodexRolloutEntry): boolean => e.kind === 'message' || e.kind === 'tool'
 
   function push(line: string): NewMessage[] {
     if (typeof line !== 'string' || !line.trim()) return []
@@ -320,13 +326,13 @@ export function makeCodexRolloutNormalizer(opts?: { startIdx?: number; startTs?:
     if (read === null) { stats.malformed++; return [] }
     if (read.ts !== null) lastOwnTs = read.ts
     if (opts?.skip && opts.skip(read.ts ?? lastOwnTs)) {
-      if (read.entries.some((e) => e.kind !== 'files')) skipped = true
+      if (read.entries.some(givesRows)) skipped = true
       return []
     }
     if (read.ts !== null) lastTs = read.ts
     const ts = lastTs
     const out: NewMessage[] = []
-    if (skipped && read.entries.some((e) => e.kind !== 'files')) {
+    if (skipped && read.entries.some(givesRows)) {
       out.push({ idx: nextIdx++, ts, role: 'system', kind: 'clear', content: opts?.skippedLabel ?? '' })
       skipped = false
     }
@@ -336,8 +342,7 @@ export function makeCodexRolloutNormalizer(opts?: { startIdx?: number; startTs?:
       } else if (e.kind === 'tool') {
         out.push({ idx: nextIdx++, ts, role: 'assistant', kind: 'tool_call', content: '', toolName: e.name, toolMeta: toolMeta(e) })
       } else if (e.kind === 'unknown') {
-        stats.unknown++
-        out.push({ idx: nextIdx++, ts, role: 'system', kind: 'unknown', content: '', raw: capRaw(line) })
+        countUnknownRecord(stats, e.type)
       }
       // 'files' is what the GitHub Session Context reads; the call that made
       // the change is already a tool_call row.

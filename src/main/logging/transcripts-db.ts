@@ -103,7 +103,6 @@ export interface NewMessage {
   content: string
   toolName?: string
   toolMeta?: string
-  raw?: string
 }
 
 export type TranscriptScope = { configId: string } | { sessionId: string }
@@ -377,6 +376,8 @@ CREATE TABLE IF NOT EXISTS messages (
   content  TEXT NOT NULL,
   toolName TEXT,
   toolMeta TEXT,
+  -- LOG1: raw is never written (NULL from beta.39); the column stays so an older
+  -- build opens a file this one made, and so old and new files share one schema.
   raw      TEXT,
   UNIQUE(runId, idx)
 );
@@ -703,8 +704,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
   // ---- messages ----
   const stmtInsertMessage: Statement = sqlite.prepare(`
-    INSERT INTO messages (runId, idx, ts, role, kind, content, toolName, toolMeta, raw)
-    VALUES (@runId, @idx, @ts, @role, @kind, @content, @toolName, @toolMeta, @raw)
+    INSERT INTO messages (runId, idx, ts, role, kind, content, toolName, toolMeta)
+    VALUES (@runId, @idx, @ts, @role, @kind, @content, @toolName, @toolMeta)
   `)
 
   const insertMessageRow = (runId: number, m: NewMessage): void => {
@@ -717,7 +718,6 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       content: m.content,
       toolName: m.toolName ?? null,
       toolMeta: m.toolMeta ?? null,
-      raw: m.raw ?? null,
     })
   }
 
