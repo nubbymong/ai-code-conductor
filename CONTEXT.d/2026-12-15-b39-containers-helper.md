@@ -36,8 +36,8 @@ alpine container and a stopped one made for it). Run 49504329451 at
   Runtime container is the machine's entry of that name else an entry made
   from the Runtime, and a docker or podman exec line is read only when the
   config has no Runtime and is the way in, not a command (never run).
-- `routeSshTab` (`route.ts` :548; its rules are `routeOf` :562, the container's
-  return :736): a container tab is `via helper`, kind away
+- `routeSshTab` (`route.ts` :529; its rules are `routeOf` :543, the container's
+  return :697): a container tab is `via helper`, kind away
   (SSH Persistent CLI tab: `noReattach`), after the machine's own checks
   (added, checked, helper, password) and after the tmux return (a container
   config under a tmux standing is attached to on its machine first: see "The
@@ -68,12 +68,12 @@ alpine container and a stopped one made for it). Run 49504329451 at
   script as `[sudo ]<engine> exec -i <id> /bin/sh -c '<script>' aicc <values>`;
   the id is 64 hex the machine gave at that start, never a name or an image
   (`ssh-exec.ts` writes the password line first for the `stdin` policy).
-- `session.ts` `ContainerStart` :1398 and `openContainerTab` :1754: the tab
+- `session.ts` `ContainerStart` :1645 and `openContainerTab` :2001: the tab
   opens its container first, then runs from the container's own record; the
   launch is made again from it (`rebuild`). A refusal says its state on the tab
   and in a route note, and starts nothing (`NothingStartedError`).
-  `index.ts` `containerStartOf` :1480; the Terminal-only path is in
-  `plainTerminalPty` :1575. Container tabs skip the host's account choice,
+  `index.ts` `containerStartOf` :1486; the Terminal-only path is in
+  `plainTerminalPty` :1585. Container tabs skip the host's account choice,
   review-on-machine, journal carry and the sweep of earlier helpers.
 - Removal: `tabEnded` (`container.ts` :408). When the last tab ends: `list`
   until none (1 s polls, 20 s at most), then `remove`. A container stopped or

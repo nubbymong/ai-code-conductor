@@ -172,10 +172,10 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     const at = known.indexOf('on a Windows machine you added, a few tabs keep the usual SSH path')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('a config in a container with a command of its own beside its Runtime; a Claude Code tab or a')
+    expect(issue).toContain('a config in a container with a command of its own beside its Runtime; and a post-connect command that opens a shell')
     expect(issue).toContain('Workaround: do what the line says. Take the command out of a container config, or set its Runtime to On the host;')
-    expect(issue).not.toContain('a config in a container; a Claude Code tab')
-    expect(ALL).toContain('): a container config with a command of its own beside its Runtime; a Claude Code tab')
+    expect(issue).not.toContain('a config in a container; and a post-connect command')
+    expect(ALL).toContain('): a container config with a command of its own beside its Runtime; and a post-connect command that opens a shell')
     expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a container beside a post-connect command of its own,')
   })
 

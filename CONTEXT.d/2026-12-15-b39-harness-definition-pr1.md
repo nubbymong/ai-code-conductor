@@ -102,8 +102,8 @@ does not do. The code is the evidence, no macOS host is needed:
   (`paste/helper-route.ts`, `if (!tab.standIn) return notAvailable(tab)`, for a
   press and for Snap). `remote-helper/session.ts` gives it for a Linux host
   through the helper's clipboard stand-in (`clipStandInFolder`, `m.os !==
-  'Linux'` gives none, about :266-267) or, for the second harness, its
-  data-control socket (`asksWayland`, a Linux host only, about :1951), and for a
+  'Linux'` gives none, about :269-270) or, for the second harness, its
+  data-control socket (`asksWayland`, a Linux host only, about :2273), and for a
   Windows host through the host's own clipboard (`hostClipboardPaste`, about
   :248-249). A macOS host has none of the three, so its tab answers "not
   available".

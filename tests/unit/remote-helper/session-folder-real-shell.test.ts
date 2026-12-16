@@ -46,7 +46,7 @@ import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteLaunchSpec } from '../../../src/main/remote-helper/session'
+import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_FILE, postConnectFileOf, remoteLaunchSpec, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { remoteFolderProblem } from '../../../src/shared/remote-names'
 import { SETUP_SHELL_WORD_JS, getRemoteSetupCommand, posixStatusLineCommandJs } from '../../../src/main/providers/claude/ssh-shim'
@@ -72,6 +72,8 @@ function placeOf(name: string, asked: string, windowsHost: boolean): 'folder' | 
   return remoteFolderProblem(asked, windowsHost) === null ? 'folder' : 'home'
 }
 
+/** A name with a letter the OEM code pages (437, 850) turn into ANOTHER letter (\u0141 into L): read back through the console's code page it names no folder (the review of 16 Dec 2026). */
+const LETTERS = 'Jos\u00e9 \u0141ukasz'
 const SHA = 'a'.repeat(64)
 const POSIX_RECORD: RemoteMachineRecord = {
   did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
@@ -83,6 +85,9 @@ const SYSTEM_ROOT = process.env.SystemRoot ?? 'C:\\Windows'
 const POWERSHELL = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const PWSH = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe')
 const HAS_PWSH = WIN && fs.existsSync(PWSH)
+// Git Bash, as its record keeps it (outerShellPath): the live rounds run it on windows-x64 only, so does this file.
+const GIT_BASH = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe')
+const HAS_GIT_BASH = WIN && process.arch === 'x64' && fs.existsSync(GIT_BASH)
 
 let base = ''
 let out = ''
@@ -142,11 +147,11 @@ if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on 
 
 if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {
   /** A Windows record whose home is the test's folder, its ssh shell `outer`. */
-  const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh', home = base): RemoteMachineRecord => ({
+  const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh' | 'git-bash', home = base): RemoteMachineRecord => ({
     ...POSIX_RECORD, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home, logind: undefined,
     shell: POWERSHELL, shellIsSh: false, claudePath: process.execPath, path: '', lang: null,
     helper: { path: 'windows-x64/aicc-helper.exe', version: '0.1.0', sha256: SHA, folder: `0.1.0-${'b'.repeat(12)}`, hashes: [SHA, 'c'.repeat(64), 'd'.repeat(64)] },
-    flavour: 'windows', outerShell: outer, systemRoot: SYSTEM_ROOT, jobReading: 'left', ...(outer === 'pwsh' ? { outerShellPath: PWSH } : {}),
+    flavour: 'windows', outerShell: outer, systemRoot: SYSTEM_ROOT, jobReading: 'left', ...(outer === 'pwsh' ? { outerShellPath: PWSH } : {}), ...(outer === 'git-bash' ? { outerShellPath: GIT_BASH } : {}),
   })
   /** The few variables a Windows logon has that the shells and Node need, then the launch's own. */
   const envOf = (own: Record<string, string>): Record<string, string> => {
@@ -158,8 +163,8 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
     return { ...keep, Path: `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)}`, AICC_E2E_OUT: out, ...own }
   }
   /** The launch as the holder starts it: its exact line when it has one (cmd.exe's), else its argument list. */
-  const start = (spec: ReturnType<typeof remoteLaunchSpec>) => {
-    const options = { cwd: spec.cwd, env: envOf(spec.env), input: '', encoding: 'utf8' as const, timeout: 90_000, windowsHide: true }
+  const start = (spec: Pick<ReturnType<typeof remoteLaunchSpec>, 'argv' | 'cwd' | 'env' | 'line'>, input = '') => {
+    const options = { cwd: spec.cwd, env: envOf(spec.env), input, encoding: 'utf8' as const, timeout: 90_000, windowsHide: true }
     if (spec.line !== undefined) {
       const program = `"${spec.argv[0]}" `
       expect(spec.line.startsWith(program)).toBe(true)
@@ -168,6 +173,15 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
     return spawnSync(spec.argv[0], spec.argv.slice(1), options)
   }
   const shells: Array<['cmd' | 'powershell' | 'pwsh', boolean]> = [['cmd', true], ['powershell', true], ['pwsh', HAS_PWSH]]
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): a cmd.exe post-connect command is a file of the session's folder, which the launch names and the driver writes. */
+  const stepFolderOf = (outer: 'cmd' | 'powershell' | 'pwsh' | 'git-bash', command: string, named?: string): string | undefined => {
+    if (outer !== 'cmd' && outer !== 'git-bash') return undefined
+    // `named`: the folder's own name (the fix round 2: a name a shell acts on); else a fresh one.
+    const dir = named === undefined ? fs.mkdtempSync(path.join(base, 'step-')) : path.join(base, named)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, POST_CONNECT_FILE), postConnectFileOf(windowsRecord(outer), command, outer).content)
+    return dir
+  }
 
   for (const [outer, present] of shells) {
     for (const via of ['an .exe', 'a command file'] as const) {
@@ -180,9 +194,11 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
           const cli = via === 'an .exe' ? { program: process.execPath, args: [script], env: {} } : { program: shim, args: [], env: {} }
           const folder = path.join(base, name)
           // The config names it by its drive path with forward slashes, as a user may type it.
+          const command = outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1'
+          const stepFolder = stepFolderOf(outer, command)
           const spec = place === 'folder'
-            ? remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
-            : remoteLaunchSpec(windowsRecord(outer, folder), cli, {}, '~', 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+            ? remoteLaunchSpec(windowsRecord(outer), cli, {}, folder.replace(/\\/g, '/'), 80, 24, stepFolder, { command, name: 'Claude Code' })
+            : remoteLaunchSpec(windowsRecord(outer, folder), cli, {}, '~', 80, 24, stepFolder, { command, name: 'Claude Code' })
           if (outer === 'cmd') {
             expect(spec.env[CMD_FOLDER_ENV]).toBe(folder)
             expect(spec.line).not.toContain(name)
@@ -197,11 +213,185 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
 
   it('cmd.exe: a folder that is not there starts no CLI and says why', () => {
     // Lane L7 part 2g: a config's folder takes no `%`; the name keeps a space and a letter outside ASCII.
-    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there Zoë'), 80, 24, undefined, { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
+    const spec = remoteLaunchSpec(windowsRecord('cmd'), { program: process.execPath, args: [script], env: {} }, {}, path.join(base, 'not there Zoë'), 80, 24, stepFolderOf('cmd', 'set AICC_E2E_RAN=1'), { command: 'set AICC_E2E_RAN=1', name: 'Claude Code' })
     const r = start(spec)
     expect(readOut()).toBe('(the CLI wrote nothing)')
     expect(r.stdout).toContain("[The session's folder could not be opened, so Claude Code was not started.")
   }, 120_000)
+
+  // 2.1.3-beta.39 (lane LEG39, PR 3; its fix round, the independent review of 15 Dec 2026): a cmd.exe post-connect command that
+  // the one-line form cannot carry (a `%`) is a file the step runs, here by the real cmd.exe, as the holder starts the launch's
+  // line. A first line of `chcp` in the file once made cmd.exe drop every later line when it read the file as its input, so the
+  // step never wrote its environment and the CLI never started (the live round's E13); a `chcp` the command itself holds must not.
+  describe('a cmd.exe post-connect command that holds % runs from its file (the step)', () => {
+    let report = ''
+    // The fix round 2 (the independent review of 16 Dec 2026): a variable the launch inherits and the command never touches reaches the CLI
+    // byte for byte, with a letter the console's code page lacks (a profile folder of an account with one). The step once read every
+    // variable back through the console's code page, so an inherited value of that kind arrived as other letters.
+    const HOME_VALUE = 'C:\\Users\\Jos\u00e9 \u0141ukasz \u65e5\u672c \u00ebx'
+    const envScript = (): string => {
+      const file = path.join(base, 'print-env.js')
+      report = path.join(base, 'env.json')
+      // The report of an earlier case must not read as this one's: a case that starts no CLI leaves none.
+      fs.rmSync(report, { force: true })
+      fs.writeFileSync(file, "const e = process.env; require('fs').writeFileSync(e.AICC_E2E_REPORT, JSON.stringify({ cwd: process.cwd(), pct: e.AICC_E2E_PCT, after: e.AICC_E2E_AFTER, home: e.AICC_E2E_HOME, left: e.AICC_STEP_FOLDER ?? null, done: e.AICC_DONE ?? null }), 'utf8')\n")
+      return file
+    }
+    const run = (command: string, folder = path.join(base, WINDOWS_NAMES[0]), outer: 'cmd' | 'git-bash' = 'cmd', stepName?: string) => {
+      const cli = { program: process.execPath, args: [envScript()], env: {} }
+      const dir = stepFolderOf(outer, command, stepName)!
+      const spec = remoteLaunchSpec(windowsRecord(outer, folder), cli, {}, '~', 80, 24, dir, { command, name: 'Claude Code' })
+      // AICC_E2E_NAME: a variable the launch defines, which a folder named `%AICC_E2E_NAME%` would show a second reading of.
+      const r = start({ ...spec, env: { ...spec.env, AICC_E2E_REPORT: report, AICC_E2E_HOME: HOME_VALUE, AICC_E2E_NAME: 'READ-AGAIN' } })
+      return { spec, dir, r, said: (): Record<string, unknown> | undefined => { try { return JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown> } catch { return undefined } } }
+    }
+
+    it('a lone % stays, a %NAME% expands once, and the lines after a chcp of the command\'s own run; the CLI starts in the folder with what it set; the files are emptied', () => {
+      const { dir, r, said } = run('set AICC_E2E_PCT=100%\r\nchcp 437>nul\r\nset "AICC_E2E_AFTER=ran-after-chcp"')
+      const got = said()
+      expect(got, `${r.stdout}${r.stderr}`).toEqual({ cwd: path.join(base, WINDOWS_NAMES[0]), pct: '100%', after: 'ran-after-chcp', home: HOME_VALUE, left: null, done: null })
+      expect(r.status).toBe(0)
+      // The command and the environment it left do not stay on the disk (they may hold secrets).
+      expect(fs.statSync(path.join(dir, POST_CONNECT_FILE)).size).toBe(0)
+      expect(fs.statSync(path.join(dir, 'post-env.txt')).size).toBe(0)
+      expect(fs.statSync(path.join(dir, 'pre-env.txt')).size).toBe(0)
+    }, 120_000)
+
+    // Every letter outside ASCII of an inherited value, with the code page changed by the command: the line takes back the step's changes only.
+    it('a command that changes the code page to UTF-8 (chcp 65001) hands an inherited value with letters outside ASCII back unchanged, and its later lines run', () => {
+      const { r, said } = run('chcp 65001>nul\r\nset AICC_E2E_PCT=100%\r\nset "AICC_E2E_AFTER=ran-after-chcp-65001"')
+      expect(said(), `${r.stdout}${r.stderr}`).toEqual({ cwd: path.join(base, WINDOWS_NAMES[0]), pct: '100%', after: 'ran-after-chcp-65001', home: HOME_VALUE, left: null, done: null })
+    }, 120_000)
+
+    it('a command that ends the tab (exit 3) starts no CLI and ends with its status; its files are emptied', () => {
+      const { dir, r, said } = run('set AICC_E2E_PCT=50%\r\nexit 3')
+      expect(said()).toBeUndefined()
+      expect(r.status).toBe(3)
+      expect(fs.statSync(path.join(dir, POST_CONNECT_FILE)).size).toBe(0)
+      expect(fs.statSync(path.join(dir, 'post-env.txt')).size).toBe(0)
+      expect(fs.statSync(path.join(dir, 'pre-env.txt')).size).toBe(0)
+    }, 120_000)
+
+    it('a command that fails starts no CLI and says why', () => {
+      const { r, said } = run('echo 50%\r\ncmd /c exit 7')
+      expect(said()).toBeUndefined()
+      expect(r.stdout).toContain('[The post-connect command failed, so Claude Code was not started.')
+    }, 120_000)
+
+    it('a command with a letter outside ASCII runs its lines and starts the CLI (read under code page 65001), an inherited value unchanged', () => {
+      const { r, said } = run('set AICC_E2E_PCT=Zo\u00eb%\r\nset "AICC_E2E_AFTER=ran-after-wide"')
+      const got = said()
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ cwd: path.join(base, WINDOWS_NAMES[0]), after: 'ran-after-wide', home: HOME_VALUE, left: null }))
+    }, 120_000)
+
+    // The second fix round's class search: the folder the step leaves is read back through the code page too. A Terminal only tab starts in the
+    // machine's home; a home with a letter the page lacks (the account's own name) was read back as another folder, and `cd /d` printed
+    // "The system cannot find the path specified." at every start. The folder is entered only when the command moved it.
+    // The third round (the review of 16 Dec 2026): the first case's name read back as `?`, which cmd.exe's `cd` takes as a wildcard that matches the real
+    // folder, so it was green before the fix. LETTERS has a letter the page turns into ANOTHER letter (Ł into L under 437 and 850), which names no folder.
+    for (const name of [LETTERS, TAKEN[0]]) {
+      it(`a Terminal only tab whose home folder is named ${JSON.stringify(name)} (letters outside the console code page) ends in that folder, and prints no error`, () => {
+        const home = path.join(base, name)
+        fs.mkdirSync(home, { recursive: true })
+        const command = 'set AICC_E2E_PCT=100%'
+        const spec = remotePlainLaunchSpec(windowsRecord('cmd', home), { partner: false, postCommand: command }, {}, undefined, 80, 24, undefined, stepFolderOf('cmd', command)!)
+        expect(spec.cwd).toBe(home)
+        // The tab's shell reads the lines the test types: the stand-in CLI writes the folder it runs in, then the shell ends.
+        const r = start(spec, `"${process.execPath}" "${script}"\r\nexit\r\n`)
+        expect(readOut(), `${r.stdout}${r.stderr}`).toBe(home)
+        expect(r.stderr + r.stdout).not.toMatch(/cannot find the path|syntax is incorrect|is not recognized/)
+      }, 120_000)
+    }
+
+    // The review's MINOR: cmd.exe runs a pipe's left side in a child cmd.exe that reads its text again, so a %NAME% in the session's folder was
+    // read twice there ("The system cannot find the path specified."). The folder's name is the account's, and any legal name works.
+    for (const [why, named] of [['a %NAME% of a variable that is set', 'x%AICC_E2E_NAME%y'], ['what a shell acts on', '%PATH% a&b ^\u005e !c! (d) Zo\u00eb']] as const) {
+      it(`the session's folder named with ${why} (${JSON.stringify(named)}): the step reads the command from it, once, and the CLI starts`, () => {
+        const { r, said } = run('set AICC_E2E_PCT=100%\r\nset "AICC_E2E_AFTER=ran-in-named-folder"', path.join(base, WINDOWS_NAMES[0]), 'cmd', named)
+        expect(said(), `${r.stdout}${r.stderr}`).toEqual({ cwd: path.join(base, WINDOWS_NAMES[0]), pct: '100%', after: 'ran-in-named-folder', home: HOME_VALUE, left: null, done: null })
+      }, 120_000)
+    }
+  })
+
+  // The fix round 2: Git Bash's step, with the baseline as the file's first line. Registered where Git Bash is installed, so no row is skipped.
+  // The fix round 3 (the review of 16 Dec 2026): that first line is written while bash is NOT interactive, so what the account's ~/.bashrc exports is not in
+  // the baseline and reaches the CLI (the step once ran `bash -i FILE`, which reads ~/.bashrc first, and the CLI never got a proxy, a CA bundle or an
+  // endpoint set there); and the dump leaves out an exported function and a value of more than one line (each made the take fail and the tab say the command failed).
+  if (HAS_GIT_BASH) describe('a Git Bash post-connect command runs from its file (the step)', () => {
+    const HOME_VALUE = 'C:\\Users\\Jos\u00e9 \u0141ukasz \u65e5\u672c \u00ebx'
+    /** A PATH entry with a letter the console's code page turns into another, as an account's own npm folder may hold. */
+    const PATH_ENTRY = 'C:\\Users\\Jos\u00e9 \u0141ukasz\\AppData\\Roaming\\npm'
+    /** What an account's ~/.bashrc exports: a plain value and one the shells act on. */
+    const BASHRC_VALUES = ['export AICC_E2E_RC=from-bashrc', "export AICC_E2E_RC_HOSTILE='a^b&c\"d%e!f|g<h>i;j=k (l)'"]
+    /** The same, and an exported function and values of two lines (named to sort first and last in `set`'s output). */
+    const BASHRC = [...BASHRC_VALUES, 'c_fn() { echo hi; }', 'export -f c_fn', "export AAAA_E2E_ML=$'line1\\nline2'", "export ZZZZ_E2E_ML=$'line3\\nline4'"].join('\n') + '\n'
+    const REPORT_SCRIPT = "const e = process.env; require('fs').writeFileSync(e.AICC_E2E_REPORT, JSON.stringify({ cwd: process.cwd(), after: e.AICC_E2E_AFTER, home: e.AICC_E2E_HOME, rc: e.AICC_E2E_RC, hostile: e.AICC_E2E_RC_HOSTILE, path: e.PATH, left: e.AICC_STEP_FOLDER ?? null, done: e.AICC_DONE ?? null, leak: e.aicc_n }), 'utf8')\n"
+    /** The step by the real Git Bash, as the holder starts the launch's line. `bashrc`: the account's ~/.bashrc (none: an empty home). */
+    const run = (command: string, bashrc?: string, named?: string) => {
+      const report = path.join(base, 'env-gb.json')
+      fs.rmSync(report, { force: true })
+      const reporter = path.join(base, 'print-env-gb.js')
+      fs.writeFileSync(reporter, REPORT_SCRIPT)
+      const home = fs.mkdtempSync(path.join(base, 'gb-home-'))
+      if (bashrc !== undefined) fs.writeFileSync(path.join(home, '.bashrc'), bashrc)
+      const dir = stepFolderOf('git-bash', command, named)!
+      const spec = remoteLaunchSpec(windowsRecord('git-bash', path.join(base, WINDOWS_NAMES[0])), { program: process.execPath, args: [reporter], env: {} }, {}, '~', 80, 24, dir, { command, name: 'Claude Code' })
+      // HOME: the account's own folder, which Git Bash reads ~/.bashrc from. Path: an entry the console's code page cannot carry, that no command or start-up file touches.
+      const r = start({ ...spec, env: { ...spec.env, AICC_E2E_REPORT: report, AICC_E2E_HOME: HOME_VALUE, HOME: home, Path: `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)};${PATH_ENTRY}` } })
+      let got: Record<string, unknown> | undefined
+      try { got = JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown> } catch { got = undefined }
+      return { dir, r, got, home }
+    }
+    const emptied = (dir: string): void => { for (const name of [POST_CONNECT_FILE, 'post-env.txt', 'pre-env.txt']) expect(fs.statSync(path.join(dir, name)).size, name).toBe(0) }
+    const PATH_WANT = `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)};${PATH_ENTRY}`
+
+    it('the command runs in Git Bash\'s bash, the CLI starts in the folder with what it set, an inherited value with letters outside ASCII unchanged; the files are emptied', () => {
+      const { dir, r, got } = run('export AICC_E2E_AFTER=ran-in-git-bash')
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ cwd: path.join(base, WINDOWS_NAMES[0]), after: 'ran-in-git-bash', home: HOME_VALUE, left: null, done: null }))
+      expect(r.status).toBe(0)
+      emptied(dir)
+    }, 120_000)
+
+    it('what the account\'s ~/.bashrc exports reaches the CLI (a plain value and one the shells act on), and a PATH nothing touched arrives byte for byte', () => {
+      const { dir, r, got } = run('export AICC_E2E_AFTER=ran-after-bashrc', `${BASHRC_VALUES.join('\n')}\n`)
+      expect(got, `${r.stdout}${r.stderr}`).toEqual({ cwd: path.join(base, WINDOWS_NAMES[0]), after: 'ran-after-bashrc', home: HOME_VALUE, rc: 'from-bashrc', hostile: 'a^b&c"d%e!f|g<h>i;j=k (l)', path: PATH_WANT, left: null, done: null })
+      expect(r.status).toBe(0)
+      emptied(dir)
+    }, 120_000)
+
+    it('a command that exports a function starts the CLI, and nothing of the function is printed into the tab', () => {
+      const { dir, r, got } = run('c_fn() { echo hi; }\nexport -f c_fn\nexport AICC_E2E_AFTER=ran-after-function')
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ after: 'ran-after-function', left: null, done: null }))
+      expect(r.stdout + r.stderr).not.toMatch(/not defined|failed/)
+      emptied(dir)
+    }, 120_000)
+
+    // The review of 16 Dec 2026, the recheck after round 3: the step's interactive bash wrote the whole file (the command, which may hold a secret, and
+    // the step's own lines) to the account's ~/.bash_history when it exited, and a command that left allexport on handed the CLI the dump loop's variable.
+    it('the step keeps no history (no ~/.bash_history is written), and a command that leaves allexport on gives the CLI no variable of the step\'s own', () => {
+      const { dir, r, got, home } = run('set -a\nexport AICC_E2E_AFTER=ran-hist-SECRET', `${BASHRC_VALUES.join('\n')}\n`)
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ after: 'ran-hist-SECRET', rc: 'from-bashrc', left: null, done: null }))
+      expect(got, 'the dump loop\'s variable').not.toHaveProperty('leak')
+      expect(fs.existsSync(path.join(home, '.bash_history')), 'a history file written at exit').toBe(false)
+      emptied(dir)
+    }, 120_000)
+
+    // The file is run by its own path twice (the script, then `exec "$BASH" -i "$0"`): the session's folder is the account's, and any legal name must work.
+    for (const named of ['x%AICC_E2E_NAME%y', '%PATH% a&b ^\u005e !c! (d) Zo\u00eb', "Sean's $HOME `x` (z) \u65e5\u672c Zo\u00eb"]) {
+      it(`the session's folder named ${JSON.stringify(named)}: the file runs twice by that path, and the CLI starts with what ~/.bashrc and the command set`, () => {
+        const { dir, r, got } = run('export AICC_E2E_AFTER=ran-in-named-folder', `${BASHRC_VALUES.join('\n')}\n`, named)
+        expect(got, `${r.stdout}${r.stderr}`).toEqual({ cwd: path.join(base, WINDOWS_NAMES[0]), after: 'ran-in-named-folder', home: HOME_VALUE, rc: 'from-bashrc', hostile: 'a^b&c"d%e!f|g<h>i;j=k (l)', path: PATH_WANT, left: null, done: null })
+        emptied(dir)
+      }, 120_000)
+    }
+
+    it('a ~/.bashrc that exports a function and values of two lines (sorted first and last) starts the CLI with the one-line exports beside them, and prints nothing into the tab', () => {
+      const { dir, r, got } = run('export AICC_E2E_AFTER=ran-after-multiline', BASHRC)
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ after: 'ran-after-multiline', rc: 'from-bashrc', left: null, done: null }))
+      expect(r.stdout + r.stderr, 'no continuation line is read as a name').not.toMatch(/not defined|failed|line1|line2|line3|line4/)
+      emptied(dir)
+    }, 120_000)
+  })
 
   // Lane L7 part 2f's fix round (the independent review): a folder that is there but cannot be
   // entered. Its access list denies everyone the right to go in (traverse, icacls `X`), so
@@ -232,7 +422,7 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
 
     for (const [outer, present] of shells) {
       it.skipIf(!present)(`${outer}: starts no CLI there, and says why`, () => {
-        const spec = remoteLaunchSpec(windowsRecord(outer), { program: process.execPath, args: [script], env: {} }, {}, shut.replace(/\\/g, '/'), 80, 24, undefined, { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
+        const spec = remoteLaunchSpec(windowsRecord(outer), { program: process.execPath, args: [script], env: {} }, {}, shut.replace(/\\/g, '/'), 80, 24, stepFolderOf(outer, 'set AICC_E2E_RAN=1'), { command: outer === 'cmd' ? 'set AICC_E2E_RAN=1' : '$env:AICC_E2E_RAN = 1', name: 'Claude Code' })
         const r = start(spec)
         expect(readOut(), `${r.stdout}${r.stderr}`).toBe('(the CLI wrote nothing)')
         expect(r.stdout, r.stderr).toContain("[The session's folder could not be opened, so Claude Code was not started.")
