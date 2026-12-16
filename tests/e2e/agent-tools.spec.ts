@@ -216,10 +216,10 @@ test.describe('the Agent tools page (mockup v2)', () => {
     if (drawn >= 1280) expect(Math.abs(box - 640), 'the tray is 640 px wide').toBeLessThanOrEqual(1)
     else expect(box).toBeLessThanOrEqual(640.5)
     await shoot('agent-tools-dark.png')
-    const dark = await setTheme('light')
-    record('light-background', dark)
+    const lightBackground = await setTheme('light')
+    record('light-background', lightBackground)
     await shoot('agent-tools-light.png')
-    expect(await setTheme('dark')).not.toBe(dark)
+    expect(await setTheme('dark'), 'the two themes differ').not.toBe(lightBackground)
   })
 
   test('the switches: Vision, a review when it can run, then the master off and on', async () => {
@@ -333,7 +333,7 @@ test.describe('the other users of the shared off switch (the ring, before and af
     await page().locator('aside [data-tour="nav-settings"]').click()
     await expect(page().locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]')).toBeVisible({ timeout: 20_000 })
     await page().getByRole('button', { name: 'GitHub', exact: true }).click()
-    await expect(page().getByText('E2E account')).toBeVisible({ timeout: 20_000 })
+    await expect(page().getByText('E2E account').first()).toBeVisible({ timeout: 20_000 })
     const account = page().locator('section', { has: page().getByRole('heading', { name: 'Accounts', exact: true }) })
     const accountSwitch = await offSwitch(account)
     await ringPair('github-account', accountSwitch, accountSwitch.locator('xpath=ancestor::div[contains(@class,"settings-panel")][1]'))
