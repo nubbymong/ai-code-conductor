@@ -52,7 +52,7 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   containerNotSupported: 'container',
   containerNoEngine: 'container',
   containerSudo: 'sudoPassword',
-  containerPostCommand: 'postConnect',
+  containerCommandFailed: 'container',
   postCommandShell: 'postConnect',
   postCommandOpens: 'postConnect',
   sudoNotByName: 'sudoPassword',

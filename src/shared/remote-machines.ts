@@ -130,8 +130,9 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   containerNoEngine: { class: 'machine' },
   // A container that needs sudo, with no saved sudo password or one the machine's sudo refused: the config is what mends it.
   containerSudo: { class: 'machine' },
-  // A container config with a command of its own (2.1.2 ran it on the machine, then the container step): a helper placed in a container has no machine session to run it in.
-  containerPostCommand: { class: 'notYet', lift: 'CON39: PR 3 (the Add container page) runs a container config\'s own command on the machine before the container step (owner question 4); a containerRef config gets the same rule' },
+  // 2.1.3-beta.39 (lane CPC39): a container config's own command runs on the machine first, as a step of its own (2.1.2 ran it there, then
+  // the container step); one that does not succeed starts nothing in the container. Given by the start, not by a route rule.
+  containerCommandFailed: { class: 'machine' },
   postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
   postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
   password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
@@ -240,7 +241,7 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   containerNotSupported: { state: 'Not supported', action: null },
   containerNoEngine: { state: 'No engine', action: 'check' },
   containerSudo: { state: 'Needs sudo password', action: 'editConfig' },
-  containerPostCommand: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  containerCommandFailed: { state: 'Command failed', action: 'retry' },
   postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
   postCommandOpens: { state: REMOTE_USUAL_PATH_STATE, action: null },
   password: { state: REMOTE_USUAL_PATH_STATE, action: null },

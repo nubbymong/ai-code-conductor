@@ -57,7 +57,7 @@ import { hostFlavour } from './host-flavour'
 import type { RemoteRouteReason } from '../../shared/remote-machines'
 
 /** The reasons a start in a container refuses, each a reason key of the route's map (its state and action are REMOTE_ROUTE_STATES'). */
-export type ContainerReason = Extract<RemoteRouteReason, 'containerNotFound' | 'containerStopped' | 'containerNotSupported' | 'containerNoEngine' | 'containerSudo'>
+export type ContainerReason = Extract<RemoteRouteReason, 'containerNotFound' | 'containerStopped' | 'containerNotSupported' | 'containerNoEngine' | 'containerSudo' | 'containerCommandFailed'>
 
 /**
  * A start in a container that cannot go on for a reason a state names, found after the container was opened (its

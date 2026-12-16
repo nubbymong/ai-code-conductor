@@ -1491,19 +1491,7 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     killPty(id)
   })
 
-  it('FAILURE, the link to the machine lost while the step ran: fail closed, the same state (never read as a success)', async () => {
-    const id = 'route-box-fail-lost'
-    const { holder, step: stepHolder, sent } = await startInBox(id, { ...SSH_TAB, ...IN_A_BOX, postCommand: CMD }, { shellOnly: true, step: true })
-    const step = stepOf(stepHolder)
-    await until(() => step.attached !== null && step.launch !== null)
-    step.vanish()
-    await until(() => shown(sent, id).includes('Command failed'), 30_000)
-    expect(shown(sent, id)).toContain('Command failed: Retry')
-    expect(holder.attached).toBeNull()
-    expect(ssh.scripts()).not.toContain('container')
-    expect(logs.some((l) => l.includes(`${id}: nothing started, because the link to the machine dropped while its config's post-connect command ran, so nothing was started in its container`))).toBe(true)
-    killPty(id)
-  }, 40_000)
+  // The lost link (its back-off runs about 95 s here) is read in machine-step-phase.test.ts with a short back-off.
 
   it('CLOSED during the step: the step is ended on the machine, nothing of the container is read, and no state is left', async () => {
     const id = 'route-box-step-closed'

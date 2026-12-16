@@ -114,7 +114,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
@@ -1522,6 +1522,22 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
 /** The id the step of a tab with a post-connect command on its machine has: its own session of the helper (remoteSessionId), made for the tab (RemoteSessionOptions.step), so the step never shares a folder or a holder with the tab. */
 export const stepPtyId = (appPtyId: string): string => `${appPtyId}:step`
 
+/** 2.1.3-beta.39 (lane CPC39): the words of a container config's command that did not succeed on the machine (the tab's log and its note), by how its step ended. */
+export function stepFailureWhy(code: number): string {
+  const tail = 'so nothing was started in its container'
+  if (code === LOST_EXIT_CODE) return `the link to the machine dropped while its config's post-connect command ran, ${tail}`
+  if (code === NO_EXIT_CODE) return `its config's post-connect command ended on the machine with no exit status, ${tail}`
+  if (code === 130) return `its config's post-connect command was stopped (Ctrl-C) on the machine, ${tail}`
+  return `its config's post-connect command ended with exit status ${code} on the machine, ${tail}`
+}
+
+/** The log line of how a container config's command ended on the machine (2.1.3-beta.39, lane CPC39). */
+function stepEndLine(appPtyId: string, code: number): string {
+  if (code === LOST_EXIT_CODE) return `[remote-helper] ${appPtyId}: the link to the machine dropped while its post-connect command ran`
+  if (code === NO_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with no exit status`
+  return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with exit status ${code}`
+}
+
 /**
  * 2.1.3-beta.39 (lane CPC39): the launch of a container config's own post-connect
  * command on its MACHINE, as a one-shot step of its own through the session
@@ -1770,6 +1786,15 @@ export interface RemoteSessionOptions {
    *  rest of the start runs from (`machine`, `plan` and `spec` above are the provisional ones a launch could
    *  be made from before the container was read). Absent: a tab on the machine itself. */
   container?: ContainerStart
+  /** 2.1.3-beta.39 (lane CPC39): the container config's own command, run FIRST on `machine` as a one-shot step session of its own
+   *  (a nested session of this module: its id is stepPtyId(appPtyId), its holder the away kind, anchored where `anchored`, no
+   *  plan, no account, no sudo answer, no container). The tab enters its container only when the step ends with exit status 0;
+   *  any other end (a status, Ctrl-C, a lost link, an exit with no status) starts nothing in it, and the tab says so
+   *  (`containerCommandFailed`). `spec` is the step's launch (machineStepLaunchSpec) and `ownFiles` the command file a cmd.exe step
+   *  reads. Only with `container`. */
+  step?: { spec: LaunchSpec; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
+  /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
+  asStep?: true
 }
 
 /** What a tab in a container needs of its start (index.ts makes it from the route's container). */
@@ -1974,6 +1999,8 @@ export class RemoteDriver implements HelperPtyDriver {
   private releaseContainer: (() => void) | undefined
   /** The words a container tab that started nothing says (its state). */
   private containerRefused: string | undefined
+  /** 2.1.3-beta.39 (lane CPC39): the container config's command did not succeed on the machine (its step ended with this code): the container is not read or entered. Set by RemoteHelperPty before prepare. */
+  stepFailure: { code: number } | undefined
 
   constructor(o: RemoteSessionOptions) {
     this.o = o
@@ -2133,6 +2160,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const c = this.o.container
     if (!c) return
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
+    // 2.1.3-beta.39 (lane CPC39): the config's own command ran on the machine first and did not succeed: nothing of the container is read.
+    if (this.stepFailure) return this.refuseContainer(c, 'containerCommandFailed', stepFailureWhy(this.stepFailure.code))
     const r = await c.open()
     if (!r.ok) return this.refuseContainer(c, r.reason, r.why)
     this.releaseContainer = r.release
@@ -3111,6 +3140,14 @@ export class RemoteDriver implements HelperPtyDriver {
   log(message: string): void { this.o.log(message) }
 }
 
+/** 2.1.3-beta.39 (lane CPC39): a container tab's step never ran on the machine (its own start failed, and said why on the tab), so there is no status to read and the tab ends with the step's exit. */
+class StepNotRun extends Error {
+  constructor(readonly exitCode: number) {
+    super('the step on the machine did not start')
+    this.name = 'StepNotRun'
+  }
+}
+
 /** Input a tab typed while its start was still finding its holder, at most. */
 const EARLY_INPUT_MAX = 1024 * 1024
 
@@ -3164,6 +3201,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  failed. End asked before it settles waits for it (end()). */
   private readonly preparing: Promise<HeldStart | Error>
   private exited = false
+  /** 2.1.3-beta.39 (lane CPC39): the container config's command's step session, once started (RemoteSessionOptions.step), and how it ended. */
+  private stepPty: RemoteHelperPty | undefined
+  private stepExited: Promise<{ exitCode: number }> | undefined
+  /** True while the step runs: what the tab types and its size go to it, and a close or End ends it. */
+  private stepRunning = false
 
   constructor(private readonly o: RemoteSessionOptions) {
     // 2.1.3-beta.30 (lane L6's fix round): a launch on a Windows machine that
@@ -3189,9 +3231,44 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     }
     this.profileId = o.account?.profileId
     this.endedP = new Promise<void>((r) => { this.resolveEnded = r })
-    const prepared = this.driver.prepare(this.sid, o.appPtyId, () => this.early.killed && !this.driver.endAsked)
+    const abandoned = (): boolean => this.early.killed && !this.driver.endAsked
+    // 2.1.3-beta.39 (lane CPC39): the container config's own command runs first, on the machine, as a step session of its own;
+    // the container is read and entered only when it ended with exit status 0.
+    if (o.step) this.startStep(o, o.step)
+    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.driver.prepare(this.sid, o.appPtyId, abandoned)
     this.preparing = prepared.then((held) => held, (err: unknown) => (err instanceof Error ? err : new Error(String(err))))
     void prepared.then((held) => this.started(held), (err: Error) => this.startFailed(err))
+  }
+
+  /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
+  private startStep(o: RemoteSessionOptions, step: NonNullable<RemoteSessionOptions['step']>): void {
+    const nested = new RemoteHelperPty({
+      appPtyId: stepPtyId(o.appPtyId), machine: o.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
+      ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
+      programName: 'its post-connect command',
+      ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),
+      ...(o.sleep ? { sleep: o.sleep } : {}),
+      kind: 'away',
+      ...(step.anchored ? { anchored: true } : {}),
+      ...(o.onJobReading ? { onJobReading: o.onJobReading } : {}),
+      asStep: true,
+    })
+    nested.onData((d) => this.data.fire(d))
+    this.stepExited = new Promise<{ exitCode: number }>((resolve) => { nested.onExit((e) => resolve({ exitCode: e.exitCode })) })
+    this.stepPty = nested
+    this.stepRunning = true
+  }
+
+  /** The start once the step ended: a step that never ran ends the tab with its exit (its own start said why on the tab); one that ran and did not end with status 0 makes the container's start refuse (RemoteDriver.stepFailure). */
+  private async afterStep(step: RemoteHelperPty, abandoned: () => boolean): Promise<HeldStart> {
+    const end = await this.stepExited!
+    this.stepRunning = false
+    // Closed, or ended, while the step ran: nothing of the container is read.
+    if (this.early.killed) throw new NothingStartedError('the tab was closed while it started')
+    if (!step.everShown) throw new StepNotRun(end.exitCode)
+    this.o.log(stepEndLine(this.o.appPtyId, end.exitCode))
+    if (end.exitCode !== 0) this.driver.stepFailure = { code: end.exitCode }
+    return this.driver.prepare(this.sid, this.o.appPtyId, abandoned)
   }
 
   /** The holder was found: the HelperPty that shows it is made. */
@@ -3210,6 +3287,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // Closed while it started: nothing to show (End asked meanwhile answers
     // this error: end()).
     if (this.early.killed) { this.finishEarly(0); return }
+    // 2.1.3-beta.39 (lane CPC39): the step on the machine never started; its own tab text said why, and the tab ends with its exit.
+    if (err instanceof StepNotRun) { this.finishEarly(err.exitCode); return }
     this.driver.setPrepared({ error: err })
     this.make(undefined)
   }
@@ -3217,7 +3296,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   private make(adopt: HolderRecord | undefined): void {
     // Its provider (the launch plan's) decides a queued lone Enter's wait (2.1.3-beta.19 section 6.2).
     // The launch its start chose (2.1.3-beta.20 section 3.1.7: on its account's folder, or on the machine's own sign-in).
-    const inner = new HelperPty({ sid: this.sid, label: this.o.appPtyId, spec: this.driver.spec, driver: this.driver, redraw: 'nudge', ...(adopt ? { adopt } : {}), ...(this.o.plan ? { provider: this.o.plan.provider } : {}) })
+    const inner = new HelperPty({ sid: this.sid, label: this.o.appPtyId, spec: this.driver.spec, driver: this.driver, redraw: 'nudge', ...(adopt ? { adopt } : {}), ...(this.o.plan ? { provider: this.o.plan.provider } : {}), ...(this.o.asStep ? { exitWithoutCode: NO_EXIT_CODE } : {}) })
     this.inner = inner
     inner.onData((d) => this.data.fire(d))
     inner.onExit((e) => {
@@ -3349,6 +3428,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
 
   write(data: string | Buffer): void {
     if (this.inner) { this.inner.write(data); return }
+    // 2.1.3-beta.39 (lane CPC39): while the container config's command runs on the machine, what is typed is the step's.
+    if (this.stepRunning && this.stepPty) { this.stepPty.write(data); return }
     const n = typeof data === 'string' ? Buffer.byteLength(data) : data.length
     if (this.early.bytes + n > EARLY_INPUT_MAX) return
     this.early.input.push(data)
@@ -3357,7 +3438,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
 
   resize(cols: number, rows: number): void {
     if (this.inner) this.inner.resize(cols, rows)
-    else this.early.size = { cols, rows }
+    else {
+      this.early.size = { cols, rows }
+      if (this.stepRunning) this.stepPty?.resize(cols, rows)
+    }
   }
   clear(): void { this.inner?.clear() }
   pause(): void { this.inner?.pause() }
@@ -3412,7 +3496,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (this.endOnKill) this.driver.endAsked = true
     this.driver.closed = true
     const inner = this.inner
-    if (!inner) { this.early.killed = true; return }
+    if (!inner) {
+      this.early.killed = true
+      // 2.1.3-beta.39 (lane CPC39): the container config's command, still running on the machine, ends with the tab.
+      if (this.stepRunning) this.stepPty?.kill(signal)
+      return
+    }
     if (this.letGo === 'waiting') return
     // 2.1.3-beta.25: a tab kept until it is ended lets go
     // of its holder only once what is owed to its session went (a canvas
@@ -3498,6 +3587,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver.closed = true
     // Nothing owed is written once End was asked: the session ends.
     this.letGo = 'done'
+    // 2.1.3-beta.39 (lane CPC39): End asked while the container config's command runs on the machine ends that step's session; nothing of the container was started.
+    if (this.stepRunning && this.stepPty && !this.inner) {
+      this.early.killed = true
+      return this.stepPty.end()
+    }
     const inner = this.inner
     const record = inner?.heldRecord ?? this.held?.record
     if (inner) {
