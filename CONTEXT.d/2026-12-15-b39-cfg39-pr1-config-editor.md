@@ -156,6 +156,22 @@ door, and only a window event reaches it from the sidebar), `shared/remote-machi
 state words are unchanged). `main/pty-manager.ts` is back to the base text: the
 earlier comment edit was in the SSH statusline blast radius and is reverted.
 
+The first CI dispatch of the review round (run 49702231323, head f186872aa) found
+what the local run of the editor's own tests could not, and each is fixed in a
+new commit (never a re-run):
+
+- `logging-switch-wiring` read the Index logs hover from `groups.tsx`; the hover
+  now lives in `hints.ts`, which the test reads.
+- `multi-spawn-rule` and the refusal a second launch gets named the row "Allow
+  Multi Spawn"; the editor's row is Multi spawn, so the refusal, the showcase
+  tagline and the tip title say Multi spawn (the startup page keeps its name).
+- The Snap spec expected the Session line of a default config on a machine to
+  say Persistent; it says Default now (Persistent only when it is off).
+- The paste e2e's Codex config helper found no Account row on the macOS runner
+  only. The same flow passed on Linux and the Snap spec's Codex tab test passed on
+  Windows, and the cause is not known from the logs: the helper now throws what the
+  editor drew (the tabs, the ux ids, any page error), so a repeat names it.
+
 ### ADR-009 note
 
 Security-sensitive paths touched, for the pre-stable round (betas skip the
