@@ -225,6 +225,31 @@ export function pickMachine(d: Draft, m: MachineTarget, isNew: boolean, initial?
 /** A pick of this computer. */
 export const pickLocal = (d: Draft): Draft => ({ ...d, where: 'local', accountPick: null, machineAccountPick: null })
 
+/** The machine a saved config is on, as it was stored: its address as the editor reads it, and the name the config kept for it. Null for a new config and for one on this computer. */
+export function storedTarget(initial: Partial<TerminalConfig> | undefined): { host: string; port: number; user: string; name: string } | null {
+  const ssh = initial?.sshConfig
+  if (initial?.sessionType !== 'ssh' || !ssh?.host?.trim()) return null
+  return { host: ssh.host.trim(), port: ssh.port ?? 22, user: ssh.username?.trim() || 'root', name: initial.machineName ?? '' }
+}
+
+/**
+ * A pick of the config's own saved machine (a target that is not an added one): host, port, user and machine name go
+ * back to what openDraft read from the stored config, so a Save after a round trip through the other rows writes it unchanged.
+ */
+export function pickStored(d: Draft, initial: Partial<TerminalConfig>): Draft {
+  const ssh = initial.sshConfig
+  return {
+    ...d,
+    where: 'machine',
+    host: ssh?.host ?? '',
+    port: ssh?.port ?? 22,
+    user: ssh?.username ?? '',
+    machineName: initial.machineName ?? '',
+    accountPick: null,
+    machineAccountPick: null,
+  }
+}
+
 /** A pick of a container under the machine: the runtime fills from its entry. */
 export function pickContainer(d: Draft, name: string, form: RuntimeForm): Draft {
   return { ...d, runtime: { ...d.runtime, type: 'container', container: name, engine: form.engine, mode: form.mode, sudo: form.sudo, shell: form.shell } }

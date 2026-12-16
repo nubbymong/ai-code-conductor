@@ -1,20 +1,22 @@
 // The Machine field of the config editor (2.1.3-beta.39; the approved
 // mockup's "Machine"): This computer and each added machine as one tray of
 // radio rows (the choices part the Start and Close dialogs draw, with its
-// arrow keys and its one tab stop), each machine's containers as indented
-// "machine › container" rows under it, and, for a machine, the runtime fields
+// arrow keys and its one tab stop) and, for a machine, the runtime fields
 // the old dialog's Runtime section had (Runs on, Engine, Name, Mode,
 // Directory, Shell, Needs sudo and the Convert offer) with the same values and
 // rules. It replaces the three connection cards and the free-text host, port,
 // user and machine name: a pick writes them (draft.ts pickMachine).
 //
+// A container has ONE place in beta.39 (lane CFG39B): those container rows.
+// The tray draws machines and This computer only (TRAY_DRAWS_CONTAINERS).
+//
 // A machine's row says what the Machines page says of it: its host line, the
 // SSH chip (green when this config is Persistent and the machine keeps it),
-// its system's mark and its state. A container's row says its engine on the
-// Machines page's plate; the editor knows no container's run state and never
-// guesses one. A saved config whose target is no added machine opens with its
-// own target drawn as a picked row, in the Machines page's own state for it
-// (Needs helper, or Checking while the machines load), and saves unchanged.
+// its system's mark and its state. A saved config whose target is no added
+// machine keeps its own target as a row, picked or not, in the Machines
+// page's own state for it (Needs helper, or Checking while the machines
+// load); picking it puts host, port, user and machine name back as stored, and
+// a Save with nothing changed writes the config unchanged.
 // Add machine opens the Machines page, after closing the editor.
 import React from 'react'
 import { MachineGlyph } from '../MachineMark'
@@ -29,7 +31,7 @@ import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { CONTAINER_SEPARATOR } from '../../../shared/container-rows'
 import type { TerminalConfig } from '../../stores/configStore'
 import { formOfEntry } from './container-entry'
-import { convertNow, convertOffer, pickContainer, pickHost, pickLocal, pickMachine, type Draft, type Problem } from './draft'
+import { convertNow, convertOffer, pickContainer, pickHost, pickLocal, pickMachine, pickStored, storedTarget, type Draft, type Problem } from './draft'
 import { HINTS } from './hints'
 import { Pill } from './Pill'
 
@@ -51,7 +53,7 @@ export function editorTargetParts(target: string): { user: string; host: string;
 const targetsOf = (machines: readonly RemoteMachineView[]): Target[] =>
   machines.flatMap((m) => { const t = editorTargetParts(m.target); return t ? [{ m, host: t.host, port: t.port, user: t.user }] : [] })
 
-export const sameTarget = (d: Draft, t: { host: string; port: number; user: string }): boolean =>
+export const sameTarget = (d: Pick<Draft, 'host' | 'port' | 'user'>, t: { host: string; port: number; user: string }): boolean =>
   d.host.trim() === t.host && d.port === t.port && (d.user.trim() || 'root') === t.user
 
 const DOT_COLOURS: Readonly<Record<DotTone, string>> = { green: 'var(--color-green)', amber: 'var(--color-yellow)', red: 'var(--color-red)', none: 'var(--text-muted)' }
@@ -67,6 +69,15 @@ function State({ tone, word, plain = false }: { tone: DotTone; word: string; pla
 }
 
 const ENGINE_WORDS = { docker: 'Docker', podman: 'Podman' } as const
+
+/**
+ * CFG39B (beta.39): the one place that stops the tray drawing containers. The tray is machines and This computer only;
+ * a container is chosen, created and changed in the container rows below it (Runs on, Engine, Name, Mode, Directory,
+ * Shell, Needs sudo), so it is drawn once. CFG39 PR 2 (held for beta.40, to merge with or after CON39 PR 3's Add
+ * container page) brings the indented "machine › container" rows back and removes those seven rows: set this true then.
+ * Three lines read it: the rows below, the value that says which row is picked, and the machine row's step back to host.
+ */
+const TRAY_DRAWS_CONTAINERS: boolean = false
 
 export function MachineField({ d, update, machines, isNew, initial, held, loading, persistentOn, onAddMachine, onTouch, problems }: {
   d: Draft
@@ -94,12 +105,18 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   const there = (x: Draft, t: Target): Draft => pickMachine(x, { host: t.host, port: t.port, user: t.user, name: machineLabel(t.m) }, isNew, initial)
   const entryNamed = (t: Target, name: string) => (t.m.containers ?? []).some((c) => c.name === name.trim())
 
+  // The config's own target stays a choice while it is no added machine: drawn from the draft while the draft is on it,
+  // else from the saved config, so a pick of This computer or a listed machine does not take it away (picking it puts it back).
+  const saved = storedTarget(initial)
+  const savedOwn = saved && !targets.some((t) => sameTarget(saved, t)) ? saved : null
+  const ownRow = own ? { host: d.host.trim(), port: d.port, user: d.user.trim() || 'root' } : savedOwn
+
   const choices: NdChoice<string>[] = [
     { key: 'this', name: 'This computer', sub: '', mark: <CardGlyph name="here" className="ce-here" />, uxId: 'machine-this' },
-    ...(own ? [{
+    ...(ownRow ? [{
       key: 'own',
-      name: <span data-user-text>{`${d.user.trim() || 'root'}@${d.host.trim()}`}</span>,
-      sub: <span className="ce-hostline" data-user-text>{`${d.port}`}</span>,
+      name: <span data-user-text>{`${ownRow.user}@${ownRow.host}`}</span>,
+      sub: <span className="ce-hostline" data-user-text>{`${ownRow.port}`}</span>,
       mark: loading ? <State tone="none" word="Checking" plain /> : <State tone="amber" word={REMOTE_ROUTE_STATES.notAdded.state} />,
       uxId: 'machine-own',
     }] : []),
@@ -120,7 +137,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
           ),
           uxId: `machine-${t.m.did}`,
         },
-        ...(t.m.containers ?? []).map((c): NdChoice<string> => ({
+        ...(TRAY_DRAWS_CONTAINERS ? t.m.containers ?? [] : []).map((c): NdChoice<string> => ({
           key: `c:${t.m.did}/${c.name}`,
           name: (
             <>
@@ -143,21 +160,26 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
     }),
   ]
 
-  const pickedContainer = matched && d.runtime.type === 'container' ? (matched.m.containers ?? []).find((c) => c.name === d.runtime.container) : undefined
+  const pickedContainer = TRAY_DRAWS_CONTAINERS && matched && d.runtime.type === 'container' ? (matched.m.containers ?? []).find((c) => c.name === d.runtime.container) : undefined
   const value = !onMachine ? 'this' : pickedContainer ? `c:${matched!.m.did}/${pickedContainer.name}` : matched ? `m:${matched.m.did}` : 'own'
 
   const onPick = (key: string) => {
     if (key === 'this') { update(pickLocal); return }
-    if (key === 'own') return
+    if (key === 'own') {
+      // Already on the target the row names: nothing to put back. From another row, the saved config's own target returns as stored.
+      if (!own && initial) update((x) => pickStored(x, initial))
+      return
+    }
     const [kind, rest] = [key.slice(0, 1), key.slice(2)]
     const did = kind === 'c' ? rest.slice(0, rest.indexOf('/')) : rest
     const t = targets.find((x) => x.m.did === did)
     if (!t) return
     if (kind === 'm') {
-      // A machine's own row is the machine itself: from one of its container rows it goes back to its host.
+      // A machine's own row is the machine itself: from one of its container rows it goes back to its host. With no container
+      // rows in the tray (TRAY_DRAWS_CONTAINERS) the pick is the machine only, and Runs on below is the one way to leave a container.
       update((x) => {
         const moved = there(x, t)
-        return x.where === 'machine' && sameTarget(x, t) && x.runtime.type === 'container' && entryNamed(t, x.runtime.container) ? pickHost(moved) : moved
+        return TRAY_DRAWS_CONTAINERS && x.where === 'machine' && sameTarget(x, t) && x.runtime.type === 'container' && entryNamed(t, x.runtime.container) ? pickHost(moved) : moved
       })
       return
     }
