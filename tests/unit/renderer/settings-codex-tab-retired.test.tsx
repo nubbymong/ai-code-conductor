@@ -101,7 +101,7 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
   // title, the reason reviewToolView gives (code-review-tools.test.tsx pins
   // that the title is that reason).
   it('the Agent tools page\'s Codex review switch, with Codex off', () => {
-    const view = reviewToolView(null, 'codexReview', { masterOn: true, platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
+    const view = reviewToolView(null, 'codexReview', { platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
     expect(view.message).toBe('Codex is off. Turn it on in Settings, Accounts.')
     expect(view.message).not.toMatch(OLD_POINTER)
   })
@@ -136,7 +136,7 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
 
   it("the code-review tool's reply to a session that cannot use it (main, source-level)", () => {
     const src = readFileSync(resolve(ROOT, 'src/main/codex-review-mcp-tool.ts'), 'utf8')
-    expect(src).toContain('while Codex is on (Settings, Accounts) and Codex review is on (Settings, General, Built-in Tools).')
+    expect(src).toContain('while Codex is on (Settings, Accounts) and Codex review is on (the Agent tools page).')
   })
 
   it('a sweep of the app source finds no pointer to the retired tab, in copy or in comments', () => {

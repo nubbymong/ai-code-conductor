@@ -292,10 +292,10 @@ export const SHOWCASES_211: ShowcasePage[] = [
     points: [
       { lead: 'From a Codex session (new).', rest: 'Ask for a "Claude review", and Claude reviews the change on your Claude reviewer account.' },
       { lead: 'Reviewer accounts.', rest: 'Each review runs on the reviewer account of the assistant asked, or its default when none is set.' },
-      { lead: 'A switch each way.', rest: 'Settings, General, Built-in Tools names the account each direction uses, and says why when a review cannot run.' },
+      { lead: 'A switch each way.', rest: 'The Agent tools page has the switch for each direction, and says why when a review cannot run.' },
       { lead: 'A separate reviewer.', rest: 'Each review is a one-off, read-only reviewer in the project; it never uses one of your open sessions.' },
     ],
-    where: { pre: 'Where: ask in ', em: 'any session', post: '; the switches are in Settings, General, Built-in Tools.' },
+    where: { pre: 'Where: ask in ', em: 'any session', post: '; the switches are on the Agent tools page.' },
     art: 'codexReview',
   },
   {

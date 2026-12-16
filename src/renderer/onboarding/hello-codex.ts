@@ -161,8 +161,8 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
     review.push(
       { lead: 'A separate reviewer, not another session.', rest: 'Each review starts its own one-off reviewer: read-only, in this project, and nothing is saved as a conversation. It never uses one of your open sessions, and it cannot ask for a review of its own.' },
       opts.claudeReview
-        ? { lead: 'You stay in control.', rest: 'Each direction has its own switch in Settings, General, Built-in Tools, and the reviewer accounts are chosen on the Accounts page.' }
-        : { lead: 'You stay in control.', rest: 'Codex review has its own switch in Settings, General, Built-in Tools, and the Codex reviewer account is chosen on the Accounts page.' },
+        ? { lead: 'You stay in control.', rest: 'Each direction has its own switch on the Agent tools page, and the reviewer accounts are chosen on the Accounts page.' }
+        : { lead: 'You stay in control.', rest: 'Codex review has its own switch on the Agent tools page, and the Codex reviewer account is chosen on the Accounts page.' },
     )
   }
   return [
@@ -211,7 +211,7 @@ export function helloCodexPages(opts: HelloCodexCopyInputs): HelloCodexPage[] {
       heading: 'Code review',
       tagline: 'Ask the other provider for a second opinion.',
       points: review,
-      where: opts.claudeOn ? 'any session; Settings, General, Built-in Tools; the Accounts page' : 'Settings, Accounts',
+      where: opts.claudeOn ? 'any session; the Agent tools page; the Accounts page' : 'Settings, Accounts',
     },
     {
       id: 'differences',

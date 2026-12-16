@@ -159,7 +159,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
     expect(cards.get('Help lives here')).toBe('The Feature Guide explains every feature in depth whenever you want it and can hand your question to Ask Conductor, a session that knows the app.')
     // Accounts is on the rail, after Machines.
     expect(cards.get('Everything has a home')).toContain('Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins.')
-    expect(cards.get('Change anything, anytime')).toContain('Everything you just set up lives in Settings: your assistants under Accounts, GitHub, the status line and the built-in tools. Your accounts themselves are on the Accounts page.')
+    expect(cards.get('Change anything, anytime')).toContain('Most of what you just set up lives in Settings: your assistants under Accounts, GitHub and the status line. Your accounts themselves are on the Accounts page.')
   })
 
   // "plain" for SSH read as "no AI", the word the session

@@ -391,7 +391,7 @@ export const TIPS_LIBRARY: Tip[] = [
       postUse: {
         shortText: 'A remote session shows its account and usage too',
         title: 'What a Remote Session Reports Back',
-        body: 'A remote session is not a second-class one. It reports its status back over its own connection to the app, so it fills in the same places a local session does: the **account line** on the session card, the **account pill** in the header, and its own bars in the **multi-account strip** along the bottom -- 5-hour, weekly and the per-model ones. All of it is there the moment the session connects, not after a restart, and the header names the connection with a single **SSH** or **SSH-Persistent** pill carrying the host address.\n\nRun `/login` on the remote and the session moves to the right account within a few seconds; you do not have to relaunch it.\n\nThere is nothing to install on the host and no setup to re-run. It needs the **built-in tools** left on (Settings > General) because the status travels back through the connection they open -- so if a remote status line is the only one missing, look there first.',
+        body: 'A remote session is not a second-class one. It reports its status back over its own connection to the app, so it fills in the same places a local session does: the **account line** on the session card, the **account pill** in the header, and its own bars in the **multi-account strip** along the bottom -- 5-hour, weekly and the per-model ones. All of it is there the moment the session connects, not after a restart, and the header names the connection with a single **SSH** or **SSH-Persistent** pill carrying the host address.\n\nRun `/login` on the remote and the session moves to the right account within a few seconds; you do not have to relaunch it.\n\nThere is nothing to install on the host and no setup to re-run. It needs **Agent tools** left on (the Agent tools page) because the status travels back through the connection they open -- so if a remote status line is the only one missing, look there first.',
       },
     },
   },
@@ -441,7 +441,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Give your agent a browser to drive',
         title: 'Agent tools',
-        body: '**Vision** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen. The app runs its headless Chrome/Edge while **Vision** and **Agent tools** are on, and stops it when either goes off; **Start browser** and **Stop browser** are in the **MCP server** row\'s menu in **Services**, and Start browser says why while a switch is off.\n\nClick the **spanner** in the sidebar for **Agent tools**: one row each for Vision, the Agent Canvas and Code review, with the machines whose sessions are using it now and its switch (the Agent Canvas is always on and has none). The switch in the page\'s header turns them all on or off. The Vision row also has the **Host screenshots** switch, for the tool that pulls pictures from this computer into a session, even over SSH.\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup).',
+        body: '**Vision** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen. The app runs its headless Chrome/Edge while **Vision** and **Agent tools** are on, and stops it when either goes off; **Start browser** and **Stop browser** are in the **MCP server** row\'s menu in **Services**, and Start browser says why while a switch is off.\n\nClick the **spanner** in the sidebar for **Agent tools**: a master switch at the top, then one row each for Vision, the Agent Canvas, Codex review, Claude review and **Host screenshots** (the tool that pulls pictures from this computer into a session, even over SSH). Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup).',
         actionLabel: 'Open Agent tools',
         actionTarget: 'vision',
         focusHint: 'Sidebar -- Agent tools (the spanner)',
@@ -641,7 +641,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Your agent can hand you a page to look at',
         title: 'Agent Pushes to Your Browser',
-        body: 'Your agent can send you a link worth seeing -- a dev-server preview, a PR, a built site -- straight to the session\'s **Browser** pane. A small pill appears on the **Browser** button; nothing loads until you act.\n\n• Button closed? Click it and the pane opens straight onto the waiting page.\n• Pane already open on your own page? The pushed page waits behind the pill -- it never yanks what you\'re viewing.\n\nThis is your visible browser, not the Vision browser only the agent sees. Try: "show me the preview in my browser". Needs the built-in Conductor tools on (Settings, General).',
+        body: 'Your agent can send you a link worth seeing -- a dev-server preview, a PR, a built site -- straight to the session\'s **Browser** pane. A small pill appears on the **Browser** button; nothing loads until you act.\n\n• Button closed? Click it and the pane opens straight onto the waiting page.\n• Pane already open on your own page? The pushed page waits behind the pill -- it never yanks what you\'re viewing.\n\nThis is your visible browser, not the Vision browser only the agent sees. Try: "show me the preview in my browser". Needs **Agent tools** on (the Agent tools page, the spanner on the rail).',
       },
     },
   },
@@ -1281,10 +1281,10 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Ask the other assistant to review your work',
         title: 'Code Review, Both Ways',
-        body: 'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**. Each review is a separate, one-off, read-only reviewer in the session\'s project, on your reviewer account -- never one of your open sessions.\n\nEach direction has **its own switch** in **Settings, General, Built-in Tools**, under Code review. Each row names the account reviews will use and, when a review cannot run, says why.\n\nChanges there, or to the reviewer account on the Accounts page, apply to sessions started after them.',
-        actionLabel: 'Open Settings',
-        actionTarget: 'settings',
-        focusHint: 'Settings, General -- Built-in Tools, Code review',
+        body: 'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**. Each review is a separate, one-off, read-only reviewer in the session\'s project, on your reviewer account -- never one of your open sessions.\n\nEach direction has **its own switch** on the **Agent tools** page. When a review cannot run, its row says why in one word, and pointing at the switch says the whole reason.\n\nChanges there, or to the reviewer account on the Accounts page, apply to sessions started after them.',
+        actionLabel: 'Open Agent tools',
+        actionTarget: 'vision',
+        focusHint: 'Sidebar -- Agent tools (the spanner)',
       },
     },
   },

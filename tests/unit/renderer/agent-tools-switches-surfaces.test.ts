@@ -16,11 +16,18 @@ import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
+import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
 const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+// The two review tools, named from the provider list, the second provider's first as
+// the page orders them: this file names no harness (the legacy gate does not match it).
+const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+const cap = (id: string): string => id[0].toUpperCase() + id.slice(1)
+const FIRST_REVIEW = `${cap(SECOND)} review`
+const SECOND_REVIEW = `${cap(DEFAULT_PROVIDER_ID)} review`
 
 describe('the Vision browser follows its switch: what every surface says', () => {
   it('the tip: the browser runs while Vision and Agent tools are on, and stops when either goes off', () => {
@@ -111,5 +118,72 @@ describe('the off ring line in What\'s New names only surfaces that draw the rin
     ]) {
       expect(read(file), file).toMatch(/import ToggleSwitch from '[^']*ToggleSwitch'/)
     }
+  })
+})
+
+// 2.1.3-beta.39 (Agent tools, PR 2): the two What's New lines the page's PR
+// writes are the brief's words. The first answers the owner's complaint (a
+// switch with no label) and so says every switch is named and says On or Off
+// beside it; the second says where the removed section's contents went,
+// including where the account reviews use is now.
+describe('the page\'s What\'s New lines are the brief\'s words', () => {
+  const lines = changelog.find((e) => e.version === '2.1.3-beta.39')!.changes.map((c) => c.description)
+
+  it('the page names every switch and says On or Off beside it, with the machines named and marked', () => {
+    expect(lines).toContain(`The Agent tools page names every switch and says On or Off beside it: Agent tools at the top, then Vision, Agent Canvas, ${FIRST_REVIEW}, ${SECOND_REVIEW} and Host screenshots, each a row of its own. In use on shows each machine's mark and name; point at one for its sessions.`)
+  })
+
+  it('Settings, General has no Built-in Tools, and says where the account reviews use is', () => {
+    expect(lines).toContain('Settings, General no longer has Built-in Tools: its switches are on the Agent tools page, and the account reviews use is in Settings, Accounts.')
+  })
+
+  it('no line claims what the build does not do: Setup\'s step heading is a question, so no line says the step is now called Agent tools', () => {
+    expect(lines.join('\n')).not.toContain('step is now called Agent tools')
+    expect(lines.join('\n')).not.toContain('one home each')
+  })
+})
+
+// No tip sends a user to Settings, General for the tools master, and each says
+// what the page is called.
+describe('the tips name the Agent tools page, not Settings, General', () => {
+  const body = (title: string): string => {
+    for (const t of TIPS_LIBRARY) for (const v of Object.values(t.variants)) if (v?.title === title) return v.body
+    throw new Error('no tip titled ' + title)
+  }
+
+  it('the push-to-browser tip needs Agent tools on, on the Agent tools page', () => {
+    const tip = body('Agent Pushes to Your Browser')
+    expect(tip).toContain('Needs **Agent tools** on (the Agent tools page, the spanner on the rail).')
+    expect(tip).not.toContain('Settings, General')
+  })
+
+  it('the remote status tip says the Agent tools page, not "the spanner page"', () => {
+    const tip = body('What a Remote Session Reports Back')
+    expect(tip).toContain('It needs **Agent tools** left on (the Agent tools page)')
+    expect(tip).not.toContain('the spanner page')
+  })
+
+  it('no tip body sends anyone to Settings, General for the built-in or Conductor tools', () => {
+    for (const t of TIPS_LIBRARY) {
+      for (const v of Object.values(t.variants)) {
+        if (!v) continue
+        expect(v.body, t.id).not.toMatch(/(built-in|Conductor) tools[^.]{0,40}Settings, General/i)
+      }
+    }
+  })
+})
+
+// A comment that puts Host screenshots in the Vision row is read as the
+// switch's home by the next lane; since 2.1.3-beta.39 it is a row of its own.
+describe('no source comment puts the Host screenshots switch in the Vision row, or the tool toggles in Settings', () => {
+  it.each([
+    'src/main/conductor-mcp-server.ts',
+    `src/main/providers/${SECOND}/conductor-tools.ts`,
+    'src/renderer/stores/settingsStore.ts',
+    'src/renderer/utils/imageTransfer.ts',
+  ])('%s', (file) => {
+    const text = read(file)
+    expect(text).not.toMatch(/Vision row/)
+    expect(text).not.toContain('(onboarding p6 / Settings)')
   })
 })

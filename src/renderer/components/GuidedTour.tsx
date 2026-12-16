@@ -84,7 +84,7 @@ const STEPS: TourStep[] = [
     // silently missed and the tour skipped this step with no visible error.
     selector: '[data-tour="nav-settings"]',
     title: 'Change anything, anytime',
-    body: 'Everything you just set up lives in Settings: your assistants under Accounts, GitHub, the status line and the built-in tools. Your accounts themselves are on the Accounts page.',
+    body: 'Most of what you just set up lives in Settings: your assistants under Accounts, GitHub and the status line. Your accounts themselves are on the Accounts page.',
   },
   {
     selector: '[data-tour="help-button"]',

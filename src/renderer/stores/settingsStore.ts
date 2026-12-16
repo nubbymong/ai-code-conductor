@@ -110,11 +110,11 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
   regions: { status: {}, sidebar: {}, header: {}, panels: {} },
 }
 
-/** Conductor MCP built-in tool toggles (onboarding p6 / Settings). Each key
- *  filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  hostTransfer (Host screenshots) has its switch on the Agent tools page's
- *  Vision row alone, no longer in Settings or onboarding; main reads it, so an
- *  off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
+/** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
+ *  key filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
+ *  hostTransfer (Host screenshots) has its switch on the Agent tools page
+ *  alone (a row of its own since 2.1.3-beta.39), no longer in Settings or
+ *  onboarding; main reads it, so an off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
  *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
 export interface ConductorToolsSettings {
   vision: boolean

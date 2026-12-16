@@ -11,13 +11,17 @@ interface Props {
   state: ToggleSwitchState
   onToggle: () => void
   label: string
+  /** The id of an element on the page that names the switch (its row's
+   *  visible name): the switch is then labelled by it, not by `label`. */
+  labelledBy?: string
   disabled?: boolean
   title?: string
+  testId?: string
   /** ids of the elements that explain the switch (its state, why it is off). */
   describedBy?: string
 }
 
-export default function ToggleSwitch({ state, onToggle, label, disabled, title, describedBy }: Props) {
+export default function ToggleSwitch({ state, onToggle, label, labelledBy, disabled, title, testId, describedBy }: Props) {
   const track =
     state === 'on' ? 'bg-blue' : state === 'mixed' ? 'bg-mauve' : 'bg-surface1 switch-off-ring'
   const knob =
@@ -31,9 +35,11 @@ export default function ToggleSwitch({ state, onToggle, label, disabled, title, 
       type="button"
       role="switch"
       aria-checked={state === 'mixed' ? 'mixed' : state === 'on'}
-      aria-label={label}
+      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       title={title}
+      data-testid={testId}
       disabled={disabled}
       onClick={() => { if (!disabled) onToggle() }}
       className={`relative w-[34px] h-[19px] rounded-full shrink-0 transition-[background-color,box-shadow] duration-200 focus-ring-strong ${track} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}

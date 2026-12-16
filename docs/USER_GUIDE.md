@@ -1142,11 +1142,13 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   confirm at each launch cannot review, so *This computer's Codex* (the account
   kept for a 2.1.1-beta.2 **Use this sign-in**) never does. On macOS, Claude
   reviews use your normal Claude sign-in.
-- Each direction has its own switch in **Settings → General → Built-in Tools →
-  Code review**: *Codex review* (Claude sessions can ask Codex) and *Claude
-  review* (Codex sessions can ask Claude). Each row names the account reviews
-  will use and, when a review cannot run, says why. Changes there, or to the
-  reviewer account on the Accounts page, apply to sessions started after them.
+- Each direction has its own switch on the **Agent tools** page (the spanner on
+  the rail): *Codex review* (Claude sessions can ask Codex) and *Claude
+  review* (Codex sessions can ask Claude). When a review cannot run, its row
+  says why in one word (*Checking*, *Codex off*, *Claude off*, *Not set up*,
+  *No account* or *Unavailable*), and pointing at the switch says the whole
+  reason. Changes there, or to the reviewer account on the Accounts page,
+  apply to sessions started after them.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
