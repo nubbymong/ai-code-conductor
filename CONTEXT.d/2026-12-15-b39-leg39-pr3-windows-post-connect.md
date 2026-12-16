@@ -268,8 +268,11 @@ leaves (`post-cd.txt`). No line the app writes runs `chcp` (the first-run defect
 
 Before (9): `containerPostCommand`, `password`, `postCommandOpens`, `postCommandShell`,
 `windowsCmdLine`, `windowsCmdPercent`, `windowsContainer`, `windowsGitBashCli`,
-`windowsPostCommandShell`. After (5): `containerPostCommand`, `password`, `postCommandOpens`,
-`postCommandShell`, `windowsContainer`.
+`windowsPostCommandShell`. After (5 on the lane's base): `containerPostCommand`, `password`,
+`postCommandOpens`, `postCommandShell`, `windowsContainer`. At the beta.39 aggregate (merged after
+CON39 PR 4, which lifted `windowsContainer` and removed its words) the list is 4:
+`containerPostCommand`, `password`, `postCommandOpens`, `postCommandShell`. The merge kept both removals
+in `route.ts` (`ROUTE_WHY`, `HELPER_ONLY_STEP`), `update-handover.ts` and the tests that count the list.
 
 ### Known limits (in the Feature Guide's known issues)
 
@@ -478,9 +481,9 @@ Security-sensitive paths touched (no adversarial pass run, per the beta rule):
 
 ### What this leaves for later PRs
 
-- PR 2: `postCommandShell` (the usual-path rule for a login shell outside the sh family) and
-  the Windows container shapes' own lift stay with CON39 (`windowsContainer`,
-  `containerPostCommand`).
+- PR 2: `postCommandShell` (the usual-path rule for a login shell outside the sh family) stays
+  with the shell lane, and `containerPostCommand` with CON39 (`windowsContainer` was lifted by CON39
+  PR 4 before this lane merged).
 - PR 4: `postCommandOpens` (a command that opens a shell of its own).
 - PR 5: `password` (the sign-in the app cannot answer here; askpass).
 - PR 6: deletion of the old path (`pty-manager` SSH branch, `ssh-tmux*`, the old wrappers).
