@@ -325,7 +325,7 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
     const BASHRC_VALUES = ['export AICC_E2E_RC=from-bashrc', "export AICC_E2E_RC_HOSTILE='a^b&c\"d%e!f|g<h>i;j=k (l)'"]
     /** The same, and an exported function and values of two lines (named to sort first and last in `set`'s output). */
     const BASHRC = [...BASHRC_VALUES, 'c_fn() { echo hi; }', 'export -f c_fn', "export AAAA_E2E_ML=$'line1\\nline2'", "export ZZZZ_E2E_ML=$'line3\\nline4'"].join('\n') + '\n'
-    const REPORT_SCRIPT = "const e = process.env; require('fs').writeFileSync(e.AICC_E2E_REPORT, JSON.stringify({ cwd: process.cwd(), after: e.AICC_E2E_AFTER, home: e.AICC_E2E_HOME, rc: e.AICC_E2E_RC, hostile: e.AICC_E2E_RC_HOSTILE, path: e.PATH, left: e.AICC_STEP_FOLDER ?? null, done: e.AICC_DONE ?? null }), 'utf8')\n"
+    const REPORT_SCRIPT = "const e = process.env; require('fs').writeFileSync(e.AICC_E2E_REPORT, JSON.stringify({ cwd: process.cwd(), after: e.AICC_E2E_AFTER, home: e.AICC_E2E_HOME, rc: e.AICC_E2E_RC, hostile: e.AICC_E2E_RC_HOSTILE, path: e.PATH, left: e.AICC_STEP_FOLDER ?? null, done: e.AICC_DONE ?? null, leak: e.aicc_n }), 'utf8')\n"
     /** The step by the real Git Bash, as the holder starts the launch's line. `bashrc`: the account's ~/.bashrc (none: an empty home). */
     const run = (command: string, bashrc?: string, named?: string) => {
       const report = path.join(base, 'env-gb.json')
@@ -340,7 +340,7 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
       const r = start({ ...spec, env: { ...spec.env, AICC_E2E_REPORT: report, AICC_E2E_HOME: HOME_VALUE, HOME: home, Path: `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)};${PATH_ENTRY}` } })
       let got: Record<string, unknown> | undefined
       try { got = JSON.parse(fs.readFileSync(report, 'utf8')) as Record<string, unknown> } catch { got = undefined }
-      return { dir, r, got }
+      return { dir, r, got, home }
     }
     const emptied = (dir: string): void => { for (const name of [POST_CONNECT_FILE, 'post-env.txt', 'pre-env.txt']) expect(fs.statSync(path.join(dir, name)).size, name).toBe(0) }
     const PATH_WANT = `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)};${PATH_ENTRY}`
@@ -363,6 +363,16 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
       const { dir, r, got } = run('c_fn() { echo hi; }\nexport -f c_fn\nexport AICC_E2E_AFTER=ran-after-function')
       expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ after: 'ran-after-function', left: null, done: null }))
       expect(r.stdout + r.stderr).not.toMatch(/not defined|failed/)
+      emptied(dir)
+    }, 120_000)
+
+    // The review of 16 Dec 2026, the recheck after round 3: the step's interactive bash wrote the whole file (the command, which may hold a secret, and
+    // the step's own lines) to the account's ~/.bash_history when it exited, and a command that left allexport on handed the CLI the dump loop's variable.
+    it('the step keeps no history (no ~/.bash_history is written), and a command that leaves allexport on gives the CLI no variable of the step\'s own', () => {
+      const { dir, r, got, home } = run('set -a\nexport AICC_E2E_AFTER=ran-hist-SECRET', `${BASHRC_VALUES.join('\n')}\n`)
+      expect(got, `${r.stdout}${r.stderr}`).toEqual(expect.objectContaining({ after: 'ran-hist-SECRET', rc: 'from-bashrc', left: null, done: null }))
+      expect(got, 'the dump loop\'s variable').not.toHaveProperty('leak')
+      expect(fs.existsSync(path.join(home, '.bash_history')), 'a history file written at exit').toBe(false)
       emptied(dir)
     }, 120_000)
 

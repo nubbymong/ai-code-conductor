@@ -72,10 +72,10 @@ const STEP = stepAround(`${PIPE_LEFT} | "${CMD}" /d /q /k "@echo off"`)
 const STEP_WIDE = stepAround(`chcp 65001>nul & "${CMD}" /d /q /k "@echo off" < ${CMD_FILE}`)
 /** Git Bash's step: its bash runs the file as a script (NOT interactive: no start-up file is read yet); the file's first line writes the baseline and starts bash again with -i. */
 const GIT_BASH_STEP = stepAround(`"C:\\Program Files\\Git\\bin\\bash.exe" ${CMD_FILE}`, false)
-/** The Git Bash file's first line. The first pass of bash is not interactive (`$-` holds no `i`: ~/.bashrc and /etc/bash.bashrc are not read yet), so it writes the baseline before any start-up file ran, then starts bash again as an interactive one on the same file. */
-const GB_FIRST_LINE = `case $- in *i*) ;; *) 'C:\\Windows\\System32\\cmd.exe' //c set > "$AICC_STEP_FOLDER/pre-env.txt"; exec "$BASH" -i "$0";; esac`
-/** The Git Bash dump: in a subshell, every function and every variable whose value holds a line end is left out (the take reads the dump line by line, and a continuation line is no `NAME=value`), then cmd.exe's `set`. */
-const GB_DUMP = `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; 'C:\\Windows\\System32\\cmd.exe' //c set) > "$AICC_STEP_FOLDER/post-env.txt"`
+/** The Git Bash file's first line. The first pass of bash is not interactive (`$-` holds no `i`: ~/.bashrc and /etc/bash.bashrc are not read yet), so it writes the baseline before any start-up file ran, then starts bash again as an interactive one on the same file. That second pass unsets HISTFILE first (after the start-up files have run), so its exit writes no ~/.bash_history: the command may hold a secret, and the step's own lines are no history of the account's. */
+const GB_FIRST_LINE = `case $- in *i*) unset HISTFILE;; *) 'C:\\Windows\\System32\\cmd.exe' //c set > "$AICC_STEP_FOLDER/pre-env.txt"; exec "$BASH" -i "$0";; esac`
+/** The Git Bash dump: in a subshell, every function and every variable whose value holds a line end is left out (the take reads the dump line by line, and a continuation line is no `NAME=value`), the loop's own variable is unset (a command that left allexport on would otherwise hand it to the CLI), then cmd.exe's `set`. */
+const GB_DUMP = `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; unset aicc_n; 'C:\\Windows\\System32\\cmd.exe' //c set) > "$AICC_STEP_FOLDER/post-env.txt"`
 /** What a Terminal only tab's line does after the step: the folder it started in is written by a child cmd.exe, and the folder the step left is entered only when it differs (a home with a letter the code page lacks would not be found, and `cd /d` would print an error at every start). */
 const CD_BACK = '(for /f "delims=" %e in (\'cd\') do @echo(%e) > "%AICC_STEP_FOLDER%\\pre-cd.txt" & (for /f "usebackq delims=" %c in ("%AICC_STEP_FOLDER%\\post-cd.txt") do @(set "AICC_K=" & (for /f "usebackq delims=" %d in ("%AICC_STEP_FOLDER%\\pre-cd.txt") do @if "%c"=="%d" set "AICC_K=1") & if not defined AICC_K cd /d "%c")) & set "AICC_K="'
 /** A command the one-line form carries (no `%`), and one it cannot (a `%`: the file's step). */
@@ -509,6 +509,11 @@ describe('the post-connect file: what is written, for which tab, and what the st
     expect(content.split(GB_DUMP).length - 1).toBe(1)
     expect(GB_DUMP).toContain('unset -f $(compgen -A function)')
     expect(GB_DUMP).toContain("[[ ${!aicc_n} == *$'\\n'* ]] && unset \"$aicc_n\"")
+    // The loop's variable is gone before cmd.exe's `set` (a command that left `set -a` on exports it, and the CLI would get it), and the interactive pass keeps no history (HISTFILE is unset before the command).
+    expect(GB_DUMP).toContain('done; unset aicc_n; ')
+    expect(GB_DUMP.indexOf('unset aicc_n;')).toBeLessThan(GB_DUMP.indexOf('//c set'))
+    expect(lines[0].startsWith('case $- in *i*) unset HISTFILE;; *) ')).toBe(true)
+    expect(content.match(/HISTFILE/g) ?? []).toHaveLength(1)
     // A command line of its own, whatever the command holds, never changes the step's own lines.
     for (const command of ['c_fn() { echo hi; }\nexport -f c_fn', 'export A=$\'x\\ny\'', 'case $- in *i*) echo i;; esac']) {
       const l = postConnectFileOf(GB, command, 'git-bash').content.split('\n')

@@ -1109,13 +1109,16 @@ export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell
   const lines = [
     // The environment as it stands before the command, written by the same `set`, so the line sets again only what the command changed. The file runs
     // as a script first (the step names no -i): that bash is not interactive, so it has read no ~/.bashrc and /etc/bash.bashrc, and what they export is
-    // not in the baseline and reaches the CLI. It then starts bash again as an interactive one on this very file (`exec`), which skips this line (`*i*`).
-    `case $- in *i*) ;; *) ${cmdExe} //c set > "$${STEP_FOLDER_ENV}/${PRE_ENV_FILE}"; exec "$BASH" -i "$0";; esac`,
+    // not in the baseline and reaches the CLI. It then starts bash again as an interactive one on this very file (`exec`), which skips the baseline (`*i*`)
+    // and drops its history first: an interactive bash writes every line it read to the account's ~/.bash_history when it exits, and the command may hold a
+    // secret (the start-up files have run by then, so a HISTFILE they set goes too; the variable is not exported, so the CLI's environment is unchanged).
+    `case $- in *i*) unset HISTFILE;; *) ${cmdExe} //c set > "$${STEP_FOLDER_ENV}/${PRE_ENV_FILE}"; exec "$BASH" -i "$0";; esac`,
     ...command.split(/\r\n|\r|\n/),
     'aicc_s=$?',
     // The dump, in a subshell that leaves out every function and every variable whose value holds a line end: the take reads the dump line by line, and a
     // continuation line (the rest of an exported function, a PEM or JSON value) is no `NAME=value`, so it made the take fail and the tab say the command failed.
-    `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; ${cmdExe} //c set) > ${out}`,
+    // The loop's own variable is unset before the dump: a command that left allexport on (`set -a`) would have exported it, and the CLI would get it.
+    `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; unset aicc_n; ${cmdExe} //c set) > ${out}`,
     `echo ${STEP_DONE}=1 >> ${out}`,
     'exit $aicc_s',
   ]
