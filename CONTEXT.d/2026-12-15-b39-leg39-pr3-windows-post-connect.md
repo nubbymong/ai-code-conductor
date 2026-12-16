@@ -80,6 +80,54 @@ in the PR (its head is the series' last commit):
   helper while the ssh shell is read (it crosses the helper-update IPC notice and its pinned D57
   words), and a live mutation run (needs a commit of its own and a red-by-design dispatch).
 
+The third fix round (16 Dec 2026, after the independent recheck and the escalated review of the second
+round's tip `e3c119d9d`; where they differed the escalated ruling was followed) took two MAJOR findings and
+the lesser ones; its run is recorded in the PR (its head is the series' last commit):
+
+- MAJOR, a Git Bash tab lost what the account's start-up files export. The step ran `bash.exe -i FILE`, and
+  an interactive bash reads `/etc/bash.bashrc` and `~/.bashrc` BEFORE the file's first line, which wrote the
+  baseline; so every variable those files export (a proxy, a CA bundle, an API endpoint, a cloud profile)
+  was in the baseline and the dump alike, and the take never handed it over. On the old path this shape
+  (`windowsGitBashCli`) typed the CLI at the Git Bash prompt and inherited all of it, so this was a silent
+  loss on upgrade, and the round's record had named only HOME, MSYSTEM and the PATH prefix. Fixed as the
+  escalated ruling directs, in two lines of `session.ts`: the step runs `bash.exe FILE` (no `-i`), and the
+  file's first line is `case $- in *i*) ;; *) <cmd.exe> //c set > pre-env.txt; exec "$BASH" -i "$0";; esac`:
+  the first run is not interactive (no start-up file read), writes the baseline and starts bash again, as an
+  interactive one, on the same file, which skips that line and runs the command once. The recheck's other
+  option (the outer line writes the baseline) was NOT taken: Git's `bash.exe` prepends its own folders to
+  PATH on every start, so PATH would always differ from such a baseline and go through the code page in
+  every Git Bash tab (an entry with an L-with-stroke reached the CLI as a plain L).
+- MAJOR, found by the escalated review while it measured that fix (the recheck had not named it): the take reads the dump line by line, and
+  a value of more than one line (an exported function, a PEM or JSON value) prints on several lines. A
+  continuation line is no `NAME=value`: `set "line"` printed into the tab (or, for a line that is a prefix of a
+  name, printed that variable), left errorlevel 1, and the tail read it as the command having failed: no CLI,
+  "The post-connect command failed". It existed at the tip for what the command exports, and would have
+  spread to every `export -f` in an account's `.bashrc` once the first fix landed. Fixed: the dump is written
+  by a subshell that leaves out every function and every variable whose value holds a line end
+  (`session.ts` `postConnectFileOf`), so the tab starts all the same. Class search: the same fault needs a
+  multi-line value in a dump; cmd.exe's `set` of a value that holds a line end cannot be made by a cmd.exe
+  command at the prompt (the step has no delayed expansion on its side), so the cmd.exe dump has no such
+  line; the Git Bash dump is the one instance.
+- MINOR, the Terminal only tab's real-shell case was green before the fix: its home (`Zoë O'Brien 日本語`)
+  reads back as `?` under code page 850 and cmd.exe's `cd` takes `?` as a wildcard that matches the real
+  folder. Added a case with a home named `José Łukasz` (the L-with-stroke becomes a plain L, which names no
+  folder); the old name stays as a second case. Shown red on the first fix round's `session.ts` by a probe with
+  the committed inputs (Proof).
+- MINOR, the wide-path folder limit was wrong: a Terminal only tab whose command holds a letter outside ASCII
+  (the step writes the folder as UTF-8, the line reads it in the page) does not enter a folder whose name
+  holds ANY letter outside ASCII (an e with an acute accent, which code page 850 has, included): "The system
+  cannot find the path specified." and the shell stays where it started. The Feature Guide and the doc
+  comment say so now.
+- NIT, a stray bracket after the Terminal only tab's pre-folder group closed the step's `else (` block early
+  (harmless as measured: cmd.exe bound the rest of the line to the else branch). Removed; a unit test counts
+  brackets the way cmd.exe reads them over every cmd.exe launch line (red at the tip) so no line has one too many.
+- NIT, cmd.exe's `for /f ... in ('set')` child (the baseline's) is started without `/d`, so the machine's
+  AutoRun runs there as it did in the line's own cmd.exe, while the step's cmd.exe runs `/d`. An AutoRun
+  that changes a variable every time it runs (a PATH it adds to) makes that one variable differ from the
+  step's dump, so it is set again through the code page, as it was in the first round. Recorded as a limit
+  (below), not changed: starting the child with `/d` needs the program's path inside `for /f`'s own quotes
+  and would add a second quoting layer to a line this lane has already had three rounds on.
+
 ### Deviation from the plan: the one-line cmd.exe form is kept where it ran before
 
 The plan said one mechanism, the file step, "in place of" the one-line form
@@ -154,13 +202,18 @@ leaves (`post-cd.txt`). No line the app writes runs `chcp` (the first-run defect
   itself, AFTER the step (`(for /f ... in ('set') do @echo(%b) > pre-env.txt`), in the code page the
   step's own `set` wrote in, so a `chcp` of the command's own does not make the two differ (the
   escalated review: a baseline written inside the step, before the command, breaks again on a
-  `chcp 65001`). Git Bash: the file's first line (`cmd //c set > pre-env.txt`), before the command.
+  `chcp 65001`). Git Bash: the file's first line, written by the first run of bash (below), before bash has read a start-up file or run the command.
   Cost: the compare is quadratic; measured about 130 ms with this PC's own environment and 420 ms with 300 more variables.
   Hostile values were fuzzed (a lone `"`, `" & echo X & "`, `==`, `" == "`, `%PATH%`, `!x!`, `^`,
   `|`, `<>`, a 3000-letter value, `)(`): each inherited value arrives unchanged, each changed one
   arrives as set, and nothing is run (no `PWNED` line in any output).
-- Git Bash: `bash.exe -i FILE` (the file is an argument; bash's standard input stays the tab's,
-  so a `read` there takes its answer from the tab).
+- Git Bash: `bash.exe FILE` (the file is an argument; bash's standard input stays the tab's, so a
+  `read` there takes its answer from the tab). The first run of bash is not interactive, so it has read no
+  `/etc/bash.bashrc` and `~/.bashrc`: the file's first line writes the baseline then and starts bash again
+  with `exec "$BASH" -i "$0"`, an interactive one on the same file (which skips the line, `case $-`), so the
+  command runs once, in the shell the usual path types the line at, after the account's start-up files.
+  What those files export is therefore not in the baseline and reaches the CLI. The dump is written in a
+  subshell that unsets every function and every variable whose value holds a line end first.
 - The outer line takes the changed lines of the environment back (above), empties the files with
   `(break) >` (no bytes, the status kept; `echo.>` left a line of one space that the import
   read as `set " "`, which printed the whole environment into the tab), then, only if the step
@@ -203,7 +256,9 @@ before. All measured on Windows 11 (code page 850) with the real cmd.exe and Git
   example `cmd //c chcp 65001`) makes the baseline (written before the command) and the dump
   (written after it) differ in encoding, so an inherited value with a letter outside ASCII arrives
   changed. A cmd.exe command's `chcp` does not have this (the baseline is written after the step).
-- A value the command sets or changes comes back through the machine's code page: a letter outside
+  The CLI in a Git Bash tab also gets `PS1` and `SHLVL=0`, which bash's start sets and exports (harmless).
+- A value the command sets or changes, or that the account's start-up files set in Git Bash (they run after
+  the baseline), comes back through the machine's code page: a letter outside
   it is lost or replaced (a Polish L-with-stroke becomes a plain L, a CJK letter becomes `?`); and on the
   wide path (the command holds a letter outside ASCII) EVERY letter outside ASCII in a value it sets
   changes (an e with a diaeresis becomes three box-drawing characters). The command's own text is read right. The tab keeps code page 65001 there.
@@ -215,21 +270,32 @@ before. All measured on Windows 11 (code page 850) with the real cmd.exe and Git
   early too (an ASCII one is safe). Git Bash has none of this (its standard input stays the tab's).
 - A variable the command clears is still set for the assistant (the dump lacks it, so the old
   value stays).
-- Git Bash: the assistant receives what the command changed over bash's own starting environment,
-  not Git Bash's additions (HOME, MSYSTEM, its PATH prefix) unless the command changes them. This
-  matches a Git Bash tab with no command, whose assistant starts from cmd.exe's line (session.ts, the
-  `windowsProgramStart` path). Before this round the dump handed those additions over. A change of
-  behaviour for the orchestrator to accept at the merge (the escalated review named it): a command's
-  own `cd` and `export` are changes and still arrive.
+- Git Bash: the assistant receives what the account's start-up files and the command set or changed,
+  not Git Bash's own additions (HOME, MSYSTEM, its PATH prefix, which bash's program adds on its own
+  start, before any start-up file) unless one of them changes them. This matches a Git Bash tab with no
+  command, whose assistant starts from cmd.exe's line (session.ts, the `windowsProgramStart` path). Before
+  the second round the dump handed those additions over. A change of behaviour for the orchestrator to
+  accept at the merge (the escalated review named it, now correctly scoped: the earlier statement
+  left out the start-up files, which the third round brings back): a command's own `cd` and `export` are
+  changes and still arrive.
+- Git Bash: an exported function and a value of more than one line do not reach the assistant (they are
+  left out of the dump, and the tab starts all the same). Workaround: keep such a value in a file and give
+  the assistant its path in a variable. A start-up file or a command that exports a function no longer ends
+  the tab (it did at the second round's tip).
 - The pipe's left side reads `!AICC_STEP_FOLDER!` with delayed expansion on in its own cmd.exe. A
   Terminal only tab's outer line does not turn delayed expansion off (the CLI tab's does,
   `/v:off`): on a machine whose registry turns delayed expansion on for every cmd.exe, a `!`
   in that tab's session folder name would be read by the outer line first. A folder under the
   account's profile with a `!` and that registry setting together; not seen, not built for.
 - A Terminal only tab's shell goes to the folder the command moved to only when that folder's name
-  holds nothing outside the machine's code page (a folder the command moves to with such a letter
-  is not found: the `cd /d` prints its error and the shell stays where it was). The folder the tab
-  started in is never read back.
+  holds nothing outside the machine's code page and, when the command itself holds a letter outside ASCII
+  (the step writes the folder as UTF-8 and the line reads it in the page), nothing outside ASCII at all (a
+  folder the command moves to with such a letter is not found: the `cd /d` prints "The system cannot find
+  the path specified." and the shell stays where it was). The folder the tab started in is never read back.
+- cmd.exe's AutoRun (a machine setting that runs a command at each cmd.exe start): the baseline's child
+  cmd.exe runs it, the step's `/d` cmd.exe does not, so an AutoRun that changes a variable every time it
+  runs (a PATH it adds to) makes that one variable differ from the step's and it is set again through the
+  code page, as in the first round. An AutoRun that only prints adds harmless lines to the baseline.
 - A Terminal only tab with such a cmd.exe command: Ctrl-C while the step runs leaves the
   tab's shell with `AICC_STEP_FOLDER` set and none of what the command set (the line that takes
   them is the one Ctrl-C aborts). Its start also needs the Windows `files` script and the
@@ -275,11 +341,42 @@ before. All measured on Windows 11 (code page 850) with the real cmd.exe and Git
     with letters outside code page 850, at the tip: "The system cannot find the path specified." printed
     in the tab on the pipe and the wide path; with the fix `r2/plaincwd.cjs` and `r2/plaincwd2.cjs`: no
     error, the shell ends in the home, in an ASCII folder the command moved to (also after a
-    `chcp 65001`). The CI-only real-shell case for it is new in this round.
+    `chcp 65001`). The CI-only real-shell case for it is new in this round. (That case's home,
+    `Zoë O'Brien 日本語`, did not fail on the code before the round: its letters read back as `?`, a wildcard
+    to cmd.exe's `cd` that matches the real folder. The probe above used another name. The third round
+    replaced it with a case that is red, below.)
   - The live E13 round (CI only): an inherited `AICC_E2E_HOME` with letters outside code page 437 is
     now checked on the pipe path after a `chcp 65001` of the command's own, on the wide path and on
     Git Bash. The batch-rules and drop-env mutants were re-pointed at the new line text (the drop-env
     regex was matched against the new line by a scratch script, `r2/mut.cjs`); they stay undispatched.
+- The third round, red first, logs in the lane's scratch folder (`r3/`):
+  - Unit pins: the updated `windows-post-connect.test.ts` (the run's text without `-i`, the file's exact first
+    and dump lines, the bracket count over every cmd.exe line, the pre-folder group without its stray
+    bracket) run against the tip's `session.ts` through runsafe: 5 failed, 42 passed (`r3/red-unit-tip.log`);
+    against the fix: 47 passed (`r3/green-unit.log`).
+  - The real shells: `session-folder-real-shell.test.ts` is host-quarantined and was NOT run. Its new
+    Git Bash cases (a `.bashrc` that exports a value and one the shells act on, with a PATH entry holding a
+    letter the code page turns into another; a command that exports a function; a `.bashrc` that exports a
+    function and two values of two lines sorted first and last; three session folders named with what a
+    shell acts on) were reproduced by a scratch probe with the committed inputs and assertions
+    (`r3/probe-gb.cjs`) on this PC's real cmd.exe and Git Bash. At the tip (`r3/tip-gb.log`): the plain case
+    passes; both `.bashrc` cases are red (what the file exports is undefined in the CLI); the command that
+    exports a function starts no CLI and says "The post-connect command failed" (red). With the fix (`r3/new-gb.log`): every case passes, the `.bashrc` exports, the hostile one
+    included, arrive exactly, PATH arrives byte for byte, no continuation line is printed, all three files end
+    at 0 bytes. The first fix alone (the baseline moved, no dump guard; `r3/noguard-gb.log`) passes the
+    `.bashrc` values and is red on both function cases (no CLI), the order the escalated review gave.
+  - The Terminal only home `José Łukasz` (the probe `r3/probe-gb.cjs ... terminal`), with the committed
+    inputs: on the first fix round's `session.ts` (`6e80a8ea5`, a bundle put back for the run) it is red
+    ("The system cannot find the path specified.", the shell ends in the machine's folder); green on the
+    second round's tip and on the fix; the old home `Zoë O'Brien 日本語` is green on all three, as the recheck
+    measured.
+  - Nothing else changed in what the cmd.exe and Git Bash shapes hand over: the second round's own probe
+    (`r2/probe.cjs`, 32 cases: every inherited value on the pipe, wide and Terminal only paths, hostile folder
+    names, 300 extra variables, changed values, `exit 3`, a failing command) gives the same output at the
+    tip and with the fix, apart from timing; the Terminal only tab's cd probe (`r2/plaincwd2.cjs`) the same.
+  - The live E13 round (CI only): the Git Bash round writes the throwaway account's `.bashrc` (a value, an
+    exported function, a value of two lines), expects the value in the CLI and the two-line value unset, and
+    that no `Environment variable ... not defined` line is printed; the file is deleted at the round's end.
 - Live mutants (`tests/live/remote-windows-host.live.ts`, `batch-rules`, `drop-env`, `exit-4`)
   exist for E13 but were not dispatched on a Windows leg: a mutant needs a commit that sets
   `MUTANTS`, a run that goes red by design, and a revert commit, which this round's single final
@@ -291,7 +388,9 @@ Written red-then-green locally; the fix rounds are series of new commits on the 
 round 1: the step (no `chcp` in the file, the pipe form, the kept one-line form, emptied files), the
 helper-update fix, the live and real-shell rounds, the surfaces, then this fragment; round 2: the
 step takes the environment back by difference and reads the folder once, the tests that pin and run
-it, the known issue and What's New wording, then this fragment.
+it, the known issue and What's New wording, then this fragment; round 3: the Git Bash step's baseline
+before the start-up files and the dump without functions and multi-line values, the unit and real-shell
+pins, the live round's `.bashrc`, the known issue's wording, then this fragment.
 
 ### ADR-009 note
 
@@ -322,6 +421,12 @@ Security-sensitive paths touched (no adversarial pass run, per the beta rule):
   none changed. The pipe's left side is a child cmd.exe with delayed expansion on, given the folder
   as `!AICC_STEP_FOLDER!`; the folder is the session's own (under the account's profile).
 - The compare is quadratic in the number of variables (about 420 ms with 300 more than this PC's own).
+- Round 3, Git Bash: the file is run by its own path twice (`exec "$BASH" -i "$0"`; the path is the
+  session's folder, quoted, and measured with folder names that hold `%`, `&`, `^`, `!`, `$`, a backtick, an
+  apostrophe and letters outside ASCII); the first run writes `pre-env.txt` before the account's start-up
+  files have run, so the file is on disk from the command's start, as before; the dump runs in a subshell
+  that unsets functions and multi-line variables (it changes nothing in the command's own shell, and the
+  values it drops never reach a file). `$BASH` is bash's own path. No new file, no new variable.
 
 ### What this leaves for later PRs
 
