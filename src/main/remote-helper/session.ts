@@ -1529,7 +1529,8 @@ export const stepPtyId = (appPtyId: string): string => `${appPtyId}:step`
 /** 2.1.3-beta.39 (lane CPC39): the words of a container config's command that did not succeed on the machine (the tab's log and its note), by how its step ended. */
 export function stepFailureWhy(code: number): string {
   const tail = 'so nothing was started in its container'
-  if (code === LOST_EXIT_CODE) return `the link to the machine dropped while its config's post-connect command ran, ${tail}`
+  // -1 is the link's loss and also what the machine's holder reports when it cannot read a status (holder.rs): the words say both.
+  if (code === LOST_EXIT_CODE) return `its config's post-connect command did not end with a status on the machine (the link dropped, or no status could be read), ${tail}`
   if (code === NO_EXIT_CODE) return `its config's post-connect command ended on the machine with no exit status, ${tail}`
   if (code === 130) return `its config's post-connect command was stopped (Ctrl-C) on the machine, ${tail}`
   return `its config's post-connect command ended with exit status ${code} on the machine, ${tail}`
@@ -1537,7 +1538,7 @@ export function stepFailureWhy(code: number): string {
 
 /** The log line of how a container config's command ended on the machine (2.1.3-beta.39, lane CPC39). */
 function stepEndLine(appPtyId: string, code: number): string {
-  if (code === LOST_EXIT_CODE) return `[remote-helper] ${appPtyId}: the link to the machine dropped while its post-connect command ran`
+  if (code === LOST_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command did not end with a status on the machine (the link dropped, or no status could be read)`
   if (code === NO_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with no exit status`
   return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with exit status ${code}`
 }
@@ -3222,6 +3223,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // would close is this build's (no Check mends it); one they would not is
     // the record's (its local folder: a Check mends it).
     if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true, o.ownFiles?.length ?? 0))
+    // 2.1.3-beta.39 (lane CPC39): the step gates the container (the driver's prepare reads its outcome); with no container there is nothing to gate and the outcome would be ignored.
+    if (o.step && !o.container) throw new Error('a step is made for a tab in a container only: it gates the container\'s start')
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
     this.inContainer = !!o.container
