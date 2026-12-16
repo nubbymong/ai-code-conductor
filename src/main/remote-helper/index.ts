@@ -1511,7 +1511,7 @@ export const CLI_NOT_FOUND_RE = /^(.{1,40}) was not found on its machine at its 
 function containerStepOf(d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, command: string, step: ContainerStepRoute, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number): NonNullable<RemoteSessionOptions['step']> {
   const folder = step.shell === 'cmd' ? remoteHelperCommands(m, remoteSessionId(stepPtyId(sessionId))).folder : undefined
   const made = machineStepLaunchSpec(m, command, step.shell, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows, folder)
-  return { spec: made.spec, ...(made.files.length > 0 ? { ownFiles: made.files } : {}), ...(step.anchored ? { anchored: true } : {}) }
+  return { spec: made.spec, machine: m, ...(made.files.length > 0 ? { ownFiles: made.files } : {}), ...(step.anchored ? { anchored: true } : {}) }
 }
 
 function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, host: RemoteMachineRecord, run: ContainerRun, password: string | undefined, build: ContainerStart['rebuild']): ContainerStart {

@@ -1795,8 +1795,9 @@ export interface RemoteSessionOptions {
    *  plan, no account, no sudo answer, no container). The tab enters its container only when the step ends with exit status 0;
    *  any other end (a status, Ctrl-C, a lost link, an exit with no status) starts nothing in it, and the tab says so
    *  (`containerCommandFailed`). `spec` is the step's launch (machineStepLaunchSpec) and `ownFiles` the command file a cmd.exe step
-   *  reads. Only with `container`. */
-  step?: { spec: LaunchSpec; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
+   *  reads. `machine` is the machine's OWN record: the tab's `machine` is the provisional one of a container (a Linux container's
+   *  rules, with a Windows machine's fields gone), and a step is a program of the machine itself. Only with `container`. */
+  step?: { spec: LaunchSpec; machine: RemoteMachineRecord; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
   /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
   asStep?: true
 }
@@ -3247,7 +3248,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
   private startStep(o: RemoteSessionOptions, step: NonNullable<RemoteSessionOptions['step']>): void {
     const nested = new RemoteHelperPty({
-      appPtyId: stepPtyId(o.appPtyId), machine: o.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
+      appPtyId: stepPtyId(o.appPtyId), machine: step.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
       ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
       programName: 'its post-connect command',
       ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),

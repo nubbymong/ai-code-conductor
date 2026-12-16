@@ -83,7 +83,7 @@ function rig(o: { hold?: boolean } = {}): Rig {
   const outer = machineStepLaunchSpec(MACHINE, 'true', 'sh', {}, 80, 24).spec
   const pty = new RemoteHelperPty({
     appPtyId: ID, machine: MACHINE, installId: 'f'.repeat(32), runner: ssh, spec: outer, log: (m) => logs.push(m), container,
-    step: { spec: made.spec }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    step: { spec: made.spec, machine: MACHINE }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   })
   let text = ''
   pty.onData((d) => { text += d })
