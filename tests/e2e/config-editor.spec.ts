@@ -29,6 +29,10 @@
  * - Organise: shut until pressed, then a Group and a Section to pick.
  * - a config made by picking the machine (no host is typed): the saved
  *   target is the machine's.
+ * - a container is a row under its machine (CFG39 PR 2), drawn once: the
+ *   seven rows the editor had for it are gone; a pick of it saves its name
+ *   and nothing else, and a config that stored its container as a Runtime
+ *   opens on that row and saves unchanged.
  *
  * The machine is a made-up record (Build box at builder@build-box), written
  * to the isolated app's data folder; it is never reached, so its row says
@@ -54,6 +58,10 @@ const OUT = process.env.CONFIG_EDITOR_E2E_OUT ?? path.resolve(__dirname, '../../
 const MACHINE = { did: '0a1b2c3d4e5f60718293a4b5c6d7e8f9', host: 'build-box', user: 'builder', port: 22, name: 'Build box' } as const
 const MAPS = { id: 'cfged2emaps', label: 'Maps' }
 const REMOTE = { id: 'cfged2eremote', label: 'Build box app' }
+/** A config saved before containers moved under machines: its container is a Runtime of its own. */
+const LEGACY = { id: 'cfged2elegacy', label: 'Build box legacy' }
+const BOX = 'maps-dev'
+const SEVEN_ROWS = ['container-runs', 'container-engine', 'container-name', 'container-mode', 'container-directory', 'container-shell', 'container-sudo']
 const MADE_REMOTE = 'Made on Build box'
 
 let ctx: IsolatedApp | undefined
@@ -81,6 +89,7 @@ function seed(dataDir: string): void {
       helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: 'a'.repeat(64), folder: '0.1.0-aaaaaaaaaaaa' },
       check: { at: 1765000000000, ok: true },
       logind: { kill: 'no', exclude: '', linger: 'no' },
+      containers: [{ name: BOX, engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1765000000000 }],
     }],
   }, null, 2))
   const config = path.join(dataDir, 'resources', 'CONFIG')
@@ -93,6 +102,13 @@ function seed(dataDir: string): void {
     {
       id: REMOTE.id, label: REMOTE.label, workingDirectory: '~/app', color: '', identityColorKey: 'pink', sessionType: 'ssh', provider: 'claude', machineName: MACHINE.name,
       sshConfig: { host: MACHINE.host, port: MACHINE.port, username: MACHINE.user, remotePath: '~/app', postCommand: 'source env.sh', hasPassword: true },
+    },
+    {
+      id: LEGACY.id, label: LEGACY.label, workingDirectory: '/work', color: '', identityColorKey: 'teal', sessionType: 'ssh', provider: 'claude', machineName: MACHINE.name,
+      sshConfig: {
+        host: MACHINE.host, port: MACHINE.port, username: MACHINE.user, remotePath: '/work', hasPassword: false,
+        runtime: { type: 'container', engine: 'docker', container: BOX, mode: 'exec', sudo: false, containerDir: '/work', shell: 'bash' },
+      },
     },
   ]
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
@@ -330,6 +346,21 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     expect(after.machineName).toBe(MACHINE.name)
     expect(after.sessionType).toBe('ssh')
     record('remote-saved', { before: before?.sshConfig, after: after.sshConfig })
+
+    // A config that stored its container as a Runtime opens with that container's row picked, and a Save changes nothing.
+    await editConfig(LEGACY.label)
+    const boxRow = hasUx(`machine-container-${MACHINE.did}-${BOX}`)
+    await expect(boxRow).toHaveAttribute('aria-checked', 'true')
+    await expect(hasUx(`machine-${MACHINE.did}`)).toHaveAttribute('aria-checked', 'false')
+    for (const id of SEVEN_ROWS) await expect(hasUx(id), id).toHaveCount(0)
+    const legacyBefore = savedBy(LEGACY.label)!.sshConfig
+    await saveEditor(page())
+    await expect.poll(() => savedBy(LEGACY.label)?.sshConfig?.host, { timeout: 15_000 }).toBe(MACHINE.host)
+    const legacyAfter = savedBy(LEGACY.label)!.sshConfig
+    expect(legacyAfter.runtime).toEqual(legacyBefore.runtime)
+    expect(legacyAfter.containerRef).toBeUndefined()
+    expect(legacyAfter).toMatchObject({ host: MACHINE.host, port: MACHINE.port, username: MACHINE.user, remotePath: '/work' })
+    record('legacy-saved', savedBy(LEGACY.label)!.sshConfig)
   })
 
   test('at 1280 by 720 the editor stays inside the window and its body scrolls inside it, Save in view', async () => {
@@ -404,12 +435,20 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await closeEditor()
   })
 
-  test('a remote config is made by picking the machine: no host is typed, and the saved target is the machine\'s', async () => {
+  test('a remote config is made by picking the machine, then a container under it: no host is typed, the saved target is the machine\'s and the container is a name', async () => {
     await openNewConfigEditor(page(), 30_000)
     await pickEditorHarness(page(), 'claude')
     await hasUx(`machine-${MACHINE.did}`).click()
     await expect(hasUx(`machine-${MACHINE.did}`)).toHaveAttribute('aria-checked', 'true')
     await expect(hasUx('machine-this')).toHaveAttribute('aria-checked', 'false')
+    // The machine's container is an indented row under it with its engine's stamp, and the editor has no other row for a container.
+    const boxRow = hasUx(`machine-container-${MACHINE.did}-${BOX}`)
+    await expect(boxRow).toHaveClass(/nd-row--sub/)
+    await expect(boxRow.locator('[data-ux-id="container-kind"]')).toHaveText('Docker')
+    for (const id of SEVEN_ROWS) await expect(hasUx(id), id).toHaveCount(0)
+    await boxRow.click()
+    await expect(boxRow).toHaveAttribute('aria-checked', 'true')
+    await expect(hasUx(`machine-${MACHINE.did}`)).toHaveAttribute('aria-checked', 'false')
     // On a machine: Persistent and After connecting are there, Index logs and the secret argument are not.
     await openEditorGroup(page(), 'session')
     await expect(hasUx('session-persistent')).toBeVisible()
@@ -417,11 +456,13 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await openEditorGroup(page(), 'startup')
     await expect(hasUx('startup-after-connecting')).toBeVisible()
     await fillEditorName(page(), MADE_REMOTE)
-    await fillEditorFolder(page(), '~/made')
+    await fillEditorFolder(page(), '/work/made')
     await saveEditor(page(), 30_000)
     await expect.poll(() => savedBy(MADE_REMOTE)?.sshConfig?.host, { timeout: 30_000 }).toBe(MACHINE.host)
     const saved = savedBy(MADE_REMOTE)!
-    expect(saved.sshConfig).toMatchObject({ host: MACHINE.host, port: MACHINE.port, username: MACHINE.user, remotePath: '~/made' })
+    expect(saved.sshConfig).toMatchObject({ host: MACHINE.host, port: MACHINE.port, username: MACHINE.user, remotePath: '/work/made', containerRef: BOX })
+    // A pick names the container and nothing more: no Runtime and none of its fields in the config.
+    expect(saved.sshConfig.runtime).toBeUndefined()
     expect(saved.sessionType).toBe('ssh')
     expect(saved.machineName).toBe(MACHINE.name)
     record('made-remote', saved.sshConfig)
