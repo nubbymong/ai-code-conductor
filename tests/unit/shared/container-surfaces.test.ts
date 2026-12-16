@@ -115,7 +115,7 @@ describe('the Feature Guide', () => {
     const at = known.indexOf('Remote sessions on the usual SSH path (from 2.1.3-beta.39)')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 1400)
-    expect(issue).toContain('After connecting, run command of its own')
+    expect(issue).toContain('After connecting command of its own')
     expect(issue).toContain('Usual SSH path')
     expect(issue).toContain('Workaround:')
     expect(issue).not.toContain(String.fromCharCode(0x2014))

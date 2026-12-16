@@ -465,7 +465,7 @@ describe('the tips, the cards, the user guide and README', () => {
 
   it('the user guide: the session dialog\'s extra arguments field, and the Accounts page without its foot (#544 part 2, L2f)', () => {
     const g = read('docs/USER_GUIDE.md')
-    const at = g.indexOf('### Extra CLI arguments, and channels')
+    const at = g.indexOf('### Arguments, and channels')
     expect(at).toBeGreaterThan(g.indexOf('### Canvas decisions'))
     const part = g.slice(at, g.indexOf('### Naming the work in each window'))
     const named = new Set([...part.slice(0, part.indexOf('- **Channels.**')).matchAll(/`--([a-z-]+)=?<?[a-z-]*>?`/gi)].map((m) => m[1]))

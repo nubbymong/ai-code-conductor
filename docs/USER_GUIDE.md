@@ -570,7 +570,7 @@ session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
 The Feature Guide's known issues say which tabs get it at the end of the turn.
 
-### Extra CLI arguments, and channels
+### Arguments, and channels
 
 A Claude Code config's **Arguments** row (in the config editor,
 under **More**, in **Startup**) adds options to the `claude` command, after the

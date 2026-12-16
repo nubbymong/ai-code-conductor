@@ -23,7 +23,7 @@ const issue = (start: string): string | undefined => body('known-issues').split(
 
 describe('a post-connect command that fails for a harmless reason', () => {
   it('a known issue says the assistant does not start, that Restart fails the same way, what the usual path does, and the workaround', () => {
-    const text = issue('Remote sessions through the session helper (preview): in a Claude Code or Codex session through the helper, an After connecting, run command whose last step fails')
+    const text = issue('Remote sessions through the session helper (preview): in a Claude Code or Codex session through the helper, an After connecting command whose last step fails')
     expect(text, 'the known issue').toBeTruthy()
     expect(text).toContain('starts no assistant')
     expect(text).toContain('Restart runs the command again, so it fails the same way')
