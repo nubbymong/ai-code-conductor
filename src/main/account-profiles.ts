@@ -28,6 +28,7 @@ import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
 import { decodeSettingsText } from './settings-text'
 import { createOffThreadSaver, type SaveRequest } from './offthread-save'
 import { defaultFileThreads, type FileThreads } from './file-thread'
+import { startProgramOnFileThread } from './run-on-file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
 // behind the registry so a launch path cannot opt out of a provider's policy.
@@ -783,9 +784,18 @@ function whoamiUserSid(): string {
   } catch { return '' }
 }
 
-/** whoamiUserSid with whoami.exe started by execFile and awaited: the same
- *  program, arguments, time limit and answer. Never rejects. */
-function whoamiUserSidOffThread(): Promise<string> {
+/** whoamiUserSid with whoami.exe started on the file thread (2.1.3-beta.40:
+ *  the start is not made on the main thread) and awaited: the same program,
+ *  arguments, time limit and answer. When the thread cannot take the run it is
+ *  started by execFile on this one, as it always was. Never rejects. */
+async function whoamiUserSidOffThread(): Promise<string> {
+  const taken = startProgramOnFileThread({ program: WHOAMI, args: WHOAMI_ARGS, at: WHOAMI, timeoutMs: ICACLS_TIMEOUT_MS, capture: 'latin1' })
+  const ran = taken ? await taken : null
+  if (ran) return ran.code === 0 ? sidFromWhoami(ran.stdout) : ''
+  return whoamiUserSidByExecFile()
+}
+
+function whoamiUserSidByExecFile(): Promise<string> {
   return new Promise((resolve) => {
     try {
       execFile(WHOAMI, WHOAMI_ARGS, { encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
@@ -823,9 +833,9 @@ function runAclStepsHere<T>(steps: AclSteps<T>): T {
   return r.value
 }
 
-/** Run `steps` with each run started by execFile and awaited: the main
- *  thread does not WAIT while one runs. Its start is still made on this
- *  thread (Windows creates the process inside the execFile call; see
+/** Run `steps` with each run started on the file thread and awaited (by
+ *  execFile here when that thread cannot take it): the main thread neither
+ *  WAITS while one runs nor, since 2.1.3-beta.40, makes its start (see
  *  hardenCredentialDirOffThread). Rejects only if the sequence itself
  *  throws, which it does not. */
 async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
@@ -837,15 +847,20 @@ async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   return r.value
 }
 
-/** windowsAclEntries with icacls started by execFile and awaited: the same
- *  program, arguments and time limit, the same save file taken the same way
+/** windowsAclEntries with icacls started on the file thread (2.1.3-beta.40:
+ *  the start is not made on the main thread) and awaited: the same program,
+ *  arguments and time limit, the same save file taken the same way
  *  (takeAclSaveFile, once the run has ended), and the same answer (null when
  *  the read failed in any way: a run that did not end on its own with success
  *  is never read, whatever its file holds). What it prints is one summary
- *  line, never near Node's limit. Never rejects. */
-function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
+ *  line, never near Node's limit. When the thread cannot take the run it is
+ *  started by execFile on this one, as it always was. Never rejects. */
+async function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
+  const taken = startProgramOnFileThread({ program: ICACLS, args: aclReadArgs(target, saveFile), at: target, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  if (ran) return takeAclSaveFile(saveFile, ran.code === 0)
   return new Promise((resolve) => {
     try {
       execFile(ICACLS, aclReadArgs(target, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => {
@@ -855,17 +870,23 @@ function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
   })
 }
 
-/** icaclsStatus with icacls started by execFile and awaited: 0 when it
- *  succeeded, its exit code when it exited on its own with another, and null
- *  when it never got that far (killed on the time limit, failed to start).
- *  The same program, arguments and time limit. One difference it cannot
- *  avoid: execFile always pipes what icacls prints, where icaclsStatus
- *  discards it, and kills a run that prints past its limit. A write killed
- *  part-way would stop icacls part-way through its list of changes, so a
- *  run's output has no size limit here (`maxBuffer: Infinity`); the time
- *  limit bounds it, as it bounds the synchronous run. Never rejects. */
-function icaclsStatusOffThread(args: string[]): Promise<number | null> {
+/** icaclsStatus with icacls started on the file thread (2.1.3-beta.40: the
+ *  start is not made on the main thread) and awaited: 0 when it succeeded,
+ *  its exit code when it exited on its own with another, and null when it
+ *  never got that far (killed on the time limit, failed to start). The same
+ *  program, arguments and time limit; the thread drops what icacls prints,
+ *  as icaclsStatus does. When the thread cannot take the run it is started by
+ *  execFile on this one, as it always was, and one difference remains there:
+ *  execFile always pipes what icacls prints, where icaclsStatus discards it,
+ *  and kills a run that prints past its limit. A write killed part-way would
+ *  stop icacls part-way through its list of changes, so a run's output has
+ *  no size limit there (`maxBuffer: Infinity`); the time limit bounds it, as
+ *  it bounds the synchronous run. Never rejects. */
+async function icaclsStatusOffThread(args: string[]): Promise<number | null> {
   icaclsCallsMade++
+  const taken = startProgramOnFileThread({ program: ICACLS, args, at: typeof args[0] === 'string' && path.isAbsolute(args[0]) ? args[0] : ICACLS, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  if (ran) return ran.code
   return new Promise((resolve) => {
     try {
       execFile(ICACLS, args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, maxBuffer: Infinity }, (err) => {
@@ -1520,13 +1541,12 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  * started by execFile and awaited (runAclStepsOffThread), the same answer and
  * the same memo; on POSIX the same chmod, which starts nothing.
  *
- * What leaves the main thread is the wait for each run to END. The START of
- * each run does not: execFile makes the process on the calling thread, a few
- * milliseconds on an ordinary day (measured on one PC at 2.4 to 10.6 ms for a
- * small program) and not shown to be free of a stall when the drive does not
- * answer. Starting the programs from a worker thread is a later change (FRZ40
- * PR 2, on the file thread of PR 1); until then this is a shorter hold, not
- * no hold.
+ * What leaves the main thread is the wait for each run to END and, since
+ * 2.1.3-beta.40, its START: execFile makes the process on the calling thread
+ * (8.4 ms in the middle on a Windows 2025 CI runner, 13.1 ms on an arm one, 21
+ * runs each), so each run is started by the file thread (run-on-file-thread.ts,
+ * on a thread of its own per drive), and by execFile here only when that thread
+ * cannot take it (a thread that is down), as every beta before this one did.
  *
  * For the work a caller does AHEAD of a step that asks the memo, so that the
  * step finds the folder proven: the config folder's last writes at an exit
@@ -1848,13 +1868,15 @@ function aclListingInSave(saved: Buffer): Map<string, string> | null {
 }
 
 /** A read of the lists of every file `pattern` names (a folder, and a name
- *  with `*` in it), started by execFile and awaited: the same program, save
- *  file and time limit as windowsAclEntriesOffThread. Null when the read did
- *  not end on its own with success, or its file is not that shape. Never
- *  rejects. */
-function windowsAclListingOffThread(pattern: string): Promise<Map<string, string> | null> {
+ *  with `*` in it), started on the file thread and awaited (by execFile on
+ *  this one when the thread cannot take it): the same program, save file and
+ *  time limit as windowsAclEntriesOffThread. Null when the read did not end
+ *  on its own with success, or its file is not that shape. Never rejects. */
+async function windowsAclListingOffThread(pattern: string): Promise<Map<string, string> | null> {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
+  const taken = startProgramOnFileThread({ program: ICACLS, args: aclReadArgs(pattern, saveFile), at: pattern, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
   return new Promise((resolve) => {
     const take = (succeeded: boolean): void => {
       try {
@@ -1865,6 +1887,7 @@ function windowsAclListingOffThread(pattern: string): Promise<Map<string, string
         try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
       }
     }
+    if (ran) { take(ran.code === 0); return }
     try {
       execFile(ICACLS, aclReadArgs(pattern, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => { take(!err) })
     } catch { take(false) }

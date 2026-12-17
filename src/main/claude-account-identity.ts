@@ -434,11 +434,12 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   // have shown owner-only first. That proof is asked HERE, ahead of the backup,
   // so the backup's own check finds the folder proven and WAITS for no icacls:
   // it used to start one and wait from this 5 s poll while the drive did not
-  // answer (15 Dec 2026, 22.9 s). What leaves the main thread is the wait for
-  // the program to end; its start does not (execFile makes the process on the
-  // calling thread). The backup's own file reads and writes are on the file
-  // thread (2.1.3-beta.40, FRZ40 pull request 2): the follower awaits them and
-  // makes no file call of its own beyond the stat.
+  // answer (15 Dec 2026, 22.9 s). The wait for the program to end is off the
+  // main thread, and since 2.1.3-beta.40 (FRZ40 pull request 2) so is its start
+  // (the file thread starts it: execFile made the process on the calling
+  // thread, 8 to 13 ms on a CI runner). The backup's own file reads and writes
+  // are on the file thread too: the follower awaits them and makes no file call
+  // of its own beyond the stat.
   // Nothing is written into a folder that was not proven: the poll after this
   // one asks again, three times, then once in ten minutes.
   if (seen.holdUntil !== null && performance.now() < seen.holdUntil) return

@@ -33,6 +33,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import * as cp from 'node:child_process'
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 
@@ -46,8 +47,10 @@ const h = vi.hoisted(() => ({
   warns: [] as string[],
   /** The fake icacls: the folders it knows, by lower-cased resolved path, and every run, in order. */
   folders: new Map<string, { entries: string[] }>(),
-  calls: [] as Array<{ kind: 'sync' | 'async'; program: string; target: string; read: boolean }>,
+  calls: [] as Array<{ kind: 'sync' | 'async' | 'thread'; program: string; target: string; read: boolean }>,
   onAsync: null as null | (() => void),
+  /** Set while the test's stand-in for the file thread starts a program: the fake records the start as the thread's. */
+  onThread: false,
   /** Folders under here are known to the fake. */
   base: '',
 }))
@@ -62,7 +65,8 @@ vi.mock('node:child_process', async (importOriginal) => {
   const nodeFs = await import('node:fs')
   const nodePath = await import('node:path')
   const fail = (status: number) => Object.assign(new Error(`icacls exit ${status}`), { status, code: status })
-  const run = (kind: 'sync' | 'async', file: unknown, args: unknown): string => {
+  const run = (kind0: 'sync' | 'async', file: unknown, args: unknown): string => {
+    const kind = h.onThread ? 'thread' as const : kind0
     const program = typeof file === 'string' ? nodePath.win32.basename(file).toLowerCase() : ''
     if (program === 'whoami.exe') {
       h.calls.push({ kind, program, target: '', read: false })
@@ -153,6 +157,7 @@ beforeEach(() => {
   h.calls.length = 0
   h.folders.clear()
   h.onAsync = null
+  h.onThread = false
   process.env.USERDOMAIN = 'TESTDOM'
   vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: 'dev', uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   identity._resetForTest()
@@ -447,6 +452,75 @@ describe('the real backup after a rotation', () => {
     h.calls.length = 0
     await expect(proveAccountIdentityFolder(id)).resolves.toBe(true)
     expect(h.calls, 'nothing is read or written, on either thread').toEqual([])
+  })
+
+  describe('the access-list program is started on the file thread (FRZ40 pull request 2: one start is 8 to 13 ms on a CI runner)', () => {
+    const KEY = '__cccFileThreads'
+    type RunJob = { kind: 'run'; file: string; program: string; args: string[]; timeoutMs: number; capture: string | null; env: Record<string, string> }
+    let saved: unknown
+    let runs: RunJob[] = []
+    beforeEach(() => { saved = (globalThis as Record<string, unknown>)[KEY]; runs = [] })
+    afterEach(() => { (globalThis as Record<string, unknown>)[KEY] = saved })
+    /** A file thread that starts the programs the fake knows (what the worker's run job does with spawnSync), or refuses / fails them. */
+    function standIn(mode: 'takes' | 'refuses' | 'fails'): void {
+      const inner = saved as { submit: (j: unknown, d: (a: unknown) => void) => boolean; shutdown: () => void }
+      ;(globalThis as Record<string, unknown>)[KEY] = {
+        submit: (job: { kind: string }, done: (a: unknown) => void): boolean => {
+          if (job.kind !== 'run') return inner.submit(job, done)
+          if (mode === 'refuses') return false
+          const j = job as RunJob
+          runs.push(j)
+          if (mode === 'fails') { done({ kind: 'error', name: 'EWORKER' }); return true }
+          h.onThread = true
+          try {
+            const out = (cp.execFileSync as unknown as (f: string, a: string[]) => string)(j.program, j.args)
+            done({ kind: 'ran', code: 0, text: j.capture ? String(out) : '' })
+          } catch (e) {
+            const status = (e as { status?: unknown }).status
+            done({ kind: 'ran', code: typeof status === 'number' ? status : null, text: '' })
+          } finally { h.onThread = false }
+          return true
+        },
+        shutdown: () => {},
+      }
+    }
+    const starts = (kind: 'sync' | 'async' | 'thread') => h.calls.filter((c) => c.kind === kind)
+
+    it.runIf(process.platform === 'win32')('with the thread taking the runs, proving the identity folder makes no program start on the main thread, and every run reaches the thread whole', async () => {
+      const id = account()
+      _resetAclStateForTest()
+      standIn('takes')
+      h.calls.length = 0
+      await expect(proveAccountIdentityFolder(id)).resolves.toBe(true)
+      expect(starts('sync'), 'no start on the main thread, held').toEqual([])
+      expect(starts('async'), 'no start on the main thread, awaited').toEqual([])
+      expect(starts('thread').length, 'the thread made them').toBeGreaterThan(0)
+      expect(starts('thread').some((c) => c.program === 'icacls.exe' && c.read)).toBe(true)
+      expect(starts('thread').some((c) => c.program === 'whoami.exe')).toBe(true)
+      expect(runs.length).toBe(starts('thread').length)
+      const who = runs.find((r) => /whoami\.exe$/i.test(r.program))!
+      expect(who.capture, 'what whoami wrote is asked back').toBe('latin1')
+      expect(who.args).toEqual(['/user', '/fo', 'csv', '/nh'])
+      for (const r of runs) {
+        expect(r.timeoutMs).toBe(5000)
+        expect(r.env && typeof r.env === 'object').toBe(true)
+        if (/icacls\.exe$/i.test(r.program)) expect(path.isAbsolute(r.file)).toBe(true)
+      }
+    })
+
+    it.runIf(process.platform === 'win32')('a thread that refuses the runs, or has failed, leaves them to execFile on the main thread, as before', async () => {
+      for (const mode of ['refuses', 'fails'] as const) {
+        const id = account()
+        _resetAclStateForTest()
+        standIn(mode)
+        h.calls.length = 0
+        runs.length = 0
+        await expect(proveAccountIdentityFolder(id)).resolves.toBe(true)
+        expect(starts('sync'), mode).toEqual([])
+        expect(starts('thread'), mode).toEqual([])
+        expect(starts('async').length, mode).toBeGreaterThan(0)
+      }
+    })
   })
 
   it('the e-mail guard still refuses another account: the proof is made, nothing is written', async () => {
