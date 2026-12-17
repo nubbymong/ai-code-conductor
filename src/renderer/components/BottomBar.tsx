@@ -22,6 +22,13 @@ import { updateCheckResultFrom } from '../../shared/update-check'
 const CLI_POLL_MS = 30_000
 const CLI_CONFIRM_MS = 2_000
 
+/** What cli:check answered: a boolean is an answer; anything else (null: main
+ *  could not tell) is none, so the dot keeps what it shows and the next poll
+ *  asks again. Never read as a found, and never as a not found. */
+function booleanOrNull(v: unknown): boolean | null {
+  return typeof v === 'boolean' ? v : null
+}
+
 /** Where the confirmation says the line runs. */
 const CONFIRM_WHERE = 'Run this in a new terminal tab? It types the line below, and the app checks again when the command ends.'
 
@@ -139,7 +146,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
     // just ended and main brought its PATH up to date first (discover above):
     // neither is the first look at a start that the poll confirms.
     let found: boolean | null = null
-    try { found = (await window.electronAPI.cli.check()) === true } catch { found = null }
+    try { found = booleanOrNull(await window.electronAPI.cli.check()) } catch { found = null }
     if (!mounted.current) return
     setRechecking(false)
     // An answer a newer ask has overtaken is dropped whole: it neither shows on
@@ -193,8 +200,10 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // the confirm's false counts as the second only when no true was shown
   // since the first began to wait (trueShown); a true shown in between, by a
   // poll or by Check again, makes it one false after a true, and the bar
-  // starts the wait again. A true is settled at once. A check that throws is
-  // not an answer: Checking before any, the last answer after. Red that is
+  // starts the wait again. A true is settled at once. A check that throws, or
+  // that main answers null because it could not tell (the PowerShell profile
+  // or the login shell gave none), is not an answer: Checking before any, the
+  // last answer after, and the next poll asks again. Red that is
   // already shown needs no confirm. Each ask is numbered when it is sent
   // (askSeq) and an answer older than one already used is dropped
   // (freshAnswer). The one false that is not confirmed here is Check again's
@@ -213,7 +222,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
     const ask = async (): Promise<{ n: number; answer: boolean | null }> => {
       const n = ++askSeq.current
       let answer: boolean | null = null
-      try { answer = (await window.electronAPI.cli.check()) === true } catch { answer = null }
+      try { answer = booleanOrNull(await window.electronAPI.cli.check()) } catch { answer = null }
       if (live && answer !== null) { heard = true; silent = 0; setCliResting(false) }
       return { n, answer }
     }

@@ -62,15 +62,15 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 
 /** What each ask of cli:check does, in order; the last entry repeats. */
-type Reply = boolean | 'throw' | 'never' | 'defer'
+type Reply = boolean | null | 'throw' | 'never' | 'defer'
 let replies: Reply[] = []
 /** The asks answered 'defer', in order: each one answers when the test says. */
 let deferred: Array<(v: boolean) => void> = []
-const cliCheck = vi.fn((): Promise<boolean> => {
+const cliCheck = vi.fn((): Promise<boolean | null> => {
   const r = replies.length > 1 ? replies.shift()! : replies[0]
   if (r === 'throw') return Promise.reject(new Error('ipc went away'))
-  if (r === 'never') return new Promise<boolean>(() => { /* main has not answered */ })
-  if (r === 'defer') return new Promise<boolean>((resolve) => { deferred.push(resolve) })
+  if (r === 'never') return new Promise<boolean | null>(() => { /* main has not answered */ })
+  if (r === 'defer') return new Promise<boolean | null>((resolve) => { deferred.push(resolve) })
   return Promise.resolve(r)
 })
 const installRecipes = vi.fn(async () => null)
@@ -233,6 +233,41 @@ describe('the CLI dot never starts red', () => {
     await advance(POLL_MS * 2)
     expect(dot().classList.contains('rr-host-check')).toBe(false)
     expect(w.seen).toEqual(['checking'])
+    w.stop()
+  })
+
+  // 2.1.3-beta.40: main answers null when it could not tell (the PowerShell profile question got no answer, or a login shell gave
+  // none): that is not a false. The dot keeps what it shows and the next poll asks again. Mutant: null read as false (=== true).
+  it('a null answer twice at the start is no answer: still Checking, never red, and the next poll asks again', async () => {
+    replies = [null]
+    const w = watchStates()
+    await render()
+    expect(stateOf()).toBe('checking')
+    await advance(CONFIRM_MS)
+    expect(stateOf(), 'null is not a first false: nothing waits to be confirmed').toBe('checking')
+    expect(cliCheck, 'no confirm was asked for a null').toHaveBeenCalledTimes(1)
+    await advance(POLL_MS)
+    expect(cliCheck, 'the next poll asks again').toHaveBeenCalledTimes(2)
+    expect(stateOf()).toBe('checking')
+    expect(w.seen).toEqual(['checking'])
+    replies = [true]
+    await advance(POLL_MS)
+    expect(stateOf()).toBe('found')
+    w.stop()
+  })
+
+  it('a first false then a null is not two falses: the dot stays Checking, and a found over a found dot is not undone by a null', async () => {
+    replies = [false, null, true, null]
+    const w = watchStates()
+    await render()
+    expect(stateOf()).toBe('checking')
+    await advance(CONFIRM_MS)
+    expect(stateOf(), 'the confirm heard null, not a second false').toBe('checking')
+    await advance(POLL_MS)
+    expect(stateOf()).toBe('found')
+    await advance(POLL_MS)
+    expect(stateOf(), 'a null over a found dot leaves it as it is').toBe('found')
+    expect(w.seen).toEqual(['checking', 'found'])
     w.stop()
   })
 

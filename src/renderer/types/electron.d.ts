@@ -1019,7 +1019,10 @@ export interface ElectronAPI {
     answer: (req: import('../../shared/upgrade/move-types').UpgradeMoveRequest) => Promise<import('../../shared/upgrade/move-types').UpgradeMoveResult>
   }
   cli: {
-    check: () => Promise<boolean>
+    /** true: found; false: asked and not there; null: could not tell (the
+     *  PowerShell profile or the login shell gave no answer), which is not a
+     *  not-found: keep what is shown and ask again. */
+    check: () => Promise<boolean | null>
     path: () => Promise<string | null>
     version: () => Promise<string | null | import('../../shared/providers').ProviderLaunchRefused>
   }

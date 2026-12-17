@@ -294,6 +294,29 @@ export async function findClaudeOnWindowsAsync(
   return (await findClaudeOnWindowsWithSource(env, stat, now)).found
 }
 
+/** For the CLI check on Windows: true when Claude Code is found (the walk of
+ *  PATH, else the PowerShell profile), false when it was asked for and is not
+ *  there, null when it could not be told: the walk found none and the
+ *  question to the user's PowerShell profile got no answer (it did not start
+ *  or timed out) with no path an earlier question named. A kept failure is
+ *  read as it stands, so the bar's confirm 2 s later gets null too, and the
+ *  next ask after the retry (PROFILE_RETRY_AFTER_FAILURE_MS) asks the profile
+ *  again. Null is not "not found": a PC that has Claude Code must not read as
+ *  one that has not for the minutes a slow profile takes. Not while Claude
+ *  Code is switched off or before main has set that rule (nothing is asked,
+ *  so the answer is false, as before). Never rejects. */
+export async function checkClaudeOnWindowsAsync(
+  env: NodeJS.ProcessEnv,
+  stat?: (p: string) => Promise<boolean>,
+  now: () => number = Date.now,
+): Promise<boolean | null> {
+  const { found, profileConsulted } = await findClaudeOnWindowsWithSource(env, stat, now)
+  if (found !== null) return true
+  if (!profileConsulted) return false
+  const kept = profileKept
+  return kept !== null && kept.failed && kept.found === null && kept.refreshes === windowsPathRefreshCount() ? null : false
+}
+
 /** Claude Code in the folders PATH names (`env`): the walk alone, in a
  *  launch's order (CLAUDE_WINDOWS_NAMES, claude.exe in any folder before
  *  claude.cmd in any), one stat at a time off the event loop

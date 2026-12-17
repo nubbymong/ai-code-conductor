@@ -13,7 +13,7 @@ import { ensureHelpWorkspace, prepareHelpWorkspaceAhead } from '../help-workspac
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { getResourcesDirectory } from './setup-handlers'
 import { loginShellWithOwnPath, shFamilyLoginShell } from '../login-shell'
-import { claudeInLoginShellPathAsync, findClaudeOnWindowsAsync } from '../claude-cli-probe'
+import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claude-cli-probe'
 import { warmPickerNodeOnWindows } from '../spawn-claude-command'
 import { awaitClaudeLaunchWalk } from '../claude-launch-walk'
 import { claudeStartLookupSettled, CLAUDE_START_LOOKUP_WAIT_MS } from '../claude-start-lookup'
@@ -35,10 +35,16 @@ export function registerCliHandlers(): void {
   // CLAUDE_WINDOWS_NAMES), found in-process in PATH's folders
   // macOS/Linux: what a Claude session's launcher will run (claude-cli-probe.ts
   // claudeInLoginShellPathAsync, else `which` in the launcher's login shell)
-  ipcMain.handle(IPC.CLI_CHECK, async () => {
+  ipcMain.handle(IPC.CLI_CHECK, async (): Promise<boolean | null> => {
     // Async (not sync): this runs every 30s for the app's lifetime from
     // BottomBar, so a synchronous probe would stall PTY data delivery to
-    // every terminal in lockstep. Same boolean result shape as before.
+    // every terminal in lockstep. true: found; false: asked and not there;
+    // null (2.1.3-beta.40): could not tell, which is not a not-found. On
+    // Windows that is a walk that found none and a PowerShell profile that
+    // gave no answer; elsewhere a login shell that gave none (it was stopped
+    // at its limit, or did not start), or any failure that is not a status
+    // the shell answered with. The bar keeps what its dot shows on a null and
+    // asks again at the next poll.
     const execFileAsync = promisify(execFile)
     try {
       if (process.platform === 'win32') {
@@ -67,13 +73,14 @@ export function registerCliHandlers(): void {
         // recent (findClaudeOnWindows). No process is started unless the walk
         // finds none and the PowerShell profile has no current answer
         // (claude-cli-probe.ts claudeFromPowerShellProfile): then Windows
-        // PowerShell is asked once, and its answer is kept.
+        // PowerShell is asked once, and its answer is kept (a question with
+        // no answer to go by is null here, not false).
         // Beside it, node.exe, which runs a fresh session's resume list, is
         // looked for the same way, so the next launch reads that answer and
         // walks no PATH itself (spawn-claude-command.ts pickerNodeFound). Not
         // awaited: this answer never waits for it.
         void warmPickerNodeOnWindows(process.env)
-        return (await findClaudeOnWindowsAsync(process.env)) !== null
+        return await checkClaudeOnWindowsAsync(process.env)
       } else {
         // A login shell outside the sh family: Claude Code in the PATH it
         // builds, which the launcher carries and names. Otherwise, or when it
@@ -85,8 +92,12 @@ export function registerCliHandlers(): void {
         await execFileAsync(shell, ['-l', '-c', 'which claude'], { encoding: 'utf-8', timeout: 5000 })
         return true
       }
-    } catch {
-      return false
+    } catch (err) {
+      // `which` exiting with a status is the shell's answer: not there. A shell
+      // stopped at the limit (killed, no status) or one that did not start (a
+      // code that is a name, ENOENT) gave none.
+      const e = err as { code?: unknown; killed?: unknown } | null
+      return typeof e?.code === 'number' && e.killed !== true ? false : null
     }
   })
 

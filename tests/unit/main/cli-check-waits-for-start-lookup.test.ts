@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
   /** What was logged. */
   log: [] as string[],
+  /** What the PowerShell profile question answers when a case lets it be asked. */
+  profile: 'none' as 'none' | 'failed',
 }))
 
 vi.mock('os', async (importOriginal) => ({ ...(await importOriginal<typeof import('os')>()), platform: () => 'win32' as NodeJS.Platform }))
@@ -49,7 +51,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
       h.walks.push(names.join(','))
       return real.findOnWindowsPathAsync(names, env, test ?? stat, order)
     },
-    findWithPowerShellProfile: () => Promise.resolve({ outcome: 'none' as const }),
+    findWithPowerShellProfile: () => Promise.resolve({ outcome: h.profile }),
   }
 })
 // The look for node.exe the check makes beside its own walk is not this file's subject.
@@ -70,7 +72,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/claude-start-lookup')
-const { _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
+const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed } = await import('../../../src/main/claude-cli-probe')
 const { _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
@@ -106,6 +108,7 @@ beforeEach(() => {
   h.present = new Set()
   h.walks = []
   h.log = []
+  h.profile = 'none'
   _resetClaudeStartLookupForTest()
   _resetClaudeWindowsLookupForTest()
   _resetFolderFileTestForTest()
@@ -191,6 +194,41 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
     void cliCheck().then((a) => { second = a })
     await vi.advanceTimersByTimeAsync(1)
     expect(second).toBe(false)
+  })
+
+  // 2.1.3-beta.40: "could not tell" is not "not found". When the walk finds none and the question to the user's PowerShell profile
+  // got no answer (it did not start, or timed out), the check answers null, so the bar's dot is not turned red for a Claude Code that
+  // is installed; the confirm 2 s later reads the same kept failure, so it answers null too. A question that was answered, with
+  // no Claude Code in it, is a real "not there": false. Mutant: the failed question read as none (the first case answers false).
+  it('the PowerShell profile question got no answer: null, also when the bar asks again; the profile answered without Claude Code: false', async () => {
+    setClaudeProfileLookupAllowed(() => true)
+    h.profile = 'failed'
+    let first: unknown = 'not answered yet'
+    void cliCheck().then((a) => { first = a })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(first, 'no answer to go by: not "not found"').toBe(null)
+    let confirm: unknown = 'not answered yet'
+    void cliCheck().then((a) => { confirm = a })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(confirm, 'the confirm 2 s later reads the same kept failure').toBe(null)
+    // The profile now answers, with no Claude Code in it: a real not-found, once the retry is due.
+    _resetClaudeWindowsLookupForTest()
+    setClaudeProfileLookupAllowed(() => true)
+    h.profile = 'none'
+    let none: unknown = 'not answered yet'
+    void cliCheck().then((a) => { none = a })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(none, 'asked and not there').toBe(false)
+  })
+
+  it('a walk that finds Claude Code answers true whatever the profile question did', async () => {
+    setClaudeProfileLookupAllowed(() => true)
+    h.profile = 'failed'
+    registryAddsClaude()
+    let answer: unknown = 'not answered yet'
+    void cliCheck().then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answer).toBe(true)
   })
 
   it('a start whose first walk found Claude Code holds nothing: the check answers at once', async () => {
