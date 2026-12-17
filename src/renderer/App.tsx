@@ -254,8 +254,8 @@ export default function App() {
     }
   }, [view, pendingSettingsTab])
 
-  // Deep-link from the Memory page: navigate to Logs and pre-select the slot
-  // for a specific sessionId. Consumed once by GlobalLogsView's initialSessionId prop.
+  // Deep-link from the Memory page: navigate to Logs and open the conversation
+  // of a specific sessionId. Consumed once by GlobalLogsView's initialSessionId prop.
   const [pendingLogsSessionId, setPendingLogsSessionId] = useState<string | null>(null)
 
   // Clear the pending sessionId when navigating away from Logs (mirror of the

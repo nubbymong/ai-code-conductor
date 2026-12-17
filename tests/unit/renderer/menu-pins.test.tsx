@@ -18,8 +18,8 @@
 // with the dialog's move off its native dropdown (lane PICKA38). The Model and
 // Effort controls (lane PICKM38) make 15 the Model menu and add 42, the Effort
 // menu, pinned here on Claude Code; the other harness's states are pinned
-// beside its strip controls. Every menu is pinned, and every one is the one
-// part's.
+// beside its strip controls. 44 and 45, the Logs page's, are held by the page's
+// own tests; every other menu is pinned, and every one is the one part's.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
