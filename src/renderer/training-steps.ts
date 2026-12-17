@@ -66,7 +66,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '2.1.0',
     section: 'getting-started',
     summary:
-      'Every workspace starts as a saved config, made in the config editor. The tabs at the top choose what it runs -- Claude Code, Codex, or Terminal -- and the **Machine** row says where: **This computer**, or a machine you added (a remote session survives a dropped link when **Persistent** is on). **More** holds the rest, in five groups. A config carries its label, colour, folder, model and effort, plus permissions and any extra CLI arguments.',
+      'Every workspace starts as a saved config, made in the config editor. The tabs at the top choose what it runs -- Claude Code, Codex, or Terminal -- and the **Machine** row says where: **This computer**, or a machine you added (a remote session comes back when a dropped link returns within two minutes, and with **Persistent** on a machine that can keep sessions holds it until you end it). **More** holds the rest, in five groups. A config carries its label, colour, folder, model and effort, plus permissions and any extra CLI arguments.',
     highlights: [
       'Pick a **Model** per config; the menu lists what is currently available, newest first, with older versions under **More versions**',
       '**Effort** is a config field (low, medium, high, xhigh, max, ultracode; a Codex config offers the levels its model runs); change it live with **Effort** on the status line, which types `/effort`. The card shows the current level',
