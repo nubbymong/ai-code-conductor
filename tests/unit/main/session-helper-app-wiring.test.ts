@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
   helperEvent: vi.fn(),
   helperEnded: vi.fn(),
   helperTaking: vi.fn(() => true),
+  /** 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so far (peekClaudeCliVersion): null while it has none. */
+  cliVersion: null as string | null,
+  peekCli: vi.fn(() => h.cliVersion),
   /** 2.1.3-beta.11 (B2): what the tools wiring calls. */
   mcpPort: 19333,
   serveStream: vi.fn((_id: string, _link: unknown) => true),
@@ -58,6 +61,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => h.mcpPort, serveToolStream: h.serveStream }))
 vi.mock('../../../src/main/providers', () => ({ tryGetProvider: (id: string) => h.providers[id] }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ switchHooksToHelper: h.switchHooks }))
+vi.mock('../../../src/main/claude-cli-version', () => ({ peekClaudeCliVersion: h.peekCli }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ helperHookEvent: h.helperEvent, endHelperHooks: h.helperEnded, helperHooksTaken: h.helperTaking }))
 vi.mock('../../../src/main/session-helper/install', () => ({ helperRootDir: () => 'C:\\user\\helper', bundledHelperPath: () => 'C:\\app\\helper\\aicc-helper.exe' }))
 vi.mock('../../../src/main/session-state', () => ({
@@ -127,6 +131,8 @@ beforeEach(() => {
   h.settingsOutcome = 'failed'
   h.cleanUps.length = 0
   h.cleanUpGate = null
+  h.cliVersion = null
+  h.peekCli.mockClear()
 })
 
 describe('session helper wiring', () => {
@@ -528,6 +534,47 @@ describe('index.ts calls the wiring at the right moments', () => {
   })
 })
 
+describe("Claude Code sessions' hooks: the version of Claude Code the form of their entries follows (2.1.3-beta.40, OPT40 PR 8)", () => {
+  const target = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' }
+  type Claude = { claudeVersion?: () => string | null; useHelperHooks?: (id: string, t: unknown, onSwitched?: (back: () => boolean) => void, version?: string | null) => unknown }
+  const claude = (): Claude => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    return (h.made[0].deps.hooks as Record<string, Claude>).claude
+  }
+
+  it('the app answers the version it has read so far, at once: no probe, no wait', () => {
+    const c = claude()
+    expect(c.claudeVersion).toBeTypeOf('function')
+    h.cliVersion = null
+    expect(c.claudeVersion!()).toBeNull()
+    h.cliVersion = '2.1.139'
+    expect(c.claudeVersion!()).toBe('2.1.139')
+    h.cliVersion = '2.1.138'
+    expect(c.claudeVersion!()).toBe('2.1.138')
+    // Read from what the app already has (the cache), each time asked.
+    expect(h.peekCli).toHaveBeenCalledTimes(3)
+  })
+
+  it('the switch is given the version it was passed, and a switch with none is the call as before', () => {
+    const c = claude()
+    expect(c.useHelperHooks!('abcdef0123456789abcdef02', target, undefined, '2.1.139')).toBe('switched')
+    expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef02.json', sessionId: 'abcdef0123456789abcdef02', target, claudeVersion: '2.1.139' })
+    expect(c.useHelperHooks!('abcdef0123456789abcdef03', target, undefined, null)).toBe('switched')
+    expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef03.json', sessionId: 'abcdef0123456789abcdef03', target, claudeVersion: null })
+    const onSwitched = vi.fn()
+    c.useHelperHooks!('abcdef0123456789abcdef04', target, onSwitched, '2.1.150')
+    expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef04.json', sessionId: 'abcdef0123456789abcdef04', target, claudeVersion: '2.1.150', onSwitched })
+  })
+
+  it('Codex has no such question: its hooks go by its launch, not its settings file', () => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    const codex = (h.made[0].deps.hooks as Record<string, Claude>).codex
+    expect(codex.claudeVersion).toBeUndefined()
+  })
+})
+
 describe("Claude Code sessions' hooks through the holder (2.1.3-beta.8, plan section A4)", () => {
   it('the manager gets hooks for Claude Code sessions by their settings file and (2.1.3-beta.18) Codex sessions by their launch, each with the kinds its own package declares and wired to the session signals module', () => {
     h.settings = { agentSessionsThroughHelper: true }
@@ -541,6 +588,7 @@ describe("Claude Code sessions' hooks through the holder (2.1.3-beta.8, plan sec
     expect(h.helperTaking).toHaveBeenCalledTimes(2)
     const target = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' }
     expect(hooks.claude.useHelperHooks!('abcdef0123456789abcdef01', target)).toBe('switched')
+    // No version given: the call as it was before 2.1.3-beta.40 (the shell form).
     expect(h.switchHooks).toHaveBeenCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef01.json', sessionId: 'abcdef0123456789abcdef01', target })
     const e = { seq: 1, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
     hooks.claude.event('abcdef0123456789abcdef01', e)

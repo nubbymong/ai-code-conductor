@@ -33,7 +33,7 @@ import {
   switchHooksToHelper,
   type HelperHookTarget,
 } from '../../../src/main/hooks/session-hooks-writer'
-import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHookCommandForPowerShell, helperHookCommandFromEnv, helperHookEntry } from '../../../src/main/hooks/helper-hook-commands'
+import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHookCommandForPowerShell, helperHookCommandFromEnv, helperHookEntry, isClaudeVersion } from '../../../src/main/hooks/helper-hook-commands'
 
 const SID = 'ag0123456789abcdef0123456789abcd'
 const APP_ID = 'abcdef0123456789abcdef01'
@@ -331,6 +331,11 @@ describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and 
     for (const v of ['2.1.139', '2.1.140', '2.1.290', '2.2.0', '3.0.0', '2.1.1000', '2.1.139+build.5']) expect(claudeStartsHookWithArgs(v), v).toBe(true)
     for (const v of ['2.1.138', '2.1.0', '2.0.999', '1.9.9', '2.1.139-rc.1', '2.1.139-beta.2']) expect(claudeStartsHookWithArgs(v), v).toBe(false)
     for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2', 'v', '2.1.139 (Claude Code)', '2.1.x', '2.1.139; rm -rf ~', 7 as unknown as string]) expect(claudeStartsHookWithArgs(v), String(v)).toBe(false)
+  })
+
+  it('a text is a version when it reads as one (an old one is a version; null and a text that is not one are not known)', () => {
+    for (const v of ['2.1.139', '2.1.138', '2.0.0', '2.1.139-rc.1', '2.1.290', 'v2.1.139']) expect(isClaudeVersion(v), v).toBe(true)
+    for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2.1.139 (Claude Code)', 7, {}]) expect(isClaudeVersion(v), String(v)).toBe(false)
   })
 
   it('with 2.1.139 the nine entries are the helper program with its arguments, a timeout of 10, and no shell word', () => {
