@@ -110,14 +110,18 @@ whole story":
   then, the stand-in is the Snap e2e's own picture of the built page,
   `agent-tools-dark.png` (and `agent-tools-in-use.png`, the page with a chip on it), in the
   CI artifact `snap-e2e-windows-2025` (the pointer is off the rail, so no tooltip is in
-  them). Before beta.39 is cut.
+  them). Before beta.39 is cut. (Release sweep, 2026-12-17: `step-vision.jpg` is now a crop
+  of `agent-tools-in-use.png`, run 49972828823, to its first three rows, so that it shows
+  neither a version nor an assistant's logo; the README shows no picture of this page.)
 - `tests/unit/renderer/page-hidden-idle.test.tsx` (PAGE39's) still answers
   `agentTools.inUse` with the old row key `review` (:230-231) where the channel now
   answers `codexReview` and `claudeReview`. It does no harm (the page reads a key it
   does not find as nobody using the tool); PAGE39's owner can update it.
-- `docs/USER_GUIDE.md` :1264 ("turn Codex or the built-in tools off") and the
-  generic "built-in tools" mentions in the Feature Guide (:232, :441, :447) name the
-  master loosely and send nobody to Settings; left as they are.
+- `docs/USER_GUIDE.md` ("turn Codex or the built-in tools off") and the generic
+  "built-in tools" mentions in the Feature Guide named the master loosely and were left
+  as they were. The release sweep of 2026-12-17 says Agent tools in the user guide
+  (:1258, :1263) and in the Feature Guide (:232, :433); the one mention left there (:439) is
+  of the app's own tools, not of the switch.
 
 ### Tests
 

@@ -1,4 +1,4 @@
-# The CI Self-Heal rule is removed (2.1.3-beta.39)
+## 2026-12-17 -- The CI Self-Heal rule is removed (beta.39)
 
 The built-in channel rule CI Self-Heal put a note in a session's prompt when a GitHub workflow run
 failed. It was on for everyone, and no screen listed it or switched it off. It is removed the way
