@@ -142,8 +142,10 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
     try { found = (await window.electronAPI.cli.check()) === true } catch { found = null }
     if (!mounted.current) return
     setRechecking(false)
-    if (found === null) return
-    if (freshAnswer(n)) showCli(found)
+    // An answer a newer ask has overtaken is dropped whole: it neither shows on
+    // the dot nor opens or closes the help (the dot and the help say one thing).
+    if (found === null || !freshAnswer(n)) return
+    showCli(found)
     setStillMissing(found ? null : after)
     setPathHint(!found && r.ok ? r.pathHint : undefined)
     if (found) setShowCliHelp(false)

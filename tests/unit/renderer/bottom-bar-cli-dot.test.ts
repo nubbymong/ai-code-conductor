@@ -35,6 +35,8 @@
  * (shown by a later poll or by Check again while the confirm was out or
  * waiting) is not the second of two falses in a row; it is a new first false,
  * the dot stays as it is and the bar waits again.
+ * A Check again that a newer poll overtook is dropped whole: its late answer
+ * neither shows on the dot nor opens or closes the help (recheck()).
  *
  * Mutants, each shown red: the first false shown as red; the confirm timer
  * left after unmount; the beat taken out of the app's own class; a late
@@ -455,6 +457,31 @@ describe('the CLI dot never starts red', () => {
     expect(cliCheck, 'the confirm asked').toHaveBeenCalledTimes(6)
     expect(stateOf(), 'the confirm\'s false came after Check again\'s true').toBe('found')
     expect(w.seen).toEqual(['found'])
+    w.stop()
+  })
+
+  it('a Check again that a newer poll overtook is dropped whole: its late not-found neither opens the line in the help nor changes the dot', async () => {
+    // Ask 1 false, ask 2 false (red); the help opens; Check again is ask 3 and
+    // is slow; the poll at 30 s (ask 4) says true; ask 3 then says false.
+    replies = [false, false, 'defer', true]
+    await render()
+    await advance(CONFIRM_MS)
+    expect(stateOf()).toBe('missing')
+    await act(async () => { button()!.click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(helpOpen()).toBe(true)
+    const recheck = (): HTMLButtonElement => document.querySelector('[data-testid="bottombar-cli-recheck"]') as HTMLButtonElement
+    await act(async () => { recheck().click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(deferred, 'Check again is out').toHaveLength(1)
+    await advance(POLL_MS - CONFIRM_MS) // 30 s: the poll says true
+    expect(stateOf()).toBe('found')
+    const w = watchStates()
+    deferred[0](false)
+    await advance(0)
+    expect(stateOf(), 'the older ask\'s false does not overwrite the newer true').toBe('found')
+    expect(w.seen).toEqual(['found'])
+    expect(document.querySelector('[data-testid="bottombar-cli-after-install"]'), 'and the help does not say it was still missing').toBeNull()
+    expect(helpOpen(), 'the help is as it was').toBe(true)
+    expect(recheck().textContent, 'the press ends: the button is Check again once more').toBe('Check again')
     w.stop()
   })
 
