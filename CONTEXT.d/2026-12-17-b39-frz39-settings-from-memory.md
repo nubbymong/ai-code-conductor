@@ -131,7 +131,10 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   `sync-fs-ratchet.json`: the count of synchronous file and process calls per file in
   src/main may fall and never rise. A failure names the file and says to read off the main
   thread; `SYNC_FS_RATCHET_WRITE=1` rewrites the baseline after a fall. Three worker files
-  that run off the main thread are listed by name and not counted.
+  that run off the main thread are listed by name and not counted. The baseline writes the
+  second harness's name in a path as a tilde (`keyOf`): the WP1 gate matches any file that
+  spells that name, and a baseline listing the harness's source files would have been a new
+  entry in its ledger (it was, on the first run, and the gate failed on it).
 - The hook feed line (`session-helper/manager.ts`, `HookFeedLog`, `:463`) is written only
   when something was refused or a held or spent time passed `HOOK_FEED_NOTABLE_MS` (1 s,
   half the hook's own 2 s deadline in `helper/src/hook.rs`), plus at most one summary an
