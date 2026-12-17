@@ -11,15 +11,31 @@ out (PR 2), and no setup step is added (PR 3).
   gave up (`retrying`, `back`, `gaveup`; `src/main/session-helper/helper-pty.ts`
   `sayRetry`, one word per tab and incident). The window keeps one incident per tab
   with one 10 s timer (`src/renderer/lib/linkRetry.ts`): `retrying` that lasts 10 s
-  without `back` is Reconnecting, `gaveup` is Unreachable at once. A machine part
-  (name, mark, state) and a session part (its name, or a count, with Open, and
-  Reconnect only while Unreachable) lead the app's group
-  (`src/renderer/components/MachineOutPart.tsx`). A machine with no tab open on it
-  says nothing on the bar; its card in Services still says it
-  (`machinesWithTabs`, `servicesModel.ts`).
-- **Not reporting.** A helper that holds sessions and gave no report reads Not
+  without `back` is Reconnecting, `gaveup` is Unreachable at once. A tab that is
+  lost is the only thing that makes a machine Unreachable: its own `gaveup`, or a tab
+  whose terminal has ended on a machine whose card says it cannot be reached and
+  holds no link (`cardSays`, `linkRetry.ts`). A card that needs a check, a failed
+  Check, a stale read, or This computer failed or not installed is not a lost link,
+  and a tab whose link is up is never named by a card (`back` wins over an older
+  read). On This computer the word is Disconnected, the one its own status line and
+  toast use. A machine part (name, mark, state) and a session part (its name, or a
+  count, with Open, and Reconnect only while Unreachable) lead the app's group
+  (`src/renderer/components/MachineOutPart.tsx`). Two machines or more are one part
+  ("2 machines", the worst state, the whole story on its hover), so the group never
+  grows past Services and Sentinel; the lost parts also shrink with an ellipsis and
+  those two are `flex: none` (`styles.css`, `.cap-lost`). Reconnect acts only on a
+  tab that is lost, never on one whose link is up, and shows Reconnecting with no
+  button until the tab says a word, a Check fails, the tab closes or 60 s pass (one
+  guard timeout per press). The machine part is one of the buttons that open
+  Services (`aria-expanded`; Escape gives focus back to it). A machine with no tab
+  open on it says nothing on the bar; its card in Services still says it
+  (`machinesWithTabs`, `servicesModel.ts`). A tab that ends during a retry with
+  no attach says a word too (`closeRetry`: `back` when it is over, `gaveup` when
+  it was replaced), so a remote tab never stays Reconnecting.
+- **Not reporting.** A helper that holds sessions and has stopped reporting reads Not
   reporting on its card, and on the bar while a tab is open there
-  (`silentMachines`, `NOT_REPORTING`).
+  (`silentMachines`, `NOT_REPORTING`). A helper from before reports existed still
+  reads No report (a known issue), which is a different case.
 - **The Services dot no longer beats** for a card that needs you. `cardsNeedingYou`,
   the `data-needs` attribute, its tooltip line, the `.cap-part[data-needs]` CSS (with
   its keyframes, reduced-motion and unfocused lines) and its entry in the window
@@ -31,7 +47,13 @@ out (PR 2), and no setup step is added (PR 3).
   Degraded and Fallback and above Starting. The beta "Froze N s" toast is gone
   (`freeze-toast.ts` and its test deleted; `hang-notice.ts` keeps the last run's
   Not responding). A press opens Advanced at Freezes today (slow now) or This week
-  (a raised cause) without saving the view.
+  (a raised cause) without saving the view. A freeze that is slow now is a state, so
+  the part keeps saying Slow while Services is open (a raised cause is news, and
+  opening Services marks it seen). Freezes today has one Copy report in its header
+  (`freezesCopyText`: the listed freezes' reports, newest first), which is where the
+  beta toast's Copy report went. The list keeps a freeze for 10 minutes past
+  midnight (`FREEZE_CARRY_MS`, equal to the Slow window), so a freeze at 23:58 does
+  not stop being Slow at 00:00. Length's column is as wide as This week's (52 px).
 - **10 s before Down, Degraded or Fallback** (`WRONG_HOLD_MS`, `holdWrong`,
   `ConductorHealthPill.tsx`): one timeout armed on entering the wrong state and
   cleared on leaving. Starting and Restarting never wait.
@@ -40,9 +62,13 @@ out (PR 2), and no setup step is added (PR 3).
   push in `src/main/index.ts`): `[services] <id>: <from> -> <to>`, service id and
   two state words only.
 - **Keepers.** This computer's card in Services names the tabs its helper keeps
-  that no app is attached to (`keptNames`, `servicesModel.ts`): up to three on the
-  card ("Kept: A, B, C"), a count beyond that with the names one to a line in its
-  fold. From the held sessions the card already reads, so there is no new poll.
+  that no app is attached to (`keptSessions`, `servicesModel.ts`): only a held
+  session a tab has (`tabOpen`; one a crash left, which the helper is ending, is not
+  a tab it keeps), up to three on the card ("Kept: A, B, C"), a count beyond that
+  with the names one to a line in its fold. A name is whole in the model (the card's
+  CSS draws the ellipsis; only a name over 200 characters is cut), the list holds
+  200 and the count on the card is of all of them. From the held sessions the card
+  already reads, so there is no new poll.
   A machine you added has no names to read (its sessions come from the Machines
   page's own read), so its card says nothing of keepers; reading them there would
   need a new read, which is not in this PR.
@@ -53,8 +79,10 @@ out (PR 2), and no setup step is added (PR 3).
 - The thresholds above, from the approved design; the end time of a freeze (at + ms),
   not its start, decides the window.
 - Starting and Restarting still show at once on the always-shown bar.
-- A card whose state needs you and that has a tab open there reads Unreachable on the
-  bar; Not reporting only for the silent-helper case.
+- A card never makes a machine Unreachable on its own: only a tab that is lost does (its
+  own `gaveup`, or an ended tab on a machine whose card says unreachable with no
+  holder linked). A card that needs a check or has failed says so in Services only.
+  Not reporting is for the silent-helper case.
 - A local tab whose holder is gone restarts by itself, so `helper-pty.ts` says no
   `gaveup` for it (a local terminal has nothing to give up); only a machine added
   over SSH says it. Reconnect on This computer attaches the kept session again
@@ -77,9 +105,11 @@ out (PR 2), and no setup step is added (PR 3).
 - The machine part's mark uses `.cap-machine-mark`: `.cap-mark` is Sentinel's.
 - The Services Slow and This week shots are in `tests/e2e/services-sentinel-v4.spec.ts`
   (dark and light); they come from the Snap e2e run.
-- The toast's Copy report for a freeze went with the toast. Freezes today has no Copy;
-  the copy now says to send the lines of freezes.jsonl (Open logs). A Copy on that
-  list is a PR 2 candidate.
+- The Snap job has no second machine, so the two-machine width is measured with stand-in
+  nodes cloned from the real part into the real capsule (and the fold the same way);
+  the part's states are those a tab on this computer is in, sent as main sends them
+  (a held link, retry words with a terminal number no real terminal reaches, a silent
+  helper report). Real remote machines are the live matrix's, not this job's.
 
 ### ADR-009 note (betas skip the adversarial pass)
 
@@ -89,14 +119,16 @@ window only (`pty-handlers.ts`); the preload reader (`onLinkRetry`) accepts a se
 of 1 to 200 characters, a terminal number of 0 or more and one of three words, and drops
 anything else (`readLinkRetryWord`, `src/shared/link-retry.ts`). The emitter sends the
 tab id, a number and a word, nothing from the terminal. No new invoke, no window-to-main
-path, no PTY argv, credential, updater or webPreferences change. One thing to check by
+path, no PTY argv, credential, updater or webPreferences change. The review round adds
+no channel: `closeRetry` says one more of the same three words, and a remote
+Reconnect press goes through the existing Check door. One thing to check by
 eye: the diagnostics push now carries the freeze list on stable builds, so `what` and
 `report` must hold no path with a user name and no secret. The app.log line is a service
 id and two state words.
 
 ### What PR 1 leaves
 
-- **PR 2:** the fold (groups slide out only for news), pins, the button, the fly-out.
+- **PR 2:** the slide-out (groups slide out only for news), pins, the button, the fly-out.
   Its fold must not slide out for Starting or Restarting. `useHelperCards` is still
   mounted in the pill for its poll and for `useLatestHelperCards`; PR 2 lifts it.
 - **PR 3:** the setup step, and the Setup page's default and Sentinel-seen defaults.
