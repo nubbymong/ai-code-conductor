@@ -1186,15 +1186,18 @@ skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `whic
 `hash`, `false`, the programs whose status says "not found" and nothing else, `grep`,
 `egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, read past `time`, `builtin`, `nohup`,
 `nice`, `env`, `ssh-agent`, `sudo` and `doas`, so `time [ -f x ]` and `sudo test -f /x`
-are tests, or `((`, an arithmetic test, whatever opening brackets follow it)
-with `&&`, anywhere back along its list,
+are tests, past a redirection written before the program too, so `2>/dev/null [ -f x ]`
+and `>/dev/null 2>&1 command -v nix` are tests, or `((`, an arithmetic test, whatever
+opening brackets follow it, but not the `$((` of an expansion, whatever bracket follows
+its two: `echo $(((1+2)*3)) && bash` is rewritten) with `&&`, anywhere back along its list,
 where the shell would not open, the CLI would not start, and nothing would say why.
 That check fails closed: the list is read right to left with the brackets of a
 substitution, a `( )` and a `{ }` group counted, so a `;` or a newline INSIDE one
 does not end it (`[ $(uname) = Linux ] && bash`, ``test `hostname` = a && nix develop``,
 `[[ ( -f x ) ]] && bash` are refused; a group's closing brace counts whether or not a
-redirection follows it, so `{ command -v nix; } >/dev/null 2>&1 && nix develop` is
-refused too), a `&>` or `&>>` is a redirection and `|&` a pipe
+redirection follows it, written apart or against the brace, so
+`{ command -v nix; } >/dev/null 2>&1 && nix develop` and `{ [ -f x ]; }>/dev/null && bash`
+are refused too), a `&>` or `&>>` is a redirection and `|&` a pipe
 (`command -v nix &>/dev/null && nix develop` is refused), a newline right after `&&`
 or `||` (blanks and comments between) or after a backslash goes on with the same
 list, and only a `;`, a newline that ends a line or a lone `&` at the list's own
