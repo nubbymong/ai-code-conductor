@@ -217,16 +217,19 @@ function logRates(a, b) {
  * null, `mainPid` the app's main process. The working readings are the busy ones: the first is the
  * app after its start, the last the end of the day, the one before it the base the growth is read
  * from (minute 30 in the day's plan). Everything an hour is from the end of the base reading to the
- * end of the last, so the counters and the memory cover the same stretch. A figure with no reading
- * behind it is null, never 0.
+ * end of the last, so the counters and the memory cover the same stretch. `plannedBusy` is how many
+ * working readings the plan had: fewer than that and the day did not reach its end. A figure with no
+ * reading behind it is null, never 0.
  */
-function dayFigures(readings, { starts = null, mainPid = null } = {}) {
+function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = null } = {}) {
   const all = (readings || []).slice().sort((a, b) => a.from - b.from)
   const busy = all.filter((r) => r.mode === 'busy')
   const rest = all.find((r) => r.mode === 'idle') || null
   const first = busy[0] || null
-  const end = busy.length ? busy[busy.length - 1] : null
-  const base = busy.length > 1 ? busy[busy.length - 2] : null
+  // A day that stopped before its last working reading has no end: the last reading it has is not it.
+  const whole = !finite(plannedBusy) || busy.length >= plannedBusy
+  const end = whole && busy.length ? busy[busy.length - 1] : null
+  const base = whole && busy.length > 1 ? busy[busy.length - 2] : null
   const mb = (r) => (r && finite(r.privateMb) ? r.privateMb : null)
   const heapOf = (r, which) => (r && r.heap && r.heap[which] && finite(r.heap[which].usedMb) ? r.heap[which].usedMb : null)
   const hours = base && end && end.to > base.to ? (end.to - base.to) / 3600000 : null
