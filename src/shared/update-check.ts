@@ -41,6 +41,23 @@ export function updateCheckFailureOf(err: unknown): UpdateCheckFailure {
   return updateCheckFailureFrom((err as { reason?: unknown } | null | undefined)?.reason)
 }
 
+/** A check the updater could not make, as the IPC handler reads it from the
+ *  error it caught: the reason, and for the hourly limit when it resets
+ *  (seconds since 1970; null when GitHub did not say). Null for any other
+ *  error, so those stay errors in the log. Read by shape, as
+ *  updateCheckFailureOf is: only the updater's own error (its name) with one of
+ *  the fixed reasons counts, never an error that merely carries a `reason`. */
+export function knownUpdateCheckFailure(err: unknown): { reason: UpdateCheckFailure; resetAt: number | null } | null {
+  if (err === null || typeof err !== 'object') return null
+  const e = err as { name?: unknown; reason?: unknown; resetAt?: unknown }
+  if (e.name !== 'UpdateCheckFailedError') return null
+  if (typeof e.reason !== 'string' || !(UPDATE_CHECK_FAILURES as readonly string[]).includes(e.reason)) return null
+  const at = e.resetAt
+  // A time a date can hold: the log line prints it as one.
+  const resetAt = typeof at === 'number' && Number.isSafeInteger(at) && at > 0 && at <= 8_640_000_000_000 ? at : null
+  return { reason: e.reason as UpdateCheckFailure, resetAt }
+}
+
 /** An update:check answer as the renderer may trust it. Anything that is not
  *  exactly one of the three shapes is a failed check (fail closed: a doubt is
  *  never shown as Up to date). */

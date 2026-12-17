@@ -115,16 +115,6 @@
    "how": "full-path",
    "reason": "ADR-025's first-start warm-up, in a worker thread: the canonical (real) path of a Claude Code or Codex .exe that a main-process caller's own discovery or resolution found, a drive or share path checked by first-start-warmup.ts before the request is built, with the fixed --version, no shell, its own folder as the working folder and only the variables its --version run is built with."
   },
-  "src/main/github-update.ts :: execFile handed to promisify(": {
-   "count": 1,
-   "how": "not-a-process",
-   "reason": "promisify makes the copy execFileAsync from it; every call of that copy is a listed site of its own (execFileAsync(start.file: gh by the full path ghStartCommand found on Windows)."
-  },
-  "src/main/github-update.ts :: execFileAsync(start.file": {
-   "count": 1,
-   "how": "full-path",
-   "reason": "The GitHub CLI for the update check's optional token, its private-release list and its gh downloads (runGh), started as ghStartCommand says: on Windows gh.exe by the full path found in PATH's fully qualified folders, the child's own lookup kept to them (windowsStartCommand); none found starts nothing and the fallback reports no gh. Elsewhere gh by name, as before."
-  },
   "src/main/github/auth/gh-cli-delegate.ts :: spawn(start.file": {
    "count": 1,
    "how": "full-path",

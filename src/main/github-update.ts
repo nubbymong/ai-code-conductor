@@ -5,17 +5,17 @@
  *   - stable: only final releases (tags matching /^v\d+\.\d+\.\d+$/)
  *   - beta:   stable + pre-release betas (e.g. /^v\d+\.\d+\.\d+-beta(?:\.\d+)?$/)
  *
- * Three ways to talk to GitHub (cascading):
- *   1. Public GitHub API (anonymous) — works for public repos
- *   2. Authenticated API (gh auth token) — works for private repos if gh CLI is authed
- *   3. gh CLI (`gh release list`, then `gh release view` for downloads) -- last resort fallback
+ * The check asks the public GitHub API (anonymous), and only that: the
+ * repository is public, so that address answers every user. A timeout, a
+ * network error or a 5xx is asked once more, 3 s after the first ended; a 404,
+ * a redirect it does not follow, a 403 and the hourly limit are answers, not
+ * retried (worst case 10 s + 3 s + 10 s = 23 s).
  *
- * Once the repo is public, step 1 succeeds and steps 2-3 are never called.
- *
- * Downloads use direct HTTPS (follows redirects) and `gh release download` as a fallback.
- *
- * Every gh start goes through runGh: on Windows gh.exe by the full path found
- * in the folders PATH names in full, never by name (github/gh-program.ts).
+ * Nothing here reads the GitHub CLI or starts a program (2.1.3-beta.40): the
+ * token, the authenticated request and `gh release` fallbacks that used to
+ * follow a failed public request started programs from a timer and could hold
+ * the main process. Downloads use direct HTTPS (follows redirects), and
+ * without the release's CHECKSUMS.txt nothing is installed.
  */
 import { app } from 'electron'
 import * as https from 'https'
@@ -23,36 +23,13 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import * as crypto from 'crypto'
-import { execFile } from 'child_process'
-import { promisify } from 'util'
 import { logInfo, logError } from './debug-logger'
 import { readConfig } from './config-manager'
 import { readRegistry, writeRegistry } from './registry'
 import { getDataDirectory } from './data-paths'
-import { ghStartCommand } from './github/gh-program'
 import { effectiveUpdateChannel, type SavedUpdateChannel } from '../shared/build-identity'
 import type { UpdateCheckFailure } from '../shared/update-check'
 import macosFloorsJson from '../../resources/macos-release-floors.json'
-
-const execFileAsync = promisify(execFile)
-
-/** Runs the GitHub CLI with `args`, started as ghStartCommand says: on
- *  Windows gh.exe by the full path found in the folders PATH names in full,
- *  with the child's own lookup kept to them; elsewhere gh by name. With no gh
- *  to start it rejects, as a missing gh always has, so each fallback below
- *  reports "no gh" the way it did; nothing is started by a bare name on
- *  Windows. */
-async function runGh(args: string[], timeout: number): Promise<{ stdout: string }> {
-  const start = await ghStartCommand(args)
-  if ('refused' in start) throw new Error(start.refused)
-  return execFileAsync(start.file, start.args, {
-    encoding: 'utf-8',
-    timeout,
-    windowsHide: true,
-    ...(start.env ? { env: start.env } : {}),
-    ...(start.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-  })
-}
 
 /**
  * Installer asset extension per platform. Pure + exported for unit tests —
@@ -253,14 +230,12 @@ export type UpdateChannel = 'stable' | 'beta'
 
 interface GitHubAsset {
   name: string
-  browser_download_url?: string  // public API field
-  url?: string                    // gh CLI field (also direct download when authenticated)
+  browser_download_url?: string
   size?: number
 }
 
 interface GitHubRelease {
-  tag_name: string   // public API
-  tagName?: string    // gh CLI
+  tag_name: string
   prerelease?: boolean
   draft?: boolean
   assets: GitHubAsset[]
@@ -390,7 +365,7 @@ function compareTagToCurrentVersion(tag: string, currentVersion: string): number
 
 /** Could the update check offer the release tagged `tag`? Its tag is on the
  *  user's channel, in a format parseTag understands, and strictly newer than
- *  the running version. checkGitHubRelease and the gh fallback both ask this. */
+ *  the running version. */
 function isOfferableTag(tag: string, wanted: { channel: UpdateChannel; currentVersion: string }): boolean {
   if (!tagMatchesChannel(tag, wanted.channel)) return false
   // Filter out tags whose format we don't understand
@@ -636,16 +611,16 @@ interface JsonAnswer<T> {
 }
 
 /**
- * GET `url` as JSON from the GitHub API. A 2xx body is parsed; any other is
- * null. A 3xx is never read: the response is destroyed at once, not drained
- * (the lesson of httpsDownload, #174: a redirect with an endless body must not
- * hold a socket or the main process). With `followRename`, a 3xx that
- * pinnedRenameRedirect accepts is followed ONE hop, the token (if any) going
- * only to that pinned api.github.com address; the follow itself never follows,
- * so a second 3xx comes back as its status. Without it (the probe), a 3xx
- * comes back as its status.
+ * GET `url` as JSON from the GitHub API, anonymously: no request carries a
+ * credential. A 2xx body is parsed; any other is null. A 3xx is never read: the
+ * response is destroyed at once, not drained (the lesson of httpsDownload,
+ * #174: a redirect with an endless body must not hold a socket or the main
+ * process). With `followRename`, a 3xx that pinnedRenameRedirect accepts is
+ * followed ONE hop, to that pinned api.github.com address; the follow itself
+ * never follows, so a second 3xx comes back as its status. Without it (the
+ * probe), a 3xx comes back as its status.
  */
-function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: string, followRename = false): Promise<JsonAnswer<T>> {
+function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, followRename = false): Promise<JsonAnswer<T>> {
   return new Promise((resolve, reject) => {
     // Settled once: after a 3xx is handed to the follow, a late error or
     // timeout on this request must not answer for it.
@@ -656,7 +631,6 @@ function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: st
       'Accept': 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
     }
-    if (authToken) hdrs['Authorization'] = `Bearer ${authToken}`
     const req = https.get(url, {
       headers: hdrs,
       timeout: timeoutMs,
@@ -671,7 +645,7 @@ function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: st
           return
         }
         done(() => {
-          httpGetJson<T>(next, timeoutMs, authToken, false)
+          httpGetJson<T>(next, timeoutMs, false)
             .then((a) => resolve({ ...a, followed: true }), reject)
         })
         return
@@ -693,34 +667,51 @@ function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: st
   })
 }
 
-/** Public API fetch result — lets callers distinguish "should fall back" from "give up". */
+/** What one ask of the public API came to. `again` marks the answers worth ONE more
+ *  ask: a timeout, a network error or a 5xx. Every other answer is final. */
 type PublicFetchResult =
   | { kind: 'ok'; releases: GitHubRelease[]; followed: boolean }
-  | { kind: 'not-found' }        // 404 — repo might be private, try gh CLI
-  | { kind: 'rate-limited' }     // 403 with rate-limit header — don't fall back, just wait
-  | { kind: 'moved' }            // a 3xx it does not follow (pinnedRenameRedirect) — try gh CLI, which follows renames
-  | { kind: 'error' }            // Network error or unexpected status — try gh CLI as best-effort
+  | { kind: 'not-found' }                              // 404
+  | { kind: 'rate-limited'; resetAt: number | null }   // 403 with the hourly limit reached; when it resets (seconds since 1970), if GitHub said
+  | { kind: 'moved' }                                  // a 3xx it does not follow (pinnedRenameRedirect)
+  | { kind: 'error'; again: boolean }                  // a timeout, a network error or a 5xx (again), or another status (final)
 
-/**
- * Fetch releases via the public GitHub API.
- *
- * Distinguishes between:
- *   - 404: the repo doesn't exist or is private — try the gh CLI fallback
- *   - 403 with rate-limit header: API rate limit hit, gh CLI won't help — give up
- *   - 403 otherwise: treated as "error" and fall through to gh CLI
- */
-// Fetch well beyond the total release count. GitHub's /releases (and `gh release
-// list`) return releases in created_at order, and a release's created_at is the
-// tagged commit's date — so a release tagged on an old commit sorts far down the
-// list. Fetching a large page means we still see every release regardless of that
-// ordering; selection is then purely by version tag (compareTags). Defense in
-// depth alongside the release.yml `--target` fix. Shared by all three fetch paths.
+// Fetch well beyond the total release count. GitHub's /releases returns
+// releases in created_at order, and a release's created_at is the tagged
+// commit's date -- so a release tagged on an old commit sorts far down the
+// list. Fetching a large page means we still see every release regardless of
+// that ordering; selection is then purely by version tag (compareTags). Defense
+// in depth alongside the release.yml `--target` fix.
 const RELEASE_FETCH_LIMIT = 100
 
+/** How long one ask of the public API may take before the socket gives up. */
+const CHECK_REQUEST_MS = 10_000
+/** The wait before the one more ask, counted from the end of the first. With
+ *  the two asks' own 10 s the worst case is 10 s + 3 s + 10 s = 23 s. */
+const CHECK_RETRY_WAIT_MS = 3_000
+let checkRetryWaitMs = CHECK_RETRY_WAIT_MS
+/** Test seam: the wait before the second ask (null: the real 3 s). */
+export function _setCheckRetryWaitForTest(ms: number | null): void {
+  checkRetryWaitMs = ms ?? CHECK_RETRY_WAIT_MS
+}
+
+/** The hourly limit's reset time as the header gave it: seconds since 1970, or
+ *  null when it is missing or not a time a date can hold. */
+function resetTimeOf(header: string | string[] | undefined): number | null {
+  const reset = typeof header === 'string' ? parseInt(header, 10) : NaN
+  return Number.isSafeInteger(reset) && reset > 0 && reset <= 8_640_000_000_000 ? reset : null
+}
+
+/**
+ * Ask the public GitHub API once, anonymously. Says what came of it:
+ *   - 404, a redirect it does not follow, a 403 and the hourly limit (403 with
+ *     x-ratelimit-remaining 0) are answers: final, never asked again;
+ *   - a timeout, a network error or a 5xx is worth one more ask (`again`).
+ */
 async function fetchReleasesPublic(limit = RELEASE_FETCH_LIMIT): Promise<PublicFetchResult> {
   try {
     const url = `https://api.github.com/repos/${activeRepo()}/releases?per_page=${limit}`
-    const { status, headers, body, followed } = await httpGetJson<GitHubRelease[]>(url, 10000, undefined, true)
+    const { status, headers, body, followed } = await httpGetJson<GitHubRelease[]>(url, CHECK_REQUEST_MS, true)
 
     if (status >= 200 && status < 300 && Array.isArray(body)) {
       if (followed) logInfo(`[github-update] Public API: ${activeRepo()} has moved; read its releases by repository id ${REPO_ID}`)
@@ -729,12 +720,12 @@ async function fetchReleasesPublic(limit = RELEASE_FETCH_LIMIT): Promise<PublicF
 
     if (status >= 300 && status < 400) {
       // Status only: the Location is the response's text and stays out of the log.
-      logInfo(`[github-update] Public API answered ${status}, a redirect the updater does not follow — will try gh CLI`)
+      logInfo(`[github-update] Public API answered ${status}, a redirect the updater does not follow`)
       return { kind: 'moved' }
     }
 
     if (status === 404) {
-      logInfo('[github-update] Public API returned 404 — repo not found or private, will try gh CLI')
+      logInfo('[github-update] Public API returned 404 (repo not found or private)')
       return { kind: 'not-found' }
     }
 
@@ -744,222 +735,83 @@ async function fetchReleasesPublic(limit = RELEASE_FETCH_LIMIT): Promise<PublicF
       const remainingHeader = headers['x-ratelimit-remaining']
       const remaining = typeof remainingHeader === 'string' ? parseInt(remainingHeader, 10) : NaN
       if (!isNaN(remaining) && remaining === 0) {
-        const resetHeader = headers['x-ratelimit-reset']
-        const reset = typeof resetHeader === 'string' ? parseInt(resetHeader, 10) : 0
-        const resetDate = reset ? new Date(reset * 1000).toISOString() : 'unknown'
-        logError(`[github-update] Public API rate-limited (resets at ${resetDate}) — skipping update check`)
-        return { kind: 'rate-limited' }
+        // Said by the caller, once per reset time (update:check).
+        return { kind: 'rate-limited', resetAt: resetTimeOf(headers['x-ratelimit-reset']) }
       }
-      // Not a rate limit — could be anything else. Try gh CLI as a best effort.
-      logInfo('[github-update] Public API returned 403 (not rate-limited) — will try gh CLI')
-      return { kind: 'error' }
+      logInfo('[github-update] Public API returned 403 (not rate-limited)')
+      return { kind: 'error', again: false }
+    }
+
+    if (status >= 500) {
+      logInfo(`[github-update] Public API answered ${status}`)
+      return { kind: 'error', again: true }
     }
 
     logInfo(`[github-update] Public API unexpected status ${status}`)
-    return { kind: 'error' }
+    return { kind: 'error', again: false }
   } catch (err) {
-    logInfo(`[github-update] Public API error: ${(err as Error).message}`)
-    return { kind: 'error' }
-  }
-}
-
-// ── Authenticated API fallback (for private repos) ──────────────────────
-
-/** Try to get a GitHub token from `gh auth token` */
-async function getGhToken(): Promise<string | null> {
-  try {
-    const { stdout } = await runGh(['auth', 'token'], 5000)
-    const token = stdout.trim()
-    return token.length > 0 ? token : null
-  } catch {
-    return null
-  }
-}
-
-/** Fetch releases using an authenticated GitHub API call. It follows GitHub's
- *  rename redirect as the public leg does (pinnedRenameRedirect), so the token
- *  goes only to api.github.com: the asked path, then the pinned one. */
-async function fetchReleasesAuthenticated(limit = RELEASE_FETCH_LIMIT): Promise<{ releases: GitHubRelease[]; followed: boolean } | null> {
-  const token = await getGhToken()
-  if (!token) {
-    logInfo('[github-update] No gh auth token available — skipping authenticated API')
-    return null
-  }
-
-  try {
-    const url = `https://api.github.com/repos/${activeRepo()}/releases?per_page=${limit}`
-    const { status, body, followed } = await httpGetJson<GitHubRelease[]>(url, 10000, token, true)
-
-    if (status >= 200 && status < 300 && Array.isArray(body)) {
-      logInfo(`[github-update] Authenticated API returned ${body.length} releases${followed ? ` (by repository id ${REPO_ID})` : ''}`)
-      return { releases: body, followed }
-    }
-
-    logInfo(`[github-update] Authenticated API returned status ${status}`)
-    return null
-  } catch (err) {
-    logInfo(`[github-update] Authenticated API error: ${(err as Error).message}`)
-    return null
-  }
-}
-
-// ── gh CLI fallback (for private repos during dev) ───────────────────────
-
-/** The fields asked of `gh release list --json`. That command has no
- *  `assets` field (its fields: createdAt, isDraft, isImmutable, isLatest,
- *  isPrerelease, name, publishedAt, tagName), so the downloads come from
- *  `gh release view`, which has one. */
-const GH_LIST_FIELDS = 'tagName,isPrerelease,isDraft'
-const GH_VIEW_FIELDS = 'tagName,isPrerelease,isDraft,assets'
-/** How many of the newest releases the check could offer the gh fallback
- *  reads downloads for on macOS, where a release the Mac is too old for is
- *  passed over for the next. Off macOS the check always picks the newest one,
- *  so the fallback reads that release only (ghViewLimit). */
-const GH_VIEW_LIMIT_MAC = 3
-
-function ghViewLimit(platform: NodeJS.Platform): number {
-  return platform === 'darwin' ? GH_VIEW_LIMIT_MAC : 1
-}
-
-/** What the update check is looking for: releases on `channel` newer than
- *  `currentVersion`. */
-interface ReleaseWanted {
-  channel: UpdateChannel
-  currentVersion: string
-}
-
-/**
- * The gh fallback. Lists tags with `gh release list`, keeps the releases
- * checkGitHubRelease could offer (isOfferableTag; drafts left out), newest
- * first, and reads the downloads of the newest (on macOS up to
- * GH_VIEW_LIMIT_MAC) with `gh release view <tag>`. Nothing to offer returns
- * an empty list without a view. Every call names activeRepo(). FAILS CLOSED: a
- * gh error, output that does not parse, or a view that answers for a different
- * tag returns null, so no update is offered from this leg.
- *
- * The tag is passed as gh's positional argument only after isOfferableTag has
- * accepted it (parseTag: an optional leading v, digits, dots and a beta/rc
- * suffix), so it can never read as a flag.
- */
-async function fetchReleasesGhCli(wanted: ReleaseWanted, limit = RELEASE_FETCH_LIMIT): Promise<GitHubRelease[] | null> {
-  try {
-    const repo = activeRepo()
-    const { stdout } = await runGh(
-      ['release', 'list', '--repo', repo, '--limit', String(limit), '--json', GH_LIST_FIELDS],
-      15000,
-    )
-    const listed: unknown = JSON.parse(stdout)
-    if (!Array.isArray(listed)) throw new Error('gh release list did not print a list')
-    const tags = listed
-      .filter((r): r is { tagName: string; isDraft?: unknown } => typeof r?.tagName === 'string')
-      .filter((r) => r.isDraft !== true && isOfferableTag(r.tagName, wanted))
-      .map((r) => r.tagName)
-      .sort((a, b) => compareTags(b, a))
-      .slice(0, ghViewLimit(process.platform))
-    if (tags.length === 0) {
-      logInfo(`[github-update] gh fallback: no release newer than v${wanted.currentVersion} on the ${wanted.channel} channel`)
-      return []
-    }
-
-    const releases: GitHubRelease[] = []
-    for (const tag of tags) {
-      const { stdout: viewOut } = await runGh(
-        ['release', 'view', tag, '--repo', repo, '--json', GH_VIEW_FIELDS],
-        15000,
-      )
-      const r = JSON.parse(viewOut) as { tagName?: unknown; isPrerelease?: unknown; isDraft?: unknown; assets?: unknown } | null
-      if (!r || r.tagName !== tag || !Array.isArray(r.assets)) {
-        throw new Error(`gh release view ${tag} did not describe that release`)
-      }
-      releases.push({
-        tag_name: tag,
-        tagName: tag,
-        prerelease: r.isPrerelease === true,
-        draft: r.isDraft === true,
-        assets: (r.assets as Array<{ name?: unknown; url?: unknown; size?: unknown } | null>)
-          .filter((a): a is { name: string; url?: unknown; size?: unknown } => typeof a?.name === 'string')
-          .map((a) => ({
-            name: a.name,
-            url: typeof a.url === 'string' ? a.url : undefined,
-            size: typeof a.size === 'number' ? a.size : undefined,
-          })),
-      })
-    }
-    return releases
-  } catch (err) {
-    logInfo(`[github-update] gh CLI error: ${(err as Error).message}`)
-    return null
+    logInfo(`[github-update] Public API did not answer: ${(err as Error).message}`)
+    return { kind: 'error', again: true }
   }
 }
 
 /**
- * Cascading release fetch:
- *   1. Public API (anonymous) — works for public repos
- *   2. Authenticated API (gh auth token) — works for private repos if user has gh CLI auth
- *   3. gh CLI (`gh release list`, then `gh release view` for the downloads) --
- *      last resort, may fail if gh isn't on PATH
+ * Fetch the releases: the public API, and once more after 3 s when it did not
+ * answer (a timeout, a network error or a 5xx). Nothing else is tried.
  *
- * Rate-limited → give up (no fallback will help, user should wait)
- *
- * The answer says whether GitHub was asked at all: `ok` carries what a leg
- * read (from the gh leg, already only the releases the check could offer, so
- * an empty list there means nothing on the channel is newer); `failed` says
- * why no leg could answer. An API leg's 2xx with no releases is `failed`
+ * The answer says whether GitHub was asked at all: `ok` carries the list;
+ * `failed` says why it could not be read. A 2xx with no releases is `failed`
  * ('empty'): this project always has releases, so an empty list is not an
- * answer to trust as Up to date. With every leg failed, the reason is the
- * public leg's, the one most users have.
+ * answer to trust as Up to date.
  */
 type ReleasesFetched =
   | { kind: 'ok'; releases: GitHubRelease[]; followed: boolean }
-  | { kind: 'failed'; reason: UpdateCheckFailure }
+  | { kind: 'failed'; reason: UpdateCheckFailure; resetAt?: number | null }
 
-const PUBLIC_LEG_FAILURE: Readonly<Record<'not-found' | 'moved' | 'error', UpdateCheckFailure>> = {
+const PUBLIC_FAILURE: Readonly<Record<'not-found' | 'moved' | 'error', UpdateCheckFailure>> = {
   'not-found': 'not-found',
   'moved': 'moved',
   'error': 'unreachable',
 }
 
-async function fetchReleases(wanted: ReleaseWanted): Promise<ReleasesFetched> {
-  const publicResult = await fetchReleasesPublic()
-
-  if (publicResult.kind === 'ok') {
-    return publicResult.releases.length > 0
-      ? { kind: 'ok', releases: publicResult.releases, followed: publicResult.followed }
-      : { kind: 'failed', reason: 'empty' }
-  }
-  if (publicResult.kind === 'rate-limited') return { kind: 'failed', reason: 'rate-limited' }
-
-  // not-found, moved or error — try authenticated API first, then gh CLI
-  logInfo('[github-update] Falling back to authenticated API')
-  const authed = await fetchReleasesAuthenticated()
-  if (authed) {
-    return authed.releases.length > 0
-      ? { kind: 'ok', releases: authed.releases, followed: authed.followed }
-      : { kind: 'failed', reason: 'empty' }
+async function fetchReleases(): Promise<ReleasesFetched> {
+  let answer = await fetchReleasesPublic()
+  if (answer.kind === 'error' && answer.again) {
+    logInfo(`[github-update] Asking the public API once more in ${Math.round(checkRetryWaitMs / 1000)} s`)
+    await new Promise<void>((resolve) => { setTimeout(resolve, checkRetryWaitMs) })
+    answer = await fetchReleasesPublic()
   }
 
-  logInfo('[github-update] Falling back to gh CLI')
-  const viaGh = await fetchReleasesGhCli(wanted)
-  if (viaGh) return { kind: 'ok', releases: viaGh, followed: false }
-  return { kind: 'failed', reason: PUBLIC_LEG_FAILURE[publicResult.kind] }
+  if (answer.kind === 'ok') {
+    return answer.releases.length > 0
+      ? { kind: 'ok', releases: answer.releases, followed: answer.followed }
+      : { kind: 'failed', reason: 'empty' }
+  }
+  if (answer.kind === 'rate-limited') return { kind: 'failed', reason: 'rate-limited', resetAt: answer.resetAt }
+  return { kind: 'failed', reason: PUBLIC_FAILURE[answer.kind] }
 }
 
 // ── Main API ─────────────────────────────────────────────────────────────
 
 /**
- * An update check that could not ask GitHub: every leg failed, the hourly
- * limit was reached, GitHub answered a redirect the updater does not follow,
- * or an API answered an empty release list. It is never Up to date: the IPC
- * handler answers it as `{ state: 'failed', reason }` (shared/update-check),
- * and the install path installs nothing from it. `reason` is one of a fixed
- * set; nothing from the response is in it or in the message.
+ * An update check that could not ask GitHub: the public API did not answer (or
+ * answered 404, a 403, or a 5xx twice), the hourly limit was reached, GitHub
+ * answered a redirect the updater does not follow, or it answered an empty
+ * release list. It is never Up to date: the IPC handler answers it as
+ * `{ state: 'failed', reason }` (shared/update-check), and the install path
+ * installs nothing from it. `reason` is one of a fixed set; nothing from the
+ * response is in it or in the message. For the hourly limit, `resetAt` is the
+ * time it resets (seconds since 1970) when GitHub said, so the handler can say
+ * the limit once per reset time; null otherwise.
  */
 export class UpdateCheckFailedError extends Error {
   readonly reason: UpdateCheckFailure
-  constructor(reason: UpdateCheckFailure) {
+  readonly resetAt: number | null
+  constructor(reason: UpdateCheckFailure, resetAt: number | null = null) {
     super(`The update check could not ask GitHub (${reason})`)
     this.name = 'UpdateCheckFailedError'
     this.reason = reason
+    this.resetAt = resetAt
   }
 }
 
@@ -975,20 +827,13 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
   const channel = getUpdateChannel()
   logInfo(`[github-update] Checking for updates (current: v${currentVersion}, channel: ${channel})`)
 
-  const wanted: ReleaseWanted = { channel, currentVersion }
-  const fetched = await fetchReleases(wanted)
-  if (fetched.kind === 'failed') {
-    logInfo(`[github-update] Could not check for updates (${fetched.reason})`)
-    throw new UpdateCheckFailedError(fetched.reason)
-  }
+  const wanted = { channel, currentVersion }
+  // A check that could not ask is said once, by whoever asked (update:check
+  // says it, with its reason, as one info line): not here as well.
+  const fetched = await fetchReleases()
+  if (fetched.kind === 'failed') throw new UpdateCheckFailedError(fetched.reason, fetched.resetAt ?? null)
   if (fetched.followed) reprobeOnceAfterRedirect()
   const releases = fetched.releases
-  // Only the gh leg answers an empty list (an API leg's is 'empty' above): it
-  // listed the releases and none on the channel is newer.
-  if (releases.length === 0) {
-    logInfo(`[github-update] Up to date (channel: ${channel})`)
-    return null
-  }
 
   // Pick the newest release matching the channel that is strictly newer than current.
   // Uses full-tag comparison so prereleases of the same base version order deterministically
@@ -1004,7 +849,7 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
 
   for (const rel of releases) {
     if (rel.draft) continue
-    const tag = rel.tag_name || rel.tagName
+    const tag = rel.tag_name
     if (!tag) continue
     // On the channel, a tag format we understand, and strictly newer than the
     // running app.
@@ -1055,7 +900,7 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
     displayVersion: displayVersionOf(best.tag),
     tagName: best.tag,
     channel: best.channel,
-    installerUrl: installer.browser_download_url || installer.url || null,
+    installerUrl: installer.browser_download_url || null,
     installerName: installer.name,
   }
 }
@@ -1401,7 +1246,9 @@ function deriveManifestUrl(directUrl?: string | null): string | null {
 }
 
 /**
- * Fetch CHECKSUMS.txt for a release, via the same cascade as the installer.
+ * Fetch CHECKSUMS.txt for a release, by direct HTTPS from the installer's own
+ * address. No other source: a manifest that cannot be fetched is null, and null
+ * installs nothing.
  *
  * Staged in the SAME kind of private mkdtemp directory as the installer (#174),
  * not `os.tmpdir()` under a `Date.now()` name. That old shape was worse than the
@@ -1417,8 +1264,8 @@ async function fetchChecksumManifest(tagName: string, stageDir: string, directUr
   const tmpPath = path.join(stageDir, 'CHECKSUMS.txt')
 
   try {
-    // 1. Direct HTTPS, deriving the manifest URL from the installer's own asset
-    //    URL so it comes from the same release, same host.
+    // Direct HTTPS, deriving the manifest URL from the installer's own asset
+    // URL so it comes from the same release, same host.
     const manifestUrl = deriveManifestUrl(directUrl)
     if (manifestUrl) {
       if (await httpsDownload(manifestUrl, tmpPath, 60000, MAX_MANIFEST_BYTES)) {
@@ -1428,19 +1275,8 @@ async function fetchChecksumManifest(tagName: string, stageDir: string, directUr
       try { fs.unlinkSync(tmpPath) } catch { /* best effort */ }
     }
 
-    // 2. gh CLI fallback (private repos, and when the derived URL 404s).
-    //    gh writes the whole body before we can see it, so readManifest's
-    //    stat-based MAX_MANIFEST_BYTES check is the only limit on this leg --
-    //    the post-hoc shape the direct leg no longer uses. Acceptable: it takes
-    //    release-write access to publish an oversized CHECKSUMS.txt, which the
-    //    threat model already concedes.
-    await runGh(
-      ['release', 'download', tagName, '--repo', activeRepo(), '--pattern', 'CHECKSUMS.txt', '--dir', stageDir, '--clobber'],
-      60000,
-    )
-    if (fs.existsSync(tmpPath)) return readManifest(tmpPath)
   } catch (err) {
-    logError('[github-update] CHECKSUMS.txt fetch via gh CLI failed:', err)
+    logError(`[github-update] CHECKSUMS.txt fetch for ${tagName} failed:`, err)
   } finally {
     // Only the manifest file. The directory is the caller's, and the installer
     // is about to be downloaded into it.
@@ -1754,8 +1590,8 @@ function appImageParkingPath(downloadedPath: string): string {
 }
 
 /**
- * Transport half: fetch the asset into a private staging directory, direct HTTPS
- * first then gh CLI. Performs NO integrity check -- callers must use
+ * Transport half: fetch the asset into a private staging directory, by direct
+ * HTTPS. Performs NO integrity check -- callers must use
  * downloadGitHubRelease, which wraps this with verification. Exported only so
  * the download mechanics are unit-testable on their own.
  */
@@ -1795,30 +1631,18 @@ export async function downloadInstallerFile(tagName: string, assetName: string, 
 
   const destPath = path.join(stageDir, safeName)
 
-  logInfo(`[github-update] Downloading ${safeName} to ${destPath}`)
+  logInfo(`[github-update] Downloading ${safeName} (${tagName}) to ${destPath}`)
 
-  // 1. Try direct HTTPS download (works for public repo)
+  // Direct HTTPS, and nothing else.
   if (directUrl) {
     const ok = await httpsDownload(directUrl, destPath, 300000, MAX_INSTALLER_BYTES)
     if (ok && fs.existsSync(destPath)) {
       logInfo(`[github-update] Downloaded via direct HTTPS: ${destPath}`)
       return destPath
     }
-    logInfo('[github-update] Direct HTTPS download failed, trying gh CLI')
-  }
-
-  // 2. Fall back to gh CLI (works for private repo)
-  try {
-    await runGh(
-      ['release', 'download', tagName, '--repo', activeRepo(), '--pattern', safeName, '--dir', stageDir, '--clobber'],
-      300000,
-    )
-    if (fs.existsSync(destPath)) {
-      logInfo(`[github-update] Downloaded via gh CLI: ${destPath}`)
-      return destPath
-    }
-  } catch (err) {
-    logError('[github-update] gh CLI download failed:', err)
+    logInfo('[github-update] Direct HTTPS download failed')
+  } else {
+    logInfo('[github-update] The release names no download address for this installer')
   }
 
   // Nothing usable landed. Only clean up a directory WE created: when the caller
@@ -1832,7 +1656,7 @@ export async function downloadInstallerFile(tagName: string, assetName: string, 
 /**
  * Download the installer for a release AND verify it. This is the function the
  * app uses; `downloadInstallerFile` above is the transport half, split out so
- * the download mechanics (redirects, gh fallback, stale-path handling) stay
+ * the download mechanics (redirects, stale-path handling) stay
  * testable without standing up a fake CHECKSUMS.txt for every case.
  *
  * Returns the verified path, or null if nothing could be downloaded.

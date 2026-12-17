@@ -70,36 +70,17 @@ vi.mock('https', () => {
   return { default: { get }, get }
 })
 
-// ── Mock execFile (used as fallback for gh CLI) ────────────────────────
+// -- No program starts (2.1.3-beta.40) --
+// The updater no longer has a gh fallback, so nothing here starts a program.
+// Any start is recorded, and the cases that used to answer as gh did assert
+// that none was made (update-check-public-only.test.ts holds the same rule over
+// the whole check, with timing).
 const { mockExecFile } = vi.hoisted(() => ({ mockExecFile: vi.fn() }))
 vi.mock('child_process', () => ({
   execFile: (cmd: string, args: string[], opts: any, cb: any) => mockExecFile(cmd, args, opts, cb),
   spawn: vi.fn(),
   spawnSync: vi.fn(),
 }))
-// Which gh starts is github-update-gh-lookup.test.ts's (on Windows: the full
-// path found in PATH's folders named in full; that walk would read the fs
-// mocked below). Here every gh start is `gh`, on every platform, so these
-// cases check the fallback cascade alone.
-vi.mock('../../src/main/github/gh-program', () => ({
-  ghStartCommand: async (args: readonly string[]) => ({ file: 'gh', args: [...args], windowsVerbatimArguments: false }),
-}))
-
-// promisify(execFile) returns a promise; we shim by having execFile call back synchronously.
-// vitest hoists vi.mock so we need util.promisify to honor the standard call signature.
-vi.mock('util', async () => {
-  const actual = await vi.importActual<any>('util')
-  return {
-    ...actual,
-    promisify: (fn: any) => (...args: any[]) =>
-      new Promise((resolve, reject) => {
-        fn(...args, (err: Error | null, stdout: string, stderr: string) => {
-          if (err) return reject(err)
-          resolve({ stdout, stderr })
-        })
-      }),
-  }
-})
 
 // ── Mock fs ─────────────────────────────────────────────────────────────
 // Download tests need a working createWriteStream that emits 'finish' after
@@ -247,29 +228,6 @@ function releaseWithBothAssets(tagName: string, version: string, isPrerelease = 
   }
 }
 
-/**
- * An execFile stand-in that answers as gh does for the update check's fallback:
- * no token, `gh release list` with only the fields it supports (it has no
- * assets field, and asking for one fails as it does in gh), and
- * `gh release view <tag>` with the downloads. github-update-gh-release-fields
- * .test.ts covers this fallback in full.
- */
-function ghAnswering(releases: Array<{ tagName: string; isPrerelease: boolean; isDraft: boolean; assets: unknown[] }>) {
-  return (_cmd: string, args: string[], _opts: any, cb: any) => {
-    const fields = (args[args.indexOf('--json') + 1] ?? '').split(',')
-    const project = (r: Record<string, unknown>) => Object.fromEntries(fields.map((f) => [f, r[f]]))
-    if (args[0] === 'release' && args[1] === 'list') {
-      if (fields.includes('assets')) return cb(new Error('Unknown JSON field: "assets"'), '', '')
-      return cb(null, JSON.stringify(releases.map(project)), '')
-    }
-    if (args[0] === 'release' && args[1] === 'view') {
-      const rel = releases.find((r) => r.tagName === args[2])
-      return rel ? cb(null, JSON.stringify(project(rel)), '') : cb(new Error('release not found'), '', '')
-    }
-    return cb(null, '', '')
-  }
-}
-
 describe('github-update', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -316,14 +274,15 @@ describe('github-update', () => {
       expect(result).toContain(ASSET)
     })
 
-    it('passes the staging directory, not ~/Downloads, to the gh CLI fallback', async () => {
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => cb(null, '', ''))
+    it('with no download address nothing is fetched and no program is started: null, and the staging directory it made is removed', async () => {
+      // This used to hand the staging directory to `gh release download`.
+      mockExistsSync.mockReturnValue(false)
       const result = await downloadInstallerFile('v1.2.125', ASSET, null)
-      expect(result).not.toBeNull()
-      const args = mockExecFile.mock.calls[0][1] as string[]
-      const dir = args[args.indexOf('--dir') + 1]
-      expect(dir.replace(/\\/g, '/')).toContain('/ccc-upd-')
-      expect(dir.replace(/\\/g, '/').toLowerCase()).not.toContain('/downloads/')
+      expect(result).toBeNull()
+      expect(httpsState.callUrls).toEqual([])
+      expect(mockExecFile).not.toHaveBeenCalled()
+      const removed = mockRmSync.mock.calls.map((c) => String(c[0]).replace(/\\/g, '/'))
+      expect(removed.some((p) => p.endsWith('ccc-upd-TEST'))).toBe(true)
     })
 
     it('refuses an asset name that would escape the staging directory', async () => {
@@ -353,7 +312,6 @@ describe('github-update', () => {
     it('removes its own staging directory when nothing could be downloaded', async () => {
       httpsState.nextResponse = { statusCode: 500 }
       mockExistsSync.mockReturnValue(false)
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => cb(new Error('gh missing'), '', ''))
       const result = await downloadInstallerFile('v1.2.125', ASSET, 'https://x/y.exe')
       expect(result).toBeNull()
       const removed = mockRmSync.mock.calls.map((c) => String(c[0]).replace(/\\/g, '/'))
@@ -370,12 +328,8 @@ describe('github-update', () => {
     // could fill the disk before the check ever ran. Driven through
     // downloadGitHubRelease rather than a helper, because the cap has to hold at
     // the call site that actually fetches.
-    const failGh = () => {
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => cb(new Error('gh missing'), '', ''))
-    }
 
     it('aborts a manifest that exceeds the cap mid-stream, before it lands', async () => {
-      failGh()
       const chunk = Buffer.alloc(512 * 1024, 0x61)
       httpsState.nextResponse = { statusCode: 200, bodyChunks: [chunk, chunk, chunk, chunk] } // 2 MiB
       await expect(
@@ -391,7 +345,6 @@ describe('github-update', () => {
     })
 
     it('rejects an oversized Content-Length without reading any body', async () => {
-      failGh()
       httpsState.nextResponse = {
         statusCode: 200,
         headers: { 'content-length': String(50 * MiB) },
@@ -460,7 +413,6 @@ describe('github-update', () => {
       // pre-planting a symlink that createWriteStream (no O_NOFOLLOW) follows —
       // after which renameSync moves the LINK to the destination and the
       // attacker still owns the bytes readManifest reads.
-      failGh()
       httpsState.nextResponse = { statusCode: 200, bodyBuffer: Buffer.from('nope') }
       await expect(
         downloadGitHubRelease('v1.2.125', ASSET, 'https://h/r/download/v1.2.125/' + ASSET)
@@ -816,7 +768,7 @@ describe('github-update', () => {
   })
 
   describe('public API path', () => {
-    it('uses public API and does not invoke gh CLI when API returns data', async () => {
+    it('uses the public API and starts no program when it returns data', async () => {
       currentChannel = 'stable'
       httpsState.nextResponse = {
         statusCode: 200,
@@ -838,32 +790,14 @@ describe('github-update', () => {
       expect(result).toBeNull()
     })
 
-    it('falls back to gh CLI when public API returns 404 (private repo)', async () => {
+    // 2.1.3-beta.36: a check that could not ask fails with a reason; it is
+    // never null (Up to date). 2.1.3-beta.40: a 404 is the answer, with nothing
+    // behind it to fall back to, so it is not-found, from one request.
+    it('a 404 fails the check as not-found, never Up to date: one request, no program', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation(ghAnswering([
-        { tagName: 'v1.2.125', isPrerelease: false, isDraft: false, assets: [
-          { name: 'ClaudeCommandCenter-Beta-1.2.125.exe', url: 'https://x/y.exe', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-mac.dmg', url: 'https://x/y.dmg', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-linux-x86_64.AppImage', url: 'https://x/y.AppImage', size: 100 },
-        ] },
-      ]))
-      const result = await checkGitHubRelease()
-      expect(result).not.toBeNull()
-      expect(result!.version).toBe('1.2.125')
-      expect(mockExecFile).toHaveBeenCalled()
-      // Verify execFile was called with array args (no shell interpolation)
-      expect(mockExecFile.mock.calls[0][0]).toBe('gh')
-      expect(Array.isArray(mockExecFile.mock.calls[0][1])).toBe(true)
-    })
-
-    // 2.1.3-beta.36: a check no leg could answer fails with a reason; it is
-    // never null (Up to date).
-    it('fails, never Up to date, when public API and gh CLI both fail', async () => {
-      httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh: command not found'), '', '')
-      })
       await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'not-found' })
+      expect(httpsState.callUrls).toHaveLength(1)
+      expect(mockExecFile).not.toHaveBeenCalled()
     })
   })
 
@@ -1030,7 +964,7 @@ describe('github-update', () => {
   })
 
   describe('rate limit handling', () => {
-    it('gives up and does NOT fall back to gh CLI when API rate-limited (403 with x-ratelimit-remaining: 0)', async () => {
+    it('gives up when API rate-limited (403 with x-ratelimit-remaining: 0)', async () => {
       httpsState.nextResponse = {
         statusCode: 403,
         headers: {
@@ -1040,22 +974,16 @@ describe('github-update', () => {
       }
       // 2.1.3-beta.36: the limit is a check that could not ask, not Up to date.
       await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'rate-limited' })
-      // Crucial: gh CLI should NOT have been called — it wouldn't help with a public API rate limit
+      // No program is started: nothing but waiting helps with a public API rate limit.
+      expect(httpsState.callUrls).toHaveLength(1)
       expect(mockExecFile).not.toHaveBeenCalled()
     })
 
-    it('falls back to gh CLI on 403 without rate-limit header', async () => {
+    it('a 403 without the rate-limit header is an answer too: unreachable, one request, no program', async () => {
       httpsState.nextResponse = { statusCode: 403, body: null as any }
-      mockExecFile.mockImplementation(ghAnswering([
-        { tagName: 'v1.2.125', isPrerelease: false, isDraft: false, assets: [
-          { name: 'ClaudeCommandCenter-Beta-1.2.125.exe', url: 'https://x/y.exe', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-mac.dmg', url: 'https://x/y.dmg', size: 100 },
-          { name: 'ClaudeCommandCenter-Beta-1.2.125-linux-x86_64.AppImage', url: 'https://x/y.AppImage', size: 100 },
-        ] },
-      ]))
-      const result = await checkGitHubRelease()
-      expect(result).not.toBeNull()
-      expect(mockExecFile).toHaveBeenCalled()
+      await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'unreachable' })
+      expect(httpsState.callUrls).toHaveLength(1)
+      expect(mockExecFile).not.toHaveBeenCalled()
     })
   })
 
@@ -1099,7 +1027,6 @@ describe('github-update', () => {
       const manifest = `${'a'.repeat(64)}  ${older(name)}\n`
       mockReadFileSync.mockReturnValue(manifest)
       mockStatSync.mockReturnValue({ size: manifest.length })
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => { cb(new Error('gh not available'), '', '') })
       httpsState.callUrls = []
       httpsState.responses = [{ statusCode: 200, bodyBuffer: Buffer.from(manifest) }]
       await expect(downloadGitHubRelease('v1.2.125', name, url)).rejects.toThrow(InstallerIntegrityError)
@@ -1131,11 +1058,8 @@ describe('github-update', () => {
     // returned -- an exception is raised instead, so the caller cannot mistake
     // it for "no update available".
     it('throws rather than downloading when CHECKSUMS.txt cannot be fetched', async () => {
-      // Manifest fetch fails (404), gh CLI fallback also fails.
+      // Manifest fetch fails (404), and there is no other source for it.
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       await expect(
         downloadGitHubRelease('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
       ).rejects.toThrow(InstallerIntegrityError)
@@ -1143,9 +1067,6 @@ describe('github-update', () => {
 
     it('names the asset and the release in the failure, not the network', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       // Regression guard for the real complaint in review: an integrity failure
       // used to surface as "check your internet connection".
       await expect(
@@ -1155,9 +1076,6 @@ describe('github-update', () => {
 
     it('does not attempt the installer download at all when unverifiable', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       httpsState.callUrls = []
       await expect(
         downloadGitHubRelease('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
@@ -1170,7 +1088,7 @@ describe('github-update', () => {
 
   describe('downloadInstallerFile (transport half)', () => {
     // #111 split verification out of downloadGitHubRelease. These five cases
-    // always tested the TRANSPORT -- redirects, gh fallback, stale-path
+    // always tested the TRANSPORT -- redirects, stale-path
     // handling -- so they target the transport function directly. Verification
     // has its own coverage in github-update-integrity.test.ts.
     it('downloads via direct HTTPS when directUrl is provided', async () => {
@@ -1181,7 +1099,7 @@ describe('github-update', () => {
       const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
       expect(result).not.toBeNull()
       expect(result).toContain('ClaudeCommandCenter-Beta-1.2.125.exe')
-      // gh CLI should NOT have been called since direct download succeeded
+      // No program is started.
       expect(mockExecFile).not.toHaveBeenCalled()
     })
 
@@ -1204,11 +1122,8 @@ describe('github-update', () => {
       httpsState.responses = [
         { statusCode: 302, headers: { location: 'http://malicious.example.com/file.exe' } },
       ]
-      // Direct download fails due to unsafe redirect, then falls back to gh CLI
+      // Direct download fails due to the unsafe redirect, and nothing else is tried.
       mockExistsSync.mockReturnValue(false)
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh not available'), '', '')
-      })
       const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/redirect.exe')
       expect(result).toBeNull()
     })
@@ -1238,19 +1153,6 @@ describe('github-update', () => {
       expect(httpsState.callUrls[1]).toBe('https://origin.example.com/assets/real-file.exe')
     })
 
-    it('falls back to gh CLI when direct download fails (no directUrl)', async () => {
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(null, '', '')  // gh exits cleanly
-      })
-      mockExistsSync.mockReturnValue(true)
-      const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', null)
-      expect(result).not.toBeNull()
-      expect(mockExecFile).toHaveBeenCalled()
-      expect(mockExecFile.mock.calls[0][0]).toBe('gh')
-      // Verify args are an array — no shell string interpolation
-      expect(Array.isArray(mockExecFile.mock.calls[0][1])).toBe(true)
-    })
-
     it('removes stale destPath before rename (Windows retry safety)', async () => {
       httpsState.nextResponse = {
         statusCode: 200,
@@ -1265,14 +1167,12 @@ describe('github-update', () => {
       expect(mockRenameSync).toHaveBeenCalled()
     })
 
-    it('returns null when both direct download and gh CLI fail', async () => {
+    it('returns null when the direct download fails, with no other source tried', async () => {
       httpsState.nextResponse = { statusCode: 500, body: null as any }
       mockExistsSync.mockReturnValue(false)
-      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
-        cb(new Error('gh: command not found'), '', '')
-      })
       const result = await downloadInstallerFile('v1.2.125', 'ClaudeCommandCenter-Beta-1.2.125.exe', 'https://x/y.exe')
       expect(result).toBeNull()
+      expect(mockExecFile).not.toHaveBeenCalled()
     })
   })
 

@@ -37,7 +37,7 @@
   "src/main/debug-capture.ts": 2,
   "src/main/debug-logger.ts": 14,
   "src/main/git-local-settings-root.ts": 8,
-  "src/main/github-update.ts": 45,
+  "src/main/github-update.ts": 43,
   "src/main/github/cache/cache-store.ts": 2,
   "src/main/github/session/repo-detector.ts": 1,
   "src/main/help-workspace.ts": 15,
