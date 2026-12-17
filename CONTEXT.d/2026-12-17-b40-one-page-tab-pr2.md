@@ -171,8 +171,11 @@ How a sign-in is stored is unchanged. The SSH statusline radius is untouched, so
   page is already idle through PageHost; removing the duplicate gates is a separate, smaller change.
 - Saving the pages across a restart (default 2 above): a decision for the owner, then the model's shape is
   what would be written, and `page-tabs-not-saved.test.ts` is the guard to change on purpose.
-- The owner's call on what replacing a page loses (review round 1, finding 9, below), and a mockup of the
-  pinned tab's cue (finding 8): both go to the owner before this merges, as the plan says.
+- What replacing a page loses (review round 1, finding 9) is decided: the keep rule is built, as the
+  orchestrator's decision under the delegated scope, and the owner is told after round 2 (review round 2,
+  below). The mockup of the pinned tab's cue (finding 8) is the one thing still owed: it goes to the owner
+  after this merges, with the beta.40 notes, before any mark is built (any mark is a new part). It does not
+  hold the merge.
 - Removing the `onClose` props of the six pages that have one (a page's own x now closes its tab through the
   page body), once the page body's close is the only one.
 - The Double Review (Opus, twice; Fable on a screenshot, light and dark) is the orchestrator's.
@@ -360,3 +363,37 @@ body), not an error; they are not amended.
 What is left: a mockup of the pinned tab's cue and of the keep rule's pin appearing by itself, for the owner
 (any mark is a new part); the owner decides the other options for unfinished work if this reading is not wanted
 (a dialog, or leaving it as the plan had it).
+
+### Review round 3: what each finding of the recheck became (folded in at the merge into beta.40)
+
+1. **A page whose work had ended was still pinned (minor).** Two causes, both fixed; red `a17e30a17` (15 tests
+   failed, 77 passed, in the page pane, the strip and the hook), green `c93375805`.
+   - The page's close scope was told "hidden" one step before React hid the page (a hide takes two steps).
+     Work that ended in the first step (a question sent by Ask, an account added: the field cleared or the bar
+     gone, and the session shown, in one step) was taken for work the hide had interrupted and parked, and the
+     park was let go only at a show. `PageHost` now gives the scope `shown || !settled`, so it hears "hidden"
+     in the commit that really hides the page. A cleanup in between is a real one.
+   - Work that ended while the page was hidden was never heard, because nothing of a hidden page runs. Each part
+     keeps what it holds as it is drawn (`usePageKeep`), the scope answers `holdsNow()` from the parts it parked
+     and the ones whose effect is set up, `PageHost` gives App a reader (`onKeptReader`) and `usePageTabs` asks
+     it when another page opens (`keepReader`; a page that hands over none is trusted as `keep` said). A page
+     whose work ended is replaced and closed; one whose work is still running is pinned, as before.
+   The four cases, through the real hook and the real page pane (`page-tab-strip.test.tsx`): a question sent,
+   then Logs, the Guide is not pinned; an account added, then Logs, Accounts is not pinned; work that ends while
+   hidden, then another page, not pinned; work still running while hidden, still pinned. The reader's own
+   behaviour is in `page-keep.test.tsx` and `use-page-tabs.test.tsx`.
+   Limits, said plainly and pinned by a test where one can be (`page-keep.test.tsx`, "limit"): a part removed
+   while its page is hidden runs no cleanup, so what it held at the hide is counted until the page is shown (an
+   extra pin; nothing is lost); a part that mounts while its page is hidden runs no effect, so work begun there
+   is not counted until the show (the page can be replaced before then). Neither is a path the pages take today
+   that we found: a hidden page's state changes only from an answer that was already on its way.
+2. **Load more stayed disabled while passes kept coming (nit).** A read that only a pass started, with rows
+   already shown, no longer sets the loading flag for the list, so Load more is usable and does not read
+   Loading; a read with no rows shown, and one for a changed filter, still read Loading. Rows the reader added
+   with Load more while such a read ran are not overwritten when it answers: a counter of what Load more added
+   is compared at the answer, the figures are shown and the list is left as the reader built it. Red
+   `e5a96b87e` (3 failed, 20 passed), green `e70d91b77` (23 passed; eight neighbouring files, 177 passed).
+   Not measured on a real install: nobody has measured real query times, so this may never have shown.
+3. **The record contradicted itself (nit).** The "left for later runs" list said what replacing a page loses goes
+   to the owner before this merges; round 2 says the orchestrator decided it and the owner is told after the
+   round. The list now says round 2's, and keeps only the mockup of the pinned tab's cue as owed, after the merge.
