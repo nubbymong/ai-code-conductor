@@ -27,13 +27,20 @@
 //  - A thread that fails (an error, or it ends unasked) answers its waiting jobs
 //    as an error ('EWORKER'), and is started again at the next job, at most
 //    MAX_RESTARTS times in RESTART_WINDOW_MS; past that jobs are refused until
-//    the minute has passed, and it is said ONCE in app.log.
+//    the minute has passed. It is said ONCE in app.log, and said again only after
+//    a thread has answered a job (a thread that starts and dies every time is one
+//    line, not one a minute). A thread that answers a job is a working one: what
+//    ended before it no longer makes the next start, planned or not, a restart.
 //  - The quit: `shutdown` ends every thread without waiting for any job and drops
 //    what waits. A thread held in a file call on a drive that does not answer
-//    cannot be interrupted, and the process waits for its threads at its end; that
-//    is the case the freeze watchdog's quit guard (freeze-watchdog.ts quitGuard)
-//    already ends the process for, with the drive named as not answering. The
-//    threads are unref'd, so a quiet one never holds the process.
+//    cannot be interrupted, and the process waits for its threads at its end. The
+//    freeze watchdog's quit guard knows only the drives it probes (the log folder,
+//    the resources folder, the home folder, the heartbeat's folder), and a rollout
+//    can be on another, so
+//    `heldAtQuit` says how many threads still had a job out for HELD_AT_QUIT_MS or
+//    more at the teardown, and index.ts hands that to the same guard
+//    (quitGuard's `late`) at the app's 'quit' event. The threads are unref'd, so
+//    a quiet one never holds the process.
 //
 // Paths come from the main process only: nothing a window sent reaches a job.
 // To add a job: write it in file-thread-worker.cjs as one synchronous call
@@ -50,6 +57,9 @@ export const FILE_THREAD_WORKER_SOURCE: string = workerSource
 export const FILE_THREAD_IDLE_MS = 60_000
 /** At most this many jobs wait on one drive; the next is refused. */
 export const MAX_WAITING_JOBS = 64
+/** A thread whose job has been out this long at the quit may be held in a file call: the
+ *  freeze watchdog's own reading of a drive that is slow to answer (a quarter second). */
+export const HELD_AT_QUIT_MS = 250
 /** A thread that failed is started again at most this many times in RESTART_WINDOW_MS. */
 export const MAX_RESTARTS = 3
 export const RESTART_WINDOW_MS = 60_000
@@ -90,6 +100,12 @@ export interface FileThreads {
   shutdown(): void
 }
 
+/** What the app's own file threads add: the quit's reading (a test's stand-in has none). */
+export interface AppFileThreads extends FileThreads {
+  /** How many threads still had a job out for HELD_AT_QUIT_MS or more when `shutdown` ran (0 before it). */
+  heldAtQuit(): number
+}
+
 /** The part of a worker thread this module uses (a stand-in in tests). */
 export interface WorkerLike {
   postMessage(message: unknown): void
@@ -108,13 +124,14 @@ export interface FileThreadDeps {
 
 interface Lane {
   worker: WorkerLike | null
-  waiting: Map<number, (answer: FileAnswer) => void>
+  /** The jobs out, by id: who asked, and when it was sent. */
+  waiting: Map<number, { done: (answer: FileAnswer) => void; at: number }>
   /** When a thread was started again after it failed, within the last RESTART_WINDOW_MS. */
   restarts: number[]
-  /** The last thread ended by itself, so the next start is a restart (counted). */
+  /** The last thread failed and none has answered a job since, so the next start is a restart (counted). */
   failed: boolean
   idle: ReturnType<typeof setTimeout> | null
-  /** The 'not started for now' line was said for this stretch. */
+  /** The 'not started for now' line was said, and no thread has answered a job since. */
   said: boolean
 }
 
@@ -140,7 +157,7 @@ function readAnswer(value: unknown): FileAnswer | null {
 }
 
 /** A set of file threads. The app has one (defaultFileThreads); a test makes its own with stand-in workers. */
-export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
+export function createFileThreads(deps: FileThreadDeps = {}): AppFileThreads {
   const startWorker = deps.startWorker ?? defaultStart
   const driveOf = deps.driveOf ?? ((file: string) => pathDriveOf(file))
   const log = deps.log ?? ((m: string) => logWarn(m))
@@ -149,6 +166,7 @@ export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
   const lanes = new Map<string, Lane>()
   let down = false
   let nextId = 0
+  let held = 0
 
   const end = (worker: WorkerLike): void => {
     // Never awaited: a thread held in a file call on a drive that does not answer cannot be ended.
@@ -185,7 +203,7 @@ export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
     end(worker)
     const waiting = [...lane.waiting.values()]
     lane.waiting.clear()
-    for (const done of waiting) tell(done, EWORKER)
+    for (const w of waiting) tell(w.done, EWORKER)
   }
   const startLane = (drive: string, lane: Lane): boolean => {
     const now = Date.now()
@@ -208,15 +226,18 @@ export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
       return false
     }
     lane.worker = worker
-    lane.said = false
     worker.on('message', (m) => {
       if (lane.worker !== worker) return // a thread that is gone, or ended at the quit
       const msg = m && typeof m === 'object' ? (m as { id?: unknown; answer?: unknown }) : null
       if (!msg || typeof msg.id !== 'number') return
-      const done = lane.waiting.get(msg.id)
-      if (!done) return
+      const w = lane.waiting.get(msg.id)
+      if (!w) return
       lane.waiting.delete(msg.id)
-      tell(done, readAnswer(msg.answer) ?? EWORKER)
+      // A thread that answered a job works: what failed before it is behind, and a line
+      // about it may be said again if it fails again.
+      lane.failed = false
+      lane.said = false
+      tell(w.done, readAnswer(msg.answer) ?? EWORKER)
       armIdle(lane)
     })
     worker.on('error', () => lose(lane, worker))
@@ -239,7 +260,7 @@ export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
       if (!lane.worker && !startLane(drive, lane)) return false
       const worker = lane.worker as WorkerLike
       const id = ++nextId
-      lane.waiting.set(id, done)
+      lane.waiting.set(id, { done, at: Date.now() })
       clearIdle(lane)
       try {
         worker.postMessage({ id, job })
@@ -253,13 +274,25 @@ export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
     },
     shutdown() {
       down = true
+      const now = Date.now()
+      let out = 0
       for (const lane of lanes.values()) {
         clearIdle(lane)
         const worker = lane.worker
+        // The oldest job still out: a thread that has had one that long may be held in a file call.
+        if (worker) {
+          for (const w of lane.waiting.values()) {
+            if (now - w.at >= HELD_AT_QUIT_MS) { out++; break }
+          }
+        }
         lane.worker = null
         lane.waiting.clear()
         if (worker) end(worker)
       }
+      held = Math.max(held, out)
+    },
+    heldAtQuit() {
+      return held
     },
   }
 }
@@ -269,7 +302,7 @@ export function createFileThreads(deps: FileThreadDeps = {}): FileThreads {
  *  Never set in the app. */
 const TEST_THREADS_KEY = '__cccFileThreads'
 
-let app: FileThreads | null = null
+let app: AppFileThreads | null = null
 
 /** The app's file threads: one per drive, started at first use. */
 export function defaultFileThreads(): FileThreads {
@@ -282,4 +315,10 @@ export function defaultFileThreads(): FileThreads {
 /** At the app's quit: end every thread without waiting for a job (see the head of this file). */
 export function shutdownFileThreads(): void {
   app?.shutdown()
+}
+
+/** How many of the app's file threads still had a job out for HELD_AT_QUIT_MS or more at the
+ *  teardown (0 before it, and when no thread was ever started): the quit guard's `late`. */
+export function fileThreadsHeldAtQuit(): number {
+  return app?.heldAtQuit() ?? 0
 }

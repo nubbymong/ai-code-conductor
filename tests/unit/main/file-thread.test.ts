@@ -23,6 +23,7 @@ const req = createRequire(join(SRC, 'x.js'))
 type Answer = Record<string, any>
 const W = req('./file-thread-worker.cjs') as { runJob: (job: unknown, fs: unknown, path: unknown) => Answer; MAX_SPAN_BYTES: number }
 const FT = await import('../../../src/main/file-thread')
+const D = await import('../../../src/main/freeze-watchdog')
 const { inProcessFileThreads, runFileJob } = await import('../../helpers/in-process-file-threads')
 
 const run = (job: Record<string, unknown>, fs: unknown = realFs): Answer => W.runJob(job, fs, nodePath)
@@ -224,6 +225,71 @@ describe('the worker\'s peek job (real files)', () => {
   })
 })
 
+describe('the worker block the app runs (its message loop, from its text)', () => {
+  // The app runs FILE_THREAD_WORKER_SOURCE as a worker; the tests above call runJob as a module, so
+  // the part that is not exported (the parentPort branch and its { id, answer } envelope) is run
+  // here from the same text, with a stand-in for node:worker_threads (the isolation guard refuses a
+  // real Worker made in a unit test). A wrong envelope, or a throw at load, would otherwise leave
+  // every test green and every tail without a figure.
+  function loadWorker(parentPort: unknown): { exports: Record<string, unknown> } {
+    const fakeRequire = (name: string): unknown => (name === 'node:worker_threads' ? { parentPort } : req(name))
+    const mod: { exports: Record<string, unknown> } = { exports: {} }
+    new Function('require', 'module', 'exports', FT.FILE_THREAD_WORKER_SOURCE)(fakeRequire, mod, mod.exports)
+    return mod
+  }
+
+  it('a { id, job } message is answered { id, answer } for a gain and a peek; a message that is not a job is answered EINVAL', () => {
+    const handlers: Array<(m: unknown) => void> = []
+    const posted: unknown[] = []
+    loadWorker({ on: (e: string, fn: (m: unknown) => void) => { if (e === 'message') handlers.push(fn) }, postMessage: (m: unknown) => { posted.push(m) } })
+    expect(handlers).toHaveLength(1)
+    const file = join(folder(), 'a.jsonl')
+    writeFileSync(file, lines(3))
+    handlers[0]({ id: 7, job: { kind: 'peek', file } })
+    handlers[0]({ id: 8, job: { kind: 'gain', file, offset: 0, identity: null, head: HEAD, tail: TAIL, step: STEP } })
+    handlers[0]({ id: 9, job: { kind: 'nope', file } })
+    handlers[0]({ id: 10 })
+    handlers[0]('noise')
+    const einval = { kind: 'error', name: 'EINVAL' }
+    expect(posted).toHaveLength(5)
+    expect(posted[0]).toEqual({ id: 7, answer: { kind: 'peek', exists: true } })
+    expect(posted[1]).toMatchObject({ id: 8, answer: { kind: 'whole', size: Buffer.byteLength(lines(3)) } })
+    expect(Buffer.from((posted[1] as { answer: { bytes: Uint8Array } }).answer.bytes).toString()).toBe(lines(3))
+    expect(posted[2]).toEqual({ id: 9, answer: einval })
+    expect(posted[3]).toEqual({ id: 10, answer: einval })
+    expect(posted[4]).toEqual({ id: undefined, answer: einval })
+  })
+
+  it('the envelope is the one the main side reads: an answer posted by the worker block reaches the caller of submit', () => {
+    const handlers: Array<(m: unknown) => void> = []
+    const worker = {
+      posted: [] as Array<{ id: number; job: unknown }>,
+      listeners: new Map<string, Array<(v: unknown) => void>>(),
+      postMessage(m: { id: number; job: unknown }) { this.posted.push(m); handlers[0]?.(m) },
+      on(e: string, fn: (v: unknown) => void) { this.listeners.set(e, [...(this.listeners.get(e) ?? []), fn]); return this },
+      unref() {},
+      terminate() { return Promise.resolve(0) },
+    }
+    loadWorker({
+      on: (e: string, fn: (m: unknown) => void) => { if (e === 'message') handlers.push(fn) },
+      postMessage: (m: unknown) => { for (const fn of worker.listeners.get('message') ?? []) fn(m) },
+    })
+    const t = FT.createFileThreads({ startWorker: () => worker, driveOf: () => 'F:' })
+    const file = join(folder(), 'b.jsonl')
+    writeFileSync(file, lines(2))
+    let got: Answer | null = null
+    expect(t.submit(peek(file), (a) => { got = a })).toBe(true)
+    expect(got).toEqual({ kind: 'peek', exists: true })
+    t.shutdown()
+  })
+
+  it('outside a worker (no parentPort) nothing runs, and runJob is exported', () => {
+    const mod = loadWorker(null)
+    expect(typeof mod.exports.runJob).toBe('function')
+    expect(mod.exports.MAX_SPAN_BYTES).toBe(W.MAX_SPAN_BYTES)
+  })
+})
+
 // ---- the main side, with stand-in workers ---------------------------------------------------
 
 type Message = { id: number; job: Record<string, any> }
@@ -422,6 +488,48 @@ describe('a thread that fails', () => {
     expect(said[0]).not.toMatch(/F:/) // a drive name is not a folder, but the line names none
   })
 
+  it('a thread that starts and dies every time is said ONCE, not once a minute, and starts no more than 3 times in any minute', () => {
+    const t = threads()
+    for (let i = 0; i < 1_200; i++) { // ten minutes, a job every half second
+      vi.advanceTimersByTime(500)
+      if (t.submit(peek(`F:/${i}`), () => {})) made[made.length - 1].emit('error', new Error('dies at once'))
+    }
+    expect(said).toHaveLength(1)
+    // the first start, then at most 3 restarts in each minute
+    expect(made.length).toBeLessThanOrEqual(1 + 3 * 11)
+    expect(made.length).toBeGreaterThan(20)
+  })
+
+  it('a thread that answered a job has worked: if it fails again later the line is said again', () => {
+    const t = threads()
+    for (let i = 0; i < 5; i++) {
+      if (t.submit(peek(`F:/a${i}`), () => {})) made[made.length - 1].emit('error', new Error('x'))
+    }
+    expect(said).toHaveLength(1)
+    vi.advanceTimersByTime(61_000)
+    expect(t.submit(peek('F:/works'), () => {})).toBe(true)
+    made[made.length - 1].answerAll() // it answers: it works
+    made[made.length - 1].emit('error', new Error('and then it fails'))
+    for (let i = 0; i < 5; i++) {
+      if (t.submit(peek(`F:/b${i}`), () => {})) made[made.length - 1].emit('error', new Error('x'))
+    }
+    expect(said).toHaveLength(2)
+  })
+
+  it('a planned end after a past failure is not a restart: the limit counts failures, not idle ends', () => {
+    const t = threads({ idleMs: 1_000 })
+    t.submit(peek('F:/first'), () => {})
+    made[0].emit('error', new Error('one failure'))
+    for (let i = 0; i < 6; i++) {
+      expect(t.submit(peek(`F:/${i}`), () => {})).toBe(true)
+      made[made.length - 1].answerAll()
+      vi.advanceTimersByTime(1_500) // the thread has nothing to do and is ended: planned
+    }
+    expect(said).toEqual([])
+    expect(made).toHaveLength(7)
+    t.shutdown()
+  })
+
   it('and again after the minute has passed', () => {
     const t = threads()
     for (let i = 0; i < 5; i++) {
@@ -535,16 +643,72 @@ describe('the quit', () => {
     expect(unhandled).not.toHaveBeenCalled()
   })
 
-  it('the app\'s quit ends the file threads beside the freeze watchdog, so its quit guard covers a stuck one', () => {
+  it('the app\'s quit ends the file threads beside the freeze watchdog, and hands the ones still holding a job to the quit guard', () => {
     const index = realFs.readFileSync(join(SRC, 'index.ts'), 'utf-8')
     const stop = index.indexOf('stopFreezeWatchdog() }')
     const ours = index.indexOf('shutdownFileThreads() }')
     expect(stop).toBeGreaterThan(0)
     expect(ours).toBeGreaterThan(stop)
     expect(ours - stop).toBeLessThan(600) // the same teardown step, not a far away one
+    // At 'quit', whether or not the watchdog runs: its guard with the threads' count as the late drives.
+    expect(index).toContain("app.once('quit', () => { quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog }) })")
     // and the module's own text says why nothing waits: no await of a thread's end
     const mod = realFs.readFileSync(join(SRC, 'file-thread.ts'), 'utf-8')
     expect(mod).not.toMatch(/await\s+[\w.]*terminate\(/)
+  })
+
+  it('a thread that still has a job out a quarter second or more at the shutdown counts, once per drive; a younger job, an answered one and a drive never used do not', () => {
+    const t = threads()
+    expect(t.heldAtQuit()).toBe(0)
+    t.submit(peek('F:/old1'), () => {})
+    t.submit(peek('F:/old2'), () => {}) // the same drive: one thread
+    t.submit(peek('D:/answered'), () => {})
+    made.find((w) => w.drive === 'D:')!.answerAll()
+    vi.advanceTimersByTime(300)
+    t.submit(peek('C:/young'), () => {})
+    vi.advanceTimersByTime(100) // F: jobs are 400 ms old, the C: job 100 ms
+    expect(t.heldAtQuit()).toBe(0) // nothing is counted before the shutdown
+    t.shutdown()
+    expect(t.heldAtQuit()).toBe(1)
+    t.shutdown() // twice: the figure of the first stays
+    expect(t.heldAtQuit()).toBe(1)
+  })
+
+  it('two drives held count two; none out counts none (an ordinary quit)', () => {
+    const t = threads()
+    t.submit(peek('F:/a'), () => {})
+    t.submit(peek('C:/b'), () => {})
+    vi.advanceTimersByTime(FT.HELD_AT_QUIT_MS)
+    t.shutdown()
+    expect(t.heldAtQuit()).toBe(2)
+
+    const quiet = threads()
+    quiet.submit(peek('F:/a'), () => {})
+    made[made.length - 1].answerAll()
+    vi.advanceTimersByTime(5_000)
+    quiet.shutdown()
+    expect(quiet.heldAtQuit()).toBe(0)
+  })
+
+  it('the quit guard ends the process for a held thread, and not for an ordinary quit; the app\'s own count is 0 before any thread', () => {
+    expect(FT.fileThreadsHeldAtQuit()).toBe(0)
+    const held = threads()
+    held.submit(peek('F:/stuck'), () => {})
+    vi.advanceTimersByTime(1_000)
+    held.shutdown()
+    const exit = vi.fn()
+    const log = vi.fn()
+    expect(D.quitGuard({ exit, log, stuck: () => 0, late: () => held.heldAtQuit(), logStuck: () => false })).toBe(true)
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith('[freeze] a drive is slow to answer at the quit: the app ends its own process')
+
+    const quiet = threads()
+    quiet.submit(peek('F:/ok'), () => {})
+    made[made.length - 1].answerAll()
+    quiet.shutdown()
+    const exit2 = vi.fn()
+    expect(D.quitGuard({ exit: exit2, log: vi.fn(), stuck: () => 0, late: () => quiet.heldAtQuit(), logStuck: () => false })).toBe(false)
+    expect(exit2).not.toHaveBeenCalled()
   })
 
   it('shutting down twice is harmless', () => {
