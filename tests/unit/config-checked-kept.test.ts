@@ -75,6 +75,8 @@ vi.mock('../../src/main/account-profiles', async () => {
     },
     mkdirSecure: (dir: string) => { fs.mkdirSync(dir, { recursive: true }) },
     hardenCredentialDir: () => {},
+    // ensureConfigDir calls this one since the access-list change of beta.40.
+    hardenCredentialDirForWrite: () => true,
     hardenCredentialFile: () => {},
   }
 })
