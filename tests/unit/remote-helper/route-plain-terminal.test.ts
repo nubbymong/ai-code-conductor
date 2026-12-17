@@ -171,8 +171,8 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'host' } } })).toEqual(AWAY)
   })
 
-  it('a post-connect command on a machine whose login shell is not of the sh family keeps the usual path; a plain terminal there goes through', () => {
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+  it('a post-connect command on a machine whose login shell is not of the sh family goes through the helper too (2.1.3-beta.39, lane LEG39 PR 2), a plain terminal there as before', () => {
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     expect(shellTab({ machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     // A command of spaces only is no command, as on the usual path.
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '   ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
@@ -227,7 +227,8 @@ describe('route: a Claude Code tab', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
     expect(shellTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+    // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs the command too, so an attach there is the opens-a-shell reason of the CLI tab, as on any machine.
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
     expect(Object.keys(ROUTE_WHY)).not.toContain('postCommand')
   })
 
@@ -246,12 +247,9 @@ describe('route: a Claude Code tab', () => {
   it('the new reasons have a helper-only step', () => {
     expect(HELPER_ONLY_STEP.containerUnread).toMatch(/Runtime settings/)
     expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('sudo')
-    expect(HELPER_ONLY_STEP.postCommandShell).toMatch(/post-connect command/)
-    // A Terminal only tab's container entry is
-    // run as a post-connect step too, so the reason and its step name it.
-    expect(ROUTE_WHY.postCommandShell).toMatch(/runs a post-connect command/)
-    // A container tab's login shell is the container's, so its entry is no part of this reason any more.
-    expect(HELPER_ONLY_STEP.postCommandShell).not.toMatch(/container/)
+    // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs a post-connect command through the helper, so no reason names it.
+    expect(Object.keys(ROUTE_WHY)).not.toContain('postCommandShell')
+    expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('postCommandShell')
     expect(HELPER_ONLY_STEP.containerStopped).toMatch(/start its container/)
     expect(HELPER_ONLY_STEP.containerNotFound).toMatch(/container its machine keeps/)
     // A container config's own command runs on the machine first (2.1.3-beta.39, lane CPC39): a command that did not succeed starts nothing in the container, and its words and its step name the command and what mends it.
@@ -280,7 +278,7 @@ describe('route: a plain terminal of a helper-only (Codex) config', () => {
   it('where the helper cannot take it, nothing starts and the step that mends it is said', () => {
     expect(codexShell({ ssh: { ...PERSISTENT, postCommand: 'sudo -i', sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(codexShell({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } })).toEqual({ via: 'nothing', reason: 'containerUnread', why: HELPER_ONLY_WHY.containerUnread, step: HELPER_ONLY_STEP.containerUnread })
-    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'nothing', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
+    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     expect(codexShell({ machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
   })
 })
@@ -367,8 +365,9 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
     )
   })
 
-  it('a post-connect command on a login shell outside the sh family is refused (the route never sends one)', () => {
-    expect(() => remotePlainLaunchSpec(FISH, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).toThrow(/not of the sh family/)
+  it('a post-connect command on a login shell outside the sh family has a form of its own (2.1.3-beta.39, lane LEG39 PR 2: post-connect-login-shells.test.ts), and a Windows machine whose shell is not read has none', () => {
+    expect(() => remotePlainLaunchSpec(FISH, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).not.toThrow()
+    expect(() => remotePlainLaunchSpec({ ...FISH, flavour: 'windows', os: 'Windows', home: 'C:\\Users\\dev', outerShell: undefined }, { partner: false, postCommand: ATTACH }, env, '~', 80, 24)).toThrow()
   })
 
   it('nothing of any provider: no CLI, no session folder on PATH, no variable of the app', () => {

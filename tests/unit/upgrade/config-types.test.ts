@@ -46,7 +46,7 @@ const WINDOWS: RemoteMachineRecord = {
 }
 
 /** Where the page left the machine. */
-const WHERE = { linux: LINUX, mac: MAC, windows: WINDOWS, zsh: { ...LINUX, shell: '/usr/bin/zsh' }, ksh: { ...LINUX, shell: '/usr/bin/ksh' }, fish: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, gitBash: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' }, pwshOld: { ...WINDOWS, outerShell: 'pwsh' }, notAdded: undefined } as const
+const WHERE = { linux: LINUX, mac: MAC, windows: WINDOWS, zsh: { ...LINUX, shell: '/usr/bin/zsh' }, ksh: { ...LINUX, shell: '/usr/bin/ksh' }, fish: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, tcsh: { ...LINUX, shell: '/bin/tcsh', shellIsSh: false }, nu: { ...LINUX, shell: '/usr/bin/nu', shellIsSh: false }, gitBash: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' }, pwshOld: { ...WINDOWS, outerShell: 'pwsh' }, notAdded: undefined } as const
 type Where = keyof typeof WHERE
 
 /** The tab's standing: new; its config with a session left under tmux;
@@ -85,9 +85,11 @@ const ROWS: Row[] = [
   r('runtimeCmd', 'cli', 'linux', 'containerStep'), r('runtimeCmd', 'terminal', 'linux', 'containerStep'), r('runtimeCmd', 'second', 'linux', 'containerStep'),
   r('runtimeCmd', 'cli', 'zsh', 'containerStep'), r('runtimeCmd', 'cli', 'ksh', 'containerStep'),
   r('runtimeCmd', 'cli', 'mac', 'containerStep'), r('runtimeCmd', 'cli', 'windows', 'containerStep'), r('runtimeCmd', 'cli', 'notAdded', 'notAdded'),
-  // A login shell outside the sh family has no step to run the command in: the usual path for a CLI tab, as for any command there.
-  r('runtimeCmd', 'cli', 'fish', 'postCommandShell'),
-  r('cd', 'cli', 'fish', 'postCommandShell'),
+  // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs a command through the helper (fish and the csh family
+  // by wrappers of their own, any other through the machine's sh), a container config's command as the step in that shell.
+  r('runtimeCmd', 'cli', 'fish', 'containerStep'), r('runtimeCmd', 'cli', 'tcsh', 'containerStep'), r('runtimeCmd', 'cli', 'nu', 'containerStep'),
+  r('cd', 'cli', 'fish', 'helper'), r('cd', 'terminal', 'fish', 'helper'), r('cd', 'second', 'fish', 'helper'),
+  r('cd', 'cli', 'tcsh', 'helper'), r('cd', 'terminal', 'tcsh', 'helper'), r('cd', 'cli', 'nu', 'helper'),
   // 2.1.3-beta.39 (lane LEG39, PR 3): the four Windows post-connect shapes are lifted onto the helper. A record that names no ssh
   // shell this build runs a command in is read first (readShell), then the tab starts again; every other shape just starts.
   r('winCd', 'cli', 'pwshOld', 'readShell'), r('winCd', 'terminal', 'pwshOld', 'readShell'), r('winCd', 'second', 'pwshOld', 'readShell'),
@@ -151,7 +153,7 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['password', 'postCommandOpens', 'postCommandShell']
+    const notYet = ['password', 'postCommandOpens']
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

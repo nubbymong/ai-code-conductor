@@ -83,10 +83,9 @@ describe('CPC39: machineStepLaunchSpec on a machine whose login shell is of the 
     expect(MACHINE_STEP_WRAPPER).not.toMatch(/[\r\n]/)
   })
 
-  it('a login shell outside the sh family has no form (fish and csh until their wrappers land): it throws, and so does a Windows record', () => {
-    expect(() => machineStepLaunchSpec({ ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, 'cd /srv', 'sh', TERMINAL, 100, 30)).toThrow(/sh family/)
-    expect(() => machineStepLaunchSpec({ ...LINUX, shell: '/bin/tcsh', shellIsSh: false }, 'cd /srv', 'sh', TERMINAL, 100, 30)).toThrow(/sh family/)
-    // The route's own answer (postConnectShell) is none for such a machine, so no step is asked of it.
+  it('a login shell outside the sh family has the form of its own kind (post-connect-login-shells.test.ts), never the sh family\'s: the kind asked for is the machine\'s, and a Windows kind has none here', () => {
+    expect(() => machineStepLaunchSpec({ ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, 'cd /srv', 'sh', TERMINAL, 100, 30)).toThrow(/runs a post-connect command in fish, which is not sh/)
+    expect(() => machineStepLaunchSpec({ ...LINUX, shell: '/bin/tcsh', shellIsSh: false }, 'cd /srv', 'sh', TERMINAL, 100, 30)).toThrow(/runs a post-connect command in csh, which is not sh/)
     expect(() => machineStepLaunchSpec(LINUX, 'cd /srv', 'cmd', TERMINAL, 100, 30)).toThrow()
   })
 })

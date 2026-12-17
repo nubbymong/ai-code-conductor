@@ -150,8 +150,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     // 2.1.3-beta.26: Runtime settings the app does not compose.
     ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, 'containerUnread'],
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
-    // through (and with a sudo password saved for it too).
-    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
+    // through (and with a sudo password saved for it too); from 2.1.3-beta.39 (lane LEG39, PR 2) on a login shell outside the sh family too (route-login-shells.test.ts).
     // SSH Persistent on a machine whose logind ends your processes
     // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]

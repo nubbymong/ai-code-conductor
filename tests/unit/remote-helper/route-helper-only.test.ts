@@ -40,10 +40,9 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   // helper would start the CLI on the machine itself).
   ['containerUnread', { ssh: { ...PLAIN, runtime: { type: 'container', container: 'bad name' } } }],
   // 2.1.3-beta.26 (ADR-030 D8): a post-connect command is no
-  // reason any more; the one left with it is a Terminal only tab's (and
+  // reason any more (2.1.3-beta.39, lane LEG39 PR 2: not on a login shell outside the sh family either), and
   // a sudo password saved for it is none: the helper answers
-  // its sudo).
-  ['postCommandShell', { ssh: { ...PLAIN, postCommand: 'cd /srv && source env' }, machine: { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false } }],
+  // its sudo.
   ['password', { ssh: { ...PLAIN, password: 'pw' } }],
   ['notAdded', { machine: undefined }],
   ['notChecked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }],

@@ -162,6 +162,10 @@
  * `windowsPostCommandShell` are gone (the last is `readShell`: the start reads
  * the record's ssh shell itself, as the helper update does).
  *
+ * 2.1.3-beta.39 (lane LEG39, PR 2): a post-connect command runs in every kind of login shell a
+ * POSIX machine has (postConnectShell: `sh`, `fish`, `csh`, `other`), so `postCommandShell` is gone: fish and
+ * the csh family by wrappers of their own, any other login shell through the machine's sh.
+ *
  * 2.1.3-beta.38 (the remote cutover, lane CUT38; the owner, 13 Dec 2026:
  * "the goal is to remove legacy methods from the app", "We should stick to
  * migratijng to helper"): no tab has the old path to choose. Each reason
@@ -253,7 +257,7 @@ export type Route =
        *  `shell` is the machine's post-connect shell, and `anchored` holds where its logind ends a login's processes at logout
        *  (the step's holder, which lasts as long as the command does; the container's own holder is never anchored). The tab
        *  enters the container only when the step ends with exit status 0. Absent: no command, or no container. */
-      step?: { shell: 'sh' | WindowsPostConnectShell; anchored?: true }
+      step?: { shell: PostConnectShell; anchored?: true }
     }
   /** 2.1.3-beta.38 (the remote cutover): `reason` is the key (of class
    *  `notYet`), which the tab's state is read by (shared/remote-machines.ts
@@ -374,11 +378,6 @@ export const ROUTE_WHY = {
    *  which the usual path refuses to start, saying why, where the helper
    *  would start it on the machine itself. */
   containerUnread: 'its config\'s Runtime settings do not read (a container name or folder the app does not accept, or a Runtime of a kind it does not know)',
-  /** 2.1.3-beta.26 (D8): a post-connect
-   *  command, or a Terminal only tab's container entry, on a
-   *  machine whose login shell is not of the sh family (fish, tcsh), as the
-   *  machine's Check reads it (machines.ts shellIsSh). */
-  postCommandShell: 'its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview',
   /** 2.1.3-beta.26 (D8, D14): a CLI tab's post-connect command
    *  read as opening a shell or a session of its own (post-connect-shape.ts),
    *  where the usual path starts the CLI inside it. */
@@ -483,7 +482,6 @@ export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   containerNoEngine: 'make its container engine usable for the machine\'s user, press Check on the Machines page, then Restart',
   containerSudo: 'save the sudo password the machine\'s sudo takes in its config (Edit config), then Restart',
   containerCommandFailed: 'make its config\'s post-connect command succeed on the machine (end it with ; true if it can fail for a harmless reason), then Restart',
-  postCommandShell: 'remove its config\'s post-connect command, then Restart',
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
@@ -517,24 +515,44 @@ export const MARKED_STEP = {
 } as const
 
 /**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): the kind of shell a post-connect command runs in through the session helper. `sh`: a login
+ * shell of the sh family (bash, zsh, sh, dash, ksh, mksh, ash, yash), which runs the sh wrappers itself (session.ts
+ * POST_CONNECT_WRAPPER, POST_CONNECT_CLI_WRAPPER). `fish` and `csh` (csh and tcsh): a wrapper of its own each, which runs the
+ * command in that shell and hands its status and its environment on (FISH_POST_CONNECT, CSH_POST_CONNECT). `other`: any other
+ * login shell (nu, xonsh, a PowerShell on Linux, rc): the machine's own sh runs the command, as sh text, and starts the login
+ * shell again after it. The rest are a Windows machine's ssh shells.
+ */
+export type PostConnectShell = 'sh' | 'fish' | 'csh' | 'other' | WindowsPostConnectShell
+
+/** The kind of a login shell outside the sh family, by its own file name (never a name that only ends in it). */
+export function loginShellKind(shell: string): 'fish' | 'csh' | 'other' {
+  const name = shell.slice(shell.lastIndexOf('/') + 1)
+  return name === 'fish' ? 'fish' : name === 'csh' || name === 'tcsh' ? 'csh' : 'other'
+}
+
+/**
  * 2.1.3-beta.30 (plan C7, step L6.5): the shell that runs a post-connect
  * command through the session helper on machine `m`: on a Windows machine
  * its ssh shell (its OpenSSH DefaultShell, else cmd.exe, as its last Check
  * read it: the record's `outerShell`) when that is cmd.exe or Windows
  * PowerShell, the two whose program the record keeps
- * (session.ts windowsOuterShellProgram); elsewhere its login shell when
- * that is of the sh family. None otherwise: such a tab keeps the usual path
- * (`postCommandShell`). Lane L6's second fix round (review MAJOR F5(b)):
- * PowerShell 7 and Git Bash too, when the record keeps that shell's program
- * (machines.ts outerShellPath; none: the tab's start reads the shell, `readShell`).
+ * (session.ts windowsOuterShellProgram); elsewhere its login shell's kind
+ * (PostConnectShell: every POSIX machine has one, from 2.1.3-beta.39, lane LEG39
+ * PR 2: such a tab no longer keeps the usual path). Lane L6's second fix round
+ * (review MAJOR F5(b)): PowerShell 7 and Git Bash too, when the record keeps
+ * that shell's program (machines.ts outerShellPath; none: the tab's start reads
+ * the shell, `readShell`).
  */
-export function postConnectShell(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'shellIsSh' | 'outerShellPath'>): 'sh' | WindowsPostConnectShell | undefined {
+export function postConnectShell(m: Pick<RemoteMachineRecord, 'flavour' | 'outerShell' | 'shellIsSh' | 'outerShellPath' | 'shell'>): PostConnectShell | undefined {
   if (hostFlavour(m) === 'windows') {
     if (m.outerShell === 'cmd' || m.outerShell === 'powershell') return m.outerShell
     return (m.outerShell === 'pwsh' || m.outerShell === 'git-bash') && !!m.outerShellPath ? m.outerShell : undefined
   }
-  return m.shellIsSh ? 'sh' : undefined
+  return m.shellIsSh ? 'sh' : loginShellKind(m.shell)
 }
+
+/** A Windows machine's ssh shell (the kinds whose commands post-connect-shape.ts reads as that shell reads them). */
+const isWindowsShell = (s: PostConnectShell | undefined): s is WindowsPostConnectShell => s === 'cmd' || s === 'powershell' || s === 'pwsh' || s === 'git-bash'
 
 export function routeSshTab(i: RouteInput): Route {
   // The build's helper for the machine, asked once (the rules below ask it).
@@ -665,13 +683,12 @@ function routeOf(i: RouteInput): Route {
   // post-connect shell (2.1.2 ran it there, then entered the container), so the shell is the machine's for a container tab too; the
   // container's own login shell, read when the tab starts, is the container's tab's and never runs it.
   const runsIn = postConnectShell(i.machine)
-  const windows = hostFlavour(i.machine) === 'windows'
   // 2.1.3-beta.39 (lane LEG39, PR 3): a Windows machine whose record does not name its ssh shell (an older record, or PowerShell 7
   // and Git Bash with no program kept) is read first, by the app's own Check (Route.readShell, as the helper update reads it): the
   // tab waits, then starts again by its own Restart with the shell known. A shell this build does not run through, read already
-  // this run (RouteInput.shellRead), is Shell not supported. Elsewhere a login shell outside the sh family is not run in.
+  // this run (RouteInput.shellRead), is Shell not supported. (A POSIX machine's login shell is always known: PR 2 runs a command in
+  // every kind of it.)
   if (postCommand && runsIn === undefined) {
-    if (!windows) return today('postCommandShell')
     if (i.shellRead === true) return today('windowsShell')
     return { via: 'helper', machine: i.machine, kind: persistent ? 'until-ended' : 'away', readShell: true }
   }
@@ -681,7 +698,7 @@ function routeOf(i: RouteInput): Route {
   // 2.1.3-beta.30 (plan step L6.5): read as the shell that runs it reads it.
   // 2.1.3-beta.39 (lane CPC39): not for a container's step, which the tab holds until it ends (a shell opened is the step until it
   // ends; the container opens when the step ends with exit status 0), whatever the tab's kind.
-  if (postCommand && !container && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
+  if (postCommand && !container && !i.shellOnly && (!isWindowsShell(runsIn) ? postCommandOpensShell(own) : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
   // The helper answers only a sudo its command calls
   // by that name (SUDO_STEP), where the usual path types the saved password
   // at any sudo prompt after the command; and (2.1.3-beta.30, plan step

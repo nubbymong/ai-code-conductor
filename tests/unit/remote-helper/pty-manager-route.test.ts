@@ -174,8 +174,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['a post-connect command that opens a shell of its own', { ...SSH_TAB, postCommand: 'su -' }, true, MACHINE, ROUTE_WHY.postCommandOpens],
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
     // through the helper (below), and so does one with a sudo
-    // password saved for it too; this one keeps the usual path.
-    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
+    // password saved for it too; from 2.1.3-beta.39 (lane LEG39, PR 2) on a login shell outside the sh family too (route-login-shells.test.ts).
     // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
@@ -272,7 +271,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   // through the helper whatever calls it (route tests), so their rows here
   // are gone.
   const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
-    ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {
@@ -1175,14 +1173,14 @@ describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
     return { nodePty, underTmux }
   }
 
-  // 2.1.3-beta.38 (the remote cutover): on the usual path through its
-  // post-connect command on a login shell outside the sh family (on the
-  // NOT-YET list), as the switch off put it there until then.
-  it('a Terminal only tab of an SSH Persistent config on the usual path (a post-connect command on fish) puts its config under tmux for no other tab', () => {
+  // 2.1.3-beta.38 (the remote cutover): on the usual path through a shape on the
+  // NOT-YET list, as the switch off put it there until then (2.1.3-beta.39, lane LEG39 PR 2: a saved password the
+  // app's askpass cannot run, no longer a post-connect command on fish).
+  it('a Terminal only tab of an SSH Persistent config on the usual path (a saved password the app cannot sign in with) puts its config under tmux for no other tab', () => {
     const id = 'route-plain-usual'
     forgetRemoteHelperTab(id)
-    plugIn(true, { ...KEEPS, shell: '/usr/bin/fish', shellIsSh: false })
-    expect(spawnSsh(id, { ...PERSISTENT, postCommand: 'cd /srv' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    plugIn(true, KEEPS)
+    expect(spawnSsh(id, { ...PERSISTENT, password: 'pw' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
     expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
     forgetRemoteHelperTab(id)
   })
