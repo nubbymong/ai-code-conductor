@@ -597,6 +597,29 @@ fn keep_picture(window: HWND, name: &str) {
         }
         _ => eprintln!("the desktop did not let the screen be read: no picture of the notice"),
     }
+    // The window's own client area too: where the screen shows something else
+    // (a runner's setup page over the desktop), this is the notice itself.
+    if let Some((w, h, rgba)) = client_pixels(window) {
+        if std::fs::create_dir_all(&folder).is_ok() {
+            let path = folder.join(name.replace(".png", "-own.png"));
+            if std::fs::write(&path, png(w, h, &rgba)).is_ok() {
+                eprintln!("the notice's own client area: {} ({w} by {h})", path.display());
+            }
+        }
+    }
+}
+
+/// One line of what a colour check read, beside the pictures (the Helper
+/// job's upload), so a run says what it saw and not only that it passed.
+fn keep_note(line: &str) {
+    use std::io::Write;
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("helper-windows");
+    if std::fs::create_dir_all(&folder).is_err() {
+        return;
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(folder.join("notice-colours.txt")) {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 /// The app process the tray `tray` started from `exe`, found by its parent and its file.
@@ -1021,6 +1044,7 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
     });
     let Some(p) = own.filter(|p| p[0] != [0, 0, 0] || p[1] != [0, 0, 0]) else {
         eprintln!("the window's own colours could not be read: the notice's colours were not checked");
+        keep_note(&format!("wanted {:06x} over {:06x}: the window's own colours could not be read, nothing checked", set.surface, set.band));
         return;
     };
     assert!(drawn, "the notice is not drawn in {:06x} over {:06x}: its surface {:02x?}, its band {:02x?}. {}", set.surface, set.band, p[0], p[1], describe(window));
@@ -1037,9 +1061,13 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
     });
     match bar {
         Some(s) if on_screen(&s) => {
-            assert!(bar_right, "the title bar is not {}: {:02x?}. {}", if dark_bar { "dark" } else { "light" }, s[2], describe(window))
+            assert!(bar_right, "the title bar is not {}: {:02x?}. {}", if dark_bar { "dark" } else { "light" }, s[2], describe(window));
+            keep_note(&format!("wanted {:06x} over {:06x}: the window drew {:02x?} and {:02x?}; its title bar, read from the screen, is {:02x?} ({})", set.surface, set.band, p[0], p[1], s[2], if dark_bar { "dark" } else { "light" }));
         }
-        _ => eprintln!("the screen does not show the notice here: its title bar was not checked"),
+        _ => {
+            eprintln!("the screen does not show the notice here: its title bar was not checked");
+            keep_note(&format!("wanted {:06x} over {:06x}: the window drew {:02x?} and {:02x?}; its title bar was not checked, the screen does not show the notice", set.surface, set.band, p[0], p[1]));
+        }
     }
 }
 
