@@ -66,6 +66,7 @@ const { visionBrowserWanted, visionBrowserOffReasonOf } = await import('../../..
 const { VISION_OFF_REASON, TOOLS_OFF_REASON, visionBrowserOffReason, visionUnavailableWords } = await import('../../../src/shared/agent-tools')
 const { visionUnavailable } = await import('../../../src/main/conductor-mcp-server')
 const { registerVisionHandlers, _resetVisionLatchForTest } = await import('../../../src/main/ipc/vision-handlers')
+const { VisionStartCancelledError } = await import('../../../src/main/vision-browser-owner')
 /** The acting half, loaded where a test needs it. */
 const acting = () => import('../../../src/main/vision-switch')
 
@@ -136,6 +137,16 @@ describe('at boot', () => {
     expect(starts()).toBe(1)
     expect(vi.mocked(vm.launchBrowser).mock.calls[0][1]).toBe(9322)
     expect(vi.mocked(vm.startGlobalVision).mock.calls[0][0]).toMatchObject({ debugPort: 9322 })
+  })
+
+  // A quit or a Stop that overtook the start (the real start is vision-start-race.test.ts):
+  // the browser was not started, and a manager started now would relaunch it.
+  it('a start that a stop or a quit overtook: the browser is not started, and Vision is not either', async () => {
+    saved({})
+    vi.mocked(vm.launchBrowser).mockRejectedValueOnce(new VisionStartCancelledError())
+    await (await acting()).startVisionAtBoot(win)
+    expect(launches()).toBe(1)
+    expect(starts()).toBe(0)
   })
 
   it('a fresh install (no settings file): one launch', async () => {
@@ -298,6 +309,13 @@ describe('vision:launch (the Services menu\'s Start browser)', () => {
     saved(null, 'failed')
     expect(await launch()).toEqual({ ok: false, error: 'Agent tools are off' })
     expect(launches()).toBe(0)
+  })
+
+  it('a start that a stop or a quit overtook says so, and starts nothing', async () => {
+    saved({})
+    vi.mocked(vm.launchBrowser).mockRejectedValueOnce(new VisionStartCancelledError())
+    expect(await launch()).toEqual({ ok: false, error: 'the browser start was cancelled by a stop, a quit or a newer start' })
+    expect(starts()).toBe(0)
   })
 
   it('while Vision is on, and on a fresh install, it launches', async () => {

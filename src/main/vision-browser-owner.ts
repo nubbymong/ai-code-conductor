@@ -75,6 +75,16 @@ export class VisionPortHeldError extends Error {
   }
 }
 
+/** A browser start that a stop, a quit or a newer start overtook while it was
+ *  still making ready (vision-manager launchBrowser): it started nothing, or
+ *  ended the one browser it had started. */
+export class VisionStartCancelledError extends Error {
+  constructor() {
+    super('the browser start was cancelled by a stop, a quit or a newer start')
+    this.name = 'VisionStartCancelledError'
+  }
+}
+
 /** How this module reaches the OS. Injectable so the tests start no program. */
 export interface OwnerPorts {
   platform: NodeJS.Platform

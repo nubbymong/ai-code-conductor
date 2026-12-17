@@ -34,7 +34,7 @@ import { getGlobalManager, startGlobalVision, launchBrowser } from './vision-man
 import type { VisionCommand, VisionResult } from './vision-manager'
 // From the owner module itself (vision-manager re-exports it): a caller that
 // mocks vision-manager still gets the real class to test against.
-import { VisionPortHeldError } from './vision-browser-owner'
+import { VisionPortHeldError, VisionStartCancelledError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
 import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
 import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
@@ -2204,6 +2204,12 @@ export async function startBrowserAtBoot(
   try {
     await launchBrowser(browser, debugPort, visionConfig.url, headless)
   } catch (err) {
+    // A quit or a Stop overtook the start: the browser was not started, and
+    // vision is not either (a manager started now would relaunch it).
+    if (err instanceof VisionStartCancelledError) {
+      logInfo(`[vision] Vision was not started at boot: ${err.message}`)
+      return
+    }
     // The debug port stays in use: vision is not started (VisionPortHeldError).
     if (err instanceof VisionPortHeldError) {
       logError(`[vision] Vision was not started at boot: ${err.message}`)

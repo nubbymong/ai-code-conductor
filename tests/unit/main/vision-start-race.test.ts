@@ -45,6 +45,10 @@ const sys = vi.hoisted(() => {
     parked: 0,
     /** Holds the helper's answer once it has started the browser. */
     helperGate: null as null | { promise: Promise<void>; release: () => void },
+    /** Holds the Nth run of a program (the helper's end mode) until released. */
+    runGate: null as null | { promise: Promise<void>; release: () => void },
+    runGateAt: 0,
+    runCount: 0,
     /** What the Vision switch reads. */
     wanted: true,
     execFiles: [] as Array<{ file: string; args: string[] }>,
@@ -146,7 +150,12 @@ function answer(file: string, args: string[]): string {
 const fakePorts: OwnerPorts = {
   get platform() { return sys.platform },
   systemRoot: 'C:\\Windows',
-  run: async (file, args) => { await new Promise((res) => setTimeout(res, 1)); return answer(file, args) },
+  run: async (file, args) => {
+    const n = ++sys.runCount
+    if (sys.runGate && n === sys.runGateAt) await sys.runGate.promise
+    await new Promise((res) => setTimeout(res, 1))
+    return answer(file, args)
+  },
   runSync: (file, args) => answer(file, args),
   signal: (pid, sig) => { sys.signals.push([pid, sig]); sys.procs.delete(Math.abs(pid)) },
   exists: () => true,
@@ -188,6 +197,8 @@ beforeEach(async () => {
   sys.procs.set(BYSTANDER, BYSTANDER_CREATED)
   sys.portGate = null
   sys.helperGate = null
+  sys.runGate = null
+  sys.runCount = 0
   sys.parked = 0
   sys.wanted = true
   sys.execFiles.length = 0
@@ -202,6 +213,7 @@ beforeEach(async () => {
 afterEach(() => {
   sys.portGate?.release()
   sys.helperGate?.release()
+  sys.runGate?.release()
   sys.portGate = null
   sys.helperGate = null
   Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
@@ -329,6 +341,32 @@ describe('Windows: a newer start overtakes an older one', () => {
     expect(browsersRunning()).toEqual([(b as { pid: number }).pid])
     expect(browsersRunning()).not.toContain(olderPid)
     expect(recordText()).toBe(`{"pid":${(b as { pid: number }).pid},"created":"${sys.procs.get((b as { pid: number }).pid)}"}\n`)
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
+  })
+})
+
+describe('Windows: a start that waits for the previous browser to end', () => {
+  // The older start's end of the previous browser is slow (a held answer); a
+  // newer start runs through and starts its browser, which the record names.
+  // The older one must not then go on to free the port: its end of the
+  // recorded browser would end the newer start's browser.
+  it('is overtaken by a newer start: it does not end the browser the newer start made', async () => {
+    const before = await begin()
+    expect(before.ok).toBe(true)
+    sys.runCount = 0
+    sys.runGate = sys.makeGate()
+    sys.runGateAt = 1
+    const older = begin()
+    await until(() => sys.runCount === 1)
+    const newer = await begin()
+    expect(newer.ok).toBe(true)
+    sys.runGate.release()
+    const outcome = await older
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    const made = (newer as { pid: number }).pid
+    expect(browsersRunning()).toEqual([made])
+    expect(recordText()).toBe(`{"pid":${made},"created":"${sys.procs.get(made)}"}\n`)
     killSpawnedBrowser()
     expect(browsersRunning()).toEqual([])
   })
