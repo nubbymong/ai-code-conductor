@@ -1,10 +1,12 @@
+// HOST QUARANTINE: starts ci-measure.cjs install, measure and probes for real, and only that script's own machine guard stops them from installing a build. [CI] [VM] only -- never run on the owner's machine.
 /**
  * The perf measure's CI half (scripts/perf/ci-measure.cjs and scripts/perf/builds.json; 2.1.3-beta.40,
  * OPT40 PR 1): which legs a dispatch plans (one probes leg for every build and one day leg for each, the candidate only with its installer),
  * the published installers pinned by SHA-256 and refused, before anything is run, when the sum is wrong,
  * and the arguments each leg gives the harness (every one of them accepted by run-matrix.cjs).
  *
- * Stand-ins for the network, the hash and the installer: nothing is downloaded, installed or started.
+ * Stand-ins for the network, the hash and the installer. The one part that starts the real script (install,
+ * measure and probes, each refused on a desktop before it does anything) is why this suite stays off a desktop.
  */
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'

@@ -18,7 +18,8 @@
  * "not measured" and never 0, a spread of a quarter of the mean or more flagged, and the words that
  * go beside the table (the kind of machine, the runner's missing graphics card, Windows only).
  *
- * Pure functions on in-memory data: nothing is read, written or started.
+ * Pure functions on in-memory data, and report.cjs started with this Node on folders the test makes in
+ * the temp folder and removes: no other program, no link, no access list.
  */
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'

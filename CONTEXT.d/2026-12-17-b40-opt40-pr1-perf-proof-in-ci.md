@@ -122,7 +122,7 @@ they differed the escalated ruling won; each point has a red test first and a fi
   and the commonest processes started an hour join the "Commonest" lines.
 
 The third review round, 17 Dec (an Opus recheck of 4b9acf86e: three minor points and one nit; the
-code and test points have a red test first, the text points are in one docs commit):
+code and test points have a red test first, the text points are in the fix commit and the docs commit):
 
 - The same build has read up to 30 % apart between dispatches, even at the same clock, not "up to
   a fifth on two processors". With 10 working tabs, both at 2,596 MHz, beta.39 read 132.0 in run
