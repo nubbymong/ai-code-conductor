@@ -922,6 +922,30 @@ describe('GlobalLogsView: the groups\' words and marks', () => {
     expect(conversationsFn).toHaveBeenCalledWith({ by: 'dates', key, limit: 5 })
   })
 
+  // A day's group says the day, so its rows say the time; a month's rows span many days, so each says its own day.
+  it('a row in a month of Dates says its day, and a row in a day says its time', async () => {
+    const d = new Date()
+    const ago = new Date(d.getFullYear(), d.getMonth() - 3, 10, 12)
+    const key = `${ago.getFullYear()}-${String(ago.getMonth() + 1).padStart(2, '0')}`
+    const older = conv(40, { title: 'An older one', lastTs: ago.getTime() })
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'dates'
+      ? { building: false, groups: [{ key: dayKey(TODAY_TS), name: null, count: 1, live: 0, lastTs: TODAY_TS }, { key, name: null, count: 1, live: 0, lastTs: ago.getTime() }] }
+      : recentGroups()))
+    conversationsFn.mockImplementation(async ({ by, key: k }: { by: string; key: string }) => {
+      if (by === 'dates' && k === key) return [older]
+      if (by === 'dates' && k === dayKey(TODAY_TS)) return [TODAY]
+      return rowsOf(by, k)
+    })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(button(container, 'Dates')!)
+    await click(byId(container, 'log-group-fold')!)
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    const t = new Date(TODAY_TS)
+    const two = (n: number) => String(n).padStart(2, '0')
+    expect(container.querySelector('[data-conversation="40"] .lg-age')?.textContent).toBe(`10 ${MON[ago.getMonth()]}`)
+    expect(container.querySelector('[data-conversation="2"] .lg-age')?.textContent).toBe(`${two(t.getHours())}:${two(t.getMinutes())}`)
+  })
+
   it('a group head draws its mark: the account\'s own colour dot, this computer\'s system, the Live dot; a project is in the mono face', async () => {
     const { container } = await mount(<GlobalLogsView />)
     const live = allById(container, 'log-group')[0]

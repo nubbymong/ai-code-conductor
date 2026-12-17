@@ -50,9 +50,14 @@ const CHEVRON = (
   </svg>
 )
 
-function Row({ row, by, now, current, onOpen }: { row: ConversationRow; by: ConversationBy; now: number; current: boolean; onOpen: (r: ConversationRow) => void }) {
+/**
+ * A row's right edge says when the conversation last moved: the time of day where its group is
+ * one day (Recent's days, a day of Dates), as the group's head already names the day; its day
+ * and month everywhere else (a month of Dates, a project, a machine, an account), where the rows
+ * span many days.
+ */
+function Row({ row, by, inDay, now, current, onOpen }: { row: ConversationRow; by: ConversationBy; inDay: boolean; now: number; current: boolean; onOpen: (r: ConversationRow) => void }) {
   const project = projectName(row.projectCwd)
-  const dayView = by === 'recent' || by === 'dates'
   return (
     <button type="button" className="lg-row" aria-current={current} data-testid="log-conversation" data-conversation={row.conversationId} onClick={() => onOpen(row)}>
       <HarnessPill harness={row.provider} mark label={harnessName(row.provider)} />
@@ -60,7 +65,7 @@ function Row({ row, by, now, current, onOpen }: { row: ConversationRow; by: Conv
       <span className="lg-age">
         {row.live
           ? <><span className="lg-dot" data-tone="green" role="img" aria-label="Live" />{ageOf(row.lastTs, now)}</>
-          : dayView ? timeOf(row.lastTs) : shortDate(row.lastTs)}
+          : inDay ? timeOf(row.lastTs) : shortDate(row.lastTs)}
       </span>
       <span className="lg-m">
         {by !== 'projects' && project && <span className="lg-proj">{project}</span>}
@@ -121,6 +126,8 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows, 
   onEarlier: () => void
 }) {
   const earlier = by === 'recent' && group.key === 'earlier'
+  // Recent's groups are Live and days; Dates has a day (YYYY-MM-DD) or a month (YYYY-MM) for a key.
+  const inDay = by === 'recent' || (by === 'dates' && group.key.length === 10)
   const fresh = (by === 'recent' && group.key === 'live') || (!earlier && isFresh(group.lastTs, now))
   // The reader's own choice wins; until there is one, a group is open when it has something recent.
   const [toggled, setToggled] = useState<boolean | null>(null)
@@ -196,7 +203,7 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows, 
     : (
       <>
         <div className={by === 'recent' && group.key === 'live' ? 'lg-tray' : 'lg-rows'}>
-          {rows.map((r) => <Row key={r.conversationId} row={r} by={by} now={now} current={openId === r.conversationId} onOpen={onOpen} />)}
+          {rows.map((r) => <Row key={r.conversationId} row={r} by={by} inDay={inDay} now={now} current={openId === r.conversationId} onOpen={onOpen} />)}
         </div>
         {left > 0 && rows.length > 0 && (
           <button type="button" className="lg-fold" data-testid="log-group-more" disabled={moreBusy} onClick={() => void more()}>
