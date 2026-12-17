@@ -7,12 +7,13 @@
  * Through the session helper the command is a step before the CLI
  * (POST_CONNECT_CLI_WRAPPER): the CLI starts once the command ends, so after
  * such a command it would start only when the user leaves that shell, on
- * this machine, as this user. The usual SSH path types the CLI into the
- * shell the command opened instead. A tab whose command is read as opening
- * one keeps the usual path (remote-helper/route.ts, ROUTE_WHY.postCommandOpens), so such a
- * saved shape is not worse off with the switch on (D14). A Terminal only
- * tab's command is not read: its shell comes after the command either way
- * (D20).
+ * this machine, as this user. The old SSH path typed the CLI into the shell
+ * the command opened instead. From 2.1.3-beta.39 (lane LEG39, PR 4) a shell
+ * of a closed table is given the CLI as its own command
+ * (postCommandOpensRewrite below), and a command that opens any other starts
+ * nothing: the tab says Opens a shell (remote-helper/route.ts,
+ * ROUTE_WHY.postCommandOpens). A Terminal only tab's command is not read: its
+ * shell comes after the command either way (D20).
  *
  * A reading of the text, not a shell: it splits the command into simple
  * commands at unquoted `;`, `&`, `|`, newlines, brackets and backquotes,
@@ -385,24 +386,26 @@ export function postCommandOpensShell(command: string): boolean {
  * typed the CLI into the shell instead. Now the CLI is made that shell's own
  * command, for a closed table of environment shells that run as the same
  * user on the same machine (nix develop, nix-shell, poetry shell, pipenv
- * shell, scl enable <collections> bash, and a plain bash, zsh or sh), and a
- * command that opens any other shell is refused:
+ * shell, scl enable <collections> bash, and a plain bash, zsh or sh, alone or
+ * with -l or --login), and a command that opens any other shell is refused:
  *
  * - `step`: no simple command of it opens a shell (what runs before the CLI).
  * - `table`: its last simple command is one of the table's, called by that
  *   name with the words the table knows, and nothing but blanks, a `;` or a
- *   comment follows it. `rewrite(start)` is the command with `start` (the
- *   text that changes folder and starts the CLI, a shell text) made the
- *   opened shell's own command: appended to the command (`-c sh -c`,
- *   `--run`, `-lc`) or in place of a word of it (`shell` becomes `run sh
- *   -c`, the last word of scl's becomes `-- sh -c`), with `start` in single
- *   quotes. The user's other words stay as typed.
+ *   comment follows it, and it is not one the command may skip (after a `||`,
+ *   or after a test with `&&`). `rewrite(start)` is the command with `start`
+ *   (the text that changes folder, sets the launch's variables and starts the
+ *   CLI, a shell text) made the opened shell's own command: appended to the
+ *   command (`-c sh -c`, `--run`, `-lc`) or in place of a word of it (`shell`
+ *   becomes `run sh -c`, a `-l` becomes `-lc`, the last word of scl's becomes
+ *   `start` alone), with `start` in single quotes. The user's other words stay
+ *   as typed.
  * - `refused`: it opens a shell the table does not know (another user,
  *   another machine, a session of its own such as a tmux attach, a shell it
  *   has no way to give a command to), reaches a table shell by other words
  *   (`env`, `exec`, `sudo`, a path), opens it other than as its last
- *   command, or puts a redirection, a pipe or a background mark on it, where
- *   the CLI would take them over.
+ *   command, may be skipped, or puts a redirection, a pipe or a background
+ *   mark on it, where the CLI would take them over.
  *
  * A reading of the text, as the readers above are. A Windows machine's
  * commands are never read by it: every one that opens a shell there is refused.
@@ -417,8 +420,47 @@ export type OpensTool = 'nix develop' | 'nix-shell' | 'poetry shell' | 'pipenv s
 
 const OPENS_STEP: PostCommandOpens = { kind: 'step' }
 const OPENS_REFUSED: PostCommandOpens = { kind: 'refused' }
-/** What may follow the last word of a command rewritten: blanks, `;` and comments. */
-const NOTHING_AFTER = /^(?:[\s;]|#[^\n]*)*$/
+/**
+ * Whether only blanks, `;` and comments (a `#` to the end of its line) follow: what may come after the last word of a command that is
+ * rewritten. One pass: the first pattern for this, `(?:[\s;]|#[^\n]*)*`, split a run of `#` in 2^n ways when something else came after it,
+ * so a divider of 40 marks held the main process for an hour.
+ */
+function nothingAfter(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '#') {
+      const nl = text.indexOf('\n', i)
+      if (nl < 0) return true
+      i = nl
+    } else if (c !== ';' && !/\s/.test(c)) {
+      return false
+    }
+  }
+  return true
+}
+
+/** The programs whose failure is a test: a list `<test> && <shell>` that ends before the shell with no output and no error. */
+const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'hash', 'false'])
+
+/**
+ * Whether the command's last simple command (the shell) may be skipped: it follows a `||`, or a `&&` after a test (`[ -f flake.nix ]`,
+ * `command -v nix`), anywhere back along its list (up to a `;`, a newline or another way to end it). Skipped, the shell never opens, the CLI
+ * never starts, and the tab ends with the test's status and nothing on screen. A `&&` after a step that says why it failed (`cd`, `source`) is
+ * not one.
+ */
+function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: number): boolean {
+  for (let i = at; i > 0; i--) {
+    const before = commands[i - 1]
+    // What lies between the two: operators and blanks, and a comment (which may hold anything).
+    const between = command.slice(before[before.length - 1].end, commands[i][0].start).replace(/#[^\n]*/g, '')
+    if (between.includes('||')) return true
+    if (!between.includes('&&')) return false
+    let p = 0
+    while (p < before.length - 1 && (RESERVED.has(before[p].text) || ASSIGNMENT.test(before[p].text))) p++
+    if (TEST_PROGRAMS.has(before[p].text.slice(before[p].text.lastIndexOf('/') + 1))) return true
+  }
+  return false
+}
 /** The shells scl enable takes as its last word. */
 const SCL_SHELLS = new Set(['bash', 'sh', 'zsh'])
 /** A text as one word in single quotes (a quote in it written `'\''`). */
@@ -432,9 +474,10 @@ export function postCommandOpensRewrite(command: string): PostCommandOpens {
   if (opening.length !== 1 || opening[0] !== commands.length - 1) return OPENS_REFUSED
   const words = commands[commands.length - 1]
   const last = words[words.length - 1]
-  if (!NOTHING_AFTER.test(command.slice(last.end))) return OPENS_REFUSED
+  if (!nothingAfter(command.slice(last.end))) return OPENS_REFUSED
   const before = command.slice(0, words[0].start).trimEnd()
-  if (before.endsWith('|') && !before.endsWith('||')) return OPENS_REFUSED
+  // Fed by a pipe (`a | bash`), or skipped by a `||` or a test before it: the CLI would start with the shell's input taken, or not at all.
+  if (before.endsWith('|') || mayBeSkipped(command, commands, commands.length - 1)) return OPENS_REFUSED
   // The program: past the reserved words and assignments the reader looks past.
   let p = 0
   while (p < words.length && (RESERVED.has(words[p].text) || ASSIGNMENT.test(words[p].text))) p++
@@ -443,8 +486,8 @@ export function postCommandOpensRewrite(command: string): PostCommandOpens {
   const args = words.slice(p + 1).map((w) => w.text)
   /** The command with `added` after its last word. */
   const append = (tool: OpensTool, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, last.end)} ${added} ${singleQuoted(start)}${command.slice(last.end)}` })
-  /** The command with `added` in place of the word `at`. */
-  const replace = (tool: OpensTool, at: ScannedWord, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, at.start)}${added} ${singleQuoted(start)}${command.slice(at.end)}` })
+  /** The command with `added` and the start in place of the word `at` (the start alone where `added` is empty). */
+  const replace = (tool: OpensTool, at: ScannedWord, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, at.start)}${added === '' ? '' : added + ' '}${singleQuoted(start)}${command.slice(at.end)}` })
   switch (program) {
     case 'nix':
       return args[0] === 'develop' ? append('nix develop', '-c sh -c') : OPENS_REFUSED
@@ -459,12 +502,17 @@ export function postCommandOpensRewrite(command: string): PostCommandOpens {
       const dashed = args[args.length - 2] === '--'
       const collections = args.slice(1, dashed ? -2 : -1)
       if (args[0] !== 'enable' || !SCL_SHELLS.has(shell) || collections.length === 0 || collections.some((c) => c.startsWith('-'))) return OPENS_REFUSED
-      return replace('scl enable', last, dashed ? 'sh -c' : '-- sh -c')
+      // The start is ONE word, in the shell's place: scl runs a lone word as the command text, as written, and joins several by rules that
+      // quote nothing (scl-utils args.c extract_command: the first word bare, each later one in double quotes, none escaped; the 1.x line,
+      // bare spaces), which would split the start or change its dollar signs and quotes.
+      return replace('scl enable', last, '')
     }
     case 'bash':
     case 'zsh':
     case 'sh':
-      return args.length === 0 ? append(program, '-lc') : OPENS_REFUSED
+      if (args.length === 0) return append(program, '-lc')
+      // -l or --login alone: the rewrite is a login shell already (-lc), so the option is that.
+      return args.length === 1 && (args[0] === '-l' || args[0] === '--login') ? replace(program, words[p + 1], '-lc') : OPENS_REFUSED
     default:
       return OPENS_REFUSED
   }

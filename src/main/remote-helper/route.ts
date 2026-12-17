@@ -167,8 +167,8 @@
  * shell, pipenv shell, scl enable <collections> bash, a plain bash, zsh or sh) is given the
  * CLI as its own command (./session.ts remoteLaunchSpec, POST_CONNECT_OPENS_WRAPPER), as the
  * usual path typed it into the shell; any other (another user or machine, a session of its
- * own, a shell outside the table, one that is not the last thing the command does) starts
- * nothing, and the tab says Opens a shell, with Edit config (`postCommandOpens`, class
+ * own, a shell outside the table, one that is not the last thing the command does, one the command
+ * can skip) starts nothing, and the tab says Opens a shell, with Edit config (`postCommandOpens`, class
  * `refused`). Every one on a Windows machine is refused. A Terminal only tab's command and a
  * container config's own command are not read.
  *
@@ -395,7 +395,7 @@ export const ROUTE_WHY = {
    *  session helper starts it inside a shell of a closed table (the CLI is that shell's own
    *  command: postCommandOpensRewrite); this is given for any other, for a Windows machine's
    *  too, and starts nothing. */
-  postCommandOpens: 'its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does',
+  postCommandOpens: 'its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)',
   /** 2.1.3-beta.26: a config that saves a sudo
    *  password, whose own post-connect command (with a Terminal only tab's
    *  container entry after it) calls no sudo by that name
@@ -695,7 +695,10 @@ function routeOf(i: RouteInput): Route {
   // remoteLaunchSpec), so only a command the table does not take is refused here; a Windows machine's every one is.
   // 2.1.3-beta.39 (lane CPC39): not for a container's step, which the tab holds until it ends (a shell opened is the step until it
   // ends; the container opens when the step ends with exit status 0), whatever the tab's kind.
-  if (postCommand && !container && !i.shellOnly && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensRewrite(own).kind === 'refused' : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
+  // A tab whose session an earlier build left under tmux (`tmux`, read above) is attached to first: the attach step never runs the command
+  // (session.ts remoteLaunchSpec reads none then), so the command is no reason to leave that session running with no way to reach it or end it.
+  // After End, or on the none mark, the next start is a new session's and is read as any.
+  if (postCommand && !container && !i.shellOnly && !tmux && (runsIn === 'sh' || runsIn === undefined ? postCommandOpensRewrite(own).kind === 'refused' : windowsCommandOpensShell(own, runsIn))) return today('postCommandOpens')
   // The helper answers only a sudo its command calls
   // by that name (SUDO_STEP), where the usual path types the saved password
   // at any sudo prompt after the command; and (2.1.3-beta.30, plan step

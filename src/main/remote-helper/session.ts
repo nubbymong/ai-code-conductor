@@ -456,9 +456,9 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const folder = sessionFolderOn(m, remotePath)
   // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of the closed table is given the CLI's start as that shell's own command,
   // and the login shell only runs it (POST_CONNECT_OPENS_WRAPPER). Only a login shell of the sh family reads it: no other machine's command is.
-  const opens = command !== undefined && runsIn === 'sh' ? postCommandOpensRewrite(command) : undefined
+  // Not for a start that attaches to a session left under tmux: the attach step never runs the command, so it is no reason to refuse that attach.
+  const opens = command !== undefined && runsIn === 'sh' && tmuxName === undefined ? postCommandOpensRewrite(command) : undefined
   if (opens?.kind === 'refused') throw new Error(POST_CONNECT_OPENS_REFUSED)
-  const opened = opens?.kind === 'table' ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args)) : undefined
   if (fileStep !== undefined && sessionFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
@@ -475,7 +475,7 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
         : windowsProgramStart(m, cli.program, cli.args)
   const argv = windows
     ? windows.argv
-    : opened !== undefined
+    : opens?.kind === 'table'
       ? [m.shell, '-il', '-c', step + POST_CONNECT_OPENS_WRAPPER, m.shell, ...sid]
       : command !== undefined
       ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
@@ -495,6 +495,12 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
+  // 2.1.3-beta.39 (lane LEG39, PR 4): the start the shell opened by the command runs sets the launch's own variables first (opensCliStart): a shell
+  // that clears its environment (nix-shell --pure, nix develop -i) would otherwise hand the CLI none of them, and a tab set to an account would start
+  // on the machine's own sign-in. Not the account's HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's or the sudo answer's variables.
+  const opened = opens?.kind === 'table'
+    ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args, { LANG: own.LANG, TERM: own.TERM, COLORTERM: own.COLORTERM, ...cli.env, ...terminalEnv }))
+    : undefined
   const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: opened ?? command, ...sudoEnv } : {}) }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
@@ -893,7 +899,7 @@ export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_S
  * nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh;
  * shared/post-connect-shape.ts postCommandOpensRewrite). The command it runs
  * has the CLI's start already made that shell's own command (opensCliStart:
- * the session's folder, the stand-in's folder first on PATH, the CLI by
+ * the session's folder, the launch's own variables, the stand-in's folder first on PATH, the CLI by
  * `exec`), so the CLI runs INSIDE the shell the command opened, as the usual
  * path typed it in, and nothing is left to start after the command: the text
  * ends with the command's own status, as MACHINE_STEP_WRAPPER does. After the
@@ -930,15 +936,25 @@ const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the s
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 4): the CLI's start as the shell its
  * post-connect command opened is to run it (postCommandOpensRewrite's `start`),
- * a shell text: the session's folder, the clipboard stand-in's folder first on
- * PATH where there is one (after what the shell's environment put there), and
- * the CLI's program and arguments, each in single quotes, in the process's own
- * place (`exec`). A folder that cannot be opened ends it with 1, the shell's
- * own message above.
+ * a shell text: the session's folder, the launch's own variables (`vars`: the
+ * provider's, the terminal's, and the account's LANG, TERM and COLORTERM) set
+ * by `export` with each value in single quotes (a shell that clears its
+ * environment, nix-shell --pure or nix develop -i, would give the CLI none of
+ * what the login shell's environment held), the clipboard stand-in's folder
+ * first on PATH where there is one (after what the shell's environment put
+ * there), and the CLI's program and arguments, each in single quotes, in the
+ * process's own place (`exec`). A folder that cannot be opened ends it with 1,
+ * the shell's own message above. A variable name a shell cannot set throws, as
+ * a name the launch itself sets does: none is dropped.
  */
-function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[]): string {
+function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[], vars: Readonly<Record<string, string>>): string {
+  const names = Object.keys(vars)
+  for (const k of names) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`the launch sets a variable name a shell cannot set (${JSON.stringify(k)}), which the shell its post-connect command opens is given by name`)
+  }
   return [
     `cd -- ${bashLiteral(folder)} || exit 1`,
+    ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
     ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
     `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
   ].join('; ')

@@ -109,7 +109,7 @@ describe('route: any other command that opens a shell starts nothing, and the ta
 
   it('the words: no assistant named (a helper-only session is refused with the same sentence), the way through named', () => {
     expect(HELPER_ONLY_WHY).not.toHaveProperty('postCommandOpens')
-    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does')
+    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)')
     expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command end, or add that machine, or that user on it, as a machine of its own and point the config at it, then Restart')
     expect(ROUTE_WHY.postCommandOpens).not.toMatch(/usual SSH path/i)
     expect(ROUTE_WHY.postCommandOpens).not.toMatch(/Claude Code/)
@@ -204,17 +204,16 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   })
 
   it('the variables: the account\'s folder and every other the provider sets are set inside the shell, so a shell that clears its environment keeps them; nothing the wrapper takes off', () => {
-    const withAccount = { ...cli, env: { CLAUDE_CONFIG_DIR: '/home/dev/.claude-b', CODEX_HOME: "/home/dev/it's" } }
+    const withAccount = { ...cli, env: { CLAUDE_CONFIG_DIR: '/home/dev/.claude-b', PROVIDER_HOME: "/home/dev/it's" } }
     const sudo = { token: newSudoToken(), helperPath: '/home/dev/.aicc/h/aicc-helper', store: '/home/dev/.aicc/store', sid: 'sid-1' }
     const spec = launch('sudo true; nix-shell --pure', { cli: withAccount, sudo })
     const text = spec.env[POST_CONNECT_ENV]
-    expect(text).toContain("CLAUDE_CONFIG_DIR='/home/dev/.claude-b'")
-    expect(text).toContain("CODEX_HOME='/home/dev/it'\\''s'")
-    expect(text).toContain("COLORFGBG='15;0'")
-    expect(text).toContain("TERM='xterm-256color'")
-    // The start's own text, inside the single quotes of the command's last word: not the identity, the PATH, the command's variable or the sudo answer's.
-    const inner = text.slice(text.indexOf('--run ') + 6)
-    for (const never of ['HOME=', 'USER=', 'LOGNAME=', 'SHELL=', 'PATH=/usr', POST_CONNECT_ENV, ...Object.values(SUDO_ENV)]) expect(inner, never).not.toContain(never)
+    // The start's own text: the command's last word, in single quotes (a quote in it written '\'').
+    const inner = text.slice(text.indexOf('--run ') + 6).slice(1, -1).split("'\\''").join("'")
+    expect(inner).toContain("export LANG='en_GB.UTF-8' TERM='xterm-256color' COLORTERM='truecolor' CLAUDE_CONFIG_DIR='/home/dev/.claude-b' PROVIDER_HOME='/home/dev/it'\\''s' COLORFGBG='15;0'; exec ")
+    // Not the identity, the PATH, the command's variable or the sudo answer's.
+    expect(inner).not.toMatch(/(^|[\s;])(HOME|USER|LOGNAME|SHELL|PATH)=/)
+    for (const never of [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)]) expect(inner, never).not.toContain(never)
   })
 
   it('a variable name a shell cannot set is refused at the launch, not dropped', () => {
