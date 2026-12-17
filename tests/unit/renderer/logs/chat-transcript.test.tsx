@@ -124,6 +124,15 @@ describe('ChatTranscriptView (presentational)', () => {
     expect(replies[0].querySelector('[data-testid="provider-mark-codex"]')).toBeNull()
   })
 
+  it('a reply\'s mark is the one the list draws: the harness\'s own, in its dark circle, and the words next to it say the name once', async () => {
+    const rows = [msg({ idx: 0, kind: 'message', role: 'assistant', content: 'a reply', provider: 'claude', ts: at(9, 25) })]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    const mark = container.querySelector('[data-role="assistant"] > .hpill--mark') as HTMLElement
+    expect(mark).toBeTruthy()
+    expect(mark.getAttribute('data-harness')).toBe('claude')
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
+  })
+
   it('everything between two messages is one fold: its count and the tools by how often they ran; it opens to the calls, and a call opens to its input', async () => {
     const tools = ['Bash', 'Bash', 'Agent', 'Read', 'Bash', 'Read', 'Read'].map((name, i) =>
       msg({ idx: 1 + i, kind: 'tool_call', role: 'assistant', toolName: name, toolMeta: JSON.stringify({ command: `run ${i}` }), ts: at(9, 26) }))
