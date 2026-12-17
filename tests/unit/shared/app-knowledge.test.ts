@@ -732,7 +732,7 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
     const named: Record<string, RegExp> = {
       canvas_render: /the Agent Canvas render/, canvas_resolve: /resolving notes/, canvas_verdict: /verdicts/,
       canvas_version_verdict: /verdicts/, canvas_pick: /recording which option you chose/, canvas_complete: /marking a plan complete/,
-      open_in_app_browser: /the push to the in-app browser/, fetch_host_screenshot: /the host screenshot fetch/,
+      open_in_app_browser: /the push to the in-app browser/,
       claude_review: /the Claude review/,
     }
     // 2.1.3-beta.31: the pre-allowed list (canvas_inbox joined
@@ -786,7 +786,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
     // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
     expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
-    expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`/)
+    expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push and canvas tools, with `claude_review` in place of `codex_review`/)
   })
 
   it('the README says what PR 3 and PR 4 made true', () => {
@@ -4854,20 +4854,20 @@ describe('the Services overlay menus are named as they are drawn (MENU38)', () =
 describe('2.1.3-beta.38: the Agent tools page', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
-  // The beta.38 merge of the Agent tools PR 2: Host screenshots keeps its
-  // switch, in the Vision row, and a saved off is read again; the guide and
-  // What's New say where it is, and nothing says it has none.
-  it('the tools card names the page, its rows and its switches, and where Host screenshots\' switch is', () => {
+  // 2.1.3-beta.40: the Host screenshots tool and its row are gone with the
+  // old SSH path, so the guide names four rows and no Host screenshots. (What's
+  // New for beta.38 keeps its own line: it says what that build did.)
+  it('the tools card names the page, its rows and its switches, and no Host screenshots row', () => {
     const t = body('tools')
     // 2.1.3-beta.39 (page v2): one tray, the master in its top row, five rows.
     expect(t).toContain('The Agent tools page (the spanner on the rail) is one tray. Its top row has the master switch, which turns all of them on or off, with On or Off beside it.')
-    expect(t).toContain('Under it are five rows: Vision, the Agent Canvas, Codex review, Claude review and Host screenshots.')
+    expect(t).toContain('Under it are four rows: Vision, the Agent Canvas, Codex review and Claude review.')
     // The Agent Canvas is always on while Agent tools are on, so its row has no switch.
     expect(t).toContain('except the Agent Canvas, which is always on while Agent tools are on, reads Always on and has no switch.')
     // A chip is the machine's mark and name; the count is in its hover.
     expect(t).toContain("each a chip with the machine's mark and name, This computer for this one; point at one for how many sessions")
     expect(t).toContain('A review switch that cannot be on reads why in one word (Checking, Codex off, Claude off, Not set up, No account or Unavailable), and pointing at it says the whole reason.')
-    expect(t).toContain('Host screenshots has its own row, for the host screenshot tool.')
+    expect(t).not.toMatch(/host screenshot/i)
     // One home for every switch: none is left in Settings.
     expect(t).toContain('These switches are on this page alone: Settings, General has none of them.')
     expect(t).not.toContain('Settings, General, Built-in Tools')
@@ -4924,7 +4924,7 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
 
   it('the rail pages list names Agent tools and what it shows', () => {
     const p = body('pages')
-    expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review, Claude review and Host screenshots: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
+    expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review and Claude review: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
     expect(p).not.toContain('browser connection')
   })
 })

@@ -148,7 +148,7 @@ describe('each review direction follows its own switch', () => {
 // settings: settings that are there but cannot be read or parsed leave the
 // built-in tools off, on both routes, until they can be read again.
 describe('the built-in tools are off while the settings cannot be read', () => {
-  const GATED = ['fetch_host_screenshot', 'vision_status', 'open_in_app_browser', 'canvas_render', 'codex_review', 'claude_review']
+  const GATED = ['vision_status', 'open_in_app_browser', 'canvas_render', 'codex_review', 'claude_review']
 
   it.each(['failed', 'unparseable'] as const)('a Claude connection and a Codex connection are offered none of the built-in tools (%s)', async (outcome) => {
     settings.value = { ...CODEX_ON }
@@ -166,8 +166,8 @@ describe('the built-in tools are off while the settings cannot be read', () => {
       settings.outcome = 'ok'
     }
     // The same settings, readable again: the tools are back on the next connection.
-    expect(await claudeSessionTools(`rs-readable-claude-${outcome}`)).toEqual(expect.arrayContaining(['fetch_host_screenshot', 'vision_status', 'canvas_render', 'codex_review']))
-    expect(await codexSessionTools(`rs-readable-codex-${outcome}`)).toEqual(expect.arrayContaining(['fetch_host_screenshot', 'vision_status', 'canvas_render', 'claude_review']))
+    expect(await claudeSessionTools(`rs-readable-claude-${outcome}`)).toEqual(expect.arrayContaining(['vision_status', 'canvas_render', 'codex_review']))
+    expect(await codexSessionTools(`rs-readable-codex-${outcome}`)).toEqual(expect.arrayContaining(['vision_status', 'canvas_render', 'claude_review']))
   })
 
   it('saved off is off whatever the groups say', async () => {
@@ -181,17 +181,12 @@ describe('the built-in tools are off while the settings cannot be read', () => {
   })
 })
 
-// 2.1.3-beta.38 (the beta.38 merge of the Agent tools PR 2): Host screenshots
-// keeps its switch, now in the Agent tools page's Vision row. A saved
-// hostTransfer false (Settings or onboarding, to beta.37, or the page) refuses
-// fetch_host_screenshot as it did before PR 1: it is not registered, so it is
-// neither listed nor run, for a session on this computer and for one on
-// another machine, on both routes, and a call gets the MCP server's own
-// "not found". A missing key keeps the old default (on); the master off still
-// takes it away. Main is the gate: the page only writes the key.
-describe('fetch_host_screenshot follows its own switch, under the master', () => {
-  const HOST_OFF = { conductorTools: { hostTransfer: false } }
-  // A session id ending -local runs on this computer; any other is on another machine.
+// 2.1.3-beta.40: the host fetch tool (fetch_host_screenshot) and its Host
+// screenshots switch are gone with the old SSH path, whose tabs were the ones
+// that called it. It is registered on no route, whatever hostTransfer an older
+// build saved, and a saved hostTransfer, true or false, changes no other tool:
+// the key stays in the file and nothing reads it.
+describe('fetch_host_screenshot is gone, and a saved hostTransfer is read by nothing', () => {
   const where = (id: string) => (id.endsWith('-local') ? 'local' as const : 'helper' as const)
 
   async function claudeCall(sessionId: string, name: string): Promise<{ isError?: boolean; text: string }> {
@@ -206,18 +201,19 @@ describe('fetch_host_screenshot follows its own switch, under the master', () =>
     }
   }
 
-  it('a saved hostTransfer false refuses it on both routes, on this computer and on another machine', async () => {
-    settings.value = { ...CODEX_ON, ...HOST_OFF }
+  it('is offered on no route, whatever hostTransfer was saved, and a call gets the server\'s own "not found"', async () => {
     server.setToolSessionWhere(where)
     try {
-      for (const at of ['local', 'far']) {
-        expect(await claudeSessionTools(`rs-host-off-claude-${at}`), at).not.toContain('fetch_host_screenshot')
-        expect(await codexSessionTools(`rs-host-off-codex-${at}`), at).not.toContain('fetch_host_screenshot')
-        // The rest of the built-in tools are still there: only this one is off.
-        expect(await claudeSessionTools(`rs-host-off-claude-rest-${at}`), at).toContain('vision_status')
+      for (const saved of [{}, { hostTransfer: true }, { hostTransfer: false }]) {
+        settings.value = { ...CODEX_ON, conductorTools: saved }
+        for (const at of ['local', 'far']) {
+          const tag = `${JSON.stringify(saved)}-${at}`
+          expect(await claudeSessionTools(`rs-host-gone-claude-${at}-${Object.keys(saved).length}${String(saved.hostTransfer)}`), tag).not.toContain('fetch_host_screenshot')
+          expect(await codexSessionTools(`rs-host-gone-codex-${at}-${Object.keys(saved).length}${String(saved.hostTransfer)}`), tag).not.toContain('fetch_host_screenshot')
+        }
       }
-      // A call is refused as before PR 1: the server's own words for a tool it never registered.
-      const refused = await claudeCall('rs-host-off-call-local', 'fetch_host_screenshot')
+      settings.value = { ...CODEX_ON, conductorTools: { hostTransfer: true } }
+      const refused = await claudeCall('rs-host-gone-call-local', 'fetch_host_screenshot')
       expect(refused.isError).toBe(true)
       expect(refused.text).toContain('Tool fetch_host_screenshot not found')
     } finally {
@@ -226,34 +222,33 @@ describe('fetch_host_screenshot follows its own switch, under the master', () =>
     }
   })
 
-  it('a missing key keeps the old default: offered on both routes', async () => {
-    settings.value = { ...CODEX_ON, conductorTools: { vision: true } }
+  it('a saved hostTransfer, true or false, changes no other tool on either route', async () => {
     server.setToolSessionWhere(where)
     try {
-      for (const at of ['local', 'far']) {
-        expect(await claudeSessionTools(`rs-host-absent-claude-${at}`), at).toContain('fetch_host_screenshot')
-        expect(await codexSessionTools(`rs-host-absent-codex-${at}`), at).toContain('fetch_host_screenshot')
+      const lists: string[][] = []
+      for (const saved of [{}, { hostTransfer: true }, { hostTransfer: false }]) {
+        settings.value = { ...CODEX_ON, conductorTools: saved }
+        const tag = `${Object.keys(saved).length}${String(saved.hostTransfer)}`
+        lists.push([...(await claudeSessionTools(`rs-host-same-claude-${tag}`))].sort(), [...(await codexSessionTools(`rs-host-same-codex-${tag}`))].sort())
       }
+      expect(lists[0].length).toBeGreaterThan(0)
+      expect(lists[2]).toEqual(lists[0])
+      expect(lists[4]).toEqual(lists[0])
+      expect(lists[3]).toEqual(lists[1])
+      expect(lists[5]).toEqual(lists[1])
     } finally {
       settings.value = {}
       server.setToolSessionWhere(() => null)
     }
   })
 
-  it('the list a launch is given follows its switch, under the master', async () => {
+  it('the Codex list names no such tool, and the master off still takes every tool away', async () => {
     const { CODEX_CONDUCTOR_TOOLS } = await import('../../../src/main/providers/codex/conductor-tools')
-    const host = CODEX_CONDUCTOR_TOOLS.find((t) => t.name === 'fetch_host_screenshot')!
-    expect(host.offered(HOST_OFF as never)).toBe(false)
-    expect(host.offered({})).toBe(true)
-    expect(host.offered({ conductorTools: { hostTransfer: true } } as never)).toBe(true)
-    expect(host.offered({ conductorToolsEnabled: false })).toBe(false)
-  })
-
-  it('the master off still takes it away', async () => {
+    expect(CODEX_CONDUCTOR_TOOLS.map((t) => t.name)).not.toContain('fetch_host_screenshot')
     settings.value = { ...CODEX_ON, conductorToolsEnabled: false, conductorTools: { hostTransfer: true } }
     try {
-      expect(await claudeSessionTools('rs-host-master-off-claude')).not.toContain('fetch_host_screenshot')
-      expect(await codexSessionTools('rs-host-master-off-codex')).not.toContain('fetch_host_screenshot')
+      expect(await claudeSessionTools('rs-host-master-off-claude')).toEqual([])
+      expect(await codexSessionTools('rs-host-master-off-codex')).toEqual([])
     } finally {
       settings.value = {}
     }

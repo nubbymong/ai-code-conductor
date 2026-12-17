@@ -500,7 +500,7 @@ describe('a tab through the session helper: what goes to its host, and what it t
   let store = ''
   afterEach(() => { if (store) rmSync(store, { recursive: true, force: true }); store = '' })
 
-  it('only its own files go to the host, named on its launch, with no secret; a prompt button, a typed line and an image request of any length reach the CLI whole', async () => {
+  it('only its own files go to the host, named on its launch, with no secret; a prompt button, a typed line and a request of any length reach the CLI whole', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-route-'))
     const id = 'route-what'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -544,9 +544,8 @@ describe('a tab through the session helper: what goes to its host, and what it t
     // A typed line goes as it is.
     writePty(id, 'ls\r')
     await until(() => Buffer.concat(holder.input).toString() === 'run the tests\rls\r')
-    // The app's own image request, longer than one 256-byte slice: the tab has
-    // the image fetch tool, so the request reaches the CLI whole, in order.
-    const image = `${'I just pasted an image and I would like you to look at it carefully, '.repeat(3)}(use mcp__conductor__fetch_host_screenshot with filename="screenshot-2026-11-24T05-55-12-123Z.png" to load the image from the Conductor host)\r`
+    // A typed request longer than one 256-byte slice reaches the CLI whole, in order.
+    const image = `${'I would like you to read the notes carefully, '.repeat(6)}(a one-line request longer than one slice)\r`
     expect(image.length).toBeGreaterThan(256)
     writePty(id, image)
     await until(() => Buffer.concat(holder.input).toString() === `run the tests\rls\r${image}`)

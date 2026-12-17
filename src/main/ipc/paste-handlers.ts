@@ -28,7 +28,6 @@ import { pasteFromClipboard } from '../session-input'
 import { readClipboardImageWithRetry } from '../clipboard-image'
 import { pickPasteableImage, readClipboardFilePaths } from '../clipboard-file'
 import { logInfo } from '../debug-logger'
-import { saveClipboardImage } from './clipboard-handlers'
 import { isSessionLiveOrStarting } from '../pty-manager'
 import { isRemoteHelperTab, remoteTabPaste } from '../remote-helper'
 import { getClaudeProfileId } from '../claude-account-identity'
@@ -89,7 +88,7 @@ export function helperRouteDeps(): HelperRouteDeps {
 }
 
 export function registerPasteHandlers(getWindow: () => BrowserWindow | null): void {
-  setPasteDeps({ where: sessionWhere, savePicture: saveClipboardImage, accountDir: sessionAccountDir, takeSnap: takeSnapForPaste })
+  setPasteDeps({ where: sessionWhere, accountDir: sessionAccountDir, takeSnap: takeSnapForPaste })
   // 2.1.3-beta.21 (plan block 5.1): a helper tab's press and Snap go by file.put, then its key.
   setRemotePasteRoute(helperPasteRoute(helperRouteDeps()))
   const fromApp = appWindowSender(getWindow)

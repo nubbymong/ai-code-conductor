@@ -10,19 +10,16 @@
 //    clipboard did not take: no key, and the hint says it was not written.
 //  - The text chord (Ctrl+V with no text): only a picture pastes; a copied
 //    file or nothing answers no picture.
-//  - A helper tab before phase 5's route: the picture saved and the request
-//    by its file name from outside the terminal, "not available yet" in it,
-//    nothing to paste for the text chord; with the route registered, the route.
-//  - Snap: the picture onto the clipboard for every kind of session (Q1),
-//    then the key and the sentence on this computer, the request by file
-//    name for a helper tab with no route; a picture the clipboard did not
-//    take, nothing pasted.
+//  - A helper tab with no route registered (a test; production registers
+//    one): "not available yet", and nothing to paste for the text chord; with
+//    the route registered, the route.
+//  - Snap: the picture onto the clipboard, then the key and the sentence on
+//    this computer, the route's own paste for a helper tab ("not available
+//    yet" with no route); a picture the clipboard did not take, nothing
+//    pasted.
 //    No path in any answer or door call, on Rectangle's and Window's
 //    sentences alike. Since 2.1.3-beta.32 (plan L2.1, L2.2)
-//    the picture comes from memory: a Snap to a tab on this computer, or to
-//    a helper tab through its route, writes no file; one to a helper tab with
-//    no route writes the one fetch file it asks for (saveFetchPicture), and
-//    a fetch file that cannot be written pastes nothing.
+//    the picture comes from memory: a Snap writes no file.
 //  - Snap's token is taken for the press's own session (review round 1,
 //    R1-2).
 //  - The session's account config folder (its profile's `.claude` folder,
@@ -45,13 +42,10 @@
 // gave every OS its writer: review round 1, N4.) Red on 713c585f: the door's
 // `prompt-on-screen` (a prompt up before the sentence was sent) had no hint
 // line of its own, so it was told to press Enter (review round 2, R2-1).
-// Red on e89996bb on macOS and Linux only: the saved files' paths here were
-// Windows-shaped, and the module's basename there does not split a
-// backslash, so the request named the whole path; they are now built in the
-// shape of the OS the test runs on, as main's own saved paths are. The
-// session's account folder is built the same way since the audit after
-// 7e068f5e: the table joins it to its keybindings file, and on macOS and
-// Linux a joined Windows-shaped folder is a relative path, not the folder.
+// The session's account folder is built in the shape of the OS the test runs
+// on (the audit after 7e068f5e): the table joins it to its keybindings file,
+// and on macOS and Linux a joined Windows-shaped folder is a relative path,
+// not the folder.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -71,13 +65,6 @@ import type { PasteSessionWhere } from '../../../src/main/paste'
 
 const picture = (empty = false) => ({ isEmpty: () => empty, toPNG: () => Buffer.from([0x89, 0x50]) }) as unknown as NativeImage
 const FILE = 'C:\\Users\\me\\Pictures\\shot.png'
-/**
- * The shared screenshots folder, in this OS's own shape (`<drive>\res\screenshots`
- * on Windows, `/res/screenshots` on macOS and Linux): main saves its pictures
- * at paths of the OS it runs on, so the module's basename meets that shape
- * here too.
- */
-const SHOTS = join(parse(process.cwd()).root, 'res', 'screenshots')
 /** A session's account config folder, in this OS's own shape, as main's profile folders are. */
 const ACCOUNT_DIR = join(parse(process.cwd()).root, 'acct', 'one', '.claude')
 /**
@@ -103,12 +90,6 @@ let written: NativeImage[]
 let writeResult: 'written' | 'failed'
 let door: Array<{ sessionId: string; key: string; sentence: string | null }>
 let doorAnswer: { outcome: string }
-let saves: number
-let saved: { path: string } | { error: 'no-image' | 'too-large' }
-/** The fetch files a Snap asked main to write (2.1.3-beta.32), and whether the write fails. */
-let fetchSaves: NativeImage[]
-let fetchThrows: boolean
-const FETCH_FILE = () => join(SHOTS, 'screenshot-1700000000000-abcd1234-temp.jpg')
 /** The OS the module reads (a spread copies values, so it is set through setPasteDeps). */
 const setPlatform = (p: NodeJS.Platform) => { paste.setPasteDeps({ platform: p }) }
 let keyCtx: Array<{ platform: NodeJS.Platform; accountDir: string | null }>
@@ -126,8 +107,6 @@ beforeEach(() => {
   writeResult = 'written'
   door = []
   doorAnswer = { outcome: 'sent' }
-  saves = 0
-  saved = { path: join(SHOTS, 'clipboard-1-abcd.jpg') }
   keyCtx = []
   accountDir = null
   configBefore = process.env.CLAUDE_CONFIG_DIR
@@ -135,8 +114,6 @@ beforeEach(() => {
   rmSync(join(OWN_CONFIG, 'keybindings.json'), { force: true })
   snaps.clear()
   snapTakes = []
-  fetchSaves = []
-  fetchThrows = false
   // The Linux clipboard tool check reads this computer's PATH; it has its
   // own test (paste-linux-clipboard-tool.test.ts), so it is answered here.
   const spy = (rule: typeof CLAUDE_CLIPBOARD_PASTE) => ({ ...rule, clipboardToolMissing: () => false, key: (ctx: { platform: NodeJS.Platform; accountDir: string | null }) => { keyCtx.push(ctx); return rule.key(ctx) } })
@@ -151,10 +128,8 @@ beforeEach(() => {
     fileSize: (p) => sizes[p] ?? null,
     decodeFile: () => decoded,
     write: async (pic) => { written.push(pic); return writeResult },
-    savePicture: async () => { saves++; return saved },
     door: async (sessionId, key, sentence) => { door.push({ sessionId, key, sentence }); return doorAnswer as never },
     takeSnap: (token: string, sessionId: string) => { snapTakes.push(sessionId); const k = snaps.get(token) ?? null; snaps.delete(token); return k },
-    saveFetchPicture: (pic: NativeImage) => { if (fetchThrows) throw new Error('ENOSPC'); fetchSaves.push(pic); return FETCH_FILE() },
   } as never)
 })
 
@@ -320,10 +295,10 @@ describe('a Claude Code or Codex session on this computer', () => {
   })
 })
 
-describe('a helper tab before phase 5\'s route', () => {
-  it('a helper tab with no remote route: the request from outside the terminal, "not available yet" in it, nothing to paste for the text chord', async () => {
+describe('a helper tab with no route registered', () => {
+  it('a helper tab with no remote route: "not available yet" for any press, nothing to paste for the text chord', async () => {
     where = 'helper'
-    expect(await press('image', false)).toEqual({ outcome: 'fetch', filename: 'clipboard-1-abcd.jpg' })
+    expect(await press('image', false)).toMatchObject({ outcome: 'not-pasted', reason: 'not-available' })
     expect(await press('image', true)).toMatchObject({ reason: 'not-available' })
     expect(await press('text', true)).toMatchObject({ reason: 'no-picture' })
     expect(door).toEqual([])
@@ -338,9 +313,7 @@ describe('a helper tab before phase 5\'s route', () => {
     const pic = picture()
     await paste.pasteSnapPicture('s1', pic, SNAP_RECTANGLE_SENTENCE)
     expect(route.paste).toHaveBeenLastCalledWith('s1', { snap: { picture: pic, sentence: SNAP_RECTANGLE_SENTENCE } })
-    expect(saves).toBe(0)
     // 2.1.3-beta.32 (L2.1): a Snap to a helper tab writes no file.
-    expect(fetchSaves).toEqual([])
   })
 })
 
@@ -353,28 +326,16 @@ describe('Snap\'s picture (2.1.5)', () => {
       const r = await paste.pasteSnapPicture('s1', pic, sentence)
       expect(r).toEqual({ outcome: 'sent' })
       expect(written).toEqual([pic])
-      // 2.1.3-beta.32 (L2.1): a Snap to a tab on this computer writes no file.
-      expect(fetchSaves).toEqual([])
       expect(door).toEqual([{ sessionId: 's1', key: ESC_V, sentence }])
       expect(JSON.stringify({ r, door })).not.toContain('screenshot-2026')
     }
   })
 
-  it('a helper tab with no route: the picture still onto this computer\'s clipboard (Q1), one fetch file written, and the request by its name', async () => {
+  it('a helper tab with no route: "not available yet", nothing written to the clipboard, no key', async () => {
     where = 'helper'
     written = []
-    fetchSaves = []
-    const pic = picture()
-    expect(await paste.pasteSnapPicture('s1', pic, SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'fetch', filename: 'screenshot-1700000000000-abcd1234-temp.jpg' })
-    expect(written).toHaveLength(1)
-    expect(fetchSaves).toEqual([pic])
-    expect(door).toEqual([])
-  })
-
-  it('a fetch file that cannot be written: nothing to paste, and no request', async () => {
-    where = 'helper'
-    fetchThrows = true
-    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toMatchObject({ outcome: 'not-pasted', reason: 'no-picture' })
+    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toMatchObject({ outcome: 'not-pasted', reason: 'not-available' })
+    expect(written).toEqual([])
     expect(door).toEqual([])
   })
 

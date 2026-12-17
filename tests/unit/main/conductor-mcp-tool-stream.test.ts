@@ -147,7 +147,7 @@ class FakeLink {
  *  other provider's review (conductor-mcp-provider-binding.test.ts holds the
  *  Codex list to what that route lists). */
 const CODEX_NAMES = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).sort()
-const CLAUDE_NAMES = ['fetch_host_screenshot', 'codex_review', 'open_in_app_browser', ...CANVAS_TOOL_NAMES, ...VISION_TOOL_NAMES].sort()
+const CLAUDE_NAMES = ['codex_review', 'open_in_app_browser', ...CANVAS_TOOL_NAMES, ...VISION_TOOL_NAMES].sort()
 
 /** The browser the vision tools reach: it says which session each command was for. */
 const vision = {

@@ -1244,7 +1244,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
-  push to the in-app browser, the host screenshot fetch and the Claude review.
+  push to the in-app browser and the Claude review.
   Auto starts Codex with no prompts, so it cannot ask before them. Use
   *Standard*, where Codex asks before each one, or *Unrestricted*.
 - **CCC copies its three canvas skills into your own Codex skills folder** for

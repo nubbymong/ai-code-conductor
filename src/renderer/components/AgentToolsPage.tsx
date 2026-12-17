@@ -3,7 +3,7 @@
 // the page's first build). One tray: its head row is the master (the name, its
 // state word On or Off, its switch), then one row for each tool the app gives
 // its agents: Vision, Agent Canvas (no switch: it is on while the master is),
-// the two review tools and Host screenshots. A row is the tool's icon, its
+// and the two review tools. A row is the tool's icon, its
 // name, the machines whose sessions are using it ("In use on", then a chip
 // each: the machine's mark and its name), its state word and its switch. Every
 // name and state is visible text, and every switch is labelled by the name
@@ -54,14 +54,14 @@ const icon = (id: string, children: React.ReactNode) => (
 
 /** A row of the page. `id` is the mockup's id for it (and its test id's
  *  middle); `saved` is the switch it writes (none: Agent Canvas); `inUse` is
- *  the row of the in-use channel it reads (none: Host screenshots has no read);
+ *  the row of the in-use channel it reads;
  *  `review` is its review tool, whose rule decides whether its switch can be on. */
 interface ToolRowDef {
   id: string
   name: string
   icon: React.ReactNode
   saved: keyof ConductorToolsSettings | null
-  inUse: AgentToolRow | null
+  inUse: AgentToolRow
   review: ReviewToolKey | null
 }
 
@@ -83,10 +83,6 @@ const ROWS: readonly ToolRowDef[] = [
     id: kebab(r.key), name: r.title, saved: r.key, inUse: r.key, review: r.key,
     icon: <HarnessPill harness={r.harness} decorative mark style={{ justifySelf: 'center' }} data-testid={`tool-${kebab(r.key)}-icon`} />,
   })),
-  {
-    id: 'host-screenshots', name: 'Host screenshots', saved: 'hostTransfer', inUse: null, review: null,
-    icon: icon('host-screenshots', <><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></>),
-  },
 ]
 
 /** A machine using a tool: its id (this-computer, the machine's id, or its SSH
@@ -199,7 +195,7 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
 
   const using = useMemo(() => {
     const out: Record<string, AgentToolMachine[]> = {}
-    for (const row of ROWS) out[row.id] = row.inUse ? machinesUsing(inUse?.[row.inUse] ?? [], sessions, machines, thisKind) : []
+    for (const row of ROWS) out[row.id] = machinesUsing(inUse?.[row.inUse] ?? [], sessions, machines, thisKind)
     return out
   }, [inUse, sessions, machines, thisKind])
 

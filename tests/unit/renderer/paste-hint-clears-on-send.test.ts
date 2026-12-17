@@ -18,7 +18,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFor: vi.fn() }))
 
 const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')

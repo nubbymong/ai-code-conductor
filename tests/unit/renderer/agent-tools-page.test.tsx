@@ -10,7 +10,7 @@
  *   state word tools-master-state, the master switch tools-master-switch
  *   labelled by the h2.
  *   tools-list: one row each for Vision, Agent Canvas (no switch; Always on),
- *   the two review tools and Host screenshots. A row is tool-<row>: its icon,
+ *   and the two review tools. A row is tool-<row>: its icon,
  *   tool-<row>-name, tool-<row>-in-use (In use on, then one chip a machine,
  *   tool-<row>-machine-<machine>: its mark and its name, no number),
  *   tool-<row>-state (On or Off) and tool-<row>-switch, labelled by the name.
@@ -53,8 +53,8 @@ const FIRST_REVIEW = `${cap(DEFAULT_PROVIDER_ID)} review`
 // review first, then the default one's.
 const SECOND_ID = `${SECOND}-review`
 const FIRST_ID = `${DEFAULT_PROVIDER_ID}-review`
-const ROW_IDS = ['vision', 'canvas', SECOND_ID, FIRST_ID, 'host-screenshots']
-const ROW_NAMES = ['Vision', 'Agent Canvas', SECOND_REVIEW, FIRST_REVIEW, 'Host screenshots']
+const ROW_IDS = ['vision', 'canvas', SECOND_ID, FIRST_ID]
+const ROW_NAMES = ['Vision', 'Agent Canvas', SECOND_REVIEW, FIRST_REVIEW]
 const WITH_SWITCH = ROW_IDS.filter((id) => id !== 'canvas')
 
 // A reviewer that can run reviews now: its review switch is live.
@@ -224,7 +224,7 @@ describe('tools-head', () => {
 })
 
 describe('tools-list', () => {
-  it('five rows in order: Vision, Agent Canvas, the two review tools, Host screenshots; each name is visible text', async () => {
+  it('four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text', async () => {
     await render()
     const list = t('tools-list')
     expect(list.getAttribute('role')).toBe('list')
@@ -280,7 +280,6 @@ describe('tools-list', () => {
     }
     expect(t('tool-vision-state').style.color).toBe('var(--text-muted)')
     expect(t('tool-canvas-state').style.color).toBe('var(--text-secondary)')
-    expect(t('tool-host-screenshots-state').style.color).toBe('var(--text-secondary)')
     expect(t('tools-master-state').style.color).toBe('var(--text-secondary)')
   })
 
@@ -291,7 +290,7 @@ describe('tools-list', () => {
       expect(t(`tool-${id}-icon`).classList.contains('hpill--mark'), id).toBe(true)
       expect(t(`tool-${id}-icon`).getAttribute('aria-hidden'), id).toBe('true')
     }
-    for (const id of ['vision', 'canvas', 'host-screenshots']) {
+    for (const id of ['vision', 'canvas']) {
       const icon = t(`tool-${id}-icon`)
       expect(icon.tagName.toLowerCase(), id).toBe('svg')
       expect(icon.getAttribute('aria-hidden'), id).toBe('true')
@@ -317,7 +316,6 @@ describe('tools-list', () => {
     expect(positions()).toEqual(before.positions)
     expect(ROW_IDS.map((id) => state(id))).toEqual(onWords.map((w, i) => (ROW_IDS[i] === 'canvas' ? 'Off' : w)))
     expect(sw('vision').getAttribute('aria-checked')).toBe('false')
-    expect(sw('host-screenshots').getAttribute('aria-checked')).toBe('true')
     expect(sw(FIRST_ID).getAttribute('aria-checked')).toBe('true')
     setup()
     await render()
@@ -361,7 +359,7 @@ describe('a review that cannot run', () => {
     // Only the row's end holds it: not the name, not the row.
     expect(holder?.contains(t(`tool-${FIRST_ID}-name`))).toBe(false)
     // A row that can run has no title on its word, and neither has the master's or Agent Canvas's.
-    for (const id of [SECOND_ID, 'vision', 'canvas', 'host-screenshots']) expect(t(`tool-${id}-state`).closest('[title]'), id).toBeNull()
+    for (const id of [SECOND_ID, 'vision', 'canvas']) expect(t(`tool-${id}-state`).closest('[title]'), id).toBeNull()
     expect(t('tools-master-state').closest('[title]')).toBeNull()
   })
 
@@ -468,9 +466,9 @@ describe('tool-<row>-in-use', () => {
     expect(kind()).toBe('linux')
   })
 
-  it('a row nobody has used shows nothing there, not even the label; Host screenshots has no read and shows none', async () => {
+  it('a row nobody has used shows nothing there, not even the label', async () => {
     await render()
-    for (const id of [SECOND_ID, FIRST_ID, 'host-screenshots']) {
+    for (const id of [SECOND_ID, FIRST_ID]) {
       const group = t(`tool-${id}-in-use`)
       expect(group.textContent, id).toBe('')
       expect(q(`[data-testid="tool-${id}-in-use-label"]`), id).toBeNull()
@@ -610,8 +608,6 @@ describe('the switches', () => {
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, [REVIEW_FIRST]: false } })
     act(() => { sw(SECOND_ID).click() })
     expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, [REVIEW_SECOND]: false } })
-    act(() => { sw('host-screenshots').click() })
-    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } })
   })
 
   it('a switch saved off reads Off and turns back on', async () => {
@@ -649,40 +645,16 @@ describe('the switches', () => {
     })
     useSettingsStore.setState({ updateSettings: applying } as never)
     await render()
-    act(() => { sw('vision').click(); sw('host-screenshots').click(); sw(FIRST_ID).click() })
-    expect(applying).toHaveBeenCalledTimes(3)
-    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, hostTransfer: false, [REVIEW_FIRST]: false })
+    act(() => { sw('vision').click(); sw(FIRST_ID).click() })
+    expect(applying).toHaveBeenCalledTimes(2)
+    expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, [REVIEW_FIRST]: false })
   })
 
-  // Host screenshots is its own row (in the beta.38 build it was a camera and a
-  // bare switch in the Vision row): drawn as every other row, writing the key
-  // Settings and onboarding wrote (hostTransfer) through the one writer; main
-  // reads that key and is the gate.
-  it('Host screenshots is a row of its own with its camera icon, writing hostTransfer', async () => {
-    await render()
-    expect(t('tool-vision').contains(t('tool-host-screenshots'))).toBe(false)
-    expect(t('tool-vision').querySelectorAll('[role="switch"]')).toHaveLength(1)
-    expect(t('tool-vision').querySelector('[role="switch"]')!.getAttribute('aria-labelledby')).toBe(t('tool-vision-name').id)
-    expect(sw('host-screenshots').getAttribute('aria-checked')).toBe('true')
-    expect(state('host-screenshots')).toBe('On')
-    act(() => { sw('host-screenshots').click() })
-    expect(updateSettings).toHaveBeenLastCalledWith({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } })
-    expect((DEFAULT_CONDUCTOR_TOOLS as Record<string, boolean>).hostTransfer).toBe(true)
-  })
-
-  it('Host screenshots is inert and dim with the master off, as the other rows are', async () => {
-    setup({ conductorToolsEnabled: false })
-    await render()
-    const list = t('tools-list')
-    expect(list.contains(t('tool-host-screenshots'))).toBe(true)
-    expect(list.hasAttribute('inert')).toBe(true)
-    expect(list.className).toContain('opacity-40')
-  })
-
-  // An upgrade keeps what betas and stable stored: an off saved in Settings or
-  // onboarding (to beta.37) reads off here, and a press of another switch
-  // writes it back off. A stored file with no key keeps the old default, on.
-  it('an upgrade from a stored hostTransfer false stays false, and another switch\'s press keeps it', async () => {
+  // 2.1.3-beta.40: Host screenshots (a row of its own since beta.39) is gone with
+  // the old SSH path's tool. What an older build saved for it (hostTransfer) is
+  // left in the file and read by no row and no main code: a press of another
+  // switch writes it back as it was, and a fresh file never gets one.
+  it('no Host screenshots row, and a saved hostTransfer stays in the file, shown by no row, through another switch\'s press', async () => {
     const applying = vi.fn((u: Record<string, unknown>) => {
       useSettingsStore.setState((st) => ({ settings: { ...st.settings, ...u } }) as never)
       return Promise.resolve()
@@ -691,12 +663,13 @@ describe('the switches', () => {
     useSettingsStore.setState({ updateSettings: applying } as never)
     expect((useSettingsStore.getState().settings.conductorTools as Record<string, boolean>).hostTransfer).toBe(false)
     await render()
-    expect(sw('host-screenshots').getAttribute('aria-checked')).toBe('false')
-    expect(state('host-screenshots')).toBe('Off')
+    expect(q('[data-testid="tool-host-screenshots"]')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Host screenshots/)
     act(() => { sw('vision').click() })
     expect(useSettingsStore.getState().settings.conductorTools).toEqual({ ...DEFAULT_CONDUCTOR_TOOLS, vision: false, hostTransfer: false })
+    expect(Object.hasOwn(DEFAULT_CONDUCTOR_TOOLS, 'hostTransfer')).toBe(false)
     useSettingsStore.getState().hydrate({ conductorTools: { vision: true } } as never)
-    expect((useSettingsStore.getState().settings.conductorTools as Record<string, boolean>).hostTransfer).toBe(true)
+    expect(Object.hasOwn(useSettingsStore.getState().settings.conductorTools as object, 'hostTransfer')).toBe(false)
   })
 })
 

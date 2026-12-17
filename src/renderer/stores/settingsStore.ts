@@ -111,27 +111,23 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
 }
 
 /** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
- *  key filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  hostTransfer (Host screenshots) has its switch on the Agent tools page
- *  alone (a row of its own since 2.1.3-beta.39), no longer in Settings or
- *  onboarding; main reads it, so an off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
- *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
+ *  key filters a tool group on the conductor MCP server's tool list.
+ *  2.1.3-beta.39: Agent Canvas has no switch (always on under the master);
+ *  migrateCanvasAlwaysOn drops one saved before. 2.1.3-beta.40: Host
+ *  screenshots (hostTransfer) is gone with its tool; a value saved for it is
+ *  left in the file and read by nothing. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
   codexReview: boolean
   /** Codex sessions may ask Claude for a review (claude_review). */
   claudeReview: boolean
-  /** Sessions may fetch an image from this computer's screenshots folder
-   *  (fetch_host_screenshot). */
-  hostTransfer: boolean
 }
 
 export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   vision: true,
   codexReview: true,
   claudeReview: true,
-  hostTransfer: true,
 }
 
 export type UpdateChannel = 'stable' | 'beta'

@@ -27,16 +27,8 @@ const h = vi.hoisted(() => ({
   clipboard: null as unknown,
   files: [] as string[],
   fromFile: [] as string[],
-  saves: 0,
 }))
 const pic = (bytes: number[]) => ({ isEmpty: () => false, toPNG: () => Buffer.from(bytes), toJPEG: () => Buffer.from([0xff, 0xd8, 0xff]) })
-/**
- * The shared screenshots folder, in this OS's own shape (`<drive>\res\screenshots`
- * on Windows, `/res/screenshots` on macOS and Linux): main saves its pictures
- * at paths of the OS it runs on, so the module's basename meets that shape
- * here too.
- */
-const SHOTS = path.join(path.parse(process.cwd()).root, 'res', 'screenshots')
 
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) } },
@@ -57,7 +49,6 @@ vi.mock('../../../src/main/session-input', () => ({
 vi.mock('../../../src/main/clipboard-image', () => ({ readClipboardImageWithRetry: async () => h.clipboard }))
 vi.mock('../../../src/main/clipboard-file', async (orig) => ({ ...(await orig<typeof import('../../../src/main/clipboard-file')>()), readClipboardFilePaths: async () => h.files }))
 vi.mock('../../../src/main/paste/clipboard-writer', () => ({ writeClipboardPicture: async () => 'written' }))
-vi.mock('../../../src/main/ipc/clipboard-handlers', () => ({ saveClipboardImage: async () => { h.saves++; return { path: path.join(SHOTS, 'clipboard-9-abcd.jpg') } } }))
 vi.mock('../../../src/main/claude-account-identity', () => ({ getClaudeProfileId: () => null }))
 vi.mock('../../../src/main/account-profiles', () => ({ profileClaudeConfigDir: () => null }))
 vi.mock('../../../src/main/screenshot-capture', () => ({ takeSnapForPaste: () => null }))
@@ -81,7 +72,6 @@ beforeEach(() => {
   h.clipboard = pic([0x89, 0x50, 0x4e, 0x47, 1])
   h.files = []
   h.fromFile = []
-  h.saves = 0
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paste-handlers-'))
   registerPasteHandlers(() => null)
 })
@@ -97,7 +87,6 @@ describe('the paste channel registers the helper tab\'s route', () => {
     expect(await press('h1')).toEqual({ outcome: 'sent' })
     expect(h.puts).toEqual([{ id: 'h1', bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), kind: 'png' }])
     expect(h.door).toEqual([{ id: 'h1', key: '\u0016', sentence: PASTE_SENTENCE }])
-    expect(h.saves).toBe(0)
   })
 
   it('a copied image file: read from the file the clipboard names, and sent the same way', async () => {
@@ -136,6 +125,5 @@ describe('the paste channel registers the helper tab\'s route', () => {
     }
     expect(h.puts).toEqual([])
     expect(h.door).toEqual([])
-    expect(h.saves).toBe(0)
   })
 })

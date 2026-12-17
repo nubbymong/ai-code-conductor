@@ -73,14 +73,9 @@ export const TEMP_PICTURE_MARK = '-temp'
  */
 export const TEMP_PICTURE_SINCE_MS = Date.UTC(2026, 11, 8)
 
-/** A name for a picture this build writes: its prefix, the time it was
- *  written, a random tag, the mark and the extension (`.jpg`, or a copied
- *  file's own). */
-export function tempPictureName(kind: 'screenshot' | 'clipboard', ext: string, at: number, tag: string): string {
-  return `${kind}-${Math.trunc(at)}-${tag}${TEMP_PICTURE_MARK}${ext.toLowerCase()}`
-}
-
-/** True for a picture this build or a later one wrote (tempPictureName). */
+/** True for a picture a build between 2.1.3-beta.32 and 2.1.3-beta.39 wrote
+ *  (its name carried the mark: `clipboard-1700000000000-abcd1234-temp.png`).
+ *  No build writes one now; the sweep still clears what such a build left. */
 export function isTempPictureName(name: string): boolean {
   if (!isAppPictureName(name)) return false
   const ext = extOf(name)

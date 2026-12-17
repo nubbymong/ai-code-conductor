@@ -1,9 +1,8 @@
 /**
  * The renderer's write door, `pty:write` (plan 2.1.3-beta.17, section A2,
  * plan-review finding 6). From 2.1.3-beta.18 (plan section
- * 3.2) a tab through the session helper has the image fetch tool, so the
- * app's own image request is no longer held back there: every write, that
- * one included, reaches writePty whole and unchanged. The kill door (a close or a Restart)
+ * 3.2) a long request is no longer held back on a tab through the session
+ * helper: every write, that one included, reaches writePty whole and unchanged. The kill door (a close or a Restart)
  * forgets a remote tab's start after killPty. The SSH flow door answers
  * 'through-helper' for a tab through the helper (also after a start that
  * failed), so the overlay's catch-up poll does not put the 'Waiting for SSH
@@ -53,14 +52,14 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 registerPtyHandlers(() => ({} as never))
 const write = on.get('pty:write')!
 
-const LONG = `${'x'.repeat(300)} (use mcp__conductor__fetch_host_screenshot with filename="a.png" to load the image from the Conductor host)\r`
+const LONG = `${'x'.repeat(300)} (a one-line request longer than one 256-byte slice)\r`
 
 beforeEach(() => {
   writePty.mockClear()
 })
 
 describe('pty:write and a tab through the session helper', () => {
-  it('the app\'s own image request reaches writePty whole and unchanged, on a tab through the helper as on any other', () => {
+  it('a long one-line request reaches writePty whole and unchanged, on a tab through the helper as on any other', () => {
     expect(write).toBeTypeOf('function')
     helperTab.mockImplementation(() => true)
     try {

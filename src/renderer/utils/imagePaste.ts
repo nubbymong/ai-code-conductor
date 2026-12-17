@@ -14,9 +14,6 @@
  *   terminal: Alt+V goes to the program there as a key, ESC v (plan Q3); a
  *   CLI started there by hand reads the clipboard itself. No path is typed.
  *   Ctrl+V with no text there says nothing to paste, as before.
- * - A tab on the old SSH path (plan Q9): a focused Alt+V stays xterm's, as
- *   today; only a press from outside the terminal is reported, and main
- *   answers today's fetch request; Ctrl+V with no text says nothing to paste.
  */
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
 import { usePasteHintStore } from '../stores/pasteHintStore'
@@ -24,7 +21,6 @@ import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
-import { sendFetchRequestFor } from './imageTransfer'
 import type { Session } from '../stores/sessionStore'
 
 /** Alt+V as a terminal sends it: what a plain terminal or a partner shell gets. */
@@ -101,15 +97,15 @@ export function clearHintWhenPromptSent(sessionId: string, note: string): void {
 
 /**
  * Main's answer to a press (or to Snap's capture) applied: the hint line for
- * what was not pasted; today's fetch request for a tab on the old SSH path,
- * with `sentence`. (The path route's answer, behind the test switch, went in
- * 2.1.3-beta.22.) `textChord`: the press was Ctrl+V with
+ * what was not pasted. (The path route's answer, behind the test switch, went
+ * in 2.1.3-beta.22; the old SSH path's fetch request went in 2.1.3-beta.40.)
+ * `textChord`: the press was Ctrl+V with
  * no text, whose "nothing to paste" the caller shows itself. Returns whether
  * the press found nothing to paste. 2.1.3-beta.31 (lane L7f): a hint about a
  * picture that may be at the prompt goes once that prompt is sent
  * (clearHintWhenPromptSent).
  */
-export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean; sentence: string }): boolean {
+export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean }): boolean {
   switch (result.outcome) {
     case 'pasted':
     case 'sent':
@@ -118,9 +114,6 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
       if (how.textChord && result.reason === 'no-picture') return true
       usePasteHintStore.getState().show(sessionId, result.note)
       if (PROMPT_PICTURE_HINTS.has(result.reason)) clearHintWhenPromptSent(sessionId, result.note)
-      return false
-    case 'fetch':
-      sendFetchRequestFor(sessionId, result.filename, how.sentence)
       return false
   }
 }
@@ -136,14 +129,13 @@ export async function reportImagePaste(sessionId: string, chord: 'image' | 'text
   } catch {
     return chord === 'text'
   }
-  return applyPasteResult(sessionId, result, { focused, textChord: chord === 'text', sentence: PASTE_SENTENCE })
+  return applyPasteResult(sessionId, result, { focused, textChord: chord === 'text' })
 }
 
 /** Snap's picture (plan 2.1.5): the token its capture answered, reported to
  *  main on the paste channel once the capture has ended (the Snap button is
- *  usable again meanwhile), and main's answer applied with Snap's sentence
- *  (an old SSH path's fetch request). */
-export async function reportSnapPaste(sessionId: string, token: string, item: SnapItem, sentence: string): Promise<void> {
+ *  usable again meanwhile), and main's answer applied. */
+export async function reportSnapPaste(sessionId: string, token: string, item: SnapItem): Promise<void> {
   const api = window.electronAPI?.paste
   if (typeof api?.imageKey !== 'function') return
   let result: PasteKeyResult
@@ -152,7 +144,7 @@ export async function reportSnapPaste(sessionId: string, token: string, item: Sn
   } catch {
     return
   }
-  applyPasteResult(sessionId, result, { focused: false, textChord: false, sentence })
+  applyPasteResult(sessionId, result, { focused: false, textChord: false })
 }
 
 /** Alt+V with the focus outside the terminal, for the active session. */

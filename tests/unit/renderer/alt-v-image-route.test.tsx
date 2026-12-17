@@ -9,8 +9,6 @@
  *  - a plain terminal, and the partner view's partner shell, get Alt+V as a
  *    key (ESC v) for the program there, and main is not asked; a terminal
  *    that is not running gets nothing and the hint says so;
- *  - a tab on the old SSH path: main answers today's fetch request, which
- *    the renderer types naming the saved file, never its path (Q9);
  *  - main's note for what was not pasted goes to the session's paste hint.
  * (main's path-route answer, behind the test switch, ran the beta.20 path
  * flow until it went in 2.1.3-beta.22; its case went
@@ -31,17 +29,10 @@ const h = vi.hoisted(() => ({
   writes: [] as Array<[string, string]>,
   sendImageToSession: vi.fn(),
   sendImageToCodexSession: vi.fn(),
-  sendFetchRequestFor: vi.fn(),
   pasteImageByPathRoute: vi.fn(async (..._a: unknown[]) => {}),
 }))
 vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: (id: string, data: string) => { h.writes.push([id, data]) } }))
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({
-  sendImageToSession: h.sendImageToSession,
-  sendImageToCodexSession: h.sendImageToCodexSession,
-  sendFetchRequestFor: h.sendFetchRequestFor,
-  pasteImageByPathRoute: h.pasteImageByPathRoute,
-}))
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -75,7 +66,6 @@ beforeEach(() => {
   h.writes = []
   h.sendImageToSession.mockReset()
   h.sendImageToCodexSession.mockReset()
-  h.sendFetchRequestFor.mockReset()
   h.pasteImageByPathRoute.mockClear()
   answer = { outcome: 'sent' }
   saveImage = vi.fn(async () => ({ path: IMG }))
@@ -144,13 +134,6 @@ describe('Alt+V with focus outside the terminal, a Claude Code or Codex session 
     expect(h.pasteImageByPathRoute).not.toHaveBeenCalled()
   })
 
-  it('a tab on the old SSH path: main answers the fetch request, typed naming the saved file, never its path (Q9)', async () => {
-    answer = { outcome: 'fetch', filename: 'clipboard-1.jpg' }
-    await altV([session('ss1', { sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u' } } as Partial<Session>)], 'ss1')
-    expect(imageKey).toHaveBeenCalledWith({ sessionId: 'ss1', chord: 'image', focused: false })
-    expect(h.sendFetchRequestFor).toHaveBeenCalledWith('ss1', 'clipboard-1.jpg', PASTE_SENTENCE)
-    expect(saveImage).not.toHaveBeenCalled()
-  })
 })
 
 describe('Alt+V into a plain terminal: a key for the program there, no path (Q3)', () => {

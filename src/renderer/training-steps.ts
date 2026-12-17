@@ -400,13 +400,12 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. Vision works over SSH too via automatic reverse tunnels.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. Vision works on other machines too, through their session helper.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
-      'Reverse tunnel auto-injected on SSH connect (-R <port>) -- remote sessions reach the local Conductor MCP server',
+      'A tab on another machine reaches the same tools through its session helper',
       'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-      'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the spanner (Agent tools) in the sidebar nav' },
@@ -419,19 +418,18 @@ export const trainingSteps: TrainingStep[] = [
       '**Browser automation** via a global MCP server -- all sessions share one browser',
       'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
       '18 vision tools for Claude and Codex sessions: **screenshot, navigate, click, type** and more',
-      'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
+      'Works on **other machines** too -- a tab through its session helper reaches the same tools',
     ],
     // A Codex session on another machine runs through the session helper
     // only, never on the usual SSH path these lines describe, so the SSH
     // lines go.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
         'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-        'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',

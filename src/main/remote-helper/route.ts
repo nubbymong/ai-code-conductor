@@ -13,7 +13,7 @@
  *
  * Through the helper (in the app on Windows, macOS or Linux from
  * 2.1.3-beta.30; with no switch from 2.1.3-beta.38, the remote cutover): the
- * tab is a Claude Code or Codex tab, or a plain terminal (a Terminal only tab
+ * tab runs Claude Code or Codex, or is a plain terminal (a Terminal only tab
  * or a partner terminal), it signs in by key or with its config's saved
  * password (the app's askpass, ./askpass.ts), and its host, port and user are
  * a machine added on the Machines page, checked, and holding this build's

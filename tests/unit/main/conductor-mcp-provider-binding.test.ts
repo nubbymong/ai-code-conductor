@@ -94,7 +94,7 @@ function sseStatus(sessionId: string, token: string): Promise<number> {
 // no longer Claude's alone.
 const CLAUDE_ONLY = ['codex_review']
 const CODEX_ONLY = ['claude_review']
-const SHARED = 'fetch_host_screenshot'
+const SHARED = 'canvas_render'
 const NOW_BOTH = ['vision_status', 'vision_text', 'vision_screenshot', 'open_in_app_browser', 'canvas_render']
 
 describe('issueMcpSessionToken', () => {

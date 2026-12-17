@@ -70,7 +70,7 @@ import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable }
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
-import { startPicturesSweep, removePendingFetchPictures } from './pictures-sweep'
+import { startPicturesSweep } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
 import { closeAllWebviews } from './webview-manager'
@@ -1516,9 +1516,9 @@ if (!gotTheLock) {
     // End the vision browser an earlier run recorded and could not end (#329)
     void endRecordedVisionBrowser()
 
-    // Start the Conductor MCP server unconditionally so the fetch_host_screenshot
-    // tool is available for image transfer (Snap, image paste)
-    // in BOTH local and SSH sessions, regardless of whether browser vision is enabled.
+    // Start the Conductor MCP server unconditionally so the status ingest, the
+    // Agent Canvas and the review tools are available whether or not browser
+    // vision is enabled.
     // P7.2: resolve port from build mode (dev binds 19433, prod 19333) so dev
     // + prod can coexist on the same machine without EADDRINUSE. The
     // GlobalVisionConfig.mcpPort field is now deprecated and ignored -- per-session
@@ -1703,9 +1703,6 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // + idempotent — call it directly so the headless Chrome tree dies on quit.
     killSpawnedBrowser()
     stopConductorMcpServer()
-    // #554 (D21): the fetch tool's connection ends with the app, so a fetch
-    // file still waiting can never be fetched. Delete them now.
-    try { removePendingFetchPictures() } catch { /* none pending */ }
     killAllAgents()
     // The first-run Claude Code setup terminal is main's own, outside
     // pty-manager, so killAllPty does not reach it. Only the setup screen's

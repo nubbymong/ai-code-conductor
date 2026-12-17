@@ -47,7 +47,6 @@ const OWN_PAGE = 'on the bound session\'s own pinned browser target'
 
 /** Every row but the two review tools' (beside their registrations). */
 export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
-  { name: 'fetch_host_screenshot', class: 'local', servedToRemote: true, args: 'filename: a bare file name, no folder, of an image in the app\'s screenshots folder' },
   { name: 'vision_status', class: 'browser', servedToRemote: true, args: 'none' },
   { name: 'vision_screenshot', class: 'browser', servedToRemote: true, args: `saveTo, optional: a new .jpg or .png file in the session's own project folder, its worktree or the temp folder, refused for a session on another machine (picture-save.ts); ${OWN_PAGE}` },
   { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, the page to open; ${OWN_PAGE}` },

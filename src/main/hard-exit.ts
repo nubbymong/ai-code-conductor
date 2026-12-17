@@ -13,22 +13,18 @@
  * once the session helper has answered (session-helper/app-wiring.ts,
  * holdQuitForSessionHelper), which comes after the quit teardown has run.
  *
- * Today it has two steps, each in its own guard so one failing never skips
- * the other or the exit: end the vision browser the app started
- * (killSpawnedBrowser), which would otherwise outlive the app; and delete the
- * fetch pictures still waiting for their 60 s rule
- * (removePendingFetchPictures, 2.1.3-beta.32, #554): the fetch tool's
- * connection ends with the app, so nothing can fetch them afterwards.
+ * Today it has one step, in its own guard so a failure never skips the exit:
+ * end the vision browser the app started (killSpawnedBrowser), which would
+ * otherwise outlive the app. (A second step, deleting the old SSH path's
+ * pending fetch pictures, went in 2.1.3-beta.40 with that path.)
  */
 
 import { killSpawnedBrowser } from './vision-manager'
-import { removePendingFetchPictures } from './pictures-sweep'
 import { logError } from './debug-logger'
 
 /** The steps the update install and SIGTERM exits run before `app.exit`. */
 export function hardExitTeardown(): void {
   try { killSpawnedBrowser() } catch { /* the exit goes ahead */ }
-  try { removePendingFetchPictures() } catch { /* the exit goes ahead; the next start's sweep takes what is left */ }
 }
 
 /** What the SIGTERM exit needs from the app (index.ts passes them in). */
