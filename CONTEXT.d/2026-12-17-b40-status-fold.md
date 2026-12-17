@@ -214,9 +214,12 @@ pin pressed off in the fly-out, asserted) and shoots the lost-session part, dark
 loss, and whether Services and Sentinel are folded beside the part, are READ into the readings
 file and not asserted: the runner's own Sentinel may hold a failed check (news), which holds the
 group out. The two sentences that called the pinned shots folded are corrected.
-The new test adds 90 s to the Snap job's slots, so `ci.yml`'s job bound reads 155, 188 and 202 minutes
-(was 154, 186, 201; a ceiling, and the guard `snap-e2e-job.test.ts` reads it from the specs: red
-first, then the one-line bound). No input, step or job changed in `ci.yml`.
+The new test adds 90 s to the Snap job's slots, so `ci.yml`'s job bound read 155, 188 and 202 minutes on
+this lane (was 154, 186, 201; a ceiling, and the guard `snap-e2e-job.test.ts` reads it from the specs: red
+first, then the one-line bound). Merged into beta.40 beside the Logs shots (113 minutes of checks, 158, 191
+and 205), the checks are 114.5 minutes and the bound reads **160, 192 and 207**, recomputed by the guard's
+own rule. The lane's one step pair (the title bar statuses shots) is kept beside the Logs shots; no input or
+job changed in `ci.yml`.
 
 ### Defaults taken
 
