@@ -120,14 +120,14 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
         void processFile(filename)
       })
       w.on('error', (err) => {
-        logWarn('[statusline-watcher] fs.watch error; falling back to polling:', err)
+        logWarn('[status-file] fs.watch error; falling back to polling:', err)
         try { w.close() } catch { /* already closed */ }
         if (watcher === w) watcher = null
       })
       watcher = w
     } catch (err) {
       // fs.watch itself can throw synchronously (e.g. dir vanished). Poll covers it.
-      logWarn('[statusline-watcher] fs.watch could not start; relying on polling:', err)
+      logWarn('[status-file] fs.watch could not start; relying on polling:', err)
       watcher = null
     }
   }

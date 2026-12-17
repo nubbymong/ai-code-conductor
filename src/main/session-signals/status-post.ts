@@ -44,7 +44,7 @@ export function isOwnSession(named: unknown, from: string, via: string): boolean
   if (!otherSessionLogged.has(from)) {
     if (otherSessionLogged.size >= OTHER_SESSION_LOGGED_MAX) otherSessionLogged.clear()
     otherSessionLogged.add(from)
-    logWarn(`[statusline-watcher] a status update from session ${from} (${via}) named another session; not taken`)
+    logWarn(`[status-post] a status update from session ${from} (${via}) named another session; not taken`)
   }
   return false
 }

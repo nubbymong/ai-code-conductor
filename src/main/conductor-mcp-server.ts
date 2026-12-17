@@ -28,7 +28,6 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { logInfo, logError, logDebug, logWarn } from './debug-logger'
-
 import { atomicWriteFileSync, isRenameStageFailure } from './atomic-write'
 import { tryGetProvider } from './providers'
 import { getGlobalManager, startGlobalVision, launchBrowser } from './vision-manager'
