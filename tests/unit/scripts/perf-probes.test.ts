@@ -25,6 +25,7 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
+import { readFileSync } from 'fs'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'report.cjs'))
@@ -42,7 +43,7 @@ const AL = req('./lib/applog.cjs') as {
   shapeOf: (line: string) => string
   createLogTally: (dir: string, fsx?: unknown, clock?: () => number) => { snapshot: () => Record<string, any> }
 }
-type Files = { calls: number; sync: number; async: number; promise: number; syncMs: number; byName: Record<string, number> }
+type Files = { calls: number; sync: number; async: number; promise: number; syncMs: number; byName: Record<string, number>; fd: number; fdByName: Record<string, number> }
 type MainReading = { installedAt: number; claudeJson: { reads: number; bytes: number; ms: number }; files: Files; messages: { total: number; byChannel: Record<string, number> } }
 const readMain = (g: Record<string, any>) => P.readMainProbe(g) as unknown as MainReading
 
@@ -521,6 +522,99 @@ describe("main's counted file calls, by file name, on the thread or not", () => 
   })
 })
 
+// Review finding: the probe's synchronous list had 19 of the app's own 31 (src/main/main-thread-timing.ts FS_SYNC). The
+// calls left out (fsync, write, read, close, chmod...) are the ones only the newer builds make: atomic-write.ts flushes with
+// fsyncSync on main's thread in beta.39 and 2.1.2 has none, so the milliseconds a build held the thread read low for the
+// build that pays them. A descriptor call is counted in a count of its own (one file call stays one per open), and its
+// time is always in syncMs.
+describe("main's synchronous file calls are all seen, and the time the thread was held with them", () => {
+  const appList = () => {
+    const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'main-thread-timing.ts'), 'utf8')
+    const body = /export const FS_SYNC = \[([^\]]*)\] as const/.exec(src)![1]
+    return [...body.matchAll(/'(\w+)'/g)].map((m) => m[1])
+  }
+  it('wraps every synchronous fs call the app times itself, so the two lists cannot drift apart', () => {
+    const names = appList()
+    expect(names.length).toBe(31)
+    const fsMod: Record<string, any> = {}
+    const originals: Record<string, unknown> = {}
+    for (const n of names) { originals[n] = () => undefined; fsMod[n] = originals[n] }
+    P.installMainProbe(fsMod, {}, () => 0)
+    expect(names.filter((n) => fsMod[n] === originals[n])).toEqual([])
+  })
+
+  /** fs stand-ins whose every call takes 1 ms of a clock the test advances, and an openSync that gives out descriptors. */
+  function fdStub() {
+    const fsMod: Record<string, any> = {}
+    let fd = 2
+    fsMod.openSync = () => ++fd
+    for (const n of appList()) if (n !== 'openSync') fsMod[n] = () => undefined
+    // fs.writeFileSync opens, writes and closes through the module's own functions, as Node does.
+    fsMod.writeFileSync = function (file: string) { const d = fsMod.openSync(file); fsMod.writeSync(d, 'x'); fsMod.closeSync(d) }
+    for (const n of ['write', 'read', 'fsync', 'fdatasync', 'close', 'fstat', 'ftruncate', 'chmod', 'cp', 'mkdtemp', 'rmdir', 'symlink']) fsMod[n] = () => undefined
+    fsMod.promises = { chmod: () => Promise.resolve(), cp: () => Promise.resolve(), mkdtemp: () => Promise.resolve(), rmdir: () => Promise.resolve(), symlink: () => Promise.resolve() }
+    let t = 0
+    const g: Record<string, any> = {}
+    P.installMainProbe(fsMod, g, () => (t += 1))
+    return { fsMod, g }
+  }
+
+  it('holds the thread through an open, a write, a flush and a close: all four are in the time, one of them is a file call', () => {
+    const { fsMod, g } = fdStub()
+    const fd = fsMod.openSync('C:/data/settings.json.tmp', 'wx')
+    fsMod.writeSync(fd, Buffer.alloc(1024 * 1024))
+    fsMod.fsyncSync(fd)
+    fsMod.closeSync(fd)
+    const f = readMain(g).files
+    expect(f.syncMs).toBe(4)
+    expect(f).toMatchObject({ calls: 1, sync: 1, fd: 3 })
+    // The descriptor calls are named by the file the open gave the descriptor to.
+    expect(f.fdByName).toEqual({ 'settings.json.tmp': 3 })
+    expect(f.byName).toEqual({ 'settings.json.tmp': 1 })
+  })
+
+  it('names a descriptor it was not given by an open it saw (fd), and forgets a descriptor at its close', () => {
+    const { fsMod, g } = fdStub()
+    fsMod.fsyncSync(99)
+    const fd = fsMod.openSync('C:/data/a.json', 'r')
+    fsMod.readSync(fd, Buffer.alloc(8))
+    fsMod.closeSync(fd)
+    fsMod.fstatSync(fd)
+    expect(readMain(g).files.fdByName).toEqual({ '(fd)': 2, 'a.json': 2 })
+  })
+
+  it('counts each of the twelve forms the first list left out', () => {
+    const { fsMod, g } = fdStub()
+    for (const n of ['chmodSync', 'cpSync', 'mkdtempSync', 'rmdirSync', 'symlinkSync']) fsMod[n]('C:/data/' + n)
+    for (const n of ['readSync', 'writeSync', 'fsyncSync', 'fdatasyncSync', 'fstatSync', 'ftruncateSync', 'closeSync']) fsMod[n](5)
+    const f = readMain(g).files
+    expect(f).toMatchObject({ calls: 5, sync: 5, fd: 7, syncMs: 12 })
+    expect(Object.keys(f.byName).sort()).toEqual(['chmodSync', 'cpSync', 'mkdtempSync', 'rmdirSync', 'symlinkSync'])
+  })
+
+  it('counts the callback and promise forms of the same calls, and does not time them', () => {
+    const { fsMod, g } = fdStub()
+    for (const n of ['chmod', 'cp', 'mkdtemp', 'rmdir', 'symlink']) fsMod[n]('C:/data/' + n, () => undefined)
+    for (const n of ['write', 'read', 'fsync', 'fdatasync', 'close', 'fstat', 'ftruncate']) fsMod[n](5, () => undefined)
+    for (const n of ['chmod', 'cp', 'mkdtemp', 'rmdir', 'symlink']) fsMod.promises[n]('C:/data/' + n)
+    const f = readMain(g).files
+    expect(f).toMatchObject({ calls: 10, async: 5, promise: 5, fd: 7, syncMs: 0 })
+  })
+
+  it('counts a descriptor call made inside another counted call once, as a part of it', () => {
+    const { fsMod, g } = fdStub()
+    fsMod.writeFileSync('C:/data/one.json', 'x')
+    expect(readMain(g).files).toMatchObject({ calls: 1, sync: 1, fd: 0, syncMs: 1 })
+  })
+
+  it('keeps the descriptor names bounded', () => {
+    const { fsMod, g } = fdStub()
+    for (let i = 0; i < 3500; i++) { const fd = fsMod.openSync('C:/many/f-' + i); fsMod.fsyncSync(fd); fsMod.closeSync(fd) }
+    expect(Object.keys(readMain(g).files.fdByName).length).toBeLessThanOrEqual(3001)
+    expect(readMain(g).files.fd).toBe(7000)
+  })
+})
+
 describe('the messages main sends the window, by kind', () => {
   function electronStub() {
     const sent: Array<{ channel: string; args: unknown[]; self: unknown }> = []
@@ -636,6 +730,14 @@ describe('the hourly rates of the new counters', () => {
     const a = main(0, files(0, 0, 0, {}), 100, { 'pty:data:<id>': 90, 'hooks:event': 4 })
     const b = main(10_000, files(0, 0, 0, {}), 700, { 'pty:data:<id>': 640, 'hooks:event': 44 })
     expect(Q.messageRates(a, b).hookPerSec).toBe(4)
+  })
+
+  it('turns the descriptor calls into an hourly count of their own, apart from the file calls', () => {
+    const a = main(0, { ...files(100, 60, 10, {}), fd: 0, fdByName: {} }, 0, {})
+    const b = main(60_000, { ...files(160, 90, 40, {}), fd: 30, fdByName: { 'settings.json': 30 } }, 0, {})
+    expect(Q.fileCallRates(a, b)).toMatchObject({ callsPerHour: 3600, fdPerHour: 1800 })
+    // A build whose counters never held one (or an older probe) has none, which is a count and not a missing one.
+    expect(Q.fileCallRates(main(0, files(1, 1, 0, {}), 0, {}), main(1000, files(2, 1, 0, {}), 0, {})).fdPerHour).toBe(0)
   })
 
   it('gives no rate across a reinstall, with no time between, or from a build with no counter', () => {
