@@ -363,6 +363,15 @@ export function windowsAclPrincipals(user: string = currentUserName(), domain: s
  *  hold most names (see the notes above). The file is read once and deleted
  *  whatever happened. */
 export function windowsAclEntries(target: string): string[] {
+  return windowsAclRead(target) ?? []
+}
+
+/** windowsAclEntries, telling a read that FAILED (null: the run did not end on
+ *  its own with success, as when the drive does not answer or the time limit
+ *  comes) from one that succeeded and gave no usable list ([]: no access list,
+ *  one that cannot be read, a file that is not one read's answer). Only
+ *  readAndProve asks the difference. */
+function windowsAclRead(target: string): string[] | null {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
   let ran = false
@@ -380,12 +389,15 @@ export function windowsAclEntries(target: string): string[] {
 const ACL_SAVE_MAX_BYTES = 1024 * 1024
 
 /** The entries in a read's save file, read once and deleted, for both ways a
- *  read is started (windowsAclEntries, windowsAclEntriesOffThread). Read only
+ *  read is started (windowsAclRead, windowsAclEntriesOffThread). Read only
  *  when that read `succeeded`; deleted whatever happened. A small file in
- *  this user's temp folder, read in one go. Never throws. */
-function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] {
+ *  this user's temp folder, read in one go. Null when the read did not
+ *  succeed; none ([]) when it did and the file gave no usable list. Never
+ *  throws. */
+function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] | null {
   try {
-    if (!succeeded || fs.statSync(saveFile).size > ACL_SAVE_MAX_BYTES) return []
+    if (!succeeded) return null
+    if (fs.statSync(saveFile).size > ACL_SAVE_MAX_BYTES) return []
     return aclEntriesInSave(fs.readFileSync(saveFile))
   } catch {
     return []
@@ -776,8 +788,14 @@ function whoamiUserSidOffThread(): Promise<string> {
 
 /** A read of `target`'s list, as the sequence asks for it. */
 function* readAclStep(target: string): AclSteps<string[]> {
+  return (yield* readAclStepOrNull(target)) ?? []
+}
+
+/** readAclStep, telling a run that FAILED (null) from a read that succeeded
+ *  and gave no usable list ([]): see windowsAclRead. */
+function* readAclStepOrNull(target: string): AclSteps<string[] | null> {
   const answer = yield { read: target }
-  return Array.isArray(answer) ? answer : []
+  return Array.isArray(answer) ? answer : null
 }
 
 /** An icacls run with `args`, as the sequence asks for it: its exit code. */
@@ -791,7 +809,7 @@ function runAclStepsHere<T>(steps: AclSteps<T>): T {
   let r = steps.next()
   while (!r.done) {
     const step = r.value
-    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
+    r = steps.next('read' in step ? windowsAclRead(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
   }
   return r.value
 }
@@ -810,13 +828,13 @@ async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   return r.value
 }
 
-/** windowsAclEntries with icacls started by execFile and awaited: the same
+/** windowsAclRead with icacls started by execFile and awaited: the same
  *  program, arguments and time limit, the same save file taken the same way
- *  (takeAclSaveFile, once the run has ended), and the same answer (no
- *  entries when the read failed in any way: a run that did not end on its
- *  own with success is never read, whatever its file holds). What it prints
- *  is one summary line, never near Node's limit. Never rejects. */
-function windowsAclEntriesOffThread(target: string): Promise<string[]> {
+ *  (takeAclSaveFile, once the run has ended), and the same answer (null when
+ *  the read failed in any way: a run that did not end on its own with success
+ *  is never read, whatever its file holds). What it prints is one summary
+ *  line, never near Node's limit. Never rejects. */
+function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
   return new Promise((resolve) => {
@@ -1112,7 +1130,9 @@ const HARDENED_DIR_MEMO_MAX = 512
  *     the next write asks again beside itself, REPROOF_TRIES times in all;
  *     after that the next write hardens the folder on the main thread as it
  *     always did (inside the ten minutes the entry still answers, as it always
- *     did). A read that DOES show another list ends the entry at once.
+ *     did). A read that DOES end with a list, whatever it shows (another list, or
+ *     none at all: D:NO_ACCESS_CONTROL gives everyone full access), ends the
+ *     entry at once.
  *   * `forgetHardenedDir` drops one folder at once. `atomicWriteSecure` calls
  *     it for a write that failed, as do the two config writers that do not go
  *     through it (the session state and the saved price lists).
@@ -1165,7 +1185,7 @@ export function forgetHardenedDir(dir: string): void {
   try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
 }
 
-/** A read of `dir` that gave no list, counted against the proof still remembered
+/** A read of `dir` whose run did not end with success, counted against the proof still remembered
  *  for it, if any (proofOfFolderForWrite stops leaving the folder to a proof
  *  beside the write after REPROOF_TRIES of them). Never throws. */
 function noteProofReadFailed(dir: string): void {
@@ -1186,14 +1206,19 @@ function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: bo
   // Before the read, so what is remembered is the folder the read saw.
   const idBefore = realFolderId(dir)
   const forgetsBefore = forgetsSoFar
-  const entries = yield* readAclStep(dir)
+  const read = yield* readAclStepOrNull(dir)
+  const entries = read ?? []
   if (!windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) {
-    if (entries.length === 0) {
-      // No list came back at all: the run did not end on its own with success
-      // (the drive did not answer, the time limit). That is not a list that
+    if (read === null) {
+      // The run did not end on its own with success (the drive did not answer,
+      // the time limit): no list came back at all. That is not a list that
       // shows other rights, and it says nothing against a proof remembered for
       // the folder: it is counted against it (noteProofReadFailed) and the
-      // folder stays remembered as due.
+      // folder stays remembered as due. Only this counts as a miss: a read that
+      // SUCCEEDED and gave no usable list (no access list at all,
+      // D:NO_ACCESS_CONTROL, which gives everyone full access, or one that
+      // cannot be parsed) shows rights that are not owner-only, and ends the
+      // proof like any other list below.
       noteProofReadFailed(dir)
     } else {
       // A read that shows another list ends any proof still remembered for the

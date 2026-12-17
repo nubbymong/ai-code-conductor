@@ -813,6 +813,23 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     expect(h.asyncCalls).toBe(0)
   })
 
+  it('a read that SUCCEEDED and showed no list (D:NO_ACCESS_CONTROL, everyone has full access) is another list, not a stall: it ends the proof at once, as a loosened one does', async () => {
+    const { f } = provenConfig()
+    f.entries = ['NO_ACCESS_CONTROL'] // the loosest list there is; the fake saves `D:NO_ACCESS_CONTROL`
+    f.refuseWrites = true // and it cannot be repaired
+    vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
+    ensureConfigDir()
+    expect(onMainThread(), 'the write is not held').toBe(0)
+    await settle()
+    expect(h.asyncReads, 'the read that showed it, and no read after a write that was refused').toBe(1)
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+
+    // Nine minutes in, so the memo would still answer if the read had been taken for a stall.
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'a list that shows no access control is not a stall').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls, 'no proof asked beside the write').toBe(0)
+  })
+
   it('a loosened list that is repaired but whose read after the write cannot be read: said once, and the next write hardens on this thread', async () => {
     const { f } = provenConfig()
     f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)']
