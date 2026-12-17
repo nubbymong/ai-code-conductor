@@ -44,7 +44,8 @@ The decision stays ADR-060; no new ADR is needed (nothing here changes what a co
 - **The session scope goes**: nothing reads a conversation's messages by session now, so the handler's schema
   takes only a conversation id (a scope by session is refused), and the preload, the bridge types and the hook
   say the same. The worker's parser and the database's session page are still there, unreached from the app,
-  and about thirty native tests exercise them; deleting them is a cleanup of its own.
+  and about thirty native tests exercise them; deleting them is a cleanup of its own, named for pull request 3
+  (see "The review round").
 - **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:434`), saved on a press and
   read by the page and the pane (`hooks/useLogsView.ts`).
 
@@ -67,8 +68,6 @@ text nodes only; Chat keeps the sanitised Markdown it had. No adversarial pass w
 - **Not available from this app's data**: the Files of a Codex conversation read 0 (only the Claude edit
   tools' paths are recorded); the model is shown on the pill when Tokenomics knows it, but the effort has no
   source in Tokenomics' session detail, so the pill has no effort.
-- **The place in Messages across Tools and Files**: leaving Messages for a list draws the transcript again at
-  its end when you come back (the window is kept, the scroll offset is not).
 - **ci.yml**: the Logs spec is still three tests (the shots are steps of the third), so the job's timeouts are
   unchanged and `Run the Logs shots` is the same step; its comment still lists PR 1's shot names.
 
@@ -77,11 +76,67 @@ text nodes only; Chat keeps the sanitised Markdown it had. No adversarial pass w
 - `tests/wp1/provider-name-ceilings.json` and `provider-name-ratchet.test.ts`: ChatTranscriptView's entry is
   gone (the view names no harness: it reads the registry), so the total of comparisons is 215, down from 216.
 - `tests/unit/architecture/page-effects-run-once.test.ts`: the hook's allowed effect is renamed for the state
-  it sets now (`setPageError`, `setHeld`); the number of allowed effects is unchanged.
+  it sets now (`setPageError`, `setHeld`); the review round adds ONE entry (`markBehind` at a show: a surface that
+  was away heard no push, so a reader who is not following may no longer be at the end) and `MAX_ALLOWED` goes
+  from 52 to 53, with the reason in the list. Every other new effect of the round is on `useOnChangeLayout`.
 - The legacy Codex gate (`tests/wp1/legacy-codex-gate.test.ts`) was green at the start and is RED at the end:
   the file `ChatTranscriptView.tsx` no longer mentions Codex at all, so the gate reports it STALE and the
   manifest digest drifted. The ledger row is to be marked resolved and the skeleton run again by whoever owns
   the ledger; this pull request does not touch the ledger or the manifest.
+
+### The review round
+
+An independent review of this pull request (open conversation, Chat and Plain, paging both ways) found thirty
+points; each is fixed, or said not to be a problem, here. Every fix is a red commit then a green one.
+
+- **The window** (`useWindowedTurns`): a jump while an older or newer page is on its way no longer leaves
+  Older or Newer grey for good (the flags are cleared by the jump and by a new scope, and a read that is no
+  longer the window's does not touch them); a reader who is scrolled up and comes back after a hide holds a
+  window that may not be the end (`atEnd` false, the Newer row is drawn); a Newer page that lands at the end
+  for a reader who is still at the bottom makes them follow again; a jump that cannot be read over rows held
+  says Could not load with Retry, and Retry repeats the jump; Older and Newer are anchored on the first and last
+  real row, never a divider (a divider of a run that appears twice stands at the run's first stretch).
+- **The place** (`ChatTranscriptView`): the line at the top is read in the render that draws the change and
+  found again by its name, for an older page (with a fourth page dropped from the bottom in the same commit), a
+  newer page and a switch of view; a reader who follows the end stays at the end when they press Plain (and
+  the follow is not ended); a fold the reader pressed stays as pressed when older calls join it; a fold at the
+  edge of the window says "at least" (`5+ tools`); Older and Newer also load when what is drawn does not fill
+  the view, and not for a box with no size, a page that failed or the start or end of the conversation; the
+  focus goes back to the button that was pressed (or the log region, if it is gone); the log region is quiet
+  (`aria-live="off"`) and a status line says the newest line of a live conversation to a reader who follows
+  the end; the clamp of a long reply is a count of 20 px lines with the mockup's fade, the reply's mark is the
+  list's harness mark, and the log region and More have the page's dashed focus ring.
+- **The walk** (`shared/logs-plain.ts`, `chat-blocks.ts`): a divider is dated by its own day (a day line is drawn
+  before it when its day is new, and a day's key carries the row's place so two days never share one); a
+  rotation that ends the conversation says nothing after it; a subagent step with no tool is a quiet line of
+  its own (Subagent) and never counted as a tool; one with a tool name is a tool, in Chat and in Plain.
+  Tools, in the head, still counts the conversation's own calls only (`conversations.nTool` is a stored number;
+  recounting it would need a migration), where a fold also counts the subagent's.
+- **The head** (`OpenConversation`, `useConversationFacts`): the facts are asked for when the first page has
+  landed, and read again only when THIS conversation moved on (a push that names it, its live state, the end of
+  the one-time build), where they used to be read again for every push of any conversation. The outline reads on
+  the same terms. The worker reads the tools and the files in one pass in place of three, and the cost is read
+  again with the head. The model on the pill is the one of the file written last by Tokenomics' own time.
+  `NotebookEdit` is out of the list of file tools: the app keeps one key of a tool's input, `file_path`, so its
+  `notebook_path` was never found; a path longer than the app keeps is listed as it was kept, cut.
+- **The place across Tools and Files**: the messages and the outline stay in place, unseen, while the list lies over
+  them, so the reader finds the line they left (no new page, no jump to flash).
+- **Dividers** are dated by the stretch they open, not by the run (`walkSpans` carries the stretch's start; the seam
+  divider of an Older page is dated by the anchor's stretch).
+- **The switch** is a group named View of two pressed buttons, both reached by Tab, as the mockup says (no arrow
+  keys); 24 px high; the page's e2e spec reads it so.
+- **The pane**: logging off is said in the page's words with the page's Turn on (only for the global switch); a pane
+  opened during the one-time build asks again when the build ends.
+- **The home folder** is marked by the worker on an open conversation, a list row and a match, as it is on a project
+  group, and named so; the facts row says hours as `h`; a long path in Files loses its start; the rest row has an
+  empty count; a tool call reads the same line in Chat as in Plain.
+- **Dead code**: the container `ChatTranscript.tsx` and its test are deleted (nothing used it). The worker's
+  session scope, the database's session page and the native tests of both (about twenty-five, each of which
+  needs its run bound to a file and its conversation built before it can read by conversation) are NOT deleted
+  here: that is a cleanup commit of its own, named for pull request 3, since it rewrites tests and not behaviour.
+  Nothing reaches them from the app.
+- **Not changed, on purpose**: a conversation read from another machine's files is LOGSR40's. No changelog line was
+  added: these are fixes inside the unreleased feature the entry already describes.
 
 ### Honest notes
 
@@ -102,6 +157,11 @@ text nodes only; Chat keeps the sanitised Markdown it had. No adversarial pass w
   run's other failures were the two Test part 4 jobs, both only the legacy Codex gate above. The steps this pull
   request added to the third test were skipped by that first failure (serial tests), so their first run is the
   next dispatch.
+- The review round changed tests that pinned the old behaviour: the view switch tests (a group, `aria-pressed`),
+  the facts row (`2.5h`), the tab pane's logging-off test (the page's words), the Tools test (the messages are
+  hidden, not gone), the day line test (Continued is drawn only where the window does not hold the end), the
+  empty-state case for logging off, and the fold-row test (the scroll position is now exact, and was a range
+  from 0 to 300 that a wrong answer also met; a mutant of the scroll's offset turns it red).
 - Mutants run on this pull request, each turning a named test red: no `loadNewer` (5 hook tests); a jump
   anchored at the line (3); pages of 100 (4); Plain drawing Markdown (1); the switch not saved (2); a switch that
   resets the scroll (1); background results counted as tools (1); cost shown as 0 (2); tools counted over copies
