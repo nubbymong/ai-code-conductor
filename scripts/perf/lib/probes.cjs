@@ -208,6 +208,57 @@ function logRates(a, b) {
   return { seconds, linesPerHour: perHour(lines, seconds), top: topGrown(a.shapes, b.shapes, seconds, 'shape', 'perHour') }
 }
 
+/**
+ * The day's readings (run-matrix.cjs --day, OPT40 PR 1) as the figures the stable-notes table quotes.
+ * `readings` are the day's windows in time order, each { tag, mode, from, to, privateMb (the app's
+ * private MB over the window, null when not read), heap ({ renderer, main } after a forced
+ * collection: { usedMb } or { error }), log ({ start, end } tally snapshots), mainEnd (main's snapshot
+ * at its end, with the counters) }. `starts` is the day's process-start trace (parseStartTrace) or
+ * null, `mainPid` the app's main process. The working readings are the busy ones: the first is the
+ * app after its start, the last the end of the day, the one before it the base the growth is read
+ * from (minute 30 in the day's plan). Everything an hour is from the end of the base reading to the
+ * end of the last, so the counters and the memory cover the same stretch. A figure with no reading
+ * behind it is null, never 0.
+ */
+function dayFigures(readings, { starts = null, mainPid = null } = {}) {
+  const all = (readings || []).slice().sort((a, b) => a.from - b.from)
+  const busy = all.filter((r) => r.mode === 'busy')
+  const rest = all.find((r) => r.mode === 'idle') || null
+  const first = busy[0] || null
+  const end = busy.length ? busy[busy.length - 1] : null
+  const base = busy.length > 1 ? busy[busy.length - 2] : null
+  const mb = (r) => (r && finite(r.privateMb) ? r.privateMb : null)
+  const heapOf = (r, which) => (r && r.heap && r.heap[which] && finite(r.heap[which].usedMb) ? r.heap[which].usedMb : null)
+  const hours = base && end && end.to > base.to ? (end.to - base.to) / 3600000 : null
+  const grew2 = (a, b) => (hours === null || a === null || b === null ? null : (b - a) / hours)
+  const files = base && end ? fileCallRates(base.mainEnd, end.mainEnd) : null
+  const messages = base && end ? messageRates(base.mainEnd, end.mainEnd) : null
+  const logs = base && end && base.log && end.log ? logRates(base.log.end, end.log.end) : null
+  let processesStarted = null
+  if (starts && finite(mainPid) && hours !== null) {
+    const kids = appChildren(starts.starts, mainPid, base.to, end.to)
+    processesStarted = { total: kids.total, perHour: kids.total / hours, names: kids.names }
+  }
+  return {
+    readings: all.map((r) => ({ tag: r.tag, mode: r.mode, privateMb: mb(r), rendererHeapMb: heapOf(r, 'renderer'), mainHeapMb: heapOf(r, 'main') })),
+    startMb: mb(first),
+    baseMb: mb(base),
+    endMb: mb(end),
+    restMb: mb(rest),
+    hours,
+    mbPerHour: grew2(mb(base), mb(end)),
+    rendererHeapMbPerHour: grew2(heapOf(base, 'renderer'), heapOf(end, 'renderer')),
+    mainHeapMbPerHour: grew2(heapOf(base, 'main'), heapOf(end, 'main')),
+    logLinesPerHour: logs ? logs.linesPerHour : null,
+    fileCallsPerHour: files ? files.callsPerHour : null,
+    fileSyncCallsPerHour: files ? files.syncPerHour : null,
+    fileSyncMsPerHour: files ? files.syncMsPerHour : null,
+    messagesPerSec: messages ? messages.perSec : null,
+    processesStarted,
+    tops: { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [] },
+  }
+}
+
 /** The frames a renderer drew in a trace (Chromium's JSON trace: an array, or { traceEvents }):
  *  DrawFrame, BeginFrame and Commit events of process `pid`, as window-motion.spec.ts counts them. */
 function countFrames(trace, pid) {
@@ -481,4 +532,4 @@ function compareRows(before, after) {
   return { rows, onlyBefore: [...A.keys()].filter((t) => !B.has(t)), onlyAfter: [...B.keys()].filter((t) => !A.has(t)) }
 }
 
-module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, fileCallRates, messageRates, logRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowTops, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }
+module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, fileCallRates, messageRates, logRates, dayFigures, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowTops, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }
