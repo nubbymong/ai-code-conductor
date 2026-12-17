@@ -510,26 +510,27 @@ export class AskpassBroker implements SshSignIn {
   }
 
   /** The app's own problem, apart from a saved password's: its words, and
-   *  `oldSsh` where it is the ssh's version (the route says Update ssh). */
-  private appProblem(): { text: string; oldSsh?: true } | null {
+   *  `oldSsh` where it is the ssh's version (the route says Update ssh).
+   *  `start`: the ask may start the look at the program that a copy which failed
+   *  is due (a tab's own ask does; a lease never does, it only waits for one
+   *  that runs, lease()). */
+  private appProblem(start = true): { text: string; oldSsh?: true } | null {
     const program = this.d.program()
     const exists = this.exists()
     if (!program || !exists(program)) return { text: ASKPASS_TEXT.noProgram }
     // Probe P2: the Windows ssh client never starts an askpass in a folder
     // whose name has a letter outside ASCII (a space, a UNC path and an 8.3
-    // short path all start): such a path goes by its short name, and until
-    // that is looked up (warm) it counts as none. Only on Windows: elsewhere
-    // the program goes to ssh as it is (askpassProgram).
+    // short path all start): such a path goes by a short name or an owner-only
+    // copy, which is looked up once (warm). Only on Windows: elsewhere the
+    // program goes to ssh as it is (askpassProgram).
     if (this.askpassProgram(program) === null) {
       // The first look, or the next try of a copy that failed once its time is
-      // come (lookUpShort), starts here. While it runs nothing is reported, as an
-      // ssh version not read yet counts for none: the folder's name is what is
-      // said once a look ended with none, not while one runs (a tab that starts
-      // in that window goes through the helper, and lease() waits for the look
-      // and judges again).
-      this.lookUpShort(program)
-      if (this.shortLookup) return null
-      return { text: ASKPASS_TEXT.nonAscii }
+      // come (lookUpShort), starts here. While one runs the folder's name is not
+      // said (it is not known yet): a tab that starts in that window goes through
+      // the helper, and lease() waits for the look and judges again. What is
+      // known all the same, an ssh already read as too old, is judged below.
+      if (start) this.lookUpShort(program)
+      if (!this.shortLookup) return { text: ASKPASS_TEXT.nonAscii }
     }
     const v = this.version
     if (v && this.belowMinSsh(v) && !this.olderRule()) return { text: ASKPASS_TEXT.oldSsh(v), oldSsh: true }
@@ -549,16 +550,18 @@ export class AskpassBroker implements SshSignIn {
     return this.appProblem()?.oldSsh === true
   }
 
-  /** Look up the askpass program's short name now, where it needs one (start-up, and each lease): never off Windows. A copy that failed is
-   *  tried again here once ASKPASS_COPY_RETRY_MS has passed; the look runs one at a time, and this waits for the one that runs. */
+  /** Look up the askpass program's short name now, where it needs one (start-up, and each lease that finds none looked up): never off Windows.
+   *  The look runs one at a time, and this waits for the one that runs. */
   async warm(): Promise<void> {
     await this.look()
   }
 
-  /** Start the look at the program where it needs one (see warm), and give the one that runs, or null: no await when there is none to wait for. */
+  /** Give the look at the program that runs, or null (no await when there is none to wait for), and start one only where none has run for this
+   *  program or a press (retry()) brought the retry of a copy that failed forward. The timed retry is a tab's own ask (problem()): a lease to a
+   *  machine that keeps no password must not wait for the copy of a program it will not use. */
   private look(): Promise<void> | null {
     const program = this.d.program()
-    if (program && this.asciiProgramOnly() && !plainAscii(program)) this.lookUpShort(program)
+    if (program && this.asciiProgramOnly() && !plainAscii(program) && (this.short?.from !== program || this.short.retryAt === 0)) this.lookUpShort(program)
     return this.shortLookup
   }
 
@@ -581,7 +584,7 @@ export class AskpassBroker implements SshSignIn {
   }
 
   /** The program's short name; where there is none, 2.1.3-beta.39 (lane LEG39, PR 5), an owner-only copy of it (deps.copyProgram); else none.
-   *  Once per program, but a copy that failed is tried again at the first ask after ASKPASS_COPY_RETRY_MS (retry() brings that time forward). */
+   *  Once per program, but a copy that failed is tried again at the first tab ask (problem()) after ASKPASS_COPY_RETRY_MS, or at once at a press (retry()); a lease never starts the timed one. */
   private lookUpShort(program: string): void {
     if (this.shortLookup) return
     if (this.short?.from === program && (this.short.retryAt === undefined || this.now() < this.short.retryAt)) return
@@ -640,16 +643,17 @@ export class AskpassBroker implements SshSignIn {
     const generation = this.generation
     if (version) this.version = version
     // The look at the program (its short name or owner-only copy) ends before this judges anything: a lease may be the first to ask, and a
-    // tab that started while a look ran was told no problem (problem()).
-    const looking = this.look()
-    if (looking) await looking
+    // tab that started while a look ran was told no problem (problem()). A look that another ask started meanwhile is waited for too.
+    for (let looking = this.look(); looking; looking = this.shortLookup) await looking
     const key = targetKey(target)
     const first = o.firstConnection === true
     // A machine's first connection from a config that keeps no password (an
     // Add from a key config) takes no saved password, whatever another
     // config of that machine keeps.
     const saved: SavedPassword = first && o.ownPassword !== true ? { none: true } : this.saved(target)
-    const appProblem = this.problem()
+    // Judged without starting a look: one that began now would end after this, and leave no program to hand out (a tab's own ask starts the
+    // timed retry).
+    const appProblem = this.appProblem(false)?.text ?? null
     let password = ''
     let print = ''
     let keyNote: string | null = null
@@ -719,7 +723,10 @@ export class AskpassBroker implements SshSignIn {
     // that server, removed its folder and blanked the leases it knew, which
     // this one was not among.
     if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
-    const program = this.askpassProgram(this.d.program() as string) as string
+    const program = this.askpassProgram(this.d.program() as string)
+    // The program that was judged is the one ssh is given: where it is none now (the app's folder moved under this lease), no endpoint is handed out,
+    // and ssh signs in by key with its note, never with a program path that is the text null.
+    if (program === null) return 'password' in saved ? keyOnly(ASKPASS_TEXT.nonAscii) : { keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii) }
     const token = randomBytes(32).toString('hex')
     // No saved password to give, and no password answer can come (the user is
     // not at that machine with a dialog to show, nothing typed is held for
