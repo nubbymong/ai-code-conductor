@@ -31,6 +31,11 @@
  * not-found is said once in a polite status; after two polls with no answer
  * the beat rests (a still grey dot, still Checking).
  *
+ * Fix round 2 after the recheck: a confirm's false that came after a true
+ * (shown by a later poll or by Check again while the confirm was out or
+ * waiting) is not the second of two falses in a row; it is a new first false,
+ * the dot stays as it is and the bar waits again.
+ *
  * Mutants, each shown red: the first false shown as red; the confirm timer
  * left after unmount; the beat taken out of the app's own class; a late
  * confirm applied over a newer answer.
@@ -390,6 +395,67 @@ describe('the CLI dot never starts red', () => {
     deferred[1](true) // the newer one answers after it: it is used
     await advance(0)
     expect(stateOf()).toBe('found')
+  })
+
+  it('order C: a confirm sent after a poll that then answers true, answering false, is one false after a true: the dot stays green and a new confirm follows', async () => {
+    // Ask 1 (sent at 0 s) answers false at 29 s: a first false, the confirm is
+    // due at 31 s. Ask 2 (the poll at 30 s) is still out when the confirm goes
+    // (ask 3, at 31 s). Ask 2 answers true at 32 s: green. Ask 3 answers false
+    // at 33.5 s. That false came after a true: it is not the second false of
+    // two in a row, so it is a new first false (the dot stays as it is and the
+    // bar asks once more). Ask 4 says false again: now two in a row, red.
+    replies = ['defer', 'defer', 'defer', false]
+    const w = watchStates()
+    await render()
+    await advance(29_000)
+    deferred[0](false)
+    await advance(0)
+    await advance(1000) // 30 s: ask 2, the poll, goes out
+    await advance(1000) // 31 s: ask 3, the confirm, goes out
+    expect(deferred, 'the poll and the confirm are both out').toHaveLength(3)
+    deferred[1](true)
+    await advance(1000) // 32 s
+    expect(stateOf()).toBe('found')
+    await advance(1500) // 33.5 s
+    deferred[2](false)
+    await advance(0)
+    expect(stateOf(), 'one false after a true is not two in a row').toBe('found')
+    expect(w.seen).toEqual(['checking', 'found'])
+    expect(cliCheck, 'a new confirm is waiting, not asked yet').toHaveBeenCalledTimes(3)
+    await advance(CONFIRM_MS)
+    expect(cliCheck, 'the new confirm was asked').toHaveBeenCalledTimes(4)
+    expect(stateOf(), 'two falses in a row after the last true: red').toBe('missing')
+    w.stop()
+  })
+
+  it('order G: a Check again that answers true while a first false waits to be confirmed: the confirm\'s false does not turn the dot red', async () => {
+    // Asks in order: 1 false and 2 false (red), 3 true (the poll at 30 s,
+    // found, the help stays open), 4 false (the poll at 60 s: a first false,
+    // the dot stays green, the confirm due at 62 s), 5 true (Check again, at
+    // 61 s), 6 false (the confirm, at 62 s). The confirm timer is not cancelled
+    // by Check again; its false came after a true.
+    replies = [false, false, true, false, true, false]
+    await render()
+    await advance(CONFIRM_MS)
+    expect(stateOf()).toBe('missing')
+    await act(async () => { button()!.click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(helpOpen()).toBe(true)
+    await advance(POLL_MS - CONFIRM_MS) // 30 s: found, the help stays open
+    expect(stateOf()).toBe('found')
+    await advance(POLL_MS) // 60 s: a first false; the dot stays green
+    expect(stateOf()).toBe('found')
+    expect(cliCheck).toHaveBeenCalledTimes(4)
+    await advance(1000) // 61 s
+    const w = watchStates()
+    const recheck = document.querySelector('[data-testid="bottombar-cli-recheck"]') as HTMLButtonElement
+    await act(async () => { recheck.click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(cliCheck, 'Check again asked').toHaveBeenCalledTimes(5)
+    expect(stateOf()).toBe('found')
+    await advance(1000) // 62 s: the confirm asks and hears false
+    expect(cliCheck, 'the confirm asked').toHaveBeenCalledTimes(6)
+    expect(stateOf(), 'the confirm\'s false came after Check again\'s true').toBe('found')
+    expect(w.seen).toEqual(['found'])
+    w.stop()
   })
 
   it('the help\'s Check again that throws is no answer: the dot keeps its last answer', async () => {

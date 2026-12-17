@@ -70,7 +70,15 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // for the poll below, which must read what the dot shows now.
   const [cliAvailable, setCliAvailable] = useState<boolean | null>(null)
   const cliShown = useRef<boolean | null>(null)
-  const showCli = useCallback((v: boolean | null) => { cliShown.current = v; setCliAvailable(v) }, [])
+  // How many times a found has been shown (by a poll, a confirm or Check
+  // again). A false that waits to be confirmed means nothing once a true was
+  // shown after it began to wait: that false then came after a true.
+  const trueShown = useRef(0)
+  const showCli = useCallback((v: boolean | null) => {
+    cliShown.current = v
+    if (v === true) trueShown.current += 1
+    setCliAvailable(v)
+  }, [])
   // The beat rests (a still grey dot, still Checking) once two polls in a row
   // heard nothing: a check that is not answering is not a check that is running.
   const [cliResting, setCliResting] = useState(false)
@@ -179,12 +187,16 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // installed: main's PATH is not yet read from the registry (main now waits
   // for that, cli-handlers.ts). So a false is not settled the first time: the
   // dot shows Checking, or stays as it was, and the bar asks again after
-  // CLI_CONFIRM_MS; only a second false turns it red. A true is settled at
-  // once. A check that throws is not an answer: Checking before any, the
-  // last answer after. Red that is already shown needs no confirm. Each ask is
-  // numbered when it is sent (askSeq) and an answer older than one already used
-  // is dropped (freshAnswer), so no order of replies turns the dot red without
-  // a newest answer that says so.
+  // CLI_CONFIRM_MS. A poll turns the dot red only after two falses in a row:
+  // the confirm's false counts as the second only when no true was shown
+  // since the first began to wait (trueShown); a true shown in between, by a
+  // poll or by Check again, makes it one false after a true, and the bar
+  // starts the wait again. A true is settled at once. A check that throws is
+  // not an answer: Checking before any, the last answer after. Red that is
+  // already shown needs no confirm. Each ask is numbered when it is sent
+  // (askSeq) and an answer older than one already used is dropped
+  // (freshAnswer). The one false that is not confirmed here is Check again's
+  // in the help (recheck): the user asked for it, so it is settled at once.
   useEffect(() => {
     if (claudeOff) return
     let live = true
@@ -207,6 +219,24 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       if (confirm !== null) clearTimeout(confirm)
       confirm = null
     }
+    // A first false: ask once more shortly. The count of trues shown is taken
+    // now; if it has moved when the confirm answers false, that false came
+    // after a true and is a new first false, not the second of two.
+    const startConfirm = (): void => {
+      cancelConfirm()
+      const trueAtFirstFalse = trueShown.current
+      confirm = setTimeout(() => {
+        confirm = null
+        void ask().then(({ n: n2, answer: second }) => {
+          if (!live || second === null || !freshAnswer(n2)) return
+          if (second === false && cliShown.current !== false && trueShown.current !== trueAtFirstFalse) {
+            startConfirm()
+            return
+          }
+          showCli(second)
+        })
+      }, CLI_CONFIRM_MS)
+    }
     const poll = async (): Promise<void> => {
       const { n, answer: first } = await ask()
       if (!live || first === null || !freshAnswer(n)) return
@@ -216,15 +246,8 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
         showCli(first)
         return
       }
-      // Not found, not yet settled: ask once more shortly.
-      cancelConfirm()
-      confirm = setTimeout(() => {
-        confirm = null
-        void ask().then(({ n: n2, answer: second }) => {
-          if (!live || second === null || !freshAnswer(n2)) return
-          showCli(second)
-        })
-      }, CLI_CONFIRM_MS)
+      // Not found, not yet settled.
+      startConfirm()
     }
     void poll()
     const interval = setInterval(() => {
