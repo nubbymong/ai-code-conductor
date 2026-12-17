@@ -516,9 +516,11 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   }
   // 2.1.3-beta.39 (lane LEG39, PR 4): the start the shell opened by the command runs sets the launch's own variables first (opensCliStart): a shell
   // that clears its environment (nix-shell --pure, nix develop -i) would otherwise hand the CLI none of them, and a tab set to an account would start
-  // on the machine's own sign-in. Not the account's HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's or the sudo answer's variables.
+  // on the machine's own sign-in. The provider's and the terminal's are set outright; the account's LANG, TERM and COLORTERM only where the shell has
+  // none (what the user's command exported is kept). Not the account's HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's or the
+  // sudo answer's variables. The text is an argument of the opened shell's process: no secret goes in it (opensCliStart's note).
   const opened = opens?.kind === 'table'
-    ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args, { LANG: own.LANG, TERM: own.TERM, COLORTERM: own.COLORTERM, ...cli.env, ...terminalEnv }))
+    ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args, { ...cli.env, ...terminalEnv }, { LANG: own.LANG, TERM: own.TERM, COLORTERM: own.COLORTERM }))
     : undefined
   const loginEnv: Record<string, string> = login !== undefined ? { [POST_CONNECT_TAIL_ENV]: LOGIN_CLI_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell, folder, bin ?? '', name, cli.program, ...cli.args]) } : {}
   // 2.1.3-beta.39 (lane LEG39, PR 2): under tmux the step ends the launch, so a login shell outside the sh family (whose plain form
@@ -959,9 +961,8 @@ const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the s
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 4): the CLI's start as the shell its
  * post-connect command opened is to run it (postCommandOpensRewrite's `start`),
- * a shell text: the session's folder, the launch's own variables (`vars`: the
- * provider's, the terminal's, and the account's LANG, TERM and COLORTERM) set
- * by `export` with each value in single quotes (a shell that clears its
+ * a shell text: the session's folder, the launch's own variables set by
+ * `export` with each value in single quotes (a shell that clears its
  * environment, nix-shell --pure or nix develop -i, would give the CLI none of
  * what the login shell's environment held), the clipboard stand-in's folder
  * first on PATH where there is one (after what the shell's environment put
@@ -969,14 +970,30 @@ const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the s
  * process's own place (`exec`). A folder that cannot be opened ends it with 1,
  * the shell's own message above. A variable name a shell cannot set throws, as
  * a name the launch itself sets does: none is dropped.
+ *
+ * `vars` are the provider's variables and the terminal's, set outright. `defaults` are the account's LANG, TERM and COLORTERM, set only
+ * where the shell has none: a value the user's own command exported, or the opened environment set (a locale, `export LANG=de_DE.UTF-8`),
+ * is the one the CLI gets, as it is on the step path (POST_CONNECT_CLI_WRAPPER hands on what the command exported); a shell that cleared
+ * them gets the account's. A name in `vars` is never also a default.
+ *
+ * SECURITY (ADR-009 note): this text is an ARGUMENT of the process the command opens (`bash -lc '<start>'`, `nix develop -c sh -c '<start>'`,
+ * `nix-shell --run '<start>'`, `poetry run sh -c '<start>'`, `scl enable <collections> '<start>'`), so it can be read from the machine's
+ * process list by its other users for as long as that process lives (with scl 1.x, the whole session). It is NOT confined to the holder's
+ * environment variable: only the command's own text, before the rewrite, is. The values today are paths, switches and ids (the account's folder,
+ * the terminal's colours, the locale, the CLI's own flags), never a credential. NO SECRET may be added to the launch's variables without moving
+ * it out of this text first (tests/unit/remote-helper/post-connect-opens.test.ts pins the names the Claude Code launch sets today and reads
+ * them for a secret's name; the other provider's names are its own launch tests' to keep).
  */
-function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[], vars: Readonly<Record<string, string>>): string {
+function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[], vars: Readonly<Record<string, string>>, defaults: Readonly<Record<string, string>>): string {
   const names = Object.keys(vars)
-  for (const k of names) {
+  const defaulted = Object.keys(defaults).filter((k) => !names.includes(k))
+  for (const k of [...names, ...defaulted]) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`the launch sets a variable name a shell cannot set (${JSON.stringify(k)}), which the shell its post-connect command opens is given by name`)
   }
   return [
     `cd -- ${bashLiteral(folder)} || exit 1`,
+    ...defaulted.map((k) => `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`),
+    ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
     ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
     ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
     `exec ${[program, ...args].map(bashLiteral).join(' ')}`,

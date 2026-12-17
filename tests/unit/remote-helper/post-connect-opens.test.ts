@@ -226,8 +226,8 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   })
 
   it('the account\'s LANG, TERM and COLORTERM are set only where the shell has none, never outright; the provider\'s and the terminal\'s are exported outright', () => {
-    const inner = (c: typeof cli, extra: Record<string, string> = {}): string => {
-      const spec = remoteLaunchSpec(MACHINE, c, { ...env, ...extra }, '~/work', 100, 30, undefined, { command: 'nix-shell --pure', name: 'Claude Code' })
+    const inner = (c: typeof cli): string => {
+      const spec = remoteLaunchSpec(MACHINE, c, env, '~/work', 100, 30, undefined, { command: 'nix-shell --pure', name: 'Claude Code' })
       const text = spec.env[POST_CONNECT_ENV]
       return text.slice(text.indexOf('--run ') + 6).slice(1, -1).split("'\\''").join("'")
     }
@@ -237,11 +237,9 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
       expect(text, name).not.toMatch(new RegExp(`export [^;]*\\b${name}=`))
     }
     expect(text).toContain('export LANG TERM COLORTERM')
-    // A name the provider or the terminal sets is exported outright and is not also a default (the later wins, and says so once).
-    const own = inner({ ...cli, env: { ...cli.env, TERM: 'screen-256color' } })
-    expect(own).toContain("export CLAUDE_CODE_DISABLE_MOUSE='1' TERM='screen-256color' COLORFGBG='15;0'")
-    expect(own).not.toContain('[ -n "${TERM-}" ]')
-    expect(own).toContain('export LANG COLORTERM')
+    // The provider's and the terminal's variables are exported outright, after the defaults. (A provider that sets one of the three is refused by the launch itself.)
+    expect(text).toContain("export CLAUDE_CODE_DISABLE_MOUSE='1' COLORFGBG='15;0'; exec ")
+    expect(text.indexOf('export LANG TERM COLORTERM')).toBeLessThan(text.indexOf("export CLAUDE_CODE_DISABLE_MOUSE='1'"))
   })
 
   it('the start is an argument of the opened shell\'s process: the provider\'s variable names today are paths, switches and ids (a pin: a name added here is read for a secret first)', () => {
