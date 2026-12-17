@@ -47,6 +47,9 @@ const R = req('./report.cjs') as {
   expectedSweeps: (appStartedAt: number, from: number, to: number) => Array<{ k: number; earliest: number; latest: number; where: string }>
   mainProfileSplit: (p: Record<string, unknown>) => { busyMs: number; servicesPct: number; gcPct: number; programPct: number; unattributedPct: number }
   repeatSpread: (runs: Cell[][]) => { tags: string[]; rows: Array<{ label: string; byTag: Record<string, { values: number[]; mean: number; spread: number | null }> }> }
+  sessionsLiveOf: (roles: Array<Record<string, unknown>>) => { min: number; max: number } | null
+  sessionsLiveWord: (cell: { sessionsLive: { min: number; max: number } | null }) => string
+  tabsAllLive: (cell: Record<string, unknown> | undefined) => boolean
 }
 const C = req('./lib/classify-process.cjs') as { contextFrom: (o: Record<string, unknown>) => Record<string, unknown> }
 const A = req('./lib/aggregate.cjs') as { normalizeRow: (raw: Record<string, unknown>) => Record<string, unknown> }
@@ -114,6 +117,12 @@ describe("which sampled processes are the app's", () => {
       p(900, 100, 'node.exe', 500, 'node old.js'), // its parent id is 100 from before the app started
       p(300, 4, 'aicc-helper.exe', 2_000, `"${HELPER}" hold --store ${STAGE}\\data\\home\\AppData\\Local\\aicc-helper\\store --session 1`),
       p(301, 4, 'aicc-helper.exe', 2_000, `"${HELPER}" hold --store C:\\Users\\User\\AppData\\Local\\aicc-helper\\store --session 2`),
+      // What the holder runs: its console host, the shell in it and the CLI. The holder was started detached, so its parent is gone
+      // and none of them is in the app's own process tree; the one under another install's holder is not ours.
+      p(310, 300, 'conhost.exe', 2_100, 'conhost.exe 0x4'),
+      p(311, 310, 'pwsh.exe', 2_200, 'pwsh.exe -NoLogo'),
+      p(312, 311, 'node.exe', 2_300, 'node ' + STAGE + '\\fake-claude.js --resume abc'),
+      p(320, 301, 'conhost.exe', 2_100, 'conhost.exe 0x4'),
       p(5, 4, 'MsMpEng.exe', 10, ''),
       p(6, 4, 'WmiPrvSE.exe', 10, 'C:\\Windows\\system32\\wbem\\wmiprvse.exe'),
       p(400, 4, 'chrome.exe', 2_500, `"chrome.exe" --user-data-dir=${STAGE}\\data\\tmp\\chrome-debug-9222 --headless=new`),
@@ -131,6 +140,11 @@ describe("which sampled processes are the app's", () => {
 
   it("keeps the staging root's own helper and vision browser, not another install's or another Chrome", () => {
     expect([of(300), of(301), of(400), of(401)]).toEqual(['helper-hold', null, 'vision-chrome', null])
+  })
+
+  it("keeps what a held session runs, under the staging root's own holder and not another install's", () => {
+    // Review finding: the holder is detached, so its CLI, shell and console host were left out and a window read 0 sessions live.
+    expect([of(310), of(311), of(312), of(320)]).toEqual(['pty-host', 'shell', 'fake-claude', null])
   })
 
   it('always keeps Defender, WMI and the harness (by pid)', () => {
@@ -500,6 +514,37 @@ describe('the beta.33 probes in the report', () => {
   })
 })
 
+describe('a window with no session row says so, and a window that lost tabs is not quoted', () => {
+  const live = (min: number, max: number) => ({ role: 'fake-claude', minConcurrent: min, maxConcurrent: max })
+  it('reads the sessions live from the CLI row, and says not measured, never 0, when there is none', () => {
+    expect(R.sessionsLiveOf([live(10, 10), { role: 'main' }])).toEqual({ min: 10, max: 10 })
+    expect(R.sessionsLiveOf([{ role: 'main' }, { role: 'renderer' }])).toBeNull()
+    expect(R.sessionsLiveOf([])).toBeNull()
+    expect(R.sessionsLiveWord({ sessionsLive: { min: 10, max: 10 } })).toBe('10')
+    expect(R.sessionsLiveWord({ sessionsLive: { min: 9, max: 10 } })).toBe('9 to 10')
+    expect(R.sessionsLiveWord({ sessionsLive: null })).toBe('not measured')
+  })
+
+  it('says not measured for a group none of whose roles gave a reading, and leaves it out of the repeat figures', () => {
+    const none: Cell = { tag: 'n10-busy', roles: [role('main', 3, 'cycles')], appCpu: {} }
+    expect(R.markGroup(R.groupCpu(none, 'terminals'))).toBe('not measured')
+    const spread = R.repeatSpread([[none], [none]])
+    expect(spread.rows.find((r) => r.label === 'Terminals total')!.byTag['n10-busy'].values).toEqual([])
+    expect(spread.rows.find((r) => r.label === 'App total')!.byTag['n10-busy'].values).toEqual([3, 3])
+  })
+
+  it('compares the CLIs seen running with the tabs the window should have: fewer, or none seen, is not a figure for that window', () => {
+    const w = (n: number | undefined, sessionsLive: { min: number; max: number } | null) => ({ tag: 'n10-busy', n, sessionsLive, roles: [], appCpu: {} })
+    expect(R.tabsAllLive(w(10, { min: 10, max: 10 }))).toBe(true)
+    expect(R.tabsAllLive(w(10, { min: 10, max: 11 }))).toBe(true)
+    expect(R.tabsAllLive(w(10, { min: 9, max: 10 }))).toBe(false)
+    expect(R.tabsAllLive(w(25, null))).toBe(false)
+    // No expectation recorded (an older record, a hand-made cell): nothing to compare.
+    expect(R.tabsAllLive(w(undefined, null))).toBe(true)
+    expect(R.tabsAllLive(undefined)).toBe(true)
+  })
+})
+
 describe('the stable-notes table: three builds side by side', () => {
   type Run = { windows?: Cell[]; day?: Record<string, any> }
   type Build = { label: string; version: string | null; machines?: string[]; probes: Run[]; day: Run[] }
@@ -534,6 +579,15 @@ describe('the stable-notes table: three builds side by side', () => {
     // The terminals are not the app's.
     const roles = [{ ...role('main', 1, 'cycles'), privateMb: 200 }, { ...role('renderer', 1, 'cycles'), privateMb: 300 }, { ...role('fake-claude', 1, 'cycles'), privateMb: 500 }]
     expect(S.appPrivateMb({ tag: 'x', roles, appCpu: {} })).toBe(500)
+  })
+
+  it('drops the processor cell of a window that lost tabs, so fewer live tabs never read as a saving', () => {
+    const lost: Cell = { ...cellOf('n10-busy', 5), n: 10, sessionsLive: { min: 6, max: 10 } } as Cell
+    const whole: Cell = { ...cellOf('n10-busy', 20), n: 10, sessionsLive: { min: 10, max: 10 } } as Cell
+    expect(S.appCpuValue(lost)).toBeNull()
+    expect(S.appCpuValue(whole)).toBe(20)
+    const b: Build = { label: 'x', version: 'x', probes: [{ windows: [lost] }, { windows: [whole] }], day: [] }
+    expect(table([b])).toMatch(/\| Processor with 10 working tabs \(% of one core, the app\) \| 20\.0 \(1 of 2 runs\) \|/)
   })
 
   it('is the mean of the runs with their spread, from the values it has', () => {
