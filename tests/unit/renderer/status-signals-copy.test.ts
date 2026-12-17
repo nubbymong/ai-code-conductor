@@ -74,7 +74,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
 
   it('the README says a lost machine once', () => {
     expect(readme.split('A machine you added that is lost shows in the title bar').length - 1).toBe(1)
-    expect(readme).toContain('with its session and **Reconnect**, only while a tab is open on it')
+    expect(readme).toContain('with its session, only while a tab is open on it. **Reconnect** shows while it is unreachable, and two or more machines are one part that says how many.')
   })
 })
 
