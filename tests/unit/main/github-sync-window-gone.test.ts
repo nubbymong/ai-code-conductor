@@ -282,13 +282,23 @@ describe('what the app\'s exit paths stop', () => {
     setGitHubSyncStopper(null)
   })
 
+  it('index.ts keeps no second guard: its emitToWindow is a call to the one guarded send', () => {
+    const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const at = index.indexOf('const emitToWindow = (channel: string, payload: unknown) => {')
+    expect(at).toBeGreaterThan(-1)
+    const body = index.slice(at, index.indexOf('\n    }\n', at))
+    expect(body).toMatch(/sendToAppWindow\(getWindow, channel, payload\)/)
+    expect(body, 'no guard of its own').not.toMatch(/webContents|isDestroyed|catch/)
+    expect(index).toMatch(/^import \{ [^}]*\bsendToAppWindow\b[^}]* \} from '\.\/github\/sync-lifecycle'$/m)
+  })
+
   it('the quit teardown stops it, and so does the hard-exit teardown the update install and SIGTERM run', () => {
     const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
     const at = index.indexOf('quitTeardown = () => {')
     expect(at).toBeGreaterThan(-1)
     const body = index.slice(at, index.indexOf('\n  }\n', at))
     expect(body).toMatch(/try \{ stopGitHubSync\(\) \} catch/)
-    expect(index).toMatch(/^import \{ stopGitHubSync \} from '\.\/github\/sync-lifecycle'$/m)
+    expect(index).toMatch(/^import \{ [^}]*\bstopGitHubSync\b[^}]* \} from '\.\/github\/sync-lifecycle'$/m)
     const hard = readFileSync(resolve(__dirname, '../../../src/main/hard-exit.ts'), 'utf8').replace(/\r\n/g, '\n')
     const fn = hard.slice(hard.indexOf('export function hardExitTeardown'), hard.indexOf('\n}\n', hard.indexOf('export function hardExitTeardown')))
     expect(fn).toMatch(/try \{ stopGitHubSync\(\) \} catch/)

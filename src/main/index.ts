@@ -161,7 +161,7 @@ import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
 import { exitOnSigterm } from './hard-exit'
-import { stopGitHubSync } from './github/sync-lifecycle'
+import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
@@ -1107,11 +1107,10 @@ if (!gotTheLock) {
     const hooksSettings = readConfig<{ hooksEnabled?: boolean; hooksPort?: number }>('settings')
     const hooksEnabled = hooksSettings?.hooksEnabled !== false
     const hooksPort = hooksSettings?.hooksPort ?? resolveHooksPort(isPackagedApp())
+    // The one guarded send (github/sync-lifecycle.ts sendToAppWindow, CLIC40):
+    // nothing is sent, and nothing throws, when the window is gone.
     const emitToWindow = (channel: string, payload: unknown) => {
-      const win = getWindow()
-      if (win && !win.isDestroyed()) {
-        try { win.webContents.send(channel, payload) } catch { /* destroyed */ }
-      }
+      sendToAppWindow(getWindow, channel, payload)
     }
     // The one service registry (services/service-registry.ts): every Services
     // row and where its restart goes. Each source is asked on every read, so a
