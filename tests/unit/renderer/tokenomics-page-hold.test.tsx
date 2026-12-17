@@ -378,6 +378,89 @@ describe('the Tokenomics page tells main when it is on screen (TK1)', () => {
       expect(useTokenomicsStore.getState().loadingSessions).toBe(false)
     })
 
+    // Review round 3 (a nit of the recheck): a read that only a pass started, with
+    // rows already shown, is not a reason to disable Load more. If every read takes
+    // longer than the gap between passes, the next one starts the moment the last
+    // ends, and the button would read Loading for as long as passes keep coming.
+    describe('a read that only a pass started leaves Load more usable', () => {
+      const ALL = Array.from({ length: 120 }, (_, i) => ({ sessionId: `r${String(i).padStart(3, '0')}`, costUsd: i }))
+      const paged = async (q: { cursor?: { lastTs: number } | null; limit?: number }) => {
+        const from = q.cursor ? q.cursor.lastTs : 0
+        const rows = ALL.slice(from, from + (q.limit ?? 50))
+        const next = from + rows.length
+        return { rows, nextCursor: next < ALL.length ? { lastTs: next, sessionId: ALL[next - 1].sessionId } : null }
+      }
+      const rows = () => useTokenomicsStore.getState().sessions as unknown as Array<{ sessionId: string }>
+      const flags = () => { const st = useTokenomicsStore.getState(); return { summary: st.loadingSummary, sessions: st.loadingSessions } }
+      beforeEach(() => { api.sessions.mockImplementation(paged as never) })
+      afterEach(() => { api.sessions.mockImplementation((async () => ({ rows: [], nextCursor: null })) as never) })
+
+      it('with rows shown, a pass reads the figures again and Load more stays usable while it does', async () => {
+        await show(true)
+        expect(rows()).toHaveLength(50)
+        hold()
+        await act(async () => { complete() })
+        expect(asks).toHaveLength(1)
+        expect(flags()).toEqual({ summary: true, sessions: false })
+        await answerOldest()
+        expect(tag()).toBe('read-1')
+        expect(flags()).toEqual({ summary: false, sessions: false })
+      })
+
+      it('passes one after another, each read taking its time: Load more is usable at every look', async () => {
+        await show(true)
+        hold()
+        const looks: boolean[] = []
+        for (let i = 0; i < 4; i++) {
+          await act(async () => { complete() })
+          looks.push(flags().sessions)
+          await answerOldest()
+          looks.push(flags().sessions)
+        }
+        expect(looks).toEqual(Array(8).fill(false))
+      })
+
+      it('Load more pressed during such a read: the rows it added are still there when the read answers', async () => {
+        await show(true)
+        hold()
+        await act(async () => { complete() })
+        await act(async () => { await useTokenomicsStore.getState().loadMore() })
+        expect(rows()).toHaveLength(100)
+        await answerOldest()
+        // The figures are the read's, the list is the one the reader built: 100 rows, and the rest still to load.
+        expect(tag()).toBe('read-1')
+        expect(rows()).toHaveLength(100)
+        expect(rows().map((r) => r.sessionId)).toEqual(ALL.slice(0, 100).map((r) => r.sessionId))
+        expect(useTokenomicsStore.getState().nextCursor).toEqual({ lastTs: 100, sessionId: ALL[99].sessionId })
+        // The next pass reads all 100 back.
+        await act(async () => { complete() })
+        await answerOldest()
+        expect(rows()).toHaveLength(100)
+      })
+
+      it('a read that begins with no rows shown still reads Loading, and so does a changed filter', async () => {
+        useTokenomicsStore.setState({ sessions: [], nextCursor: null })
+        hold()
+        await show(true)
+        expect(flags().sessions).toBe(true)
+        await answerOldest()
+        expect(flags()).toEqual({ summary: false, sessions: false })
+        expect(rows()).toHaveLength(50)
+        await act(async () => { useTokenomicsStore.getState().setRange('7d') })
+        expect(flags().sessions).toBe(true)
+        await answerOldest()
+        expect(flags().sessions).toBe(false)
+      })
+
+      it('a changed filter reads the first page: the rows the reader loaded are not kept for it', async () => {
+        await show(true)
+        hold()
+        await act(async () => { useTokenomicsStore.getState().setRange('7d') })
+        await answerOldest()
+        expect(rows()).toHaveLength(50)
+      })
+    })
+
     it('Load more answered for a filter that was changed meanwhile adds nothing to the new list', async () => {
       await show(true)
       let answerMore: () => void = () => {}
