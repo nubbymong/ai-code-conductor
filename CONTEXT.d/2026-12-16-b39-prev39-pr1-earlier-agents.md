@@ -127,7 +127,7 @@ pages line of `src/shared/app-knowledge.ts`, kept both sides.
   page still says one line). Four comments in files that are not this lane's still say
   that nothing in the app reads or shows the saved list (true of the renderer's config
   path only now): `src/main/config-manager.ts` (the comment on `RETIRED_CONFIG_KEYS`,
-  :66-68, which also says main answers every request with the retirement words),
+  :69-71, which also says main answers every request with the retirement words),
   `src/renderer/utils/configHydration.ts` :503-506 ("nothing in the app shows or counts an
   agent"), `tests/unit/config-renderer-boundary.test.ts` :111-114 and
   `tests/unit/config-manager.test.ts` :230-232 ("nothing in the app reads it"). They are for

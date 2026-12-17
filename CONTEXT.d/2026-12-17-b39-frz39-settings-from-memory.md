@@ -80,7 +80,7 @@ beta.40, since each is read by its own module and not through `readConfig` on a 
 reviews.json (`canvas/canvas-review-store.ts:181`, about 190 stat and read an hour),
 account-web-sessions.json (`account-web/session-store.ts:28`, about 113), github-cache.json
 (`github/cache/cache-store.ts:13`, about 69 `existsSync`), remote-machines.json
-(`ipc/remote-machines-handlers.ts:244`, about 68), session-state.json and its clear-owed
+(`ipc/remote-machines-handlers.ts:247`, about 68), session-state.json and its clear-owed
 mark (`session-state.ts`, about 1). No other config key is read through `readConfig` by a
 timer, so no key was added to the kept set.
 
