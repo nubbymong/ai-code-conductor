@@ -141,7 +141,7 @@ describe('the app root passes it on', () => {
     expect(app).toMatch(/machineFocus=\{v === 'machines' \? machineFocus\.focus : undefined\}/)
     expect(host).toMatch(/case 'accounts': return <AccountsRoute [^\n]*onOpenMachine=\{actions\.onOpenMachine\}/)
     expect(host).toMatch(/case 'machines': return <MachinesPage [^\n]*focusMachine=\{machineFocus\}/)
-    // The request is forgotten when no tab holds Machines any more, however it left: closed, replaced in the page tab, unpinned off screen.
+    // The request is forgotten when no tab holds Machines any more, however it left: closed, or replaced in the page tab.
     expect(app).toMatch(/const machinesOpen = openPageTabs\.includes\('machines'\)\s*useEffect\(\(\) => \{ if \(!machinesOpen\) machineFocus\.clear\(\) \}, \[machinesOpen, machineFocus\.clear\]\)/)
   })
 
