@@ -158,7 +158,7 @@ to update no longer does; the repository is public.
 
 ### ADR-009 note for the pre-stable round
 
-This pull request touches two paths the adversarial pass names, so the pass is due before the
+This pull request touches three paths the adversarial pass names, so the pass is due before the
 stable merge is recommended, not run here (the author does not attack the change):
 
 - Credential code. The question to attack: when is a credential folder's access list proved,
@@ -177,6 +177,10 @@ stable merge is recommended, not run here (the author does not attack the change
   the last proof. Now there is no upper limit on the age of the proof; the check that the next
   write starts ends it. Loosening it takes the owner's or an administrator's right, which this
   hardening never defended against (see the note on the skip in account-profiles.ts).
+- The IPC boundary. `update:check` in src/main/ipc/update-handlers.ts changes only what it logs (the
+  level, and how often the hourly limit is said); its answer and its inputs are unchanged.
+  `resetAt` comes from a response header and is range-checked in `knownUpdateCheckFailure`
+  (src/shared/update-check.ts) before it reaches a Date and the log.
 - A proof that cannot be asked at all: for an account name icacls cannot take,
   `proveAccountIdentityFolder` answers "go on" and the backup is decided by the separate
   owner-only check (`guardCredentialFolder`) alone, as before this change. It is not a proof
@@ -269,7 +273,7 @@ threads. Held by one case, red on the merged tree before the change and green af
 (harden-dir-acl-proven-memo.test.ts: a remembered folder whose list becomes `D:NO_ACCESS_CONTROL`
 and cannot be repaired; the next write hardens on the main thread, with no proof asked beside it).
 The unreadable-folder cases are unchanged and still green. At the merge a second, test-only
-fix: config-checked-kept.test.ts (from the settings-from-memory lane, built after this one)
+fix: config-checked-kept.test.ts (from FRZ40 PR 1, merged into the aggregate after this lane's base)
 stands in for account-profiles and had no `hardenCredentialDirForWrite`, which `ensureConfigDir`
 calls now; it names it, as this lane's own six did.
 
@@ -285,3 +289,8 @@ calls now; it names it, as this lane's own six did.
 - The awaited proof at the start (point 3 above), if the first-paint cost is judged worth it.
 - The install path's re-check (`update:installAndRestart`) still logs its own line for a failed
   re-check; it is already an info line.
+
+After the merge: CI run 50035276299 went red on one case of claude-account-rotation-hardening.test.ts
+("the proof is asked first, off the thread ..."). It allowed two event-loop ticks for a real file
+stat. It now waits, with a bound, until the proof has been asked; "a watch that ended while the
+proof ran" does the same, where before it could pass without a proof running. Test code only.

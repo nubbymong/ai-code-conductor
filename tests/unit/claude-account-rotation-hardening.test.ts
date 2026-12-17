@@ -129,6 +129,11 @@ const savedDomain = process.env.USERDOMAIN
 let clock = Date.now()
 const poll = () => identity.recheckAllAsync()
 const tick = () => new Promise<void>((r) => setImmediate(r))
+/** Ticks until `seen` says so. The follower reads a real file stamp before it asks for a proof, and
+ *  how many ticks that read takes is the machine's business. Bounded: the caller asserts after it. */
+async function ticksUntil(seen: () => boolean): Promise<void> {
+  for (let i = 0; i < 20_000 && !seen(); i++) await tick()
+}
 
 beforeEach(() => {
   h.home = ''
@@ -189,8 +194,7 @@ describe('the rotation follower proves the identity folder before it backs up', 
     expect(order, 'nothing is asked while the credential is still moving').toEqual([])
 
     const polling = poll() // the settled poll
-    await tick()
-    await tick()
+    await ticksUntil(() => order.length > 0)
     expect(order, 'the proof is asked and the backup waits for it').toEqual(['prove profile-aaa111'])
     answer(true)
     await polling
@@ -293,13 +297,14 @@ describe('the rotation follower proves the identity folder before it backs up', 
 
   it('a watch that ended while the proof ran writes nothing', async () => {
     let answer: (ok: boolean) => void = () => {}
+    let asked = false
     let backedUp = 0
-    h.prove = () => new Promise<boolean>((r) => { answer = r })
+    h.prove = () => { asked = true; return new Promise<boolean>((r) => { answer = r }) }
     h.backup = () => { backedUp++ }
     await armed()
     const polling = poll()
-    await tick()
-    await tick()
+    await ticksUntil(() => asked)
+    expect(asked, 'the proof is running when the watch ends').toBe(true)
     identity.stopWatchingAccountIdentity('s1')
     answer(true)
     await polling
