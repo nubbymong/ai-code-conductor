@@ -8,13 +8,16 @@ existing beta.40 entry.
 ### What it does
 
 - **The model is one pure file**, `src/renderer/page-tabs.ts`: `{ page, pinned }`, a reducer with four
-  actions (open, pin, unpin, close), `tabs()` (the pinned pages in pin order, then the page tab) and
-  `viewAfterClose`. App holds it through one `useReducer` (`App.tsx`, `pageTabsReducer`), and the page
-  panes still map `tabs()` into one PageHost each, so a page that is not on screen draws nothing.
+  actions (open, pin, unpin, close), `tabs()` (the pinned pages in pin order, then the page tab),
+  `paneOrder()` and `viewAfterClose`. App holds it through one hook, `hooks/usePageTabs.ts` (the state, and
+  show, close, pin and unpin, each made once), which the strip's test harness uses too, so the wiring the
+  tests cover is the wiring that ships. The page panes map `panes` (the pages' own fixed order, PAGE_ORDER),
+  not `tabs()`, into one PageHost each, so a page that is not on screen draws nothing and a pane never moves
+  in the DOM when the strip's order changes.
 - **Open**: a pinned page shows its own tab; any other page takes the page tab's place, and the page it
   showed closes (its close effects run once). **Pin**: the page tab's page becomes its own tab and the page
-  tab is empty until the next open. **Unpin**: a pinned page on screen moves into the page tab (the page that
-  tab held closes); one not on screen closes. **Close**: the view goes back to the sessions.
+  tab is empty until the next open. **Unpin**: a pinned page goes into the page tab and is shown, from wherever its tab was pressed (the
+  page that tab held closes). **Close**: the view goes back to the sessions.
 - **Nothing closes by itself and nothing is saved.** No timer in the model or in App (two source scans in
   `page-tabs-model.test.ts`); no page field in `buildSessionState`, the settings or the model's imports
   (`page-tabs-not-saved.test.ts`).
@@ -25,8 +28,8 @@ existing beta.40 entry.
   `aria-current`, the icon and label from PAGE_TAB_META and its close button as the next sibling; a pinned
   one carries `data-pinned`.
 - **Menu 43, Page tab**, on the tab menu's existing mount (`TabBar.tsx:296` `pageTabMenu`, mounted at
-  `:700`): Pin tab or Unpin tab, then Close. A right-click chooses nothing (the page stays where it was), so
-  Unpin on a page that is not on screen closes it. Its words are in `menuWords.ts` once (`pinTab`,
+  `:700`): Pin tab or Unpin tab, then Close. A right-click chooses nothing (the page stays where it was), and Unpin
+  shows the page it moves, so it has one result wherever it is pressed. Its words are in `menuWords.ts` once (`pinTab`,
   `unpinTab`, `close`). `one-menu.test.ts`: TabBar menus `[10, 11, 43]` at 2 mounts, CONTEXT count 2, the
   inventory 1 to 43. `menu-pins.test.tsx` pins 43 unpinned and pinned.
 - **Keyboard**: Ctrl+Tab still walks sessions, then the pinned pages, then the page tab
@@ -37,12 +40,17 @@ existing beta.40 entry.
 
 1. Pin is through the right-click menu 43 (Pin tab, Unpin tab); no new glyph on the tab.
 2. Nothing is saved: after a restart the app opens on the sessions, with no page tab and no pins.
-3. Unpin on a page that is on screen moves it into the page tab; off screen it closes.
+3. Unpin moves the page into the page tab and shows it. (First built as: on screen it moves, off screen it
+   closes. The review found that on a right-clicked tab, which is not on screen, that did what Close does
+   under another name; the reading kept is the one with one result for the word. The other reading, Unpin
+   always closes, is still open to the owner.)
 
 ### Designs dropped
 
-- A pin glyph or a lock mark on the tab: the brief said no new glyph. The pinned tab has no cue beyond
-  `data-pinned` today. This is a point for the UX review.
+- A pin glyph or a lock mark on the tab: the brief said no new glyph. The cue a pinned tab has instead
+  (review round 1) is typographic: the page tab, the one the next page replaces, is in italics, a pinned
+  tab upright, and a pinned tab reads "<page>, pinned" to a screen reader and in its tooltip. A mockup of it
+  for the owner is still owed, since any mark is a new part on the tab (see the review round, finding 8).
 - Page tabs inside the scrolling row with a sticky end: they would be measured, scrolled out of sight and
   listed in More tabs.
 - Saving the pages across a restart: left for a later run (see below).
@@ -137,8 +145,14 @@ sidebar shot was already taken off); no new onboarding step, so no `sinceVersion
 
 No ADR-009 path is touched: no IPC, preload, Conductor MCP server, PTY argv, credential or keychain code,
 updater verification, webPreferences or runtime-dependency major. The change is renderer-only, plus one
-store. No adversarial pass was run, and none is owed. The SSH statusline radius is untouched, so the live
-matrix is not owed.
+store. No adversarial pass was run: betas defer ADR-009, and the pass is deferred to the one round before
+stable (owner 2026-11-15), not waived. For that round, one effect on sign-ins, from PAGE39 as a whole:
+the cleanups that cancel a GitHub device sign-in (`OAuthDeviceFlow.tsx`) and end an account sign-in
+(`useSignInRun` in `AddProviderAccountDialog.tsx`) run on the close-only hook `usePageCloseEffect`. A hide
+(switching to a session tab) no longer ends a sign-in, but a REPLACEMENT does: opening another page closes
+Settings, so a sign-in started there is cancelled, which on the base (several tabs) it was not. The brief
+asks for this (a replaced page is a real close) and What's New says so; how a sign-in is stored is
+unchanged. The SSH statusline radius is untouched, so the live matrix is not owed.
 
 ### What PR 2 leaves for later runs
 
@@ -146,6 +160,91 @@ matrix is not owed.
   page is already idle through PageHost; removing the duplicate gates is a separate, smaller change.
 - Saving the pages across a restart (default 2 above): a decision for the owner, then the model's shape is
   what would be written, and `page-tabs-not-saved.test.ts` is the guard to change on purpose.
-- A visual cue for a pinned tab, if the review asks for one.
-- The Double Review (Opus, twice; Fable on a screenshot, light and dark) is the orchestrator's; a follow-up
-  mockup may be owed.
+- The owner's call on what replacing a page loses (review round 1, finding 9, below), and a mockup of the
+  pinned tab's cue (finding 8): both go to the owner before this merges, as the plan says.
+- Removing the `onClose` props of the six pages that have one (a page's own x now closes its tab through the
+  page body), once the page body's close is the only one.
+- The Double Review (Opus, twice; Fable on a screenshot, light and dark) is the orchestrator's.
+
+### Review round 1: what each finding became
+
+Fixed in new commits on top (the red tests are committed before their fixes):
+
+1. **A newer Tokenomics read was overwritten by an older one (major).** `refresh()` takes a number
+   (`refreshSeq`); a read that is not the newest when its answers come shows nothing, and a list read in
+   turn stops asking once overtaken. Red: `tokenomics-page-hold.test.tsx` "a filter changed while the rows
+   are read back shows the new filter" (300 rows, main answering one at a time, first in first out).
+2. **A hidden page kept fetching (minor).** The same loop stops when `dispose()` moved `generation`, and
+   lets go of the spinner. Red: "a page hidden while the rows are read back sends no more reads after it said
+   it is off screen". Both reds were committed first (`53a9f8131`), then the fix (`9414fb9f8`).
+3. **An unpin could put the reader back at the top.** The panes are drawn in PAGE_ORDER, not the strip's
+   order, so no pane moves in the DOM (a MutationObserver in `page-tab-strip.test.tsx` sees no removal across
+   an unpin with two pins; `page-tabs-model.test.ts` closes PAGE_ORDER against ViewType and PAGE_TAB_META).
+4. **The block could run past the strip (minor), and the changelog said it could not.** One `.tab-pages`
+   rule now: half the strip at most (`max-width: 50%`), `justify-content: flex-end` with
+   `overflow-x: clip`, so with too many pins the left ones give way and the page tab, last, stays whole. The
+   What's New line says what is true. Measured in headless Chrome with the real rules (`measure.mjs` in the
+   lane's scratch folder): 940px strip, ten page tabs: the last tab ends at the strip's edge (before: 103px
+   past it); 800px, eight: at the edge (before: 53px past).
+5. **No test covered App's own wiring (minor).** The state and its four handlers moved into
+   `hooks/usePageTabs.ts`; App and the strip harness both use it (`use-page-tabs.test.tsx`, 9 cases, and
+   text pins that App calls it once and draws `panes`).
+6. **The ADR-009 note** (above) says what a replacement does to a sign-in and that the pass is deferred, not
+   "not owed"; What's New says it too.
+7. **Wording**: tips, README, training steps and the user guide agree with what Unpin does now.
+8. **A pinned tab looked the same as the page tab (major UX).** Fewest parts: no glyph. The page tab (the
+   one the next page replaces) has its name in italics, a pinned tab upright (`.tab-pages > .tab:not([data-pinned])
+   .tab-nm`), a pinned tab's label and tooltip read "<page>, pinned", and the block is a group named Pages.
+   Seen in the built app by `sidebar-refresh.spec.ts` (computed font-style read, shots). A mockup of the cue
+   is still owed to the owner (the plan's rule: any mark is a new part); italics are the cue the first reading
+   of the review offered with no glyph.
+9. **Replacing a page loses what was half done on it (major UX): NOT changed in code, on purpose.** The
+   brief's model is that opening another page replaces what the page tab shows and the page it showed closes
+   (`page-tabs.ts` `open`; the owner's own words, "opening another page replaces what it shows"). The review
+   itself calls the fix the owner's call. What this PR does instead: What's New, the Feature Guide, the user
+   guide and the tip say plainly that a page the next one replaces is closed and a pin keeps it, and a switch
+   to a session tab keeps it. The options for the owner, fewest parts first: (a) a page with a bar or a form
+   open is kept as its own tab when another page opens; (b) a link pressed on a page keeps the page it left;
+   (c) leave it, and make Pin one visible press (a new part on the tab). Default taken: leave it (c without
+   the press). Whichever is chosen needs the test the review names (Add machine half filled, How it works
+   pressed: the form is still there).
+10. **Unpin had two results (major UX).** Now one: it moves the page into the page tab and shows it, from
+    wherever it was pressed; the reducer lost its `shown` flag, so it also lost its second result. This
+    changes the third default above on the review's word (named above).
+11. **Page tabs kept their full width while session tabs went out of sight, and the width followed the
+    name (minor UX).** One width, 136px (nine of the ten names fit whole; Orchestration preview ends in an
+    ellipsis and its tooltip), and a block that takes half the strip at most, so the session tabs keep the
+    other half. This is a cap, not a strict priority: giving the pages way before ANY session tab goes out of
+    sight would squeeze the page on screen to an icon whenever there are many sessions, so the cap is the
+    reading kept (a 1100px strip, three pins and the page tab, measured in headless Chrome: 544px for the
+    pages and 515px for the session row, where the review measured 535px and 496px; the gain is the one
+    width, the icon fallback and the page tab never leaving the strip, not much more room). Say if the
+    owner wants a lower cap.
+12. **At the narrow end a page tab was a 3px sliver (minor UX).** The tabs shrink together to 56px (their
+    icon) and the name goes at 99px and under (a container query on the tab); then the left pins give way.
+    `sidebar-refresh.spec.ts` reads the built app at 860px (whole names, one width) and 540px (icons only,
+    last tab inside the strip) and shoots both.
+13. **Two buttons named Close, one above the other (minor UX).** A page's own x (six pages have one) now
+    closes its tab and shows the sessions, through the page body (`PageActions.onClosePage`,
+    `PageBody`'s `closeThis`; the Feature Guide gained an `onClose` prop). Red: "a page's own close button
+    closes its tab" in `page-hidden-idle.test.tsx`, six pages, and the four that have no x are read to have none.
+14. **The strip with a pinned tab and More tabs had never been seen in the built app (minor UX).** The shots
+    are in the tab headers test of `sidebar-refresh.spec.ts`, which the dispatched Snap e2e job runs (no new
+    test, so the job's time budget does not move): two pinned pages, the page tab, More tabs counting the
+    rest, dark, light and squeezed (`page-tabs-dark.png`, `page-tabs-light.png`, `page-tabs-narrow.png`).
+    The window cannot go under 1280px, so the main column is held to 860px and 540px as stand-ins for the
+    sidebar at its widest. `views.spec.ts` is still named in no job; its Unpin line follows the new rule.
+
+Commits of the round, red then green: `53a9f8131` (Tokenomics reds: 2 failed) then `9414fb9f8`; `0668f4b58` (the
+hook, the pane order, one Unpin result, the pinned naming and the CSS: 7 failed and two files that could not
+import) then `50f9446ee`; `d4c47e840` (surfaces); `af469a83a` (the Snap-run shots).
+
+Mutants of the round (each applied, its named tests run, restored; the tree was clean after): an older read
+not dropped (1 red); a page that left keeps asking (1 red); panes in the strip's order (3 red in the model, the
+hook and the strip's DOM test); Unpin does not show the page (2 red); a pinned tab not named pinned (1 red);
+a page's own close only shows the sessions (2 red: the page test and the machines text pin); the block at
+60% (1 red); App with a second reducer (1 red); App mapping the strip's order into panes (1 red); the reducer
+unpin that leaves the page tab as it was (9 red).
+
+Known and left: the commit `0668f4b58` (red tests) has a 121-character subject (commitlint's limit is
+120; its hook did not stop it, CI only lints the pull request title). It is not amended.
