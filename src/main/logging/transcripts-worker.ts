@@ -102,12 +102,18 @@ const CLEANUP_CHUNK_IDS = 2048
 /** LOGS40: the one-time build of the conversation model, from what older
  *  builds stored. The page waits on it, so it starts at once after ready (never
  *  at open: the ready post goes first) and the clean-up, which is disk only,
- *  waits for it to end. Each step is one transaction over at most
- *  BUILD_CHUNK_RUNS runs (oldest first), and the next is armed BUILD_PAUSE_MS
- *  after the last, so a query posted meanwhile is answered between two steps. */
+ *  waits for it to end. Each step is one transaction over as many runs (oldest
+ *  first) as fit in BUILD_STEP_MS (at least one, at most BUILD_MAX_RUNS), sized
+ *  by time and not by a count because a run is 10 rows or 50,000. The next is
+ *  armed BUILD_PAUSE_MS after the last; a pause of 0 is a setImmediate, not a
+ *  timer, because on Windows a timer of 0 ms is 15.6 ms (200 chained
+ *  setTimeout(0) took 3 s on the development PC): a query posted meanwhile is
+ *  answered in the event loop's next poll, between two steps, and the build
+ *  does not idle between them. */
 const BUILD_START_MS = 0
-const BUILD_PAUSE_MS = 10
-const BUILD_CHUNK_RUNS = 4
+const BUILD_PAUSE_MS = 0
+const BUILD_STEP_MS = 40
+const BUILD_MAX_RUNS = 64
 const MIB = 1024 * 1024
 
 // ---------------------------------------------------------------------------
@@ -296,7 +302,8 @@ export function createTranscriptsWorker(
   let cleanupRemoved = 0
   /** LOGS40: the same for the conversation build; buildFailed: it stopped on an error
    *  (the list says so, and a Retry from the page arms it again). */
-  let buildTimer: ReturnType<typeof setTimeout> | null = null
+  let buildTimer: ReturnType<typeof setTimeout> | ReturnType<typeof setImmediate> | null = null
+  let buildTimerIsImmediate = false
   let buildEnded = false
   let buildFailed = false
   /** LOGS40: the name a tab was given before its conversation had a row, by session. */
@@ -885,9 +892,17 @@ export function createTranscriptsWorker(
   // LOGS40: the one-time conversation build
   // -------------------------------------------------------------------------
 
+  function clearBuildTimer(): void {
+    if (!buildTimer) return
+    if (buildTimerIsImmediate) clearImmediate(buildTimer as ReturnType<typeof setImmediate>)
+    else clearTimeout(buildTimer as ReturnType<typeof setTimeout>)
+    buildTimer = null
+  }
+
   function armBuild(ms: number): void {
-    if (buildTimer) clearTimeout(buildTimer)
-    buildTimer = setTimeout(buildStepNow, ms)
+    clearBuildTimer()
+    buildTimerIsImmediate = ms <= 0
+    buildTimer = buildTimerIsImmediate ? setImmediate(buildStepNow) : setTimeout(buildStepNow, ms)
     ;(buildTimer as { unref?: () => void }).unref?.()
   }
 
@@ -904,13 +919,10 @@ export function createTranscriptsWorker(
   }
 
   function buildStepNow(): void {
-    if (buildTimer) {
-      clearTimeout(buildTimer)
-      buildTimer = null
-    }
+    clearBuildTimer()
     if (!db || buildEnded) return
     try {
-      const step = db.buildStep(BUILD_CHUNK_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey })
+      const step = db.buildStep(BUILD_MAX_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey }, { budgetMs: BUILD_STEP_MS })
       for (const f of step.failedRuns ?? []) log('warn', `[conversations] run ${f.runId} left out: ${f.message}`)
       if (step.state !== 'done') {
         armBuild(BUILD_PAUSE_MS)
@@ -1053,10 +1065,7 @@ export function createTranscriptsWorker(
       clearTimeout(cleanupTimer)
       cleanupTimer = null
     }
-    if (buildTimer) {
-      clearTimeout(buildTimer)
-      buildTimer = null
-    }
+    clearBuildTimer()
     try {
       db?.close()
     } catch {

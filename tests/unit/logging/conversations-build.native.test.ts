@@ -211,6 +211,38 @@ describe('the conversation build (LOGS40)', () => {
     expect(db.buildStep(1, deps).state).toBe('pending')
   })
 
+  describe('a step sized by time', () => {
+    /** A clock that moves 10 ms each time it is read; a step reads it at its start and after each run. */
+    const ticking = (): (() => number) => { let t = 0; return () => (t += 10) }
+
+    it('takes runs until its time is used (the run it is in is finished), and at most as many as it is given', () => {
+      const now = ticking()
+      // start 10; after run 1: 10 ms used, run 2: 20, run 3: 30 (over 25): three runs
+      expect(db.buildStep(64, deps, { budgetMs: 25, now })).toMatchObject({ state: 'pending', runs: 3 })
+      // the cap on runs still holds: two runs although time is left
+      expect(db.buildStep(2, deps, { budgetMs: 1000, now })).toMatchObject({ state: 'pending', runs: 2 })
+    })
+
+    it('always builds one run, so a step with no time still moves on', () => {
+      const now = ticking()
+      expect(db.buildStep(64, deps, { budgetMs: 0, now })).toMatchObject({ state: 'pending', runs: 1 })
+      expect(db.buildStep(64, deps, { budgetMs: 0, now })).toMatchObject({ state: 'pending', runs: 1 })
+    })
+
+    it('goes on from where the last step stopped and ends in the same conversations as steps of a count', () => {
+      const now = ticking()
+      const states: string[] = []
+      let last = db.buildStep(64, deps, { budgetMs: 25, now })
+      states.push(last.state)
+      for (let i = 0; i < 20 && last.state !== 'done'; i++) { last = db.buildStep(64, deps, { budgetMs: 25, now }); states.push(last.state) }
+      // nine runs, three a step; the third step has read them all and fewer than its cap: the index, then done
+      expect(states).toEqual(['pending', 'pending', 'index', 'done'])
+      expect(last.totals).toMatchObject({ conversations: 5, runs: 9 })
+      expect(convOf(FILE.B)).toBe(convOf(FILE.A))
+      expect(one<{ c: number }>(`SELECT COUNT(*) AS c FROM conversation_spans`).c).toBeGreaterThan(8)
+    })
+  })
+
   it('makes one conversation for A with B joined, and one each for C, D, E and the second provider', () => {
     buildAll()
     expect(one<{ c: number }>(`SELECT COUNT(*) AS c FROM conversations`).c).toBe(5)

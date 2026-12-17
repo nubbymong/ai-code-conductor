@@ -134,6 +134,15 @@ export interface BuildDeps {
   fileKey: (path: string) => string
 }
 
+/** LOGS40: how long one build step may run. */
+export interface BuildPace {
+  /** The step stops taking runs once this many milliseconds have gone since it began. The run it is
+   *  in is finished (a run is one unit), and one run is always built, so a step always moves on. */
+  budgetMs: number
+  /** The clock, in milliseconds; performance.now when none is given. A test passes its own. */
+  now?: () => number
+}
+
 /** LOGS40: what one build step answers. */
 export interface BuildStepResult {
   /** 'pending' while runs remain, 'index' when they are done and the prompt
@@ -357,14 +366,15 @@ export interface TranscriptsDb {
    * LOGS40: one step of the one-time build of the conversation model, from
    * what older builds stored. Works while meta('conversations') is not 'done':
    * one transaction a call, over at most `maxRuns` runs, oldest first (by
-   * (startedAt, runId), after the saved cursor); a run that has spans is
-   * skipped. A run whose build throws is rolled back to how it was and stepped
+   * (startedAt, runId), after the saved cursor), and, when `pace` is given,
+   * over as many of them as fit in its time (at least one); a run that has
+   * spans is skipped. A run whose build throws is rolled back to how it was and stepped
    * past (named in failedRuns). When no run is left it builds the prompt index
    * (state 'index', the next call), then marks 'done' and answers the totals.
    * Any state after 'done': nothing is done. A step that throws as a whole
    * (not for one run) changes nothing and may be tried again.
    */
-  buildStep(maxRuns: number, deps: BuildDeps): BuildStepResult
+  buildStep(maxRuns: number, deps: BuildDeps, pace?: BuildPace): BuildStepResult
 
   /** Whether the one-time build has finished ('done'). */
   conversationsBuilt(): boolean
@@ -1809,7 +1819,9 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const stmtCountConversations: Statement = sqlite.prepare('SELECT COUNT(*) AS c FROM conversations')
   // One run is one savepoint: a run whose build throws is put back as it was and stepped past.
   const buildRunAtomic = sqlite.transaction(buildRun)
-  const runBuildStep = sqlite.transaction((maxRuns: number, deps: BuildDeps): BuildStepResult => {
+  const runBuildStep = sqlite.transaction((maxRuns: number, deps: BuildDeps, pace?: BuildPace): BuildStepResult => {
+    const clock = pace?.now ?? ((): number => performance.now())
+    const began = pace ? clock() : 0
     const state = metaValue('conversations')
     if (state === 'done') return { state: 'done', runs: 0 }
     const stored = (() => {
@@ -1827,6 +1839,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     const limit = Math.max(1, Math.floor(maxRuns))
     const runs = stmtRunsAfter.all({ s: cs, r: cr, limit }) as Array<{ runId: number; provider: string; projectCwd: string | null; status: string }>
     let last: { runId: number } | undefined
+    let built = 0
     const failedRuns: Array<{ runId: number; message: string }> = []
     for (const run of runs) {
       const scratch = { defaulted: 0 }
@@ -1838,19 +1851,22 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         if (failedRuns.length < FAILED_RUNS_REPORTED) failedRuns.push({ runId: run.runId, message: err instanceof Error ? err.message : String(err) })
       }
       last = run
+      built++
+      if (pace && clock() - began >= pace.budgetMs) break
     }
     if (last) {
       const started = (sqlite.prepare('SELECT startedAt FROM runs WHERE runId = ?').get(last.runId) as { startedAt: number }).startedAt
       stmtMetaSet.run('conversationsCursor', `${started}:${last.runId}`)
-      totals.runs += runs.length
+      totals.runs += built
       stmtMetaSet.run('conversationsTotals', JSON.stringify(totals))
     }
     const named = failedRuns.length > 0 ? { failedRuns } : {}
-    if (runs.length < limit) {
+    // No run is left only when every run read was built and the read came up short of its limit.
+    if (built === runs.length && runs.length < limit) {
       stmtMetaSet.run('conversations', 'index')
-      return { state: 'index', runs: runs.length, ...named }
+      return { state: 'index', runs: built, ...named }
     }
-    return { state: 'pending', runs: runs.length, ...named }
+    return { state: 'pending', runs: built, ...named }
   })
 
   // ---------------------------------------------------------------------------
@@ -2112,8 +2128,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       return { state: 'done', bytesBefore: before.bytes, bytesAfter: fileShape().bytes, needBytes }
     },
 
-    buildStep(maxRuns, deps) {
-      return runBuildStep(maxRuns, deps)
+    buildStep(maxRuns, deps, pace) {
+      return runBuildStep(maxRuns, deps, pace)
     },
 
     conversationsBuilt() {
