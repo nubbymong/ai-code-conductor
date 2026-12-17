@@ -11,9 +11,10 @@
 // token that named it goes with these chips. A hairline sets the group apart
 // (a second choice, not another view); the last chip let go takes the group
 // with it, and the focus goes on to the row's last chip, not to the body.
-import React, { useLayoutEffect, useRef } from 'react'
+import React, { useRef } from 'react'
 import type { AccountContext, AccountView as SavedView } from '../../../shared/account-views'
 import type { ProviderId } from '../../../shared/providers'
+import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import { harnessName } from '../sidebar/Badges'
 import { AccountsHarnessMark } from './AccountCard'
 
@@ -56,13 +57,16 @@ export function Contexts({ context, views, harnesses, editingId, onChange, onNew
   const groupRef = useRef<HTMLDivElement>(null)
   // A chip pressed with the focus on it, and the group gone once the page has
   // drawn again (an assistant that holds nothing, let go): the focus was on
-  // that chip, so it goes to the row's last chip.
+  // that chip and is lost to the window's body, so it goes to the row's last
+  // chip. Keyed on the group going or coming, not run at every show of the page.
+  const groupOpen = harnesses.length >= 2
   const focusBack = useRef(false)
-  useLayoutEffect(() => {
+  useOnChangeLayout(() => {
     if (!focusBack.current) return
     focusBack.current = false
-    if (!groupRef.current) rowRef.current?.querySelector<HTMLElement>('[data-testid="accounts-new-view"]')?.focus()
-  })
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (!groupOpen && lost) rowRef.current?.querySelector<HTMLElement>('[data-testid="accounts-new-view"]')?.focus()
+  }, [groupOpen])
   const press = (id: ProviderId) => {
     focusBack.current = !!groupRef.current?.contains(document.activeElement)
     onChange({ ...context, providerId: context.providerId === id ? undefined : id })
@@ -108,7 +112,7 @@ export function Contexts({ context, views, harnesses, editingId, onChange, onNew
         })}
         <Chip pressed={editingId === 'new'} onClick={onNewView} testId="accounts-new-view">New view</Chip>
       </div>
-      {harnesses.length >= 2 && (
+      {groupOpen && (
         <>
           <span aria-hidden className="w-px h-4 shrink-0" style={{ background: 'var(--border-subtle)' }} data-testid="accounts-harness-divider" />
           <div ref={groupRef} className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Assistant" data-testid="accounts-harness-filters">
