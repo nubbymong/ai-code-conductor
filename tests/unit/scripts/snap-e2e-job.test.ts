@@ -266,10 +266,14 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: configEditor.hooks, tests: configEditor.tests, own: configEditor.own }, 'the config editor spec: its start hook, then its seven tests, one with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 7, own: [150_000, 180_000] })
     expect(configEditor.ms / MIN).toBe(9)
     // 2.1.3-beta.37, Cloud Agents retired: the page check, two hooks and
-    // three tests, all at the config timeout.
+    // three tests. From 2.1.3-beta.39 the page is the Orchestration preview:
+    // its start hook has a bound of 150 s (the app, the WebGL probe and the
+    // instrument) and its third test one of 120 s (four shell tabs, twenty
+    // visits to the tab and back, then Earlier agents); the first two tests
+    // and the close hook take the config's.
     const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
-    expect({ hooks: cloudAgents.hooks, tests: cloudAgents.tests, own: cloudAgents.own }, 'the Cloud Agents spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
-    expect(cloudAgents.ms / MIN).toBe(2.5)
+    expect({ hooks: cloudAgents.hooks, tests: cloudAgents.tests, own: cloudAgents.own }, 'the Cloud Agents spec: its start hook, then its three tests, the third with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 120_000] })
+    expect(cloudAgents.ms / MIN).toBe(6)
     // 2.1.3-beta.37 lane DR37: the sidebar group drag check, its start hook
     // bound and two tests at the config timeout, as its close hook is.
     const groupDrag = slots('tests/e2e/sidebar-group-drag.spec.ts')
@@ -322,11 +326,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms
-    expect(checks / MIN).toBe(101.5)
+    expect(checks / MIN).toBe(105)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([147, 179, 194])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([150, 183, 197])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

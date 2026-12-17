@@ -39,7 +39,7 @@ test.describe('Sidebar Navigation', () => {
       return
     }
 
-    // Nav row: Cloud Agents, Insights, Tokenomics, Agent tools, Memory,
+    // Nav row: Orchestration preview, Insights, Tokenomics, Agent tools, Memory,
     // Logs, Settings + Feature Guide = 8 buttons.
     const navArea = sidebar.locator('.px-2.pt-2')
     const buttons = navArea.locator('button')
@@ -67,22 +67,23 @@ test.describe('Sidebar Navigation', () => {
     }
   })
 
-  test('Cloud Agents nav button is first', async () => {
+  test('Orchestration preview nav button is first', async () => {
     const sidebar = page.locator('aside')
     if (!await sidebar.isVisible().catch(() => false)) {
       test.skip()
       return
     }
 
-    // First nav button is Cloud Agents (the Agent Hub name left with #443).
-    // The custom tooltip replaced the native title attribute, so the durable
-    // handle is the accessible name.
+    // First nav button is the Orchestration preview (2.1.3-beta.39; its view id
+    // is still cloud-agents, and Cloud Agents before that). The custom tooltip
+    // replaced the native title attribute, so the durable handle is the
+    // accessible name.
     const firstButton = sidebar.locator('.px-2.pt-2 button').first()
     const label = await firstButton.getAttribute('aria-label')
-    expect(label).toContain('Cloud Agents')
+    expect(label).toContain('Orchestration preview')
   })
 
-  test('clicking Cloud Agents shows the dashboard', async () => {
+  test('clicking Orchestration preview shows the preview', async () => {
     const sidebar = page.locator('aside')
     if (!await sidebar.isVisible().catch(() => false)) {
       test.skip()
@@ -94,7 +95,7 @@ test.describe('Sidebar Navigation', () => {
     await page.waitForTimeout(500)
 
     // PageFrame renders its title as a <span>, not an <h1>, so assert the nav
-    // entry's active state — a robust "the Cloud Agents view is showing" signal.
+    // entry's active state — a robust "the Orchestration preview is showing" signal.
     await expect(firstButton).toHaveClass(/rail-active/)
   })
 

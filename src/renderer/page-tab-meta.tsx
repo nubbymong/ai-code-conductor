@@ -23,12 +23,25 @@ export function SpannerIcon({ size = 13, strokeWidth = 1.7 }: { size?: number; s
   )
 }
 
+/** The Orchestration preview's flow glyph (2.1.3-beta.39, the preview's own header glyph): the one drawing for its rail button, its tab and its header. */
+export const FLOW_PATH = 'M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h3q2 0 2-2V8q0-2 2-2h1M10 12h1q2 0 2 2v2q0 2 2 2h1'
+
+/** The flow glyph, `size` px, in currentColor. */
+export function FlowIcon({ size = 13, strokeWidth = 1.7 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={FLOW_PATH} />
+    </svg>
+  )
+}
+
 const svg = (children: React.ReactNode) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
 )
 
 export const PAGE_TAB_META: Partial<Record<ViewType, PageTabMeta>> = {
-  'cloud-agents': { label: 'Cloud Agents', icon: svg(<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z" />) },
+  // The view id and the page's file keep their old names; the tab and the rail read Orchestration preview.
+  'cloud-agents': { label: 'Orchestration preview', icon: <FlowIcon /> },
   insights: { label: 'Insights', icon: svg(<path d="M21 12h-4l-3 9L9 3l-3 9H2" />) },
   tokenomics: { label: 'Tokenomics', icon: svg(<><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>) },
   machines: { label: 'Machines', icon: svg(<><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></>) },

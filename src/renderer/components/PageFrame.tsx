@@ -44,7 +44,7 @@ interface Props {
 
 /**
  * Shared chrome for global ("admin") views — Settings, Tokenomics,
- * Memory, Vision, Insights, Cloud Agents, Logs. Mirrors the visual
+ * Memory, Agent tools, Insights, Logs. Mirrors the visual
  * weight of <TabBar> (same `bg-crust border-b` strip, same height) so
  * switching from a session view to a global view doesn't shift the
  * page chrome around.
@@ -67,7 +67,7 @@ export default function PageFrame({
   children,
 }: Props) {
   // Panels / admin-pages region scale + family (Font & Size page). Covers
-  // Settings, Tokenomics, Memory, Insights, Vision, Cloud Agents, Logs, Machines.
+  // Settings, Tokenomics, Memory, Insights, Agent tools, Logs, Machines.
   const panelType = useRegionTypography('panels')
   return (
     <div className="flex-1 flex flex-col overflow-hidden min-h-0" style={{ background: 'var(--surface-stage)', ...panelType }}>

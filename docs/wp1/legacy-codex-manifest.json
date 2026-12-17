@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-16T21:36:52.617Z",
-  "head": "6b107f4893ae13f04e5938637ea356716c03416f",
-  "tree": "6005967078b746b7967454f707300d1edff85f4b",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-17T03:28:11.674Z",
+  "head": "8e33eb3e68d62fd8943ecf5263f7856bde31bbe4",
+  "tree": "845cc0ee2890b5632da124f6ab423453427b7f8e",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5552,
-  "excludedFileCount": 1024,
-  "scannedFileCount": 4528,
+  "trackedFileCount": 5588,
+  "excludedFileCount": 1028,
+  "scannedFileCount": 4560,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1275,
-  "pathDigest": "815f6fe32bef62ee13944d3c3f5814550a3c8f5ca176574322a7d83df8334f67",
+  "matchedPathCount": 1277,
+  "pathDigest": "063f2eb43c8f39254995a86bfd11158e23bf988062c07832d446cede22d0574d",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2058,7 +2058,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 59
+      "lineCount": 60
     },
     {
       "path": "src/main/model-registry-data.ts",
@@ -3331,6 +3331,13 @@
         "P11"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/renderer/components/orchestration-preview/scenario.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 7
     },
     {
       "path": "src/renderer/components/sentinel/SentinelDot.tsx",
@@ -9128,6 +9135,13 @@
         "P13"
       ],
       "lineCount": 6
+    },
+    {
+      "path": "tests/unit/renderer/orchestration-preview/scenario.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/parse-insights-report.test.ts",

@@ -1369,8 +1369,20 @@ The README covers these in depth: **Tokenomics** (cost/usage analytics),
 Vision**, and **Dynamic workflows**. See the README, in particular *And the
 rest of the surface*; Codex accounts and code review are covered above.
 
-**Cloud Agents** is being replaced in 2.2 with new features: in this version
-no agent starts, and the agents you saved are kept.
+**Orchestration preview** is the first page on the left rail, where Cloud Agents
+was: a guided walkthrough of an orchestrated project in eight chapters (Plan,
+Machines, Assignments, First gate, Parallel work, Handoffs, Verification and
+Status), drawn from sample data. Walk the chapters with their buttons or the
+arrow keys and press a card to inspect it. Nothing in it is real, nothing
+starts or is sent, and **Close** in its header goes back to your sessions.
+
+Cloud agents is being replaced in 2.2 with new features: in this version
+no agent starts, and the agents you saved are kept. If you saved any, **Earlier
+agents**, with its count, is in the preview's header and opens a read-only
+list: each agent's name, how it ended (Completed, Failed, Cancelled or Stopped;
+an agent still saved as running reads Stopped) and its date, and,
+opened, its prompt, its output and its error if it saved one, with **Copy
+prompt** and **Copy output**.
 
 ## Best practices
 

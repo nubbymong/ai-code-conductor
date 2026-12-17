@@ -102,7 +102,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
     const buttons = railButtons()
     // Five first-group pages (Accounts among them, #499), four more and the Feature Guide: ten.
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Cloud Agents', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Agent tools', 'Memory', 'Logs', 'Settings', 'Feature Guide',
+      'Orchestration preview', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Agent tools', 'Memory', 'Logs', 'Settings', 'Feature Guide',
     ])
     for (const b of buttons) {
       expect(b.className, b.getAttribute('aria-label') ?? '').toMatch(/(^|\s)flex-1(\s|$)/)
@@ -199,15 +199,16 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
     }
   })
 
-  // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2). Nothing runs, so
-  // the rail's Cloud Agents button carries no running dot, no blue and no count,
-  // even when a caller still hands it one (the prop a build before this had).
-  it('the Cloud Agents button shows no agent running, whatever it is handed', () => {
+  // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and from beta.39 its
+  // button reads Orchestration preview (the view id and the tour anchor keep the
+  // old name). Nothing runs, so the button carries no running dot, no blue and no
+  // count, even when a caller still hands it one (the prop a build before this had).
+  it('the Orchestration preview button shows no agent running, whatever it is handed', () => {
     for (const collapsed of [false, true]) {
       act(() => root.render(React.createElement(SidebarNav, { ...props, cloudAgentRunning: 2, onViewChange: () => {}, collapsed } as any)))
       const b = container.querySelector('[data-tour="nav-cloud-agents"]')!
       expect(b, String(collapsed)).not.toBeNull()
-      expect(b.getAttribute('aria-label'), String(collapsed)).toBe('Cloud Agents')
+      expect(b.getAttribute('aria-label'), String(collapsed)).toBe('Orchestration preview')
       expect(b.textContent, String(collapsed)).not.toMatch(/running/)
       expect(tokens(b), String(collapsed)).not.toContain('text-blue')
       expect(Array.from(b.children).filter((c) => tokens(c).includes('-right-0.5')).length, String(collapsed)).toBe(0)
