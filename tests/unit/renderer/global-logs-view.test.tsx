@@ -63,7 +63,7 @@ const projectGroups = () => ({
   building: false,
   groups: [
     { key: 'alpha', name: '/work/alpha', count: 3, live: 1, lastTs: LIVE.lastTs },
-    { key: 'home', name: '/home/someone', count: 2, live: 0, lastTs: YESTERDAY_TS, home: true },
+    { key: 'home', name: '/home/someone', count: 2, live: 0, lastTs: YESTERDAY_TS, isHome: true },
     { key: 'beta', name: '/work/beta', count: 1, live: 0, lastTs: OLD_TS },
   ],
 })

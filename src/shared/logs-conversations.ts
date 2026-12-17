@@ -22,7 +22,7 @@ export const CONVERSATIONS_PAGE_MAX = 200
  * and dates, the project folder's key, the machine id ('' is this computer), the
  * account ('' is none). name: the project folder, the machine id or the account;
  * null where the key says it all. count: conversations in it (those with a reply
- * only); live: how many of them are being written. home: the project group is the
+ * only); live: how many of them are being written. isHome: the project group is the
  * home folder (only the worker knows which folder that is).
  */
 export interface ConversationGroup {
@@ -31,7 +31,7 @@ export interface ConversationGroup {
   count: number
   live: number
   lastTs: number
-  home?: boolean
+  isHome?: boolean
 }
 
 /** The groups, and whether the one-time build of the conversations is still running (then there are none). */

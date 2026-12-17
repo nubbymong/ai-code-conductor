@@ -47,7 +47,8 @@ import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname } from 'path'
 import { homedir, tmpdir } from 'os'
-import { claudeFolderKey, claudeProjectsRootKey, normaliseClaudeFolder } from './claude-folder-key'
+import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
+import { normaliseFolder } from './folder-key'
 import { CODEX_FOLDER_KEY_PREFIX, codexFolderKey, codexSessionMetaCwd } from './codex-folder-key'
 import { readBoundedFirstLine } from './bounded-first-line'
 import { openTranscriptsDb } from './transcripts-db'
@@ -1053,7 +1054,7 @@ export function createTranscriptsWorker(
   /** The folder key of the home folder, which the list names 'Home folder'. */
   function homeFolderKey(): string {
     try {
-      return normaliseClaudeFolder(homedir())
+      return normaliseFolder(homedir())
     } catch {
       return ''
     }
@@ -1066,7 +1067,7 @@ export function createTranscriptsWorker(
         // The answer says whether the one-time build is still running (the page draws bars, no groups).
         const by = byFromArgs(args)
         const home = by === 'projects' ? homeFolderKey() : ''
-        const groups = db!.conversationGroups(by).map((g) => (home !== '' && g.key === home ? { ...g, home: true } : g))
+        const groups = db!.conversationGroups(by).map((g) => (home !== '' && g.key === home ? { ...g, isHome: true } : g))
         rows = [{ building: !db!.conversationsBuilt(), groups }]
         break
       }

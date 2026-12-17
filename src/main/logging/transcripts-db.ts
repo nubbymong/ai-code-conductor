@@ -31,7 +31,7 @@
  */
 import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
-import { normaliseClaudeFolder } from './claude-folder-key'
+import { normaliseFolder } from './folder-key'
 import { CONVERSATIONS_PAGE_MAX } from '../../shared/logs-conversations'
 import type { ConversationBy, ConversationGroup, ConversationRow, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
 import {
@@ -1192,7 +1192,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const configSafeKey = (cwd: string | undefined | null): string => {
     if (!cwd) return ''
     try {
-      return normaliseClaudeFolder(cwd)
+      return normaliseFolder(cwd)
     } catch {
       return ''
     }

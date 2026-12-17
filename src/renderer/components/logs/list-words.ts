@@ -78,7 +78,7 @@ export function groupLabel(by: ConversationBy, g: ConversationGroup, now: number
     case 'dates':
       return dayName(g.key, now)
     case 'projects':
-      if (g.home) return 'Home folder'
+      if (g.isHome) return 'Home folder'
       return projectName(g.name) ?? 'No project'
     case 'machines':
       return g.key === '' ? 'This computer' : g.name ?? g.key

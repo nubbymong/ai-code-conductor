@@ -690,8 +690,8 @@ describe('transcripts-worker', () => {
     h.worker.tickNow()
     for (let i = 0; i < 5; i++) h.worker.buildStepNow()
     h.send({ type: 'query', id: 1, kind: 'conversation-groups', args: { by: 'projects' } })
-    const res = (h.out.find((m) => m.type === 'query-result' && m.id === 1) as { rows: Array<{ groups: Array<{ name: string; home?: boolean }> }> }).rows[0].groups
-    expect(res.map((g) => [g.name === homedir(), g.home === true])).toEqual(expect.arrayContaining([[true, true], [false, false]]))
+    const res = (h.out.find((m) => m.type === 'query-result' && m.id === 1) as { rows: Array<{ groups: Array<{ name: string; isHome?: boolean }> }> }).rows[0].groups
+    expect(res.map((g) => [g.name === homedir(), g.isHome === true])).toEqual(expect.arrayContaining([[true, true], [false, false]]))
     expect(res).toHaveLength(2)
     h.send({ type: 'query', id: 2, kind: 'conversation-groups', args: { by: 'sideways' } })
     expect(h.out.find((m) => m.type === 'error' && m.id === 2)).toBeDefined()

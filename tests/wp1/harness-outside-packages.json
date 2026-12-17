@@ -114,7 +114,6 @@
     "src/main/logging/codex-folder-key.ts",
     "src/main/logging/indexing-gaps.ts",
     "src/main/logging/logging-service.ts",
-    "src/main/logging/search-dedupe.ts",
     "src/main/logging/transcripts-worker.ts",
     "src/main/managed-launch-diagnostics.ts",
     "src/main/profile-read-at-start.ts",

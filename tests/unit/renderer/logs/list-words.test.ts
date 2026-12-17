@@ -92,7 +92,7 @@ describe('groupLabel', () => {
 
   it('Projects: the folder\'s own name, Home folder for the home folder, No project for none', () => {
     expect(groupLabel('projects', group({ key: 'a', name: '/work/alpha' }), NOW)).toBe('alpha')
-    expect(groupLabel('projects', group({ key: 'h', name: '/home/someone', home: true }), NOW)).toBe('Home folder')
+    expect(groupLabel('projects', group({ key: 'h', name: '/home/someone', isHome: true }), NOW)).toBe('Home folder')
     expect(groupLabel('projects', group({ key: '', name: null }), NOW)).toBe('No project')
   })
 
