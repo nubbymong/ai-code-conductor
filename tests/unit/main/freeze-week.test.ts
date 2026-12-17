@@ -60,7 +60,7 @@ function fixture(): FreezeRecord[] {
     // the rollout reader: 4 x, 50 s, a file named by date and id
     ...N(4, (i) => fsOp('openSync', `rollout-2026-12-1${i}T10-20-30-0198aa11-2222-3333-4444-55556666777${i}.jsonl`, 12_500, rolloutRead, (1 + i) * DAY + 2 * H)),
     rec({ ms: 37_300, agoMs: 3 * DAY + H, inFlight: [{ label: 'start of git.exe', ms: 37_300, overlapMs: 37_300 }], stack: { error: 'not taken' } }),
-    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'attrib.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: aclFromRotation } }),
+    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'git.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: aclFromRotation } }),
     // an IPC call that waited on settings.json: the file is the cause, not the handler's wrapper
     rec({ ms: 22_100, agoMs: 5 * DAY + H, inFlight: [{ label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, { label: 'fs.existsSync of settings.json', ms: 22_100, overlapMs: 22_100 }], slowest: { label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, stack: { frames: machinesState } }),
     // nothing in flight: 4 x, 19 s
@@ -104,9 +104,9 @@ describe('the cause of a freeze', () => {
   })
 
   it('two callers of one helper are two causes: the outermost caller names it, not the helper they share', () => {
-    const label = [{ label: 'attrib.exe on one folder', ms: 22_900, overlapMs: 22_900 }]
-    expect(W.causeOf(rec({ inFlight: label, stack: { frames: aclFromRotation } }))).toBe('attrib.exe on one folder from followCredentialRotation')
-    expect(W.causeOf(rec({ inFlight: label, stack: { frames: aclFromSessionStart } }))).toBe('attrib.exe on one folder from spawnPtyResolved')
+    const label = [{ label: 'git.exe on one folder', ms: 22_900, overlapMs: 22_900 }]
+    expect(W.causeOf(rec({ inFlight: label, stack: { frames: aclFromRotation } }))).toBe('git.exe on one folder from followCredentialRotation')
+    expect(W.causeOf(rec({ inFlight: label, stack: { frames: aclFromSessionStart } }))).toBe('git.exe on one folder from spawnPtyResolved')
     expect(W.causeOf(rec({ inFlight: [{ label: 'start of aicc-helper.exe', ms: 5_900, overlapMs: 5_900 }], stack: { frames: helperStart } }))).toBe('start of aicc-helper.exe from list')
     expect(W.causeOf(fsOp('openSync', 'rollout-2026-12-14T05-07-18-01a2f.jsonl', 4_000, rolloutRead))).toBe('openSync of rollout-#.jsonl from readNew')
   })
@@ -135,6 +135,13 @@ describe('the cause of a freeze', () => {
       'start of my-secret-deploy.cmd',
       'start of C:\\Tools\\Acme\\acme-sync.exe',
       'start of git.exe',
+      'start of reg.exe',
+      // Programs the app does not start (none of them is on the list of its own), so each reads as a program.
+      'start of wmic.exe',
+      'start of nslookup.exe',
+      'start of tasklist.exe',
+      'start of getmac.exe',
+      'start of attrib.exe',
     ]
     const out = labels.map((l) => W.causeOf(rec({ inFlight: [{ label: l, ms: 5_000, overlapMs: 5_000 }], stack: { frames: ['f (index.js:1)'] } })))
     expect(out).toEqual([
@@ -154,6 +161,12 @@ describe('the cause of a freeze', () => {
       'start of a program from f',
       'start of a program from f',
       'start of git.exe from f',
+      'start of reg.exe from f',
+      'start of a program from f',
+      'start of a program from f',
+      'start of a program from f',
+      'start of a program from f',
+      'start of a program from f',
     ])
     const text = out.join('|')
     for (const bad of ['profile', 'Someone', 'someone', 'example', 'Acme', 'acme', '0198', '4f9a', '\\', '/home', 'jane', 'doe', 'smith', 'build-box', 'Moonshot', 'roadmap', 'secret', 'deploy']) expect(text).not.toContain(bad)
@@ -172,7 +185,7 @@ describe('the week', () => {
       ['existsSync of settings.json, no stack', 2, 56_000],
       ['openSync of rollout-#.jsonl from readNew', 4, 50_000],
       ['start of git.exe, no stack', 1, 37_300],
-      ['attrib.exe on one folder from followCredentialRotation', 1, 22_900],
+      ['git.exe on one folder from followCredentialRotation', 1, 22_900],
       ['existsSync of settings.json from savedSettings', 1, 22_100],
       ['Not tracked', 4, 19_000],
       ['start of aicc-helper.exe from list', 1, 5_900],
@@ -323,7 +336,7 @@ describe('reading seven days of the files, off the main thread', () => {
       'existsSync of settings.json, no stack',
       'openSync of rollout-#.jsonl from readNew',
       'start of git.exe, no stack',
-      'attrib.exe on one folder from followCredentialRotation',
+      'git.exe on one folder from followCredentialRotation',
       'existsSync of settings.json from savedSettings',
       'Not tracked',
       'Utility tokenomics CPU',

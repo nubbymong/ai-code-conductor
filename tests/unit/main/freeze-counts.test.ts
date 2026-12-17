@@ -169,9 +169,9 @@ describe('FRZ40 PR 4: program starts, the app\'s processes and the window\'s min
     C.setSyncCountsOn(true, 0)
     ops.timedStart('C:\\Program Files\\Git\\cmd\\git.exe', () => { now += 4 })
     ops.timedStart('C:\\Program Files\\Git\\cmd\\git.exe', () => { now += 10 })
-    ops.timedStart('attrib.exe', () => { now += 30 }, 'run')
+    ops.timedStart('reg.exe', () => { now += 30 }, 'run')
     const line = JSON.parse(C.takeSyncCountsLine('2.1.3-beta.40', 3_600_000)!)
-    expect(line.starts).toEqual([['attrib.exe', 1, 30, 30], ['git.exe', 2, 14, 10]])
+    expect(line.starts).toEqual([['reg.exe', 1, 30, 30], ['git.exe', 2, 14, 10]])
     // The base name only: never the folder it was in.
     expect(JSON.stringify(line)).not.toContain('Program Files')
   })

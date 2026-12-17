@@ -91,11 +91,10 @@ const KNOWN_FILES = new Set([
 ])
 /** A file named by a fixed prefix and the rest of a name that holds an id or an address: the prefix and a mark. */
 const FILE_PREFIXES = ['rollout-', 'ccc-usage-cache-']
-/** The programs the app starts and a row may name (without their extension). */
+/** The programs src/main starts itself (each has a start site there) and a row may name, without their extension.
+ *  Any other program reads as "a program", also one the app's own text mentions but never starts. */
 const KNOWN_PROGRAMS = new Set([
-  'aicc-helper', 'attrib', 'bash', 'cmd', 'conhost', 'curl', 'explorer', 'getmac', 'gh', 'git', 'icacls', 'lsof', 'net', 'netstat', 'node', 'nslookup',
-  'open', 'osascript', 'ping', 'powershell', 'ps', 'pwsh', 'reg', 'sc', 'scp', 'security', 'sh', 'ssh', 'ssh-keygen', 'takeown', 'tar', 'taskkill',
-  'tasklist', 'tmux', 'uname', 'unzip', 'where', 'which', 'wmic', 'wsl', 'zsh', 'claude',
+  'aicc-helper', 'bash', 'claude', 'cmd', 'gh', 'git', 'icacls', 'node', 'open', 'ping', 'powershell', 'ps', 'reg', 'sh', 'ssh', 'taskkill', 'which', 'zsh',
 ])
 
 /** Every id out: a GUID, a run of 8 or more hex digits, a run of 2 or more digits; a date or id
