@@ -186,6 +186,18 @@ describe('the Machines page\'s Add list, for a config that keeps a password', ()
       expect(m.candidates(CONFIGS)[1]).toMatchObject({ addable: true })
     })
 
+    // Round 2: Connect (the panel's own Add, with a password typed or filled from a config) reads the ssh for its user-name check and judged the sign-in
+    // with the version the sign-in last had, so a user who updated ssh with the page open was refused until it read its state again.
+    it('Connect with a password reads it again too: an ssh updated with the page open is no longer refused', async () => {
+      const installed: { v: [number, number] | null } = { v: OLD }
+      const { m } = old(installed)
+      const req = { host: 'pi.lan', user: 'pi', port: 22, signIn: 'password' }
+      expect(await m.connect(req, CONFIGS)).toMatchObject({ ok: false, messageCode: 'password-not-usable' })
+      installed.v = [9, 5]
+      // The ssh was updated: the press goes on past the password's check (it stops later, at this test's missing password store).
+      expect(await m.connect(req, CONFIGS)).toMatchObject({ ok: false, messageCode: 'password-no-store' })
+    })
+
     it('the Add list reads it again too, once, before it is judged', async () => {
       const installed: { v: [number, number] | null } = { v: [9, 5] }
       const { m, reads } = old(installed)
