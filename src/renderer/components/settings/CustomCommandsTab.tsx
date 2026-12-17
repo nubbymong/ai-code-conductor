@@ -23,6 +23,7 @@ import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/sn
 import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
 import { Toggle } from '../SettingsPage'
 import CommandDialog from '../CommandDialog'
+import { usePageKeep } from '../../stores/paneOcclusionStore'
 
 /**
  * Settings → Custom Commands (ADR-018 D11), kept deliberately SMALL -- owner:
@@ -119,6 +120,9 @@ export function CustomCommandsTab() {
   const [onlyReview, setOnlyReview] = useState(false)
   const [editing, setEditing] = useState<CustomCommand | null>(null)
   const [deleting, setDeleting] = useState<CustomCommand | null>(null)
+  // The button dialog open is a button half edited (its fields are too many to
+  // compare with the saved one): its page is pinned, not closed, when another page opens.
+  usePageKeep(editing !== null)
 
   const configById = useMemo(() => new Map(configs.map((c) => [c.id, c])), [configs])
   /** The saved configs, in their order, for the dialog's Selected configs. */

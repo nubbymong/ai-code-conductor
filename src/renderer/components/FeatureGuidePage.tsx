@@ -10,7 +10,7 @@ import { changelog } from '../changelog'
 import { WhatsNewEntries } from './WhatsNewEntries'
 import { showHelloCodexReplay, codexSetUp } from '../onboarding/hello-codex'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
-import { useOnChange } from '../stores/paneOcclusionStore'
+import { useOnChange, usePageKeep } from '../stores/paneOcclusionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { onlyAssistantInUse, type OnlyAssistant } from '../onboarding/provider-choice'
 import type { GuideCardRequest } from '../utils/openGuide'
@@ -92,6 +92,8 @@ export default function FeatureGuidePage({ onNavigateToSessions, onClose, onStar
   const [active, setActive] = useState<GuideSectionId>('overview')
   const [query, setQuery] = useState('')
   const [question, setQuestion] = useState('')
+  // A question typed and not sent is lost with the page: it is pinned, not closed, when another page opens.
+  usePageKeep(question.trim() !== '')
   const [launching, setLaunching] = useState(false)
   // Ask runs on the assistant in use: with neither on the Ask button is
   // disabled and says why (launchAskConductor refuses as well).

@@ -291,13 +291,12 @@ export function tabMenu({ onRename, onClose }: { onRename: () => void; onClose: 
   ]
 }
 
-/** A page tab's own menu (43), on its right-click: Pin tab (Unpin tab on a
- *  pinned one), then Close. It chooses nothing by being opened. */
-export function pageTabMenu({ pinned, onPin, onUnpin, onClose }: { pinned: boolean; onPin: () => void; onUnpin: () => void; onClose: () => void }): MenuEntry[] {
+/** A page tab's own menu (43), on its right-click: Pin tab, then Close; a
+ *  pinned tab has Close alone (a pinned page leaves by Close). It chooses
+ *  nothing by being opened. */
+export function pageTabMenu({ pinned, onPin, onClose }: { pinned: boolean; onPin: () => void; onClose: () => void }): MenuEntry[] {
   return [
-    pinned
-      ? { id: 'unpin', label: MENU_WORDS.unpinTab, run: onUnpin, testId: 'page-tab-menu-unpin' }
-      : { id: 'pin', label: MENU_WORDS.pinTab, run: onPin, testId: 'page-tab-menu-pin' },
+    ...(pinned ? [] : [{ id: 'pin', label: MENU_WORDS.pinTab, run: onPin, testId: 'page-tab-menu-pin' }]),
     { id: 'close', label: MENU_WORDS.close, run: onClose, testId: 'page-tab-menu-close' },
   ]
 }
@@ -377,11 +376,9 @@ interface TabBarProps {
   onClosePage: (v: PageView) => void
   /** Keep the page tab's page as a tab of its own. */
   onPinPage: (v: PageView) => void
-  /** Let a pinned page go: it moves into the page tab and shows (the page that tab held closes). */
-  onUnpinPage: (v: PageView) => void
 }
 
-export default function TabBar({ activeView, openPageTabs, pinnedPages, onActivateSession, onActivatePage, onClosePage, onPinPage, onUnpinPage }: TabBarProps) {
+export default function TabBar({ activeView, openPageTabs, pinnedPages, onActivateSession, onActivatePage, onClosePage, onPinPage }: TabBarProps) {
   const { sessions, activeSessionId } = useSessionStore()
   // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
   // bottom is this strip's left to right, live as sessions move or regroup.
@@ -704,7 +701,6 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
             ? pageTabMenu({
                 pinned: pinnedPages.includes(menu.page),
                 onPin: () => onPinPage(menu.page!),
-                onUnpin: () => onUnpinPage(menu.page!),
                 onClose: () => onClosePage(menu.page!),
               })
             : tabMenu({ onRename: () => beginRename(menu.id), onClose: () => closeSession(menu.id) })}

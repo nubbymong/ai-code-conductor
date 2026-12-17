@@ -131,11 +131,20 @@ export function TabOnScreen({ shown, children }: { shown: boolean; children?: Re
 
 /**
  * What a page host (components/PageHost.tsx) keeps for the page it holds: whether
- * the page is hidden right now, and what its hidden parts owe the page's close.
+ * the page is hidden right now, what its hidden parts owe the page's close, and
+ * which parts hold unfinished work (usePageKeep).
  */
 interface PageCloseHost {
   hidden: boolean
   owed: Set<{ current: () => void }>
+  /** The parts that hold unfinished work (a part-filled form, a running sign-in): one entry per part. */
+  kept: Set<object>
+  /** The parts that held work when the page was hidden: still unfinished, but their effects are let go until the show. */
+  parked: Set<object>
+  /** What was last told through onKept: the page holds work, or not. */
+  told: boolean
+  /** Tell onKept when the page started or stopped holding work, once per change. */
+  report: () => void
 }
 const PageCloseContext = createContext<PageCloseHost | null>(null)
 
@@ -144,15 +153,39 @@ const PageCloseContext = createContext<PageCloseHost | null>(null)
  * its Activity: a hidden page's effects are all cleaned up, but this part stays, so
  * it can say "hidden" while the cleanups of a hide run (its layout effect is set
  * before them) and settle what a hidden part owes when the page really closes.
+ *
+ * `onKept` hears whether the page holds unfinished work (usePageKeep): App opens
+ * another page by PINNING a page that does, not by closing it. Said when it
+ * changes, and false when the page really closes.
  */
-export function PageCloseScope({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
-  const [host] = useState<PageCloseHost>(() => ({ hidden: !shown, owed: new Set() }))
-  useLayoutEffect(() => { host.hidden = !shown }, [host, shown])
+export function PageCloseScope({ shown, onKept, children }: { shown: boolean; onKept?: (holds: boolean) => void; children?: ReactNode }): ReactElement {
+  const latestOnKept = useRef(onKept)
+  latestOnKept.current = onKept
+  const [host] = useState<PageCloseHost>(() => {
+    const h: PageCloseHost = {
+      hidden: !shown, owed: new Set(), kept: new Set(), parked: new Set(), told: false,
+      report: () => {
+        const now = h.kept.size + h.parked.size > 0
+        if (now === h.told) return
+        h.told = now
+        latestOnKept.current?.(now)
+      },
+    }
+    return h
+  })
+  // At a show every part sets up again, so what the hide parked goes first
+  // (silently: the parts that remain say so in their own set-up, and a part that
+  // went while the page was hidden is not among them); the report comes after them.
+  useLayoutEffect(() => { host.hidden = !shown; if (shown) host.parked.clear() }, [host, shown])
+  useEffect(() => { if (shown) host.report() }, [host, shown])
   useEffect(() => () => {
-    // The page really closes: what its hidden parts owe happens now.
+    // The page really closes: what its hidden parts owe happens now, and it holds nothing.
     const owed = [...host.owed]
     host.owed.clear()
     for (const part of owed) part.current()
+    host.kept.clear()
+    host.parked.clear()
+    host.report()
   }, [host])
   return createElement(PageCloseContext.Provider, { value: host }, children)
 }
@@ -182,6 +215,36 @@ export function usePageCloseEffect(fn: () => void): void {
       else latest.current()
     }
   }, [host])
+}
+
+/**
+ * This part holds UNFINISHED WORK while `holds` is true: a part-filled form, a
+ * sign-in that is running. Opening another page does not close a page that
+ * holds work (that would lose the form and cancel the sign-in, which several
+ * tabs never did): the page is kept as a tab of its own, through the pin, with
+ * no dialog (page-tabs.ts, hooks/usePageTabs.ts, PageHost's onKept).
+ *
+ * Like usePageCloseEffect, it lets go only when the part goes while its page is
+ * on screen (or `holds` ends), never at a HIDE: a page the user left for a
+ * session is still unfinished. The page's real close lets everything go. Outside
+ * a page it does nothing. Say `holds` only for work that would be lost: a field
+ * that saves on change, a name that is committed on blur, a search, a filter and
+ * a menu hold nothing.
+ */
+export function usePageKeep(holds: boolean): void {
+  const host = useContext(PageCloseContext)
+  const token = useRef({}).current
+  useEffect(() => {
+    if (!host) return
+    if (holds) host.kept.add(token)
+    else host.kept.delete(token)
+    host.report()
+    return () => {
+      host.kept.delete(token)
+      // A hide cleans every effect up: the work is still there, so it is parked, not let go.
+      if (host.hidden) { if (holds) host.parked.add(token) } else host.report()
+    }
+  }, [host, holds, token])
 }
 
 /** Are two lists of keys the same, member by member? */

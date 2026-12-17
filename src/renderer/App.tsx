@@ -129,10 +129,12 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   // The pages (Tokenomics, Logs, Feature Guide, …) share ONE tab at the right
   // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts,
-  // through the one hook). `view` is what is on screen: 'sessions' means a
-  // session tab is active, any other value means that page's tab is. In
-  // memory only, never saved.
-  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, unpin: unpinPageTab } = usePageTabs()
+  // through the one hook). A page that holds unfinished work (a part-filled
+  // form, a running sign-in) is pinned, not closed, when another page opens: the
+  // pane tells the hook (PageHost's onKept). `view` is what is on screen:
+  // 'sessions' means a session tab is active, any other value means that
+  // page's tab is. In memory only, never saved.
+  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, keep: keepPage } = usePageTabs()
   // The native panes (browser, claude.ai account) are painted by main above all
   // HTML, so they have to be TOLD when a page tab is on top of the session
   // area; this is the one publication of the active tab they read. A LAYOUT
@@ -1796,7 +1798,6 @@ export default function App() {
                 onActivatePage={(v) => setView(v)}
                 onClosePage={closePageTab}
                 onPinPage={pinPageTab}
-                onUnpinPage={unpinPageTab}
               />
               <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
                 {/* The live app is always what's behind — the first-config flow is
@@ -1806,7 +1807,8 @@ export default function App() {
                 <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
                 {/* Every open page tab is kept (PageHost): switching to a session
                     and back preserves its state; the page the page tab held is
-                    closed when another replaces it. A page that is not on
+                    closed when another replaces it, unless it holds unfinished
+                    work (then it is pinned). A page that is not on
                     screen runs nothing. The one condition that shows a page also
                     tells TabOnScreen it is on screen: a drawer or popover left
                     open on a page the user switched away from holds no flag over
@@ -1814,7 +1816,7 @@ export default function App() {
                 {panes.map((v) => {
                   const pageShown = view === v
                   return (
-                    <PageHost key={`page-pane:${v}`} shown={pageShown}>
+                    <PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)}>
                       <PageBody
                         page={v}
                         shown={pageShown}

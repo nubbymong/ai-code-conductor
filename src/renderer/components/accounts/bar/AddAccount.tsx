@@ -8,7 +8,7 @@
 // page" mockup v1): no sentence; the tick is "Throwaway
 // account" and its day a "Drops to free" row, with no warning under it.
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { useOnChange, useOnChangeLayout } from '../../../stores/paneOcclusionStore'
+import { useOnChange, useOnChangeLayout, usePageKeep } from '../../../stores/paneOcclusionStore'
 import { defaultAccountName } from '../../../../shared/account-types'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
@@ -50,6 +50,9 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
   const [until, setUntil] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A name typed over the suggestion, a throwaway chosen, or an add under way:
+  // its page is pinned, not closed, when another page opens.
+  usePageKeep((name.trim() !== '' && name !== suggested) || throwaway || busy)
   const nameRef = useRef<HTMLInputElement>(null)
 
   // Another provider (or another account named meanwhile): its own default,

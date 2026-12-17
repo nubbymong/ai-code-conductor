@@ -37,7 +37,7 @@ import { REMOTE_SIGN_IN_ANSWER_MAX } from '../../../shared/remote-sign-in'
 import { REMOTE_USER_MAX } from '../../../shared/remote-names'
 import { MACHINE_REASON_WORDS, reasonDataText } from '../../../shared/machine-reason-words'
 import { DialogButton } from '../ui/Dialog'
-import { useOnChange, usePageCloseEffect } from '../../stores/paneOcclusionStore'
+import { useOnChange, usePageCloseEffect, usePageKeep } from '../../stores/paneOcclusionStore'
 import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { RightBarSection } from '../RightBar'
 import type { FillItem } from './model'
@@ -199,6 +199,10 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true }, [])
   usePageCloseEffect(() => { mounted.current = false })
+  // A form with a field filled is unfinished work: the page is pinned, not
+  // closed, when another page opens (usePageKeep). A connect or an install
+  // under way needs a host and a user, so it is always a filled form.
+  usePageKeep(host !== '' || user !== '' || keyFile !== '' || password !== '' || name !== '' || port !== '22')
   // Review finding 9: the panel opens on its first field.
   const hostField = useRef<HTMLInputElement>(null)
   // Once: a hidden page's effects are set up again when it is shown (PageHost),

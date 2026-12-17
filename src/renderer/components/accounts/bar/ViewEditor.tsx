@@ -11,7 +11,7 @@
 // no sentence; the rules' "All must hold" aside and the
 // "No rules" line went (the count beside Add rule says what matches).
 import React, { useEffect, useLayoutEffect, useState } from 'react'
-import { useOnChange } from '../../../stores/paneOcclusionStore'
+import { useOnChange, usePageKeep } from '../../../stores/paneOcclusionStore'
 import {
   ACCOUNT_VIEW_NAME_MAX, ACCOUNT_VIEW_RULES_MAX, EXPIRES_WITHIN_DAYS_MAX, type AccountView as SavedView, type AccountViewRule,
 } from '../../../../shared/account-views'
@@ -154,6 +154,9 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
   const [rules, setRules] = useState<AccountViewRule[]>(() => [...view.rules])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A name or rules changed from the saved view's (an empty new view is not):
+  // its page is pinned, not closed, when another page opens.
+  usePageKeep(name !== view.name || rules.length !== view.rules.length || rules.some((r, i) => r !== view.rules[i]))
 
   // Another view opened in the same bar: its own name and rules.
   // Not again when the page is shown after a hide: what was typed would go.

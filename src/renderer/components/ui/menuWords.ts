@@ -22,9 +22,8 @@ export const MENU_WORDS = {
   removeFromGroup: 'Remove from group',
   /** A session row's menu and a tab's. */
   closeSession: 'Close session',
-  /** A page tab's menu (43): keep the page as a tab of its own, or let it go back to the page tab. */
+  /** A page tab's menu (43): keep the page as a tab of its own. A pinned tab has Close alone. */
   pinTab: 'Pin tab',
-  unpinTab: 'Unpin tab',
   /** A page tab's menu (43): close the page. */
   close: 'Close',
   /** The status strip's Model menu and its Effort menu: the harness chooses
