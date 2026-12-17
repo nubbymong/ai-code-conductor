@@ -75,7 +75,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({
   getWatchdogManager: () => ({ stopWatchdog: vi.fn(), noteRedrawTrigger: vi.fn() }),
 }))
-// The SSH session keeps the system ConPTY on every runner (ssh-spawn-callsite.test.ts).
+// The bundled ConPTY is offered on every runner.
 vi.mock('../../../src/main/bundled-conpty', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/bundled-conpty')>()),
   bundledConptyChoice: () => ({ kind: 'bundled', options: { useConpty: true, useConptyDll: true }, dir: '/np/prebuilds/win32-x64' }),

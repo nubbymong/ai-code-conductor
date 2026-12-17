@@ -2,10 +2,9 @@
 // A Claude Code channel option and its channels reach the
 // program's argv as typed, one argument each, when a POSIX shell reads the
 // line: the macOS/Linux launch line the app builds (buildClaudeLaunchCommand,
-// straight to Claude Code and through the resume list), and the usual SSH
-// path's remote line: the user's words bare after the app's own options, as
-// pty-manager writes it (pty-ssh-continue-order.test.ts pins that line's
-// text), read by the login shell, and inside the tmux wrapper, whose
+// straight to Claude Code and through the resume list), and a remote
+// line: the user's words bare after the app's own options, read by the login
+// shell, and inside the tmux wrapper, whose
 // single-quoted command tmux hands to `sh -c`. The attempts the rule refuses
 // that its characters allow (an option smuggled after a channel, an empty or
 // malformed channel, a channel with no option) are run too: each word still

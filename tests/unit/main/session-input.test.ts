@@ -20,9 +20,8 @@
 //    does for every write, its Enter after the last slice; an SSH Persistent
 //    session's (over fake ports: a fresh copy of the module, the session
 //    wrapped in tmux) is the leave key and the line, then the leave key and
-//    Enter. These retry cases are red on 38e0edcb, which wrote one write. The
-//    SSH flow's own proof that such a session is wrapped, and the retry's
-//    leave key in it, is session-input-ssh.test.ts. (submitLine, which these
+//    Enter. These retry cases are red on 38e0edcb, which wrote one write.
+//    (submitLine, which these
 //    cases were first written against, is gone since 2.1.3-beta.18 section 4:
 //    the Claude Code package's retry member types the same bytes.) A Codex session's goes to
 //    the run screen's submit with a 5 s ready wait and answers its result,
@@ -371,8 +370,7 @@ describe('submitRetry: the Watchdog\'s retry into a Claude Code session is the l
 
   it('an SSH Persistent session (wrapped in tmux): the leave key and the line, then the leave key and Enter', async () => {
     // A fresh copy of the module over fake ports: this file's sessions are
-    // local, and the SSH flow that wraps one needs its own mocks
-    // (session-input-ssh.test.ts).
+    // local, and none of them is wrapped.
     vi.resetModules()
     const fresh = await import('../../../src/main/session-input')
     const { TMUX_WHEEL_EXIT_KEY } = await import('../../../src/shared/tmux-wheel')

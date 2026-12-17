@@ -65,7 +65,7 @@ Class sweeps (by reading and `git grep`, none by running anything on a host):
 | Teardown ledger RATCHET (module stores of `pty-manager.ts`) | 10 | 2 |
 | Provider-name ceilings: comparisons / re-derivations / lookups | 218 / 81 / 18 | 216 / 79 / 16 |
 | Source files deleted | | 14 (5,590 lines at the base; 818 of them moved, below) |
-| Test files deleted | | 71 (28 pinned by the baseline inventory, 43 not) |
+| Test files deleted | | 70 (28 pinned by the baseline inventory, 42 not) |
 | Whole PR against the base (`git diff --shortstat 2b98d50bd 3683a954e`, the tip before this fragment's own edit) | | 3,851 insertions and 38,127 deletions in 375 files |
 
 ### Deleted source files (lines at the base)
