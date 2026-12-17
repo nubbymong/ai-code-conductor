@@ -11,7 +11,7 @@ import { getResourcesDirectory } from './ipc/setup-handlers'
 import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
 import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialFile } from './account-profiles'
+import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
 
 // All config file names
 const CONFIG_FILES = {
@@ -148,8 +148,37 @@ export function ensureConfigDir(): void {
   // 0700 on POSIX. Re-asserted on EVERY call, not only on create, because
   // existing installs were made at the umask default (0755 observed) and would
   // otherwise stay world-readable forever after an upgrade.
-  hardenCredentialDir(dir)
+  // On Windows a folder this run has proven owner-only is proved again beside
+  // the write from the 8th minute, and past the ten it is the same folder
+  // still: the write goes on and the proof is made beside it, so a write no
+  // longer WAITS for icacls once the folder has been proven. The program's
+  // start is still made on this thread, a few milliseconds (see
+  // hardenCredentialDirOffThread). A folder never proven in this run, or
+  // another one at the path, is hardened here first, as it always was
+  // (hardenCredentialDirForWrite).
+  hardenCredentialDirForWrite(dir)
   if (!existed) logInfo(`[config-manager] Created CONFIG directory: ${dir}`)
+}
+
+/**
+ * At the app's start, once, after the daily snapshot: CONFIG is proved
+ * owner-only beside the start, not waited for (the wait for icacls is off the
+ * main thread; the start of the program is on it), so the first config write
+ * after the window is up finds the folder proven and waits for no icacls
+ * (ensureConfigDir, hardenCredentialDirForWrite). A write that comes before the
+ * proof ends hardens the folder itself, as it always did; nothing waits and no
+ * start step moves. A CONFIG folder that is not there yet (the first run before
+ * setup) is left to its first write. The daily snapshot's own folders (CONFIG's
+ * _backups and the day's folder) are made and hardened by snapshotConfig itself,
+ * once a day, before any window exists. Never throws.
+ */
+export function proveConfigDirOffThread(): void {
+  try {
+    const dir = getConfigDir()
+    // Looked for off the thread too: a stat of a drive that does not answer
+    // would hold the start where the proof is meant not to.
+    void statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
+  } catch { /* the first write hardens it itself */ }
 }
 
 // ── Daily safety-net backups ──

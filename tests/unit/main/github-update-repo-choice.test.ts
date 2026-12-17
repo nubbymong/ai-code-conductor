@@ -12,9 +12,10 @@
 // cannot be written. A saved next name wins without a probe; a saved older
 // name no longer stops the probe.
 //
-// Nothing here reaches the real registry, the network or gh: the registry
-// module, https and child_process are replaced, and gh is started by name. The
-// fake https answers a list with at most per_page entries, as GitHub does.
+// Nothing here reaches the real registry, the network or a program: the
+// registry module, https and child_process are replaced (a program start is
+// recorded, and there must be none: the check asks the public address only).
+// The fake https answers a list with at most per_page entries, as GitHub does.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { AdoptRenamedDeps } from '../../../src/main/github-update'
 
@@ -23,7 +24,8 @@ const h = vi.hoisted(() => ({
   writes: [] as Array<[string, string]>,
   urls: [] as string[],
   answer: (_url: string): { status: number; body?: unknown } | Error => new Error('connect EACCES'),
-  gh: [] as string[][],
+  /** Every program start. Must stay empty. */
+  started: [] as string[],
   logs: [] as string[],
 }))
 
@@ -60,17 +62,13 @@ vi.mock('https', async () => {
 })
 
 vi.mock('child_process', () => {
-  const execFile = (_file: string, args: string[], _opts: unknown, cb?: (e: unknown, out: unknown) => void): unknown => {
-    h.gh.push(args)
-    // No token, and an empty release list: the check walks every leg.
-    cb?.(null, { stdout: args[0] === 'release' && args[1] === 'list' ? '[]' : '', stderr: '' })
+  const execFile = (file: string, _args: string[], _opts: unknown, cb?: (e: unknown, out: unknown) => void): unknown => {
+    h.started.push(String(file))
+    cb?.(new Error('no program starts in this suite'), '')
     return { pid: 1 }
   }
   return { execFile, default: { execFile } }
 })
-vi.mock('../../../src/main/github/gh-program', () => ({
-  ghStartCommand: async (args: readonly string[]) => ({ file: 'gh', args: [...args], windowsVerbatimArguments: false }),
-}))
 vi.mock('electron', () => ({ app: { getVersion: () => '2.1.0', getPath: () => '/mock/userData' } }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({ updateChannel: 'beta' }) }))
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => '/mock/dataDir' }))
@@ -107,7 +105,7 @@ beforeEach(() => {
   h.setting = null
   h.writes.length = 0
   h.urls.length = 0
-  h.gh.length = 0
+  h.started.length = 0
   h.logs.length = 0
   h.answer = () => new Error('connect EACCES')
 })
@@ -141,15 +139,12 @@ describe('the GitHubRepo setting chooses between the project\'s own repositories
     expect(h.logs.some((l) => l.includes('GitHubRepo') && l.includes(JSON.stringify(value)))).toBe(true)
   })
 
-  it('an ignored setting changes nothing about where the update check looks: the API request and every gh call name the current name', async () => {
+  it('an ignored setting changes nothing about where the update check looks: the one API request names the current name, and no program is started', async () => {
     h.setting = OTHER
     h.answer = () => ({ status: 404 })
-    expect(await checkGitHubRelease()).toBeNull()
+    await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'not-found' })
     expect(h.urls).toEqual([`https://api.github.com/repos/${PREVIOUS_REPO}/releases?per_page=100`])
-    const list = h.gh.find((a) => a[0] === 'release' && a[1] === 'list')
-    expect(list).toBeDefined()
-    expect(list![list!.indexOf('--repo') + 1]).toBe(PREVIOUS_REPO)
-    for (const args of h.gh) expect(args.join(' ')).not.toContain(OTHER)
+    expect(h.started).toEqual([])
   })
 })
 

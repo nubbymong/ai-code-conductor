@@ -18,8 +18,12 @@
 //   - never says Up to date for a check that could not ask GitHub: such a
 //     check fails with a reason (UpdateCheckFailedError).
 //
-// Nothing here reaches the real registry, the network or gh: the registry
-// module, https and child_process are replaced, and gh is started by name.
+// Nothing here reaches the real registry, the network or a program: the
+// registry module, https and child_process are replaced, and every case ends by
+// checking that no request carried a credential and no program was started
+// (2.1.3-beta.40: the check asks the public address only). The wait before the
+// second ask of an unanswered request is set to nothing (the real 3 s is held
+// to by update-check-public-only.test.ts).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 type Answer = { status: number; body?: unknown; headers?: Record<string, string> }
@@ -30,9 +34,8 @@ const h = vi.hoisted(() => ({
   requests: [] as Array<{ url: string; auth: string | null }>,
   destroyed: [] as string[],
   answer: (_url: string, _auth: string | null): Answer | Error => new Error('connect EACCES'),
-  ghToken: null as string | null,
-  ghList: null as string | null,
-  ghView: new Map<string, string>(),
+  /** Every program start, by any route. Must stay empty. */
+  started: [] as string[],
   logs: [] as string[],
 }))
 
@@ -72,22 +75,13 @@ vi.mock('https', async () => {
 })
 
 vi.mock('child_process', () => {
-  const execFile = (_file: string, args: string[], _opts: unknown, cb?: (e: unknown, out?: unknown) => void): unknown => {
-    const answer = (stdout: string | null | undefined): void => {
-      if (stdout === null || stdout === undefined) cb?.(new Error('gh: command not found'))
-      else cb?.(null, { stdout, stderr: '' })
-    }
-    if (args[0] === 'auth') answer(h.ghToken)
-    else if (args[0] === 'release' && args[1] === 'list') answer(h.ghList)
-    else if (args[0] === 'release' && args[1] === 'view') answer(h.ghView.get(args[2]) ?? null)
-    else answer(null)
+  const execFile = (file: string, _args: string[], _opts: unknown, cb?: (e: unknown, out?: unknown) => void): unknown => {
+    h.started.push(String(file))
+    cb?.(new Error('no program starts in this suite'))
     return { pid: 1 }
   }
   return { execFile, default: { execFile } }
 })
-vi.mock('../../../src/main/github/gh-program', () => ({
-  ghStartCommand: async (args: readonly string[]) => ({ file: 'gh', args: [...args], windowsVerbatimArguments: false }),
-}))
 vi.mock('electron', () => ({ app: { getVersion: () => '2.1.3-beta.35', getPath: () => '/mock/userData' } }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({ updateChannel: 'beta' }) }))
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => '/mock/dataDir' }))
@@ -126,7 +120,9 @@ async function load(platform: NodeJS.Platform = 'win32', macos = '15.0') {
   Object.defineProperty(process, 'platform', { value: platform, configurable: true })
   proc.getSystemVersion = () => macos
   vi.resetModules()
-  return import('../../../src/main/github-update')
+  const updater = await import('../../../src/main/github-update')
+  updater._setCheckRetryWaitForTest(0)
+  return updater
 }
 
 /** Lets a check's fire-and-forget work (the re-probe) finish. */
@@ -142,12 +138,13 @@ beforeEach(() => {
   h.requests.length = 0
   h.destroyed.length = 0
   h.answer = () => new Error('connect EACCES')
-  h.ghToken = null
-  h.ghList = null
-  h.ghView = new Map()
+  h.started.length = 0
   h.logs.length = 0
 })
 afterEach(() => {
+  // The check asks anonymously and starts nothing, whatever the case did.
+  expect(h.requests.filter((r) => r.auth !== null), 'a request carried a credential').toEqual([])
+  expect(h.started, 'a program was started').toEqual([])
   Object.defineProperty(process, 'platform', realPlatform)
   if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
   else delete proc.getSystemVersion
@@ -372,32 +369,26 @@ describe('a release fetch follows GitHub\'s rename redirect, pinned to this repo
     expect(h.destroyed).toEqual([releasesUrl(ORIGINAL), PINNED])
   })
 
-  it('the token of the authenticated leg goes only to api.github.com, on the asked path and the pinned one', async () => {
+  it('a redirect to another host is never followed: one request, and the check fails as moved', async () => {
     h.setting = ORIGINAL
-    h.ghToken = 'gho_not_a_real_token'
-    h.answer = (url, auth) => {
-      // Without a token: a redirect it must not follow. With one: GitHub's own.
-      if (url === releasesUrl(ORIGINAL)) return { status: 301, headers: { location: auth ? PINNED : `https://evil.example/repositories/${ID}/releases?per_page=100` } }
-      if (url === PINNED) return { status: 200, body: [OFFER] }
-      return { status: 404 }
-    }
-    const u = await load('win32')
-    expect((await u.checkGitHubRelease())?.tagName).toBe('v9.9.9')
-    const withToken = h.requests.filter((r) => r.auth !== null)
-    expect(withToken.map((r) => r.url)).toEqual([releasesUrl(ORIGINAL), PINNED])
-    for (const r of withToken) expect(new URL(r.url).host).toBe('api.github.com')
-    expect(urls().some((x) => x.includes('evil.example'))).toBe(false)
-  })
-
-  it('the token never follows a redirect to another host', async () => {
-    h.setting = ORIGINAL
-    h.ghToken = 'gho_not_a_real_token'
     h.answer = (url) => (url === releasesUrl(ORIGINAL)
       ? { status: 301, headers: { location: `https://evil.example/repositories/${ID}/releases?per_page=100` } }
       : { status: 200, body: [OFFER] })
     const u = await load('win32')
     await expect(u.checkGitHubRelease()).rejects.toMatchObject({ reason: 'moved' })
-    expect(urls()).toEqual([releasesUrl(ORIGINAL), releasesUrl(ORIGINAL)])
+    expect(urls()).toEqual([releasesUrl(ORIGINAL)])
+    expect(urls().some((x) => x.includes('evil.example'))).toBe(false)
+  })
+
+  it('the rename follow goes to api.github.com only, on the asked path and then the pinned one', async () => {
+    h.setting = ORIGINAL
+    h.answer = (url) => (url === releasesUrl(ORIGINAL)
+      ? { status: 301, headers: { location: PINNED } }
+      : url === PINNED ? { status: 200, body: [OFFER] } : { status: 404 })
+    const u = await load('win32')
+    expect((await u.checkGitHubRelease())?.tagName).toBe('v9.9.9')
+    expect(urls().slice(0, 2)).toEqual([releasesUrl(ORIGINAL), PINNED])
+    for (const url of urls()) expect(new URL(url).host).toBe('api.github.com')
   })
 })
 
@@ -480,10 +471,10 @@ describe('a check that could not ask GitHub never reports Up to date', () => {
   it.each([
     ['no network on any leg', 'unreachable', (): Answer | Error => new Error('getaddrinfo ENOTFOUND api.github.com')],
     ['GitHub\'s hourly limit', 'rate-limited', (): Answer | Error => ({ status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '0' } })],
-    ['a 403 that is not the limit, and no gh', 'unreachable', (): Answer | Error => ({ status: 403 })],
-    ['a 404, and no gh', 'not-found', (): Answer | Error => ({ status: 404 })],
-    ['a 502, and no gh', 'unreachable', (): Answer | Error => ({ status: 502 })],
-    ['a redirect it does not follow, and no gh', 'moved', (): Answer | Error => ({ status: 301, headers: { location: 'https://example.com/' } })],
+    ['a 403 that is not the limit', 'unreachable', (): Answer | Error => ({ status: 403 })],
+    ['a 404', 'not-found', (): Answer | Error => ({ status: 404 })],
+    ['a 502, asked twice', 'unreachable', (): Answer | Error => ({ status: 502 })],
+    ['a redirect it does not follow', 'moved', (): Answer | Error => ({ status: 301, headers: { location: 'https://example.com/' } })],
     ['an empty release list', 'empty', (): Answer | Error => ({ status: 200, body: [] })],
   ] as const)('%s: the check fails with reason %s, and the log never says Up to date', async (_label, reason, answer) => {
     h.answer = answer
@@ -494,34 +485,11 @@ describe('a check that could not ask GitHub never reports Up to date', () => {
     expect(h.logs.some((l) => l.includes('Up to date'))).toBe(false)
   })
 
-  it('the authenticated leg answering an empty list is not Up to date either', async () => {
-    h.ghToken = 'gho_not_a_real_token'
-    h.answer = (_url, auth) => (auth ? { status: 200, body: [] } : { status: 404 })
-    const u = await load('win32')
-    await expect(u.checkGitHubRelease()).rejects.toMatchObject({ reason: 'empty' })
-  })
-
   it('a check that really ran and found nothing newer is Up to date (null)', async () => {
     h.answer = () => ({ status: 200, body: [rel('v2.1.3-beta.34', ['AI-Code-Conductor-2.1.3-beta.34.exe'])] })
     const u = await load('win32')
     expect(await u.checkGitHubRelease()).toBeNull()
     expect(h.logs).toContain('[github-update] Up to date (channel: beta)')
-  })
-
-  it('the gh leg saying nothing is newer is a check that ran: Up to date', async () => {
-    h.answer = () => ({ status: 404 })
-    h.ghList = JSON.stringify([{ tagName: 'v2.1.3-beta.34', isPrerelease: true, isDraft: false }])
-    const u = await load('win32')
-    expect(await u.checkGitHubRelease()).toBeNull()
-    expect(h.logs).toContain('[github-update] Up to date (channel: beta)')
-  })
-
-  it('the gh leg (gh follows renames itself) still finds an offer when the API answers a redirect the updater does not follow', async () => {
-    h.answer = () => ({ status: 301, headers: { location: 'https://example.com/' } })
-    h.ghList = JSON.stringify([{ tagName: 'v9.9.9', isPrerelease: false, isDraft: false }])
-    h.ghView.set('v9.9.9', JSON.stringify({ tagName: 'v9.9.9', isPrerelease: false, isDraft: false, assets: [{ name: 'AI-Code-Conductor-9.9.9.exe', url: 'https://github.com/x/AI-Code-Conductor-9.9.9.exe', size: 1 }] }))
-    const u = await load('win32')
-    expect((await u.checkGitHubRelease())?.installerName).toBe('AI-Code-Conductor-9.9.9.exe')
   })
 
   it('the reason never carries the response: a hostile Location stays out of the error and the log', async () => {

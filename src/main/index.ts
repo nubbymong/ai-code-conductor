@@ -156,7 +156,7 @@ import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp
 import { startUpdateServer, stopUpdateServer } from './update-server'
 import { peekSessionState, hasSavedSessionState, durableSavesSettled, SessionState } from './session-state'
 import { createAppSessionDurability } from './app-session-durability'
-import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './config-manager'
+import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
@@ -754,6 +754,11 @@ if (!gotTheLock) {
     // throughout the session). One snapshot per UTC day, last 7 retained
     // under CONFIG/_backups/YYYY-MM-DD/. Non-fatal if it fails.
     try { snapshotConfig() } catch (err) { console.warn('[main] snapshotConfig failed:', err) }
+    // Then CONFIG itself is proved owner-only beside the start, not waited for
+    // (2.1.3-beta.40; the wait for icacls is off the main thread, its start is
+    // not), so the first config write once the window is up finds it proven.
+    // No start step waits or moves for it.
+    proveConfigDirOffThread()
 
     // U2: heal installs that carry a legacy GLOBAL statusLine stanza + planted
     // ~/.claude/claude-multi-statusline.js from a prior CCC version. The statusline

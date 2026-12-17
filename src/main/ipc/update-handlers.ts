@@ -18,7 +18,7 @@ import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
 import { hardenDirsAheadOfExit } from '../account-profiles'
 import { getConfigDir, readConfig } from '../config-manager'
-import { updateCheckFailureOf, type UpdateCheckResult } from '../../shared/update-check'
+import { knownUpdateCheckFailure, updateCheckFailureOf, type UpdateCheckResult } from '../../shared/update-check'
 
 /** How long an update's install waits for CONFIG's hardening ahead (2.1.3-beta.34). */
 const UPDATE_HARDEN_AHEAD_MS = 4_000
@@ -64,6 +64,33 @@ async function checkInOrder(): Promise<Release | null> {
   }
 }
 
+/** The reset time (seconds since 1970) of the hourly limit this run has already
+ *  said, so the limit is said once per reset time and not once per check. */
+let limitSaidFor: number | null = null
+
+/**
+ * What update:check writes when a check fails (2.1.3-beta.40). A check that
+ * could not ask GitHub (the updater's UpdateCheckFailedError, with one of the
+ * fixed reasons) is an expected outcome, not a fault: ONE info line with its
+ * reason. The hourly limit is said once per reset time. Any other error is a
+ * fault and stays an error line. Only the level and the count change; the
+ * answer the Settings page gets is the same.
+ */
+function noteCheckFailed(err: unknown): void {
+  const known = knownUpdateCheckFailure(err)
+  if (!known) {
+    logError('[update] GitHub check failed:', err)
+    return
+  }
+  if (known.reason === 'rate-limited' && known.resetAt !== null) {
+    if (limitSaidFor === known.resetAt) return
+    limitSaidFor = known.resetAt
+    logInfo(`[update] The update check could not ask GitHub (rate-limited: the hourly limit resets at ${new Date(known.resetAt * 1000).toISOString()})`)
+    return
+  }
+  logInfo(`[update] The update check could not ask GitHub (${known.reason})`)
+}
+
 /** Reentrancy latch for update:installAndRestart — see the handler. */
 let updateInProgress = false
 
@@ -96,7 +123,7 @@ export function registerUpdateHandlers(): void {
     try {
       return (await checkInOrder()) ? { state: 'available' } : { state: 'none' }
     } catch (err) {
-      logError('[update] GitHub check failed:', err)
+      noteCheckFailed(err)
       return { state: 'failed', reason: updateCheckFailureOf(err) }
     }
   })

@@ -14,6 +14,14 @@
       "reason": "Names icacls only as the program its fake execFileSync answers from an in-memory access list (the folder path is a fixture string, never a real folder), writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other child_process call refuses. No process starts, no folder is made, no ACL is read or changed and no link is made."
     },
     {
+      "path": "tests/unit/architecture/access-list-starts.test.ts",
+      "reason": "Names icacls only in the messages and comments of a check that READS source files (it walks src/main with readdirSync and reads each .ts file's text) and counts the places that name hardenCredentialDir and hardenDirAclWindows. It runs no program, reads or changes no access list, makes no link and writes nothing."
+    },
+    {
+      "path": "tests/unit/claude-account-rotation-hardening.test.ts",
+      "reason": "Names icacls only as the program its fake node:child_process answers from an in-memory list of folders (whoami is a fake answer too, and every other program start throws); its folders are plain temp folders of its own under a temp resources root, and nothing is linked. No process starts, no access list on this machine is read or changed and no link is made. The real-list twin is tests/unit/main/claude-account-rotation-r2.test.ts (VM and CI only)."
+    },
+    {
       "path": "tests/unit/main/harden-dir-acl-proven-memo.test.ts",
       "reason": "Names icacls only as the program its fake execFileSync answers from an in-memory access list, writing each read's list as text to the save file the step names in the temp folder; whoami is a fake answer too, and every other child_process call refuses. Its folders are plain temp folders of its own, made so the step can read their file identity, and its writer cases write config files into one of them; a link is simulated by what lstat is made to report. No process starts, no ACL is read or changed and no link is made."
     },
