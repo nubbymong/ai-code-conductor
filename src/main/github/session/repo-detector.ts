@@ -1,8 +1,7 @@
 import { spawn } from 'node:child_process'
-import fs from 'node:fs'
 import { parseRepoUrl } from '../security/repo-url-parser'
-import { findGit } from '../../review-diff'
 import { withoutCurrentFolderLookup } from '../../windows-programs'
+import { forgetGitPath, keptGitPath, lookUpGit } from './git-found-once'
 
 export type RunGit = (cwd: string, args: string[]) => Promise<string>
 
@@ -33,29 +32,34 @@ const NO_GIT = 'git was not found in a folder PATH names'
 
 /**
  * Default local-git runner: git by its full path from PATH's absolute folders
- * (review-diff.ts findGit, the reviewer's own lookup), started with an
- * argument list and no shell, with GIT_RUN_PREFIX before the caller's
- * arguments. On Windows git also looks for the programs it starts by name
- * only in PATH's folders. The project folder is git's working directory only:
- * git is never looked for there. No git: the run rejects. `deps` is for the
- * test.
+ * (review-diff.ts findGit's rules, applied by git-found-once.ts: looked up
+ * asynchronously, once per process and PATH, shared while in flight, and looked
+ * up again when a start says ENOENT, once), started with an argument list and
+ * no shell, with GIT_RUN_PREFIX before the caller's arguments. On Windows git
+ * also looks for the programs it starts by name only in PATH's folders. The
+ * project folder is git's working directory only: git is never looked for
+ * there. No git: the run rejects. `deps` is for the test; a runner given its own
+ * `isFile` keeps its own lookup, as it always did.
  */
 export function defaultGitRun(deps: {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
-  isFile?: (p: string) => boolean
+  isFile?: (p: string) => boolean | Promise<boolean>
 } = {}): RunGit {
   const env = deps.env ?? process.env
   const platform = deps.platform ?? process.platform
-  const isFile = deps.isFile ?? ((p: string) => fs.statSync(p).isFile())
-  let git: string | null | undefined
-  return (cwd, args) =>
+  const own = deps.isFile
+  let ownGit: Promise<string | null> | undefined
+  const pathNow = (): string | undefined => {
+    const pathKey = Object.keys(env).find((k) => (platform === 'win32' ? k.toUpperCase() : k) === 'PATH')
+    return pathKey ? env[pathKey] : undefined
+  }
+  const find = (): Promise<string | null> => {
+    if (own) return (ownGit ??= lookUpGit(pathNow(), platform, own))
+    return keptGitPath(pathNow(), platform)
+  }
+  const start = (git: string, cwd: string, args: string[]): Promise<string> =>
     new Promise<string>((resolve, reject) => {
-      if (git === undefined) {
-        const pathKey = Object.keys(env).find((k) => (platform === 'win32' ? k.toUpperCase() : k) === 'PATH')
-        git = findGit(pathKey ? env[pathKey] : undefined, platform, isFile)
-      }
-      if (!git) { reject(new Error(NO_GIT)); return }
       const proc = spawn(git, [...GIT_RUN_PREFIX, ...args], {
         cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -72,4 +76,20 @@ export function defaultGitRun(deps: {
         else resolve(stdout)
       })
     })
+  return async (cwd, args) => {
+    const git = await find()
+    if (!git) throw new Error(NO_GIT)
+    try {
+      return await start(git, cwd, args)
+    } catch (err) {
+      // A start that says ENOENT may be a git that moved or went (or a working folder that is gone):
+      // the kept path is dropped and looked up again, ONCE, and the start is made again only when
+      // that found another git. Anything else is the run's answer.
+      if (own || (err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+      forgetGitPath(pathNow(), platform)
+      const again = await find()
+      if (!again || again === git) throw err
+      return start(again, cwd, args)
+    }
+  }
 }
