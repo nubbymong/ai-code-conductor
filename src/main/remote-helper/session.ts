@@ -1923,8 +1923,12 @@ export const OWED_WRITE_WAIT_MS = 3_000
  *  tab is then not available. */
 export const STANDIN_READ_MS = 10_000
 
-/** An error that no new try will mend: no reconnect after it (section 11). */
-class FinalError extends Error {}
+/** An error that no new try will mend: no reconnect after it (section 11). The machine ANSWERED it, so
+ *  it is no lost link: connect notes none for it (noteLinkGivenUp), and it carries `answered`, which a
+ *  tab's terminal (HelperPty lost) reads so that its title bar says the retry is over, not Unreachable. */
+class FinalError extends Error {
+  readonly answered = true
+}
 
 /** How a machine's launcher refusing to start the session helper reads
  *  (scripts.ts EXISTING: ~/.aicc or the device folder is not as the app left
