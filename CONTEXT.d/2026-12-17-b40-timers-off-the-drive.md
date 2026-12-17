@@ -32,12 +32,12 @@ app's doing; stopping with it is.
    (`conductor-tools-switch.test.ts` and the user-skills wiring test); their meaning is the same.
 2. **The file thread** (`src/main/file-thread.ts`, `src/main/file-thread-worker.cjs`, run from its text
    as config-read-worker.cjs is). One worker thread per drive (`driveOf` of main-thread-ops.ts), started
-   at first use, unref'd, ended after 60 s with nothing to do (`:56`). A job is one synchronous call
+   at first use, unref'd, ended after 60 s with nothing to do (`:60`). A job is one synchronous call
    sequence on the thread (open, use, close): no handle is held between turns, so a Windows rename over
    the file is never lost to ours (the beta.39 review's finding). Jobs: `gain` (what a growing file
    gained, with the identity read from the OPENED file before any byte is read; 'same', 'grew', 'whole',
    'ends' with the tail's cut first line marked, 'changed' with no bytes, or an errno-named error) and
-   `peek` (does the path exist, as lstat says). In order per drive; at most 64 waiting (`:58`), the 65th
+   `peek` (does the path exist, as lstat says). In order per drive; at most 64 waiting (`:62`), the 65th
    refused and asked again by its caller at its next tick; the main thread never waits and never reads
    the file itself instead. A thread that fails answers what waits as an error and is started again at
    most 3 times a minute, then said once in app.log (said again only after a thread has answered a job; a
@@ -60,9 +60,9 @@ app's doing; stopping with it is.
    on the same conversation takes the keeping over (`emit`) with a read state built beside the first,
    with no windows; when the tab that kept it left gaps, that state is marked as not counted too and its
    offset goes back to 0, so the next tick reads again from the start with the run's windows (recheck).
-4. **The pick file's poll** (`pollPick` `:1500`): a `peek` job, one at a time, instead of an lstat at
+4. **The pick file's poll** (`pollPick` `:1512`): a `peek` job, one at a time, instead of an lstat at
    every tick of a picker launch (250 and 500 ms, no limit while the picker is open). Only when the peek
-   says the file is there does `readPick` (`:1453`) run as today, with its folder checks and its no-follow
+   says the file is there does `readPick` (`:1465`) run as today, with its folder checks and its no-follow
    open. The claim search of a launch that has not found its rollout (a 250 ms poll of the day folders)
    stays as it was; see "Not in this pull request" for what it still costs (it is NOT a 30 s search for a
    picker launch).
@@ -96,7 +96,7 @@ app's doing; stopping with it is.
 
 - config-manager.ts `readConfigChecked`: 375 to 382.
 - telemetry.ts: `claim` 1035 to 1039, `release` 1164 to 1184, `readNew` (1258) replaced by `requestRead`
-  (1280) and `onGain` (1320), `readPick` 1409 to 1453, `stop` 1722 to 1790, `readSpan` (813) removed.
+  (1280) and `onGain` (1320), `readPick` 1409 to 1465, `stop` 1722 to 1802, `readSpan` (813) removed.
 - `sync-fs-ratchet.json` carries one figure per file: the tail's file falls from 20 to 16.
 
 ### Where I chose differently from the plan, and why
