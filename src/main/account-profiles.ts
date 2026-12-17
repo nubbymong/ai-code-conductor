@@ -1544,11 +1544,11 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  * With `again` a folder the memo still holds is proved once more rather than
  * answered true at once (hardenCredentialDirForWrite, from the 8th minute of
  * its ten): the sequence starts with the read, and if it does not end proven a
- * line says so (once per process). A read that showed another list has ended
- * the memo's entry, so the next write hardens the folder as it always did; a
- * read that got no list back leaves the entry, counted, and the next write
- * asks again (REPROOF_TRIES in all). Without it, a remembered folder is
- * answered true.
+ * line says so (once per process). A read that ended with a list, whatever it
+ * showed (another list, or none at all), has ended the memo's entry, so the
+ * next write hardens the folder as it always did; a run that did not end on its
+ * own with success leaves the entry, counted, and the next write asks again
+ * (REPROOF_TRIES in all). Without it, a remembered folder is answered true.
  *
  * Never rejects.
  */
@@ -1592,10 +1592,10 @@ export const REPROOF_FAILED_LOG =
 
 /** A proof made again (hardenCredentialDirOffThread with `again`) that did not
  *  end proven: the line is written once. What the next write does depends on
- *  why (readAndProve): a read that showed another list ended the memo's entry,
- *  so it hardens the folder as it always did; a read that got no list back
- *  left the entry, counted, so it asks again beside itself until the count
- *  reaches REPROOF_TRIES. */
+ *  why (readAndProve): a read that ended with a list, whatever it showed (also
+ *  none at all), ended the memo's entry, so it hardens the folder as it always
+ *  did; a run that did not end on its own with success left the entry, counted,
+ *  so it asks again beside itself until the count reaches REPROOF_TRIES. */
 function noteReproofFailed(): void {
   if (reproofFailedLogged) return
   reproofFailedLogged = true
@@ -1619,9 +1619,10 @@ function noteReproofFailed(): void {
  *     and made again, a link): hardenCredentialDir, exactly as before, on
  *     this thread, before the write.
  * A proof that does not end proven is said once (noteReproofFailed). If a read
- * showed another list the memo has dropped the folder, so the next write falls
- * into the last case. If the read got NO list back (the drive did not answer)
- * the folder stays, counted, and the next write is in the second case again:
+ * ended with a list that is not owner-only (another list, or none at all) the
+ * memo has dropped the folder, so the next write falls into the last case. If
+ * the run did not end on its own with success (the drive did not answer) the
+ * folder stays, counted, and the next write is in the second case again:
  * it asks again beside itself, REPROOF_TRIES times in all, and only then
  * falls into the last case, so a stall does not turn each write into a wait
  * on this thread while it lasts. Elsewhere (POSIX), hardenCredentialDir: a
