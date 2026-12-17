@@ -203,8 +203,8 @@ instance of it. You can run many sessions from the same config.
 - **A post-connect command before Claude Code or Codex on another machine.**
   A Claude Code or Codex SSH tab through the session helper whose config has an
   *After connecting* command runs through the session helper too. The
-  command runs first, in the machine's login shell in your home folder, as the
-  usual path types it there. Claude Code or Codex then starts in the session's
+  command runs first, in the machine's login shell in your home folder, as
+  typing it at that prompt would. Claude Code or Codex then starts in the session's
   folder with what the command exported (an activated environment, or a PATH
   it set), with no *Run post-connect command?* or *launch anyway?* question.
   The command is carried to the machine in a variable of the session, never on

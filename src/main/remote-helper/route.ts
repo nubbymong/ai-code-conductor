@@ -123,7 +123,7 @@ import type { RemoteRouteReason, RemoteUnderTmuxReason } from '../../shared/remo
 
 export { PASSWORD_SIGN_IN_ABSENT }
 
-/** The three standings that put a tab under tmux (PersistentStanding; shared/remote-machines.ts REMOTE_UNDER_TMUX_REASONS). */
+/** The two standings that put a tab under tmux (PersistentStanding; shared/remote-machines.ts REMOTE_UNDER_TMUX_REASONS). */
 export type TmuxReason = RemoteUnderTmuxReason
 
 export type Route =
@@ -383,14 +383,14 @@ export type RouteReason = keyof typeof ROUTE_WHY
 // (Route.reason), and every reader reads that.
 
 
-/** The reasons a tab can start nothing for: every reason but the three of a
+/** The reasons a tab can start nothing for: every reason but the two of a
  *  tab attached to its session under tmux (those take the helper, Route.tmux,
  *  and no rule starts nothing for them). */
 export type NothingReason = Exclude<RouteReason, TmuxReason>
 
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
  *  names, by why the helper cannot take it, for a tab not kept by the helper
- *  (a kept one's is MARKED_STEP's). 2.1.3-beta.39: the three tmux reasons have
+ *  (a kept one's is MARKED_STEP's). 2.1.3-beta.39: the two tmux reasons have
  *  none (a tab under tmux starts through the helper). */
 export const HELPER_ONLY_STEP: Readonly<Record<NothingReason, string>> = {
   cleanUpUnknown: 'press Check on the Machines page, then Restart',

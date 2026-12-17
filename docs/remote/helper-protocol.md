@@ -1084,13 +1084,12 @@ is read as sh text. A sudo password saved for the command is answered for that
 kind only, not for fish or csh (their command does not run in sh: its sudo asks
 in the terminal). From
 2.1.3-beta.26 a sudo password saved for the command no longer
-keeps the usual path: its sudo is answered through the helper (below), and a Terminal only tab whose
+kept the tab off the helper (the usual path, deleted in 2.1.3-beta.40): its sudo is answered through the helper (below), and a Terminal only tab whose
 config runs in a container entered the container after the command until
 2.1.3-beta.39; it is now the container's login shell, with the helper placed in
 the container (section 14). Not built yet: change 10's
-"shown on the consent screen" (the command is not shown before it runs on
-the helper path, as it is not on the usual path, which types it at the first
-prompt); it goes with the pre-stable adversarial pass on the session helper.
+"shown on the consent screen" (the command is not shown before it runs;
+the usual path, deleted in 2.1.3-beta.40, did not show it either); it goes with the pre-stable adversarial pass on the session helper.
 
 **A CLI tab's post-connect command, as a pre-launch step** (ADR-030 D8;
 from 2.1.3-beta.26). A Claude Code or Codex tab through the

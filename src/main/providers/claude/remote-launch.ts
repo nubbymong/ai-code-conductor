@@ -348,7 +348,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  is the session's effort (2.1.3-beta.18 fix round, item 2: without the copy
  *  a helper tab ran at the model's default effort, today's SSH tab at the
  *  user's). Throws when the helper's path or store cannot be put in a command
- *  safely: the tab then takes the usual SSH path. `account` (2.1.3-beta.20
+ *  safely: the tab then starts nothing and says why. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
  *  settings are its sanitised copy (claudeAccountSettingsText), as that
  *  folder's settings.json is: a --settings file must not carry back what the

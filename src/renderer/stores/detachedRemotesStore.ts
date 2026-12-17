@@ -4,7 +4,8 @@ import { REMOTE_DID_RE } from '../../shared/remote-machines'
 
 /**
  * SSH Persistent — "Resume a Running Session" (Phase 1): the in-memory registry
- * of remote sessions the user LEFT RUNNING: tmux ones on the usual SSH path, and
+ * of remote sessions the user LEFT RUNNING: tmux ones (a session an earlier
+ * version kept there, which an Under tmux tab attaches to), and
  * (2.1.3-beta.19 section 1.2) ones the session helper keeps until they are
  * ended, each with its machine's device id (`mux: 'helper'`, `did`).
  *

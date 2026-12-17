@@ -2,9 +2,11 @@
  * 2.1.3-beta.32 (plan v3.3 D17, D18, D21, D22): the pictures
  * folder, `<resources folder>/screenshots`. Until this beta the app kept every
  * Snap, every paste on the old SSH path and every vision screenshot there.
- * From this beta it keeps none: Snap and vision hold their picture in memory,
- * and the one file the app still writes is the old SSH path's fetch file,
- * deleted soon after (src/main/pictures-sweep.ts).
+ * From this beta it keeps none: Snap and vision hold their picture in memory.
+ * Until 2.1.3-beta.39 the one file the app still wrote was the old SSH path's
+ * fetch file, deleted soon after; 2.1.3-beta.40 deleted that path and its
+ * fetch, so the app writes none, and src/main/pictures-sweep.ts only clears
+ * one an earlier run left.
  *
  * This file holds what both sides read: the names the app's pictures carry,
  * the two answers of the Settings line's calls (pictures:summary,

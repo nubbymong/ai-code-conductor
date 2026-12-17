@@ -328,9 +328,9 @@ export interface DetachedRemote {
    *  runtime (a legacy docker post-command is recorded as the container it
    *  names). Absent on pre-#54 entries. */
   runtime?: SshRuntime
-  /** Multiplexer holding the session alive: 'tmux' on the usual SSH path
-   *  (psmux is the Windows-only path and is NOT wired yet — the field is
-   *  recorded for it); 'helper' for an SSH Persistent session the session
+  /** Multiplexer holding the session alive: 'tmux' for a session an earlier
+   *  version kept under tmux (or an Under tmux tab left running; psmux is the
+   *  Windows-only path and is NOT wired yet — the field is recorded for it); 'helper' for an SSH Persistent session the session
    *  helper keeps until it is ended (2.1.3-beta.19 section 1.2), with `did`. */
   mux: 'tmux' | 'psmux' | 'helper'
   /** With mux 'helper': the device id of the machine whose helper keeps it. */

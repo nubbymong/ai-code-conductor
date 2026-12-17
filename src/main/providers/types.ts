@@ -547,11 +547,12 @@ export interface ProviderRemoteLaunch {
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (plan question Q1, decided):
-   *  true when the provider's tabs on another machine run through the session
-   *  helper only, with no usual SSH path at all (Codex): where the helper
-   *  cannot take such a tab, nothing starts and the tab says the step that
-   *  mends it (remote-helper/route.ts). Absent or false: such a tab takes the
-   *  usual SSH path then (Claude Code). */
+   *  true when the provider's tabs on another machine have only ever run
+   *  through the session helper (Codex): where the helper cannot take such a
+   *  tab, nothing starts and the tab says the step that mends it
+   *  (remote-helper/route.ts). Absent or false: a provider that also had the
+   *  usual SSH path (Claude Code), deleted in 2.1.3-beta.40; its tab the helper
+   *  cannot take starts nothing and says why, by its reason's own state. */
   helperOnly?: boolean
   /** 2.1.3-beta.25 phase 2: the conversation one hook event of the tab
    *  names, already cut to the launch's `hookKeep`, as an id the provider's
@@ -1196,7 +1197,7 @@ export interface SessionProvider {
   heldToolLaunch?(sessionId: string, launch: HeldToolLaunch, relay: HeldToolRelay): HeldToolLaunchAnswer
   /** Optional -- Claude only (2.1.3-beta.18 section 2): the launch of a
    *  session on another machine through the session helper there. Absent:
-   *  the provider's SSH tabs take the usual SSH path. */
+   *  the provider has no launch on another machine. */
   readonly remoteLaunch?: ProviderRemoteLaunch
   /** Optional -- Codex only (2.1.3-beta.19 section 2): a local session whose
    *  CLI is the terminal's own program. A provider with this group is

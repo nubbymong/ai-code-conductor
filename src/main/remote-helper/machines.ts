@@ -244,8 +244,8 @@ export interface RemoteMachineRecord {
    *  a post-connect command runs in it (session.ts windowsOuterShellProgram,
    *  route.ts postConnectShell). Absent for cmd.exe and Windows PowerShell,
    *  and on a record no Check of this build wrote: its next Check fills it,
-   *  and until then such a terminal, and a post-connect command, keep the
-   *  usual path. */
+   *  and until then such a terminal, and a post-connect command, start
+   *  nothing and say to press Check. */
   outerShellPath?: string
   /** 2.1.3-beta.39 (containers under machines): the containers the user runs
    *  sessions in on this machine, one entry each (shared/container-entries.ts):
@@ -311,9 +311,10 @@ export function gitVersionOf(line: string | undefined): string | null {
  *  Persistent tab's session outlive its connection there (route.ts); now
  *  such a tab goes through the helper not kept on an `on`
  *  machine, and every tab's holder there starts from an exec kept open for
- *  it. An `unread` machine keeps what it had before:
+ *  it. An `unread` machine kept what it had before 2.1.3-beta.38:
  *  the one-shot hold, and the usual path for an SSH Persistent tab
- *  (a Codex one goes through the helper not kept). The Check reads the
+ *  (a Codex one went through the helper not kept); since then it takes every
+ *  such tab through the helper, not kept (below). The Check reads the
  *  logind manager's own settings (scripts.ts LOGIND_READS), not the ssh
  *  login's session, so how the machine's sshd makes logins (its UsePAM)
  *  changes nothing here: a login that is no logind session, on a machine

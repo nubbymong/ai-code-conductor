@@ -82,7 +82,7 @@ export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Cod
  *   Nothing starts, and the tab says the state and the one action that
  *   mends it.
  * - `helper`: the tab goes through the session helper all the same, and the
- *   difference is a known issue with its workaround in the Feature Guide. Three of them
+ *   difference is a known issue with its workaround in the Feature Guide. Two of them
  *   (REMOTE_UNDER_TMUX_REASONS) are given by a rule (route.ts Route.tmux):
  *   the tab is attached to its session under tmux, in a state of its own.
  *   No rule gives any other.

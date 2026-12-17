@@ -76,7 +76,7 @@ import { appWindowSender } from './trusted-sender'
  * only). A run with no folder for the machine records (a dev or end-to-end
  * data root that is not a full path: session-helper/install.ts
  * instanceRecordPath) plugs in none of it: there the state says so, every
- * action is refused, and every SSH tab takes the usual path.
+ * action is refused, and no SSH tab of that run starts.
  */
 
 /** A tab through the helper: its status line, hook events and tool streams. */
