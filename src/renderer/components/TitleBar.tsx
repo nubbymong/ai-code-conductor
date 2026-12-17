@@ -15,7 +15,7 @@ import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 import { HarnessGlyph } from './sidebar/Badges'
 import { CapWord } from './ui/Cap'
-import { listenForLinkRetry } from '../lib/linkRetry'
+import { TitleStatusFeed } from './statuses/useTitleStatusFeed'
 
 interface Props {
   sidebarOpen: boolean
@@ -192,10 +192,6 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   }, [sentinelOpen])
   useEffect(() => () => { if (panelCloseTimer.current) clearTimeout(panelCloseTimer.current) }, [])
 
-  // Main's words on a tab's retry (a link on its way back, or given up), heard once for as long as
-  // the bar is: the machine part says them (2.1.3-beta.40).
-  useEffect(() => listenForLinkRetry(), [])
-
   useEffect(() => {
     let active = true
     // Seed from the cached payload so the pills appear immediately on mount,
@@ -250,6 +246,9 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         ...(isDev ? { boxShadow: 'inset 0 -2px 0 var(--status-warning)' } : {}),
       }}
     >
+      {/* What the Services part reads (components/statuses/useTitleStatusFeed.ts): subscriptions, the helper
+          cards' one interval, the timers. It draws nothing. */}
+      <TitleStatusFeed servicesOpen={panelOpen} />
       <div className="titlebar-no-drag flex items-center gap-1 mr-3">
         <button
           onClick={onToggleSidebar}

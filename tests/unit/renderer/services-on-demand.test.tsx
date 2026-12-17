@@ -35,7 +35,7 @@ function mockApi(snap: DiagnosticsSnapshot): void {
 }
 
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
-const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 
 async function mount(el: React.ReactElement): Promise<{ container: HTMLElement; unmount: () => void }> {
   const container = document.createElement('div')

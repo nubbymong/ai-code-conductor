@@ -359,7 +359,7 @@ describe('the Services part and a card that needs the user', () => {
   }
 
   async function renderPill(): Promise<HTMLElement> {
-    const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+    const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root: Root = createRoot(container)

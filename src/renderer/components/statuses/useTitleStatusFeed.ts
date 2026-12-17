@@ -1,0 +1,135 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { SERVICE_ID } from '../../../shared/service-health'
+import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
+import { useHelperCards } from '../services/useHelperCards'
+import { sayLastHang } from '../../lib/hang-notice'
+import { SLOW_WORD, nextSeen, seenOf } from '../../lib/week-raise'
+import { slowReason } from '../../lib/services-slow'
+import { WRONG_HOLD_MS, holdWrong, isWrongRow, worstService } from '../../lib/services-reading'
+import { listenForLinkRetry } from '../../lib/linkRetry'
+import { useSessionStore } from '../../stores/sessionStore'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { usePasteHintStore } from '../../stores/pasteHintStore'
+import { resetTitleStatus, useTitleStatusStore, type ServicesNow } from '../../stores/titleStatusStore'
+
+/**
+ * 2.1.3-beta.40 (lane STAT40, PR 2: the fold; the approved "Title bar statuses" v1): the ONE place the title
+ * bar's parts get what they read. Before the fold the Services part (ConductorHealthPill) held its own
+ * subscriptions, its own helper-cards interval and its own timers; a part that can be folded away cannot keep
+ * them, so they moved here, once, and stay with the bar however it is folded. Nothing is added: the reads, the
+ * helper cards' one interval (60 s while Services is shut, 10.5 s while it is open) and the timers are the ones
+ * the part held, counted by tests/unit/renderer/title-bar-statuses-idle.test.tsx.
+ *
+ * Carried here:
+ *  - the diagnostics snapshot (get, then pushes);
+ *  - the last run's hang, said once in the active tab's toast (hang-notice.ts);
+ *  - the helper cards, as Services reads them, kept as the latest (the machine part and Ask Conductor read them);
+ *  - the raised causes Services has been opened on (servicesWeekSeen);
+ *  - T2, the wrong-hold timeout: a service that is down, degraded or on fallback is news only after 10 s of it;
+ *  - T3, the one timeout of Slow now;
+ *  - the machine part's words from main (listenForLinkRetry).
+ * The Services part's reading is worked out here and written to the store only when it changes, so a push that
+ * is not news renders this feed and nothing else.
+ */
+
+const sameRow = (a: ServiceHealth | undefined, b: ServiceHealth | undefined): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+export function useTitleStatusFeed(servicesOpen: boolean): void {
+  const snap = useTitleStatusStore((s) => s.snap)
+  const clock = useTitleStatusStore((s) => s.clock)
+  const wrongLong = useTitleStatusStore((s) => s.wrongLong)
+
+  useEffect(() => {
+    let active = true
+    const health = window.electronAPI?.serviceHealth
+    const take = (s: DiagnosticsSnapshot | null | undefined) => useTitleStatusStore.setState({ snap: s ?? null, clock: Date.now() })
+    void Promise.resolve(health?.get?.()).then((s) => { if (active) take(s) }).catch(() => { /* not read this time */ })
+    const unsub = health?.onUpdate?.((s) => take(s))
+    return () => {
+      active = false
+      unsub?.()
+      resetTitleStatus()
+    }
+  }, [])
+
+  // Main's words on a tab's retry (a link on its way back, or given up), heard once for as long as the bar is.
+  useEffect(() => listenForLinkRetry(), [])
+
+  // 2.1.3-beta.37 (crash recovery phase 1): the last run's hang, on every build, is said once in the active tab's
+  // toast, with Copy report; with no tab on show it waits for the first one, so this also runs when the active
+  // tab changes. (A freeze of this run is not a toast: Services says Slow.)
+  const activeId = useSessionStore((s) => s.activeSessionId)
+  useEffect(() => {
+    const deps = {
+      activeSessionId: () => useSessionStore.getState().activeSessionId,
+      notify: (id: string, notice: Parameters<ReturnType<typeof usePasteHintStore.getState>['notify']>[1]) => usePasteHintStore.getState().notify(id, notice),
+      copy: (text: string) => { void navigator.clipboard?.writeText(text).catch(() => { /* the clipboard refused */ }) },
+    }
+    sayLastHang(snap, deps)
+  }, [snap, activeId])
+
+  // The helper cards, read as the overlay reads them and kept as the latest. The helper's row is held as long as it
+  // reads the same, so a push that changes nothing of it recomputes no card.
+  const row = snap?.services.find((s) => s.id === SERVICE_ID.helper)
+  const held = useRef(row)
+  if (!sameRow(held.current, row)) held.current = row
+  useHelperCards(servicesOpen, held.current)
+
+  // 2.1.3-beta.40: Slow, one word with two reasons (lib/services-slow.ts), never a toast.
+  //  - Slow now (STAT40; every build): a freeze of 20 s, or three of 5 s within 10 min. It holds for 10 min after the
+  //    last of them, and the one timeout below judges it again at that time.
+  //  - A cause that keeps coming back (FRZ40 PR 4; the snapshot's `raise`, betas only), said until Services is
+  //    opened, once per cause.
+  // Slow now wins. A state of its own that is worse (Down, Degraded, Fallback) decides first. Opening Services (and a
+  // snapshot that comes in while it is open) marks every raised cause seen, in the settings (servicesWeekSeen), so a
+  // restart does not say it again; a cause that has left the raise is dropped from the list, so a return is said
+  // again. Nothing is said before the settings are loaded.
+  const settingsLoaded = useSettingsStore((s) => s.isLoaded)
+  const savedSeen = useSettingsStore((s) => s.settings.servicesWeekSeen)
+  const updateSettings = useSettingsStore((s) => s.updateSettings)
+  const seen = useMemo(() => seenOf(savedSeen), [savedSeen])
+  useEffect(() => {
+    if (!settingsLoaded) return
+    const next = nextSeen(seen, snap, servicesOpen)
+    if (next) void updateSettings({ servicesWeekSeen: next })
+  }, [settingsLoaded, seen, snap, servicesOpen, updateSettings])
+  const reason = slowReason(snap, settingsLoaded ? new Set(seen) : null, clock)
+
+  // T2: a service that is down, degraded or on fallback is said only after 10 s of it, with one timeout armed on
+  // entering it and cleared on leaving it. A service that comes back by itself is not news. Starting and Restarting
+  // never wait.
+  const services = snap?.services ?? []
+  const wrong = services.some(isWrongRow)
+  useEffect(() => {
+    if (!wrong) { useTitleStatusStore.setState({ wrongLong: false }); return }
+    const t = setTimeout(() => useTitleStatusStore.setState({ wrongLong: true }), WRONG_HOLD_MS)
+    return () => clearTimeout(t)
+  }, [wrong])
+
+  // Slow now is a state and is said while Services is open too; a raised cause is news that opening Services marks
+  // as seen, so it is not said then.
+  const says = reason !== null && (reason.why === 'now' || !servicesOpen)
+  const reading = worstService(wrong && !wrongLong ? holdWrong(services) : services, says)
+  const slow = says && reading.word === SLOW_WORD
+  const why: ServicesNow['why'] = reason ? reason.why : null
+  useEffect(() => {
+    const was = useTitleStatusStore.getState().services
+    if (was.reading.tone === reading.tone && was.reading.word === reading.word && was.reading.tip === reading.tip && was.slow === slow && was.why === why) return
+    useTitleStatusStore.setState({ services: { reading, slow, why } })
+  })
+
+  // T3, the one timeout of slow now: at its end, and only while it is slow (open or shut: it is judged again then, so
+  // the word is right when Services is shut).
+  const until = reason?.why === 'now' ? reason.until : null
+  useEffect(() => {
+    if (until === null) return
+    const t = setTimeout(() => useTitleStatusStore.setState({ clock: Math.max(Date.now(), until) }), Math.max(1, until - Date.now()))
+    return () => clearTimeout(t)
+  }, [until])
+}
+
+/** The feed as a part of the tree that draws nothing: its own state changes render only itself, never the bar. */
+export function TitleStatusFeed({ servicesOpen }: { servicesOpen: boolean }): null {
+  useTitleStatusFeed(servicesOpen)
+  return null
+}

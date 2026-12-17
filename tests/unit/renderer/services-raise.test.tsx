@@ -23,7 +23,7 @@ import { nextSeen, requestFreezesFocus, requestWeekFocus, seenOf, takeFreezesFoc
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
 
 const WEEK = [
