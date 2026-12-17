@@ -501,12 +501,27 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 /// when the desktop does not let the screen be read.
 fn screen_of(window: HWND) -> Option<(u32, u32, Vec<u8>)> {
     let r = rect_of(window);
-    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    grab(std::ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+/// The window's own client area, as it drew it, as RGBA rows from the top:
+/// read from the window's device context, not from the screen, so it does not
+/// depend on what the desktop lets a screen capture see (the windows-11-arm
+/// runner's screen shows its wallpaper where the notice is). None when it
+/// cannot be read.
+fn client_pixels(window: HWND) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h) = client_of(window);
+    grab(window, 0, 0, w, h)
+}
+
+/// `w` by `h` pixels of the device context of `owner` (the whole screen when
+/// null) from (`x`, `y`), as RGBA rows from the top.
+fn grab(owner: HWND, x: i32, y: i32, w: i32, h: i32) -> Option<(u32, u32, Vec<u8>)> {
     if w <= 0 || h <= 0 {
         return None;
     }
-    // SAFETY: the whole screen's device context, released below.
-    let screen = unsafe { GetDC(std::ptr::null_mut()) };
+    // SAFETY: `owner`'s device context (the screen's when null), released below.
+    let screen = unsafe { GetDC(owner) };
     if screen.is_null() {
         return None;
     }
@@ -519,8 +534,10 @@ fn screen_of(window: HWND) -> Option<(u32, u32, Vec<u8>)> {
     if ok {
         // SAFETY: both are live; the old object is put back below.
         let before = unsafe { SelectObject(memory, bitmap) };
+        // Layered windows over the screen are wanted; a window's own area has none over it.
+        let how = if owner.is_null() { SRCCOPY | CAPTUREBLT } else { SRCCOPY };
         // SAFETY: both contexts are live and the bitmap is w by h.
-        ok = unsafe { BitBlt(memory, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT) } != 0;
+        ok = unsafe { BitBlt(memory, 0, 0, w, h, screen, x, y, how) } != 0;
         // SAFETY: the object `SelectObject` gave back, put back once.
         unsafe { SelectObject(memory, before) };
     }
@@ -551,7 +568,7 @@ fn screen_of(window: HWND) -> Option<(u32, u32, Vec<u8>)> {
         if !memory.is_null() {
             DeleteDC(memory);
         }
-        ReleaseDC(std::ptr::null_mut(), screen);
+        ReleaseDC(owner, screen);
     }
     if !ok {
         return None;
@@ -930,13 +947,39 @@ fn pixels_at(window: HWND, points: &[(i32, i32)]) -> Option<Vec<[u8; 3]>> {
     Some(seen)
 }
 
+/// The window's own colour at each of `points` (client area, from its top
+/// left; none above it), as it drew them; None when they cannot be read.
+fn client_pixels_at(window: HWND, points: &[(i32, i32)]) -> Option<Vec<[u8; 3]>> {
+    let (w, h, rgba) = client_pixels(window)?;
+    let mut seen = Vec::new();
+    for &(x, y) in points {
+        if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+            return None;
+        }
+        let at = (y as usize * w as usize + x as usize) * 4;
+        seen.push([rgba[at], rgba[at + 1], rgba[at + 2]]);
+    }
+    Some(seen)
+}
+
 /// What a failed colour check was looking at, for its message: the value
 /// Windows holds, the window's size and place, whether it shows, and the
 /// screen's colour on a grid over the window (client area's top left; a
 /// negative `y` is the title bar).
 fn describe(window: HWND) -> String {
     let r = rect_of(window);
-    let mut out = format!("AppsUseLightTheme {:?}; the window {}x{} at {},{}, shown {}; screen:", AppsTheme::read(), r.right - r.left, r.bottom - r.top, r.left, r.top, visible(window));
+    let mut out = format!("AppsUseLightTheme {:?}; the window {}x{} at {},{}, shown {}; its own client area:", AppsTheme::read(), r.right - r.left, r.bottom - r.top, r.left, r.top, visible(window));
+    for y in [4, 60, 100, 150, 180] {
+        let row: Vec<String> = [4, 120, 300, 440]
+            .into_iter()
+            .map(|x| match client_pixels_at(window, &[(x, y)]) {
+                Some(p) => format!("{:02x}{:02x}{:02x}", p[0][0], p[0][1], p[0][2]),
+                None => "------".to_string(),
+            })
+            .collect();
+        out.push_str(&format!(" y{y}: {}", row.join(" ")));
+    }
+    out.push_str("; the screen:");
     for y in [-6, 4, 40, 80, 120, 150, 180] {
         let row: Vec<String> = [4, 60, 120, 200, 300, 400]
             .into_iter()
@@ -956,28 +999,47 @@ fn is_colour(got: [u8; 3], want: u32) -> bool {
     got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 3)
 }
 
-/// The notice, read back from the screen, is drawn in `set` (its surface
-/// above the title, its band under the buttons) with a dark title bar when
-/// `dark_bar`, a light one when not; waited for, as the window draws itself
-/// at its next turn. Where the desktop cannot be read (no screen, or one that
-/// is all black: no colour of the dark set is pure black), nothing is checked
-/// and the test says so, as `keep_picture` does.
+/// The notice is drawn in `set`: its surface above the title and its band
+/// under the buttons, read from the window's own device context (not from the
+/// screen: the windows-11-arm runner's screen shows its wallpaper where the
+/// notice is), and its title bar dark when `dark_bar`, light when not, read
+/// from the screen where the screen shows the notice (a title bar is not in
+/// the window's own area). Waited for, as the window draws itself at its next
+/// turn. Where nothing can be read (or all of it is black: no colour of the
+/// dark set is pure black), nothing is checked and the test says so, as
+/// `keep_picture` does.
 fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
-    let points = [(4, 4), (4, 150), (300, -6)];
-    let mut last = None;
+    let inside = [(4, 4), (4, 150)];
+    let mut own = None;
     let drawn = until(Duration::from_secs(10), || {
-        last = pixels_at(window, &points);
-        match &last {
+        own = client_pixels_at(window, &inside);
+        match &own {
             None => true,
             Some(p) if p[0] == [0, 0, 0] && p[1] == [0, 0, 0] => true,
-            Some(p) => is_colour(p[0], set.surface) && is_colour(p[1], set.band) && p[2].iter().all(|c| *c < 0x70) == dark_bar,
+            Some(p) => is_colour(p[0], set.surface) && is_colour(p[1], set.band),
         }
     });
-    match last {
-        Some(p) if p[0] != [0, 0, 0] || p[1] != [0, 0, 0] => {
-            assert!(drawn, "the notice is not drawn in {:06x} over {:06x} with a {} title bar: its surface {:02x?}, its band {:02x?}, its title bar {:02x?}. {}", set.surface, set.band, if dark_bar { "dark" } else { "light" }, p[0], p[1], p[2], describe(window))
+    let Some(p) = own.filter(|p| p[0] != [0, 0, 0] || p[1] != [0, 0, 0]) else {
+        eprintln!("the window's own colours could not be read: the notice's colours were not checked");
+        return;
+    };
+    assert!(drawn, "the notice is not drawn in {:06x} over {:06x}: its surface {:02x?}, its band {:02x?}. {}", set.surface, set.band, p[0], p[1], describe(window));
+    // The title bar: only where the screen shows this window (its surface and band are what the window drew).
+    let on_screen = |s: &[[u8; 3]]| is_colour(s[0], set.surface) && is_colour(s[1], set.band);
+    let mut bar = None;
+    let bar_right = until(Duration::from_secs(10), || {
+        bar = pixels_at(window, &[(4, 4), (4, 150), (300, -6)]);
+        match &bar {
+            None => true,
+            Some(s) if !on_screen(s) => true,
+            Some(s) => s[2].iter().all(|c| *c < 0x70) == dark_bar,
         }
-        _ => eprintln!("the desktop did not let the screen be read: the notice's colours were not checked"),
+    });
+    match bar {
+        Some(s) if on_screen(&s) => {
+            assert!(bar_right, "the title bar is not {}: {:02x?}. {}", if dark_bar { "dark" } else { "light" }, s[2], describe(window))
+        }
+        _ => eprintln!("the screen does not show the notice here: its title bar was not checked"),
     }
 }
 
