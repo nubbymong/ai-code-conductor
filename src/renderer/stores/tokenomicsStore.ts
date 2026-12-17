@@ -84,6 +84,13 @@ function rangeToWindow(range: TkRange, now: number): { from?: number } {
  *  off, or another init began), and subscribes to nothing. */
 let generation = 0
 
+/** Which refresh is the newest: every refresh takes the next number. A refresh
+ *  that is not the newest when its answers come has been overtaken (a newer
+ *  filter, a newer pass) and shows nothing, so an older answer never replaces
+ *  a newer one. A list read in turn (past 200 rows) takes several answers, so
+ *  it can be overtaken between two of them. */
+let refreshSeq = 0
+
 /** TK1 (2.1.3-beta.39): tell main the page is on screen, or is not. Main
  *  keeps the usage worker watching only while it is, and lets it sleep
  *  after. Never waited for and never a failure: a main that refuses or has
@@ -215,6 +222,12 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     const tk = window.electronAPI.tokenomics
 
     const base = tkQueryFilter(filter, Date.now())
+    const mine = ++refreshSeq
+    const startedIn = generation
+    /** A newer refresh has begun: its answer is the one to show. */
+    const overtaken = (): boolean => mine !== refreshSeq
+    /** The page went off screen (dispose moved `generation`): a hidden page asks main for nothing more. */
+    const left = (): boolean => startedIn !== generation
     // As many rows as the reader had loaded (Load more), up to what one answer
     // holds (200) at a time; the first page otherwise.
     const want = opts?.keepList ? get().sessions.length : 0
@@ -226,8 +239,15 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
         rows.push(...page.rows)
         cursor = page.nextCursor
         if (page.rows.length === 0) break
-      } while (cursor && rows.length < want)
+      } while (cursor && rows.length < want && !overtaken() && !left())
       return { rows, nextCursor: cursor }
+    }
+    /** An answer that is not to be shown: overtaken (the newer refresh owns the flags), or the page left (nothing to show it on, so the spinner is let go). */
+    const dropped = (): boolean => {
+      if (overtaken()) return true
+      if (!left()) return false
+      set({ loadingSummary: false, loadingSessions: false })
+      return true
     }
 
     set({ loadingSummary: true, loadingSessions: true, error: null })
@@ -240,6 +260,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
         (tk.accounts ? tk.accounts() : Promise.resolve([] as TkAccountPresent[])).catch(() => get().accounts),
       ])
 
+      if (dropped()) return
       const present = Array.isArray(accounts) ? accounts : []
       set({
         summary,
@@ -258,6 +279,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
       // Worker crash / restart-backoff / 15s timeout: clear the loading flags so
       // the page leaves its spinner and surfaces a retryable error instead of
       // hanging forever (and never raising an unhandled rejection).
+      if (dropped()) return
       console.error('[tokenomicsStore] refresh failed', err)
       set({
         loadingSummary: false,
