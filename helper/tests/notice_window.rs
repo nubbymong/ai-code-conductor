@@ -930,6 +930,26 @@ fn pixels_at(window: HWND, points: &[(i32, i32)]) -> Option<Vec<[u8; 3]>> {
     Some(seen)
 }
 
+/// What a failed colour check was looking at, for its message: the value
+/// Windows holds, the window's size and place, whether it shows, and the
+/// screen's colour on a grid over the window (client area's top left; a
+/// negative `y` is the title bar).
+fn describe(window: HWND) -> String {
+    let r = rect_of(window);
+    let mut out = format!("AppsUseLightTheme {:?}; the window {}x{} at {},{}, shown {}; screen:", AppsTheme::read(), r.right - r.left, r.bottom - r.top, r.left, r.top, visible(window));
+    for y in [-6, 4, 40, 80, 120, 150, 180] {
+        let row: Vec<String> = [4, 60, 120, 200, 300, 400]
+            .into_iter()
+            .map(|x| match pixels_at(window, &[(x, y)]) {
+                Some(p) => format!("{:02x}{:02x}{:02x}", p[0][0], p[0][1], p[0][2]),
+                None => "------".to_string(),
+            })
+            .collect();
+        out.push_str(&format!(" y{y}: {}", row.join(" ")));
+    }
+    out
+}
+
 /// Whether a pixel is `want` (`0xRRGGBB`), give or take the screen's rounding.
 fn is_colour(got: [u8; 3], want: u32) -> bool {
     let want = [(want >> 16) as u8, (want >> 8) as u8, want as u8];
@@ -955,7 +975,7 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
     });
     match last {
         Some(p) if p[0] != [0, 0, 0] || p[1] != [0, 0, 0] => {
-            assert!(drawn, "the notice is not drawn in {:06x} over {:06x} with a {} title bar: its surface {:02x?}, its band {:02x?}, its title bar {:02x?}", set.surface, set.band, if dark_bar { "dark" } else { "light" }, p[0], p[1], p[2])
+            assert!(drawn, "the notice is not drawn in {:06x} over {:06x} with a {} title bar: its surface {:02x?}, its band {:02x?}, its title bar {:02x?}. {}", set.surface, set.band, if dark_bar { "dark" } else { "light" }, p[0], p[1], p[2], describe(window))
         }
         _ => eprintln!("the desktop did not let the screen be read: the notice's colours were not checked"),
     }
