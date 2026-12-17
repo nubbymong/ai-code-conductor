@@ -977,7 +977,10 @@ const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the s
  * `vars` are the provider's variables and the terminal's, set outright. `defaults` are the account's LANG, TERM and COLORTERM, set only
  * where the shell has none: a value the user's own command exported, or the opened environment set (a locale, `export LANG=de_DE.UTF-8`),
  * is the one the CLI gets, as it is on the step path (POST_CONNECT_CLI_WRAPPER hands on what the command exported); a shell that cleared
- * them gets the account's. A name in `vars` is never also a default.
+ * them gets the account's. TERM reads `dumb` as none too: bash gives itself TERM=dumb when its environment has none (`nix develop -i` drops
+ * TERM, and the `sh` of a nix shell is bash), so a test for an empty TERM would keep `dumb` for the CLI, which current Codex warns about and
+ * asks to continue on at every start, and which takes the colours from a CLI. A `dumb` the user's command exported itself is read the same
+ * way: the tab's terminal is not one. A name in `vars` is never also a default.
  *
  * SECURITY (ADR-009 note): this text is an ARGUMENT of the process the command opens (`bash -lc '<start>'`, `nix develop -c sh -c '<start>'`,
  * `nix-shell --run '<start>'`, `poetry run sh -c '<start>'`, `scl enable <collections> '<start>'`), so it can be read from the machine's
@@ -995,7 +998,7 @@ function opensCliStart(folder: string, bin: string | null, program: string, args
   }
   return [
     `cd -- ${bashLiteral(folder)} || exit 1`,
-    ...defaulted.map((k) => `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`),
+    ...defaulted.map((k) => (k === 'TERM' ? `case \${TERM-} in ''|dumb) TERM=${bashLiteral(defaults[k])} ;; esac` : `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`)),
     ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
     ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
     ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
