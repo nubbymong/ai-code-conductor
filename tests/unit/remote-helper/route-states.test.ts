@@ -74,7 +74,6 @@ describe('every reason key has a state and at most one action', () => {
       containerNoEngine: ['No engine', 'Check'],
       containerSudo: ['Needs sudo password', 'Edit config'],
       containerCommandFailed: ['Command failed', 'Retry'],
-      postCommandShell: ['Usual SSH path', null],
       postCommandOpens: ['Opens a shell', 'Edit config'],
       password: ['Usual SSH path', null],
       sessionUnderTmux: ['Under tmux', 'End'],
@@ -135,7 +134,9 @@ describe('one state, one wording, across the surfaces', () => {
 
 describe('the note leads with the key, and the key is what is read', () => {
   it('a NOT-YET note and a start-nothing note, each with its own sentence', () => {
-    expect(routeNoteOf('postCommandShell', ROUTE_WHY.postCommandShell)).toBe(`postCommandShell: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.postCommandShell}.`)
+    // 2.1.3-beta.39 (lane LEG39): `password` is the one key left on the NOT-YET list (PR 2 lifted postCommandShell, PR 4 postCommandOpens).
+    expect(routeNoteOf('password', ROUTE_WHY.password)).toBe(`password: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.password}.`)
+    expect(routeNoteOf('postCommandOpens', ROUTE_WHY.postCommandOpens)).toBe(`postCommandOpens: This tab cannot start through the session helper now: ${ROUTE_WHY.postCommandOpens}.`)
     // 2.1.3-beta.39 (lane CPC39): a container config's command that did not succeed on the machine starts nothing in the container: a note of its own key, said as a start-nothing one.
     expect(routeNoteOf('containerCommandFailed', ROUTE_WHY.containerCommandFailed)).toBe(`containerCommandFailed: This tab cannot start through the session helper now: ${ROUTE_WHY.containerCommandFailed}.`)
     expect(KEYS).not.toContain('containerPostCommand')
@@ -196,7 +197,7 @@ describe('the toast: the state and the action by key, the sentence on its title'
 
   it('reads the key, not the sentence: a note of a NOT-YET key whose sentence names a machine not added still reads Usual SSH path', async () => {
     const { sayRouteNote } = await import('../../../src/renderer/lib/routeStateToast')
-    expect(sayRouteNote('tab-1', `postCommandShell: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`, deps())).toBe(true)
+    expect(sayRouteNote('tab-1', `password: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`, deps())).toBe(true)
     expect(notices[0][1].text).toBe('Usual SSH path')
     expect(notices[0][1].action).toBeUndefined()
     expect(notices[0][1].title).toBe(`This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`)

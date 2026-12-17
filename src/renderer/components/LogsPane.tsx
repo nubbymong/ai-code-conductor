@@ -7,6 +7,11 @@ import { useSessionStore } from '../stores/sessionStore'
 import { sessionCapabilities } from '../lib/session-capabilities'
 import { useConfigStore } from '../stores/configStore'
 import { useSettingsStore } from '../stores/settingsStore'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { stripSpoofableText } from '../../shared/safe-text'
+import { acquireLogsFollow } from '../lib/logs-follow'
 
 interface Props {
   sessionId: string
@@ -20,7 +25,7 @@ interface Props {
  * The pane renders an honest empty state INSTEAD of the transcript when there is
  * nothing (or nothing that will ever be) indexed for this session:
  *   - shell-only      — shells don't run Claude, no transcript
- *   - SSH remote      — the transcript lives on the remote host (named regression)
+ *   - SSH remote      — a session on another machine: its machine, Not read
  *   - Codex           — different format, not indexed (named regression)
  *   - indexing off    — global master switch OR per-config opt-out
  *   - no transcript   — nothing detected yet; shows the watched cwd (diagnosable)
@@ -61,36 +66,63 @@ export default function LogsPane({ sessionId }: Props) {
   const caps = sessionCapabilities(session)
   const structuralReason: LogEmptyReason | null = caps.logsEmptyReason
   void isShell; void isSSH
+  // A session on another machine is named by the machine's own short name, as the
+  // session header names it; a machine that was never added by its host.
+  const addedName = useHostAccountsStore((s) => {
+    const m = session?.sshConfig ? sessionMachine(session, s.machines) : undefined
+    return m ? machineLabel(m) : undefined
+  })
+  const machine = structuralReason === 'ssh'
+    ? stripSpoofableText(addedName || session?.sshConfig?.host || '', 120).trim() || undefined
+    : undefined
 
   // ---- no-transcript-yet detection via ingestStatus -------------------------
   // Only relevant when the session COULD index (no structural reason, logging on).
   const canIndex = !structuralReason && !loggingOff
-  const [hasTranscript, setHasTranscript] = useState<boolean | null>(canIndex ? null : false)
+  // null is not asked: it is also the state while the pane cannot index, so turning
+  // indexing on with the pane open starts there, not at no conversation.
+  const [hasTranscript, setHasTranscript] = useState<boolean | null>(null)
+  // The pane works only while it is on screen (LG1): it holds the Logs follow, and it
+  // looks for its transcript. A tab left behind does neither.
+  const onScreen = useSurfaceOnScreen()
+
+  useEffect(() => (canIndex && onScreen ? acquireLogsFollow() : undefined), [canIndex, onScreen])
 
   useEffect(() => {
-    if (!canIndex) { setHasTranscript(false); return }
+    if (!canIndex) { setHasTranscript(null); return }
+    if (!onScreen) return
     let active = true
-    let id: ReturnType<typeof setInterval> | null = null
-    const stop = () => { if (id !== null) { clearInterval(id); id = null } }
-    const check = async () => {
-      try {
-        const st = await window.electronAPI.logs2.ingestStatus({ sessionId })
+    let heard = false
+    let unsub: (() => void) | null = null
+    const stop = () => { unsub?.(); unsub = null }
+    // No clock. One question when the pane shows, then the first line stored for THIS
+    // session (the same push the transcript follows) flips the empty state to the
+    // transcript. Asked after subscribing, so a line stored while the question is
+    // being answered is not lost to the answer. A question that is rejected (the log
+    // worker busy or restarting) is no answer: the state stays as it was, unknown
+    // included, and an unknown state draws the transcript view, which reads for itself
+    // and says what it finds (the conversation, or that it could not load it). A
+    // transcript the pane is already showing is never taken away by a later answer that
+    // finds none (a Restart or a Switch Account starts a new run that has not bound
+    // yet): the push says when the conversation is bound, even with no line yet stored
+    // (count 0), or has a new one.
+    unsub = window.electronAPI.logs2.onNewMessages((e) => {
+      if (e.sessionId !== sessionId) return
+      heard = true
+      stop()
+      setHasTranscript(true)
+    })
+    window.electronAPI.logs2.ingestStatus({ sessionId })
+      .then((st) => {
         if (!active) return
         // A bound, non-empty transcript means there IS a conversation to render.
-        const detected = !!st && (st.transcripts.length > 0 || st.messageCount > 0)
-        setHasTranscript(detected)
-        // Once a transcript exists the live-follow hook takes over — stop polling.
+        const detected = heard || (!!st && (st.transcripts.length > 0 || st.messageCount > 0))
         if (detected) stop()
-      } catch {
-        if (active) setHasTranscript(false)
-      }
-    }
-    void check()
-    // Poll while no transcript is detected yet so the empty state flips to the
-    // transcript as soon as the first turn is ingested for a fresh session.
-    id = setInterval(() => { void check() }, 2000)
+        setHasTranscript((was) => was === true || detected)
+      })
+      .catch(() => { /* no answer: the state stays as it was; the push flips it, the next show asks again */ })
     return () => { active = false; stop() }
-  }, [sessionId, canIndex])
+  }, [sessionId, canIndex, onScreen])
 
   const scope: Logs2Scope = useMemo(() => ({ sessionId }), [sessionId])
 
@@ -127,7 +159,7 @@ export default function LogsPane({ sessionId }: Props) {
         </button>
       </div>
       {emptyReason !== null ? (
-        <LogEmptyState reason={emptyReason} watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null} agentName={caps.agentName || undefined} />
+        <LogEmptyState reason={emptyReason} watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null} agentName={caps.agentName || undefined} machine={machine} />
       ) : (
         <SessionTranscript scope={scope} />
       )}

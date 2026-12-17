@@ -42,9 +42,9 @@ and a session's account is still recorded as it happens.
   `whenReady()` refuses at once when the restarts are used up or the worker faulted
   before it was ever ready, so a read made in that worker's grace is not made to wait
   the 15 s query timeout for what will not come.
-- New channel `TOKENOMICS2_ON_SCREEN` (`src/shared/ipc-channels.ts:390`, handler
+- New channel `TOKENOMICS2_ON_SCREEN` (`src/shared/ipc-channels.ts:395`, handler
   `src/main/ipc/tokenomics2-handlers.ts:184`, preload `setOnScreen`
-  `src/preload/index.ts:1807`): `{onScreen:boolean}`, zod strict, answered only
+  `src/preload/index.ts:1809`): `{onScreen:boolean}`, zod strict, answered only
   for the app window's main frame. One hold per window.
 - `src/main/ipc/renderer-leave.ts:18` `onRendererLeave(sender, fn)` returns a
   detach: the renderer going away (destroyed, gone, a main-frame navigation that

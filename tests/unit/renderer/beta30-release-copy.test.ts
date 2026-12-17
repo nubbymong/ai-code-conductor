@@ -340,7 +340,8 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     expect(i).not.toContain('Remove the saved sudo password')
     expect(section('machines')).toContain('A post-connect command that opens a shell or a session of its own there (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing, and the tab says Opens a shell, with Edit config (from 2.1.3-beta.39;')
     expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
-    expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
+    // 2.1.3-beta.39 (lane LEG39, PR 4 with PR 2): a Windows machine's shell opened by the command is read by windowsCommandOpensShell, a POSIX machine's by postCommandOpensOn for its login shell's kind.
+    expect(read('src/main/remote-helper/route.ts')).toContain('(isWindowsShell(runsIn) ? windowsCommandOpensShell(own, runsIn) : postCommandOpensOn(own, runsIn ?? \'sh\').kind === \'refused\')) return today(\'postCommandOpens\')')
     const route = read('src/main/remote-helper/route.ts')
     expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
     // 2.1.3-beta.39 (containers under machines, PR 4): `windowsContainer` is lifted; the route holds no words for it.

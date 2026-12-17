@@ -18,8 +18,9 @@ const onNewMessagesSpy = vi.fn((cb: (e: { sessionId: string; configId: string | 
 let supervisorPresent = true
 let exactPathForRename: string | null = null
 const renameRunSpy = vi.fn()
+const setFollowSpy = vi.fn()
 vi.mock('../../../src/main/logging/logging-service', () => ({
-  getLogSupervisor: () => (supervisorPresent ? { query: querySpy, onNewMessages: onNewMessagesSpy, renameRun: renameRunSpy } : null),
+  getLogSupervisor: () => (supervisorPresent ? { query: querySpy, onNewMessages: onNewMessagesSpy, renameRun: renameRunSpy, setFollow: setFollowSpy } : null),
   getTranscriptBinder: () => ({ getExactResumeTarget: (_sid: string) => exactPathForRename }),
 }))
 
@@ -362,6 +363,7 @@ describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
     [IPC.LOGS2_RENAME_SESSION, [{ sessionId: 'cx1', configLabel: 'A', customName: 'N' }]],
     [IPC.LOGS2_INGEST_STATUS, [{ sessionId: 's' }]],
     [IPC.LOGS2_SESSION_CONFIG, [{ sessionId: 's' }]],
+    [IPC.LOGS2_FOLLOW, [{ on: true }]],
     [IPC.LOGS2_WIPE_DETECT, []],
     [IPC.LOGS2_WIPE_CONFIRM, []],
   ]
@@ -370,6 +372,7 @@ describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
   const untouched = () => {
     expect(querySpy).not.toHaveBeenCalled()
     expect(renameRunSpy).not.toHaveBeenCalled()
+    expect(setFollowSpy).not.toHaveBeenCalled()
     expect(knows).not.toHaveBeenCalled()
     expect(exactRollout).not.toHaveBeenCalled()
     expect(sidecar.writeRealmNameSidecar).not.toHaveBeenCalled()
@@ -384,6 +387,7 @@ describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
     querySpy.mockReset()
     querySpy.mockResolvedValue([])
     renameRunSpy.mockReset()
+    setFollowSpy.mockReset()
     sidecar.rememberSessionName.mockReset()
     sidecar.forgetSessionName.mockReset()
     sidecar.writeNameSidecar.mockReset()

@@ -173,8 +173,7 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // 2.1.3-beta.39 (containers under machines): a container goes through the helper placed in it (below). (2.1.3-beta.39, lane LEG39, PR 4: a post-connect command that opens a shell the table does not take starts nothing: nothingCases below.)
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
     // through the helper (below), and so does one with a sudo
-    // password saved for it too; this one keeps the usual path.
-    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
+    // password saved for it too; from 2.1.3-beta.39 (lane LEG39, PR 2) on a login shell outside the sh family too (route-login-shells.test.ts).
     // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
@@ -273,7 +272,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   // through the helper whatever calls it (route tests), so their rows here
   // are gone.
   const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
-    ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {
@@ -865,6 +863,43 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
       await until(() => again.holder.ended)
     }
   })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 2, recheck): the same row on a fish login shell. Its command does not run in sh text, so sudo asks in the
+  // terminal: no token is made and no secret is kept for the start (sudoAnswerFor, at the Claude Code and Codex call site).
+  it('a saved sudo password on a fish machine: the CLI tab\'s launch carries no sudo variable and its connection does not ack sudo; sudo asks in the terminal', async () => {
+    const secret = 'correct horse battery'
+    const FISH: RemoteMachineRecord = { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }
+    store = mkdtempSync(join(tmpdir(), 'rh-d8-fish-'))
+    const id = 'route-d8-sudo-fish'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.caps = [...holder.caps, 'sudo']
+    plugIn(true, FISH)
+    ssh.host = {
+      answer: (c) => {
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+      bridge: () => holder.connect(),
+    }
+    spawnPty(win, id, { ssh: { ...SSH_TAB, postCommand: 'sudo -v && cd /srv', sudoPassword: secret }, cols: 100, rows: 30 })
+    try {
+      await until(() => holder.attached !== null && holder.launch !== null)
+      const launch = holder.launch as { argv: string[]; env: Record<string, string> }
+      // The launch is fish's own (the command runs in fish), not the sh family's wrapper.
+      expect(launch.argv.slice(0, 3)).toEqual(['/usr/bin/fish', '-il', '-c'])
+      expect(launch.argv[3]).not.toBe(POST_CONNECT_CLI_WRAPPER)
+      expect(Object.keys(launch.env).filter((k) => k.startsWith('AICC_SUDO_'))).toEqual([])
+      expect(holder.attached?.ackedCaps).not.toContain('sudo')
+      expect(holder.sudoAsk('c'.repeat(64), '[sudo] password for ops: ')).toBeNull()
+      expect(JSON.stringify(launch)).not.toContain(secret)
+      expect(logs.join('\n')).not.toContain(secret)
+    } finally {
+      // A failed assertion above must not leave the tab running into the next test.
+      killPty(id)
+      await until(() => holder.ended)
+    }
+  })
 })
 
 describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
@@ -1176,14 +1211,14 @@ describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
     return { nodePty, underTmux }
   }
 
-  // 2.1.3-beta.38 (the remote cutover): on the usual path through its
-  // post-connect command on a login shell outside the sh family (on the
-  // NOT-YET list), as the switch off put it there until then.
-  it('a Terminal only tab of an SSH Persistent config on the usual path (a post-connect command on fish) puts its config under tmux for no other tab', () => {
+  // 2.1.3-beta.38 (the remote cutover): on the usual path through a shape on the
+  // NOT-YET list, as the switch off put it there until then (2.1.3-beta.39, lane LEG39 PR 2: a saved password the
+  // app's askpass cannot run, no longer a post-connect command on fish).
+  it('a Terminal only tab of an SSH Persistent config on the usual path (a saved password the app cannot sign in with) puts its config under tmux for no other tab', () => {
     const id = 'route-plain-usual'
     forgetRemoteHelperTab(id)
-    plugIn(true, { ...KEEPS, shell: '/usr/bin/fish', shellIsSh: false })
-    expect(spawnSsh(id, { ...PERSISTENT, postCommand: 'cd /srv' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    plugIn(true, KEEPS)
+    expect(spawnSsh(id, { ...PERSISTENT, password: 'pw' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
     expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
     forgetRemoteHelperTab(id)
   })

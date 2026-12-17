@@ -161,10 +161,12 @@ describe('route: a Runtime of type container', () => {
       expect((tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...MACHINE, logind: undefined } }) as { step: Record<string, unknown> }).step).not.toHaveProperty('anchored')
     })
 
-    it('a login shell outside the sh family has no step to run in: the usual path says Shell not supported where it can, nothing starts for a helper-only tab', () => {
+    it('a login shell outside the sh family runs the command in its own kind of shell as the step (2.1.3-beta.39, lane LEG39 PR 2): fish as fish, tcsh as csh, any other through the machine\'s sh', () => {
       const fish = { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }
-      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: fish })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
-      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: fish, helperOnly: true })).toMatchObject({ via: 'nothing', reason: 'postCommandShell' })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: fish })).toMatchObject({ via: 'helper', container: { from: 'runtime' }, step: { shell: 'fish' } })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: fish, helperOnly: true })).toMatchObject({ via: 'helper', container: { from: 'runtime' }, step: { shell: 'fish' } })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...fish, shell: '/bin/tcsh' } })).toMatchObject({ via: 'helper', step: { shell: 'csh' } })
+      expect(tab({ ...withRuntime('maps-dev'), postCommand: CMD }, shellOnly, { machine: { ...fish, shell: '/usr/bin/nu' } })).toMatchObject({ via: 'helper', step: { shell: 'other' } })
       // A container with no command on that machine goes through the helper, as before.
       expect(tab(withRuntime('maps-dev'), shellOnly, { machine: fish })).toMatchObject({ via: 'helper', container: { from: 'runtime' } })
     })

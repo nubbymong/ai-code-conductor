@@ -519,6 +519,22 @@ export function postCommandOpensRewrite(command: string): PostCommandOpens {
 }
 
 /**
+ * 2.1.3-beta.39 (lane LEG39, PR 4, with PR 2): postCommandOpensRewrite for the kind of login shell the command runs in
+ * (remote-helper/route.ts postConnectShell). The rewrite is sh text (the command is read as sh reads it, the start is sh text in single
+ * quotes), so it is carried only where an sh runs the command: a login shell of the sh family, and any other login shell outside it that is
+ * not fish or csh, whose command the machine's own sh runs (PR 2). Fish and the csh family (csh, tcsh) read the command as their own text, with
+ * quoting of their own (fish reads a backslash inside single quotes, csh a `!` and a newline), and have no wrapper that hands the CLI to a
+ * shell the command opens: a shell of the table is `refused` there, as any other the table does not take is, never started wrongly. A
+ * command that opens no shell is `step` for every kind, and `refused` stays `refused`.
+ */
+export type OpensLogin = 'sh' | 'fish' | 'csh' | 'other'
+
+export function postCommandOpensOn(command: string, login: OpensLogin): PostCommandOpens {
+  const read = postCommandOpensRewrite(command)
+  return read.kind === 'table' && (login === 'fish' || login === 'csh') ? OPENS_REFUSED : read
+}
+
+/**
  * 2.1.3-beta.26: whether a post-connect command calls
  * `sudo` by that name, as one of its own simple commands: one whose first
  * word, past assignments and reserved words (`if`, `then`, `do`, `!`, `{`

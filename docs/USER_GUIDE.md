@@ -67,10 +67,10 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a post-connect command on a login shell outside the sh family, a
-  password sign-in the app cannot answer here) start on the usual SSH path as
-  before, and say *Usual SSH path* every time; the Feature Guide's Known issues
-  lists each, with what to change. A tab whose session an older version left
+  the whole reason. One saved shape the helper cannot run yet (a
+  password sign-in the app cannot answer here) starts on the usual SSH path as
+  before, and says *Usual SSH path* every time; the Feature Guide's Known issues
+  lists it, with what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
@@ -89,8 +89,18 @@ instance of it. You can run many sessions from the same config.
   close the tab. A Terminal only tab's *After connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
-  login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
-  yash) keeps the usual SSH path, which types the command at the first prompt.
+  login shell is fish, csh or tcsh runs that command in that shell, as it reads
+  it, and a machine whose login shell is outside the sh family in any other way
+  (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are
+  not) runs it through the machine's own sh; each starts your shell again when
+  it ends. A sudo in the command on fish, csh or tcsh asks for its password in
+  the terminal. Ctrl-C while the command runs leaves you at your shell on fish;
+  on csh and tcsh the tab says the command failed (exit status 1) and leaves
+  you at your shell. Debian's own csh package (the Berkeley csh, not tcsh) is
+  the exception: there a builtin of the shell failing in the command (a `cd` to
+  a folder that is not there, a variable that is not set) or a Ctrl-C ends the tab
+  after the shell's own message (see Known issues and workarounds in Ask
+  Conductor).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
@@ -203,8 +213,9 @@ instance of it. You can run many sessions from the same config.
   harmless reason (a file it reads only when there, `nvm use` with no
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
-  A login shell outside the sh family keeps the usual SSH path, and says so,
-  as for a Terminal only tab. A command that ends in a shell of the same
+  A login shell outside the sh family runs the command through the helper too,
+  as for a Terminal only tab, and the assistant starts with what the command
+  exported. A command that ends in a shell of the same
   user on the same machine (`nix develop`, `nix-shell`, `poetry shell`,
   `pipenv shell`, `scl enable <collections> bash`, or a plain `bash`, `zsh`
   or `sh`, alone or with `-l` or `--login`), as the last thing it does, has
@@ -221,7 +232,11 @@ instance of it. You can run many sessions from the same config.
   one that is not the last thing the command does, or one the command can skip,
   after `||` or after a test with `&&`) starts nothing, and the tab says *Opens a shell*, with *Edit config*:
   add that machine, or that user on it, as a machine of its own, point the
-  config at it and drop the command, or make the command one that ends. A
+  config at it and drop the command, or make the command one that ends. On a
+  machine whose login shell is fish, `csh` or `tcsh`, which read the command
+  as their own text, a shell of that few is refused the same way (a login
+  shell of the sh family, and any outside it that is not fish or csh, run it
+  as above). A
   command that opens a shell in a way the app does not recognise (a script of
   your own, say) holds the assistant back until you leave that shell, and it
   then starts on the machine you connected to, as your own user. Make such a
@@ -1266,6 +1281,13 @@ folder. The **Logs** tab is a
 chat-style transcript viewer with search and a timeline. Slots are labeled by
 the session's work name (or config label), so a renamed session is easy to
 find later.
+
+Logs follows a running conversation live only while a Logs view is on screen,
+the Logs tab or a session's Logs pane. With none on screen the app reads a
+running session's transcript about once a minute, and a view that opens catches
+up, so a conversation can trail by up to a minute until then. A session on
+another machine is not read: its Logs pane says the machine's name over
+**Not read**.
 
 **Index conversation logs** (Settings, General, or one saved config's own
 setting) turns indexing off at once, for sessions already running too; turning

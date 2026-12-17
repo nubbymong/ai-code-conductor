@@ -21,6 +21,7 @@ const deleteSlot = vi.fn().mockResolvedValue({ deletedRuns: 1, deletedMessages: 
 const clearAll = vi.fn().mockResolvedValue({ deletedRuns: 3, deletedMessages: 30 })
 const turnSummary = vi.fn().mockResolvedValue([])
 const onNewMessages = vi.fn(() => () => {})
+const setFollow = vi.fn().mockResolvedValue(undefined)
 
 // Capture jumpTo so we can assert a search-hit click forwards to the shared hook.
 const jumpToSpy = vi.fn().mockResolvedValue(undefined)
@@ -65,7 +66,7 @@ beforeEach(() => {
   loggingEnabled = true
   hook.state = { loading: false, messages: hook.page }
   listSlots.mockClear(); search.mockClear(); deleteSlot.mockClear(); clearAll.mockClear()
-  turnSummary.mockClear(); jumpToSpy.mockClear()
+  turnSummary.mockClear(); jumpToSpy.mockClear(); setFollow.mockClear()
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
   // jsdom doesn't implement Element.scrollTo; the transcript view auto-sticks to
   // the bottom while following, so stub it.
@@ -73,7 +74,7 @@ beforeEach(() => {
   ;(globalThis as any).confirm = vi.fn(() => true)
   ;(globalThis as any).alert = vi.fn()
   ;(globalThis as any).window.electronAPI = {
-    logs2: { listSlots, search, deleteSlot, clearAll, turnSummary, onNewMessages },
+    logs2: { listSlots, search, deleteSlot, clearAll, turnSummary, onNewMessages, setFollow },
   }
 })
 
@@ -108,6 +109,22 @@ describe('GlobalLogsView (logs2)', () => {
     expect(container.textContent).toMatch(/OLD/)
     expect(container.textContent).toMatch(/Orphaned/i)
     cleanup()
+  })
+
+  it('LG1: each slot row carries a test hook, so the harness can time the page to its first row', async () => {
+    const { container, cleanup } = await mount(<GlobalLogsView />)
+    try {
+      expect(container.querySelectorAll('[data-testid="log-slot"]')).toHaveLength(slots.length)
+    } finally {
+      cleanup() // the page's follow count is the module's: a mount left behind would hide the next case's
+    }
+  })
+
+  it('LG1: follows live while it is mounted, and lets go when it is not', async () => {
+    const { cleanup } = await mount(<GlobalLogsView />)
+    expect(setFollow.mock.calls).toEqual([[true]])
+    cleanup()
+    expect(setFollow.mock.calls).toEqual([[true], [false]])
   })
 
   it('selecting a slot scopes the transcript (renders the chat surface)', async () => {

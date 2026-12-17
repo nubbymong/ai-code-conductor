@@ -222,9 +222,9 @@ describe('the line\'s words', () => {
   // 2.1.3-beta.38 (the remote cutover): the key, then the sentence of its
   // class (route-states.test.ts reads it back).
   it('the key, then the reason as the log says it, with one full stop; none given reads as the helper not taking it', () => {
-    expect(routeNoteOf('postCommandShell', 'it opens a shell')).toBe('postCommandShell: This tab took the usual SSH path, not the session helper, because it opens a shell.')
-    expect(routeNoteOf('postCommandShell', '  it failed.  ')).toBe('postCommandShell: This tab took the usual SSH path, not the session helper, because it failed.')
-    expect(routeNoteOf('postCommandShell', '')).toBe('postCommandShell: This tab took the usual SSH path, not the session helper, because the session helper could not take it.')
+    expect(routeNoteOf('password', 'it opens a shell')).toBe('password: This tab took the usual SSH path, not the session helper, because it opens a shell.')
+    expect(routeNoteOf('password', '  it failed.  ')).toBe('password: This tab took the usual SSH path, not the session helper, because it failed.')
+    expect(routeNoteOf('password', '')).toBe('password: This tab took the usual SSH path, not the session helper, because the session helper could not take it.')
   })
 
   it('reads true for every reason: the usual path for a NOT-YET one only, cannot start for any other (part 1\'s recheck, NIT)', () => {
@@ -238,12 +238,12 @@ describe('the line\'s words', () => {
   })
 
   it('bounded to REMOTE_USUAL_PATH_NOTE_MAX, never cut inside a character', () => {
-    const long = routeNoteOf('postCommandShell', 'x'.repeat(5000))
+    const long = routeNoteOf('password', 'x'.repeat(5000))
     expect(long.length).toBe(REMOTE_USUAL_PATH_NOTE_MAX)
     expect(long.endsWith('...')).toBe(true)
-    const lead = 'postCommandShell: This tab took the usual SSH path, not the session helper, because '.length
+    const lead = 'password: This tab took the usual SSH path, not the session helper, because '.length
     for (let shift = 0; shift < 2; shift++) {
-      const s = routeNoteOf('postCommandShell', 'y'.repeat(shift) + '\u{1F600}'.repeat(2000))
+      const s = routeNoteOf('password', 'y'.repeat(shift) + '\u{1F600}'.repeat(2000))
       expect(s.length, String(shift)).toBeLessThanOrEqual(REMOTE_USUAL_PATH_NOTE_MAX)
       const body = s.slice(0, -3)
       // No lone half of a surrogate pair is left at the cut.

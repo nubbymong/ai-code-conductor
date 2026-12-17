@@ -22,6 +22,10 @@
  * The three plain shells (bash, zsh, sh) are real shells opened by the command, registered where each is present and takes
  * `-lc`. A command the table does not take is refused at the launch on every system (the one row the Windows parts run).
  *
+ * The pair with PR 2 (a login shell outside the sh family AND a command that opens a shell): a login shell that is not fish or csh (nu) has the
+ * machine's own /bin/sh run the same wrapper (rows run on the real /bin/sh, the login shell being a name in the record: the opens wrapper never
+ * starts it); fish and the csh family refuse every command that opens a shell, the table's included (rows that run on every system).
+ *
  * MUTANTS (each turns the row named): scl given the start as `sh -c <start>` in several words (the scl rows, on both joins: the
  * 1.x join runs a bare `cd` and starts the CLI in the home folder, the 2.0.x join changes the arguments); the start without its
  * variables (the --pure rows); the CLI start not quoted (the argument row); the start run after the command, not in it
@@ -146,8 +150,10 @@ function signalGroup(leader: number, signal: 'INT' | 'KILL'): void {
 }
 
 interface Run {
-  /** The login shell. */
+  /** The login shell (for `other`, the program that runs the wrapper: /bin/sh). */
   sh: string
+  /** The machine's login shell is outside the sh family and is not fish or csh (nu): PR 2's `other`, whose wrapper the machine's own /bin/sh runs. */
+  other?: true
   /** The post-connect command, as saved. */
   command: string
   /** What the stand-in CLI does: its status, or to wait to be interrupted. */
@@ -169,12 +175,12 @@ interface Run {
 
 /** The launch as the helper's holder starts it (an interactive shell, `-c`), the home folder `base`, nothing of this process's environment but what the launch gives and HOME. */
 function runOpens(o: Run): Promise<Ended & { argv: string[] }> {
-  const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: o.sh }
+  const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: o.other ? '/usr/bin/nu' : o.sh, ...(o.other ? { shellIsSh: false } : {}) }
   const spec = remoteLaunchSpec(
     m, { program: cli, args: CLI_ARGS, env: o.env ?? {}, clipStandIn: o.standIn === true }, o.terminal ?? {}, o.remotePath ?? '~/work', 80, 24,
     o.standIn === true ? sess : undefined, { command: o.command, name: 'Claude Code' },
   )
-  expect(spec.argv).toEqual([o.sh, '-il', '-c', POST_CONNECT_OPENS_WRAPPER, o.sh])
+  expect(spec.argv).toEqual([o.other ? '/bin/sh' : o.sh, '-il', '-c', POST_CONNECT_OPENS_WRAPPER, m.shell])
   expect(spec.cwd).toBe(base)
   fs.writeFileSync(path.join(base, '.bashrc'), o.rc ?? '')
   fs.writeFileSync(path.join(bin, 'scl-join'), o.scl ?? 'quoted')
@@ -300,6 +306,36 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
     }
   }
 
+  // 2.1.3-beta.39 (lane LEG39, PR 2 with PR 4): a login shell outside the sh family that is not fish or csh (nu, xonsh and the like): the command is read
+  // as sh text and run by the machine's own /bin/sh, with the same wrapper and the same rewritten command as on the sh family. The login shell itself
+  // is never started (the opens wrapper has no shell to start again after the command), so the machine needs no such shell: its name is a record's.
+  for (const [what, command, marker, scl] of TOOLS) {
+    it(`a login shell outside the sh family (nu), run by /bin/sh: ${what}: the CLI runs inside the opened shell, in the session's folder, with its arguments whole`, async () => {
+      const r = await runOpens({ sh: '/bin/sh', other: true, command, scl })
+      expect(r.code, r.out).toBe(0)
+      expect(r.out.indexOf(marker), r.out).toBeGreaterThanOrEqual(0)
+      expect(r.out.indexOf(marker)).toBeLessThan(r.out.indexOf('CLI=started'))
+      expect(lineOf(r.out, 'CWD'), r.out).toBe(folder)
+      expect(lineOf(r.out, 'N')).toBe(String(CLI_ARGS.length))
+      expect(r.out).toContain("ARG3=[it's]")
+      expect(r.out).toContain('ARG7=[two\nlines]')
+      expect(lineOf(r.out, 'PC')).toBe('unset')
+      for (const n of Object.values(SUDO_ENV)) expect(lineOf(r.out, n), n).toBe('unset')
+    }, 90_000)
+  }
+
+  it('a login shell outside the sh family (nu), run by /bin/sh: the CLI\'s status is the tab\'s, and a shell that clears its environment still gives the CLI the launch\'s variables', async () => {
+    const three = await runOpens({ sh: '/bin/sh', other: true, command: 'nix develop', status: 3 })
+    expect(three.code, three.out).toBe(3)
+    expect(three.out).toContain('CLI=started')
+    for (const command of ['nix-shell --pure -p git', 'nix develop -i']) {
+      const r = await runOpens({ sh: '/bin/sh', other: true, command, env: { CLAUDE_CONFIG_DIR: path.join(base, 'acct b') }, terminal: { COLORFGBG: '15;0' } })
+      expect(r.code, r.out).toBe(0)
+      expect(lineOf(r.out, 'CONFIG_DIR'), `${command}: ${r.out}`).toBe(path.join(base, 'acct b'))
+      expect(lineOf(r.out, 'FGBG'), command).toBe('15;0')
+    }
+  }, 120_000)
+
   const bash = shellPath('bash')
   if (bash !== '') {
     it('bash under an rc file\'s `set -a`: no function of the wrapper reaches the CLI\'s environment', async () => {
@@ -308,6 +344,17 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
       expect(lineOf(r.out, 'FUNCS'), r.out).toBe('0')
     }, 60_000)
   }
+})
+
+// Fish and the csh family read the command as their own text and have no wrapper that gives the CLI to the shell it opens: every command that opens a
+// shell is refused there, a shell of the table too (LEG39 PR 2 with PR 4), at the launch, before any shell runs; on every system (the Windows parts run it).
+describe('a login shell of fish or the csh family: a command that opens a shell is refused, the table\'s too (LEG39 PR 4 with PR 2)', () => {
+  it.each(['/usr/bin/fish', '/bin/tcsh', '/bin/csh', '/usr/bin/csh'])('%s', (shell) => {
+    const m: RemoteMachineRecord = { ...POSIX_RECORD, home: '/home/dev', shell, shellIsSh: false }
+    for (const command of ['nix develop', 'cd /srv && bash', 'poetry shell', 'zsh', 'scl enable rh-python38 bash', 'su - app', 'tmux attach -t main']) {
+      expect(() => remoteLaunchSpec(m, { program: '/usr/bin/claude', args: [], env: {}, clipStandIn: false }, {}, '~/work', 80, 24, undefined, { command, name: 'Claude Code' }), command).toThrow(/opens a shell/)
+    }
+  })
 })
 
 describe('a command the table does not take is refused at the launch, on every system (LEG39 PR 4)', () => {

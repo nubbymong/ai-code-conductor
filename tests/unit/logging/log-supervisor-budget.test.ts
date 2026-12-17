@@ -164,6 +164,19 @@ describe('logging service: a replaced worker\'s late ready', () => {
     expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open', 'run-end'])
   })
 
+  it('after crashes: a replaced worker\'s late ready is sent no follow word; the current worker\'s own ready is (LG1)', () => {
+    h = harness()
+    h.ready()
+    h.sup.setFollow(true)
+    h.last().exit(); vi.advanceTimersByTime(300)      // worker 2: never ready
+    h.last().exit(); vi.advanceTimersByTime(1100)     // worker 3: never ready
+    h.kids[1].t.emitToMain({ type: 'ready' })         // worker 2's ready, still draining out of its pipe
+    expect(h.kids[1].t.workerMessages.some((m) => m.type === 'follow')).toBe(false)
+    expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open'])
+    h.ready()
+    expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open', 'follow'])
+  })
+
   it('after a Services-panel restart: the new worker is still starting', async () => {
     h = harness()
     h.ready()

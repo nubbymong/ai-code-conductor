@@ -23,7 +23,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_OPENS_WRAPPER, SUDO_STEP, SUDO_ENV, newSudoToken, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, sudoLaunchEnv } from '../../../src/main/remote-helper/session'
+import { CSH_POST_CONNECT, FISH_POST_CONNECT, OTHER_POST_CONNECT_CLI_WRAPPER, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_HAND_ENV, POST_CONNECT_OPENS_WRAPPER, POST_CONNECT_TAIL_ENV, SUDO_STEP, SUDO_ENV, newSudoToken, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, sudoLaunchEnv } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
@@ -226,6 +226,75 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     const spec = launch('sudo systemctl start app && nix develop', { sudo })
     for (const k of Object.values(SUDO_ENV)) expect(spec.env[k]).toBe(sudoLaunchEnv(sudo)[k])
     expect(POST_CONNECT_OPENS_WRAPPER).toContain(SUDO_STEP)
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 2 with PR 4): both lifts apply when a machine's login shell is outside the sh family AND the command opens a shell.
+// The rewrite is sh text, so it is carried where an sh runs the command: any login shell that is not fish or csh runs it through the machine's own sh
+// (PR 2's `other`), with the same wrapper; fish and the csh family read the command as their own text, have no wrapper that hands the CLI to a shell it
+// opens, and refuse every command that opens a shell, the table's too (Opens a shell): a start is never made wrongly.
+describe('the pair: a login shell outside the sh family and a command that opens a shell', () => {
+  const on = (shell: string): RemoteMachineRecord => ({ ...MACHINE, shell, shellIsSh: false })
+  const KINDS: Array<[string, RemoteMachineRecord]> = [['fish', on('/usr/bin/fish')], ['tcsh', on('/bin/tcsh')], ['csh', on('/bin/csh')], ['Debian\'s csh', on('/usr/bin/csh')]]
+  const NU = on('/usr/bin/nu')
+  const cli = { program: '/usr/bin/claude', args: ['--model', 'opus'], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }
+  const launchOn = (m: RemoteMachineRecord, postCommand: string, tmux?: string) =>
+    remoteLaunchSpec(m, cli, { COLORFGBG: '15;0' }, '~/work', 100, 30, undefined, { command: postCommand, name: 'Claude Code' }, undefined, tmux)
+
+  it.each(KINDS)('%s: every command that opens a shell is refused at the launch, a shell of the table too', (_name, m) => {
+    for (const command of ['nix develop', 'cd /srv && bash', 'poetry shell', 'zsh', 'scl enable rh-python38 bash', ...REFUSED]) {
+      expect(() => launchOn(m, command), command).toThrow(/opens a shell/)
+    }
+  })
+
+  it.each(KINDS)('%s: a command that opens no shell runs in its own wrapper (PR 2), never the opens wrapper', (name, m) => {
+    const spec = launchOn(m, 'cd /srv && nix develop -c true')
+    const fish = name === 'fish'
+    expect(spec.argv).toEqual(fish ? [m.shell, '-il', '-c', FISH_POST_CONNECT] : [m.shell, '-ic', CSH_POST_CONNECT])
+    expect(spec.argv.join(' ')).not.toContain(POST_CONNECT_OPENS_WRAPPER)
+    expect(spec.env[POST_CONNECT_ENV]).toBe('cd /srv && nix develop -c true')
+    expect(spec.env[POST_CONNECT_TAIL_ENV]).toBeDefined()
+    expect(spec.env[POST_CONNECT_HAND_ENV]).toBeDefined()
+  })
+
+  it.each([
+    ['nix develop', 'nix develop -c sh -c'],
+    ['cd ~/proj && nix develop .#dev', 'cd ~/proj && nix develop .#dev -c sh -c'],
+    ['nix-shell -p git', 'nix-shell -p git --run'],
+    ['poetry shell', 'poetry run sh -c'],
+    ['pipenv shell', 'pipenv run sh -c'],
+    ['cd /srv && bash', 'cd /srv && bash -lc'],
+    ['zsh', 'zsh -lc'],
+  ])('a login shell outside the sh family that is not fish or csh (nu): %s is carried by the machine\'s own sh, with the same wrapper and start', (command, head) => {
+    const spec = launchOn(NU, command)
+    const sh = launchOn(MACHINE, command)
+    // The start is the one the sh family gets (the folder, the CLI), made the opened shell's own command; only the program that runs the wrapper changes.
+    expect(spec.env[POST_CONNECT_ENV]).toBe(sh.env[POST_CONNECT_ENV])
+    expect(spec.env[POST_CONNECT_ENV].startsWith(`${head} `)).toBe(true)
+    expect(spec.argv).toEqual(['/bin/sh', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/usr/bin/nu'])
+    expect(spec.cwd).toBe('/home/dev')
+    // None of PR 2's fish and csh hand-over: the opens wrapper has no shell to start again after the command.
+    expect(spec.env[POST_CONNECT_TAIL_ENV]).toBeUndefined()
+    expect(spec.env[POST_CONNECT_HAND_ENV]).toBeUndefined()
+    expect(checkLaunch(spec, 'unix')).toBeNull()
+  })
+
+  it('nu: a command the table does not take is refused; one that opens no shell keeps PR 2\'s wrapper through the machine\'s sh', () => {
+    for (const command of REFUSED) expect(() => launchOn(NU, command), command).toThrow(/opens a shell/)
+    const spec = launchOn(NU, 'cd /srv && export X=1')
+    expect(spec.argv).toEqual(['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, '/usr/bin/nu', '/home/dev/work', '', 'Claude Code', '/usr/bin/claude', '--model', 'opus'])
+    expect(spec.env[POST_CONNECT_ENV]).toBe('cd /srv && export X=1')
+  })
+
+  it('a session left under tmux: the step first and no command read on any kind of login shell, so a shell of the table is no reason to refuse the attach', () => {
+    for (const [name, m] of [...KINDS, ['nu', NU] as [string, RemoteMachineRecord]]) {
+      for (const command of ['nix develop', 'su - app']) {
+        const spec = launchOn(m, command, 'sess-1')
+        expect(spec.argv.join('\n'), `${name}: ${command}`).toContain(TMUX_REATTACH_STEP)
+        expect(spec.argv.join('\n')).toContain('sess-1')
+        expect(spec.env[POST_CONNECT_ENV], `${name}: ${command}`).toBeUndefined()
+      }
+    }
   })
 })
 
