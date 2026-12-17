@@ -5,7 +5,7 @@
 // length of the stall when the drive does not answer. A drive that does not answer
 // is not this app's doing; stopping with it is. The rule is that nothing a TIMER
 // starts waits for a drive on the main thread (architecture/decisions, "a timer
-// never waits for a drive"). The Codex rollout tail was the worst: an open, an
+// never waits for a drive"). The rollout tail of a session's transcript was the worst: an open, an
 // fstat and a close every 500 ms for as long as a session was open (about 4,370
 // opens an hour), and four freezes of 4 to 24 s sat in them.
 //

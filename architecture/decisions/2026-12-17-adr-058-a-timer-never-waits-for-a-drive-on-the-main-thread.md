@@ -1,0 +1,111 @@
+# ADR-058: A timer never waits for a drive or a program on the main thread
+
+- Status: Accepted (2.1.3-beta.40, lane FRZ40, pull request 1 of 4)
+- Date: 2026-12-17
+- Related: ADR-009 (the lane's fragment carries the note; no path in its table is
+  touched by this pull request). Numbered 058: ADR-057 is the last ADR at this
+  lane's base. The number is the next free one at merge.
+
+## Context
+
+A synchronous file call or program start costs the main thread almost nothing on an
+ordinary day: on beta.38, 5,437 timed calls an hour, 597 ms an hour in all. It costs
+the whole length of the stall when the drive does not answer. A drive that does not
+answer is not this app's doing; stopping with it is.
+
+The app's own freeze records (freezes.jsonl, freeze-counts.jsonl, app.log) show it. On
+a drive's stalls since the drive probe exists, the main thread was held in 10 of 10
+on one drive and in 2 of 5 on the other. In the last four days, 27 main-thread
+freezes of 392 s in all: the settings file read from the watchdog's timer 13 (178 s,
+longest 30.9 s), the rollout tail 4 (50 s, longest 24.3 s), a program start from a
+timer 1, an access-list program 1, and four with nothing in flight.
+
+Beta.39 answered one cause: `readConfig('settings')` comes from memory (config-kept.ts),
+which removed about 1,330 of the 3,602 timed file calls an hour on the drive that
+stalls. About 2,270 stay, so a ten second stall would still hold the window nearly
+every time. A count a day that falls is not the target. The target is that nothing a
+timer starts waits.
+
+## Decision
+
+1. **A timer never waits for a drive or a program on the main thread.** A callback
+   of a `setInterval`, of a `setTimeout` that re-arms itself, or of a poll an event
+   that repeats starts, does not call a synchronous file function or start a program
+   and wait for it. The sync-call ratchet (tests/unit/architecture/sync-fs-ratchet.json)
+   already holds the count per file at what it is and lets it only fall; this is the
+   rule it is for.
+
+2. **What a timer uses instead**, by what it needs:
+   - **A value the app wrote itself, or read once** (settings, small stores): the text
+     kept in memory after its last good read or write, a fresh parse each time, an
+     outside change seen by an asynchronous stat (config-kept.ts, and its callers
+     that need the outcome: `readConfigChecked(key, { kept: true })`).
+   - **A file that grows or a path that appears** (a rollout tail, a picker's file):
+     the **file thread** (src/main/file-thread.ts). One worker thread per drive,
+     started at first use, unref'd, ended after 60 s with nothing to do. A job is
+     one synchronous call sequence on that thread (open, use, close): no handle is
+     held between turns, because on Windows a rename over a file with an open handle
+     fails and the app's own saves are rename-over saves. Jobs run in order per
+     drive, at most 64 wait, and a refused job is asked again by its caller at the
+     next tick. **The main thread never reads the file itself instead**, and never
+     waits for the thread.
+   - Later pull requests of this lane add: saves off the thread (`save` job),
+     a branch read from a repository's HEAD file instead of starting git, the
+     credential folder's access list proved off the thread before a write, and a
+     count kept in memory. Each is named in its own fragment.
+
+3. **How to add one.** Write the job in file-thread-worker.cjs as one synchronous
+   call sequence; add its shape to `FileJob` and `FileAnswer` in file-thread.ts; give
+   the caller an answer handler that checks a number that rises at every claim,
+   release and stop (an answer for a claim that is over is dropped), keeps one job
+   in flight per caller, and moves its own state only when an answer is applied.
+   Test the job with the real worker function on a temp folder
+   (tests/unit/main/file-thread.test.ts), and the caller with a reader the test holds
+   (the tail's test, tests/unit/providers/~/telemetry-tail-off-thread.test.ts): one that never
+   answers, one that answers late.
+
+4. **Order, claims and bounds** are part of the contract, not detail. Per drive the
+   thread answers in the order asked. A thread that fails answers what waits as an
+   error and is started again at most 3 times a minute, then said once in app.log.
+   Paths come from the main process only: nothing a window sent reaches a job.
+
+5. **The quit.** The file threads end at the app's quit without waiting for any job.
+   A thread held in a file call on a drive that does not answer cannot be
+   interrupted and the process waits for its threads at its end; that is the case
+   the freeze watchdog's quit guard already ends the process for. The threads are
+   unref'd, so a quiet one never holds the process.
+
+## Consequences
+
+- The rollout tail's open, fstat and close (about 4,370 an hour while a session is
+  open) leave the main thread; the pick file's lstat at every tick of a picker launch
+  becomes a peek on the thread. The sync-call ratchet falls for the tail's file from
+  20 to 16.
+- A figure that comes from a file now arrives one answer later than it did: the
+  delay from an append to the figure is at most one tick more than before (the
+  bench in the fragment).
+- A drive that stalls holds its own thread and the jobs behind it, at most 64. The
+  tail of a session on that drive stops showing new figures until the drive answers,
+  and the rest of the app does not stop.
+
+## What this does not cover, with its number
+
+- The accounts' own check (realm folders, identity, `.credentials.json`,
+  `.claude.json`, `profiles.json`), about 500 calls an hour in about 25 bursts: it is
+  credential code whose link checks are synchronous on purpose, and 25 bursts an hour
+  meet a ten second stall about 7 times in 100 (an estimate from the counts, not a
+  measurement).
+- The claim search after a session starts (a 30 s walk of the day's folders): the user
+  has just pressed Start, and no record shows it.
+- A program started by something the user pressed. The rule is for timers.
+
+## Alternatives considered
+
+- **`fs.promises` on the thread pool.** It opens, reads and closes in separate turns of
+  the main thread's loop, so the main thread holds a handle between turns and a
+  Windows rename over the file fails (the beta.39 review's finding). A thread that
+  does the whole sequence in one call does not.
+- **One shared worker for every drive.** A stalled drive would hold the jobs of the
+  others. One thread per drive keeps a stall on its own drive.
+- **Falling back to a main-thread read when the thread is refused.** That is the call
+  this decision removes.

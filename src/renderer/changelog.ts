@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.40',
+    date: '2026-12-17',
+    changes: [
+      { type: 'fix', description: 'A session\'s transcript is no longer read on the main thread by a timer, so a drive that stops answering no longer freezes the app through it. The transcript was opened, checked and closed twice a second for as long as the session was open, and four freezes of 4 to 24 seconds on one day were that. It is now read on a thread of its own, one per drive. The eight places that read your saved settings and check the result answer from memory too, as the others did in beta.39. Other file reads can still wait on a stalled drive.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.39',
     date: '2026-12-15',
     highlights: 'A machine now keeps the containers you run sessions in, and a tab in a container runs through the session helper. The first start after this update writes each container your saved SSH configs name onto its machine, and the update page lists them under each machine; nothing is run in a container to do it. On a Linux machine, a Mac or a Windows machine, a tab in a Linux container now starts through the session helper, which the app places in the container for the tab and removes when its last tab ends. A config\'s own After connecting command beside its container now runs on the machine first, and the container opens only when it succeeds. A tab whose session an older version left running under tmux now goes through the session helper too: it attaches to that session and says Under tmux, with End.',
