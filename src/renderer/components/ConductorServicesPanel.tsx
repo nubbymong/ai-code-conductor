@@ -68,8 +68,10 @@ const APP_READ = 'app'
 const machineRead = (key: string) => `m:${key}`
 
 /** What a press may land on without closing the panel: the pill that
- *  toggles it, and a menu of the panel beside it. */
-const SERVICES_KEEP = ['[data-conductor-pill]', '[data-item-menu]'] as const
+ *  toggles it, the machine part that opens it (2.1.3-beta.40; it toggles it
+ *  too, so a press while it is open closes it rather than closing and reopening
+ *  it), and a menu of the panel beside it. */
+const SERVICES_KEEP = ['[data-conductor-pill]', '[data-services-opener]', '[data-item-menu]'] as const
 
 /** What a Restart says after the press, and what the MCP server's Relaunch says. */
 const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const

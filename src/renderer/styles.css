@@ -1047,7 +1047,15 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-part.cap-sess { gap: 0; padding-right: 8px; }
 .cap-go { min-width: 0; max-width: 150px; height: 16px; margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; line-height: 16px; color: inherit; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: color var(--m) var(--m-ease); }
 .cap-go:hover { color: var(--text-primary); }
-.cap-go:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+/* Inside the capsule (it clips), as every other part's ring: a 16px button is nearly the 18px capsule. */
+.cap-go:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+/* The app's group is at most 560px and clips. Services and Sentinel are what the user must always reach,
+   so they never shrink; the lost-session parts give way first, their names ending in an ellipsis, and the
+   state word and Reconnect stay whole. Two machines or more are one part (lib/linkRetry.ts foldParts). */
+.cap-aicc > .cap-logo, .cap-aicc > .cap-part { flex: none; }
+.cap-aicc > .cap-part.cap-lost { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.cap-lost > .cap-name { flex: 0 1 auto; min-width: 0; }
+.cap-lost > .cap-word, .cap-lost > .cap-act, .cap-lost > .cap-dot, .cap-lost > .cap-machine-mark { flex: none; }
 .cap-sess > .cap-act { margin: 0 -4px 0 7px; color: var(--status-info); background: color-mix(in srgb, var(--status-info) 20%, transparent); }
 .cap-sess > .cap-act:hover { color: var(--text-on-brand); background: var(--status-info); }
 .cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }

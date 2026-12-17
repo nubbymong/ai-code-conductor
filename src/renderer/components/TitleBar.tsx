@@ -136,8 +136,10 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelMounted, setPanelMounted] = useState(false)
   const panelCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // The Services part: the overlay gives focus back to it when Escape closes it.
+  // The Services part: the overlay gives focus back to it when Escape closes it, or to the machine
+  // part when that is the button that opened it (2.1.3-beta.40).
   const servicesRef = useRef<HTMLButtonElement | null>(null)
+  const servicesOpener = useRef<HTMLElement | null>(null)
 
   // 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4): Sentinel's
   // overlay opens here too, under the same group, from its part or from an
@@ -159,6 +161,11 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
     panelCloseTimer.current = setTimeout(() => { setPanelMounted(false); panelCloseTimer.current = null }, 200)
   }
   const closeSentinel = () => setSentinelOpen(false)
+  const toggleServices = (from?: HTMLElement | null) => {
+    servicesOpener.current = from ?? servicesRef.current
+    if (panelOpen) closePanel()
+    else openPanel()
+  }
 
   const servicesOpen = useRef(panelOpen)
   servicesOpen.current = panelOpen
@@ -281,15 +288,15 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             overlay stands under the group, right-aligned to it, outside the
             capsule (which clips). */}
         <div className="relative flex items-center">
-          <span className="cap" role="group" aria-label="AI Code Conductor" data-testid="status-group-aicc">
+          <span className="cap cap-aicc" role="group" aria-label="AI Code Conductor" data-testid="status-group-aicc">
             <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-group-aicc-logo">
               <BrandMark />
             </span>
-            <MachineOutPart onOpenServices={() => (panelOpen ? closePanel() : openPanel())} />
-            <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} buttonRef={servicesRef} />
+            <MachineOutPart onOpenServices={toggleServices} servicesOpen={panelOpen} />
+            <ConductorHealthPill open={panelOpen} onOpen={() => toggleServices()} buttonRef={servicesRef} />
             <SentinelDot buttonRef={sentinelRef} />
           </span>
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesRef} />}
+          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesOpener} />}
           {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelRef} inUse={sentinelInUse} />}
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
