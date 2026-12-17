@@ -516,7 +516,8 @@ describe('README: a Windows machine, the preview on every system, and one Window
 
   it('names the attention indicator, reviews and account sign-in on a Windows machine as they are', () => {
     const r = readme()
-    expect(r).toContain('On a Windows host, a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
+    // 2.1.3-beta.39: the signal comes one way, through the helper, on every system.
+    expect(r).toContain('A remote session raises the attention indicator too when it is waiting on you, through the session helper there, on Linux, macOS and Windows alike.')
     expect(r).not.toContain('but not on Windows hosts yet')
     expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is refused.')
     expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')

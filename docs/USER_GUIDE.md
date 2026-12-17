@@ -63,7 +63,7 @@ instance of it. You can run many sessions from the same config.
   nothing and says its state on the tab, with the one action that mends it:
   *Needs helper*, with *Install*, when its machine is not added (Install opens
   *Add a machine* on the Machines page, filled from the tab's config; nothing
-  connects until you press Connect, and nothing is installed until you agree);
+  connects until you press Add, and nothing is installed until you agree);
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
@@ -85,9 +85,8 @@ instance of it. You can run many sessions from the same config.
   (on the machine itself, also for a container config), to a Linux machine, a
   Mac or a Windows machine you added and checked on the Machines page, run
   through the session helper there: the machine's login shell (on a Windows
-  machine, its SSH shell), in your home folder (a
-  partner opens in the session's folder, or in your home folder when that
-  folder is not on the machine), with nothing typed into it, ended when you
+  machine, its SSH shell), in the config's folder there (in your home folder
+  when that folder is not on the machine), with nothing typed into it, ended when you
   close the tab. A Terminal only tab's *After connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
@@ -203,10 +202,10 @@ instance of it. You can run many sessions from the same config.
 - **A post-connect command before Claude Code or Codex on another machine.**
   A Claude Code or Codex SSH tab through the session helper whose config has an
   *After connecting* command runs through the session helper too. The
-  command runs first, in the machine's login shell in your home folder, as the
-  usual path types it there. Claude Code or Codex then starts in the session's
-  folder with what the command exported (an activated environment, or a PATH
-  it set), with no *Run post-connect command?* or *launch anyway?* question.
+  command runs first, in the machine's login shell in your home folder.
+  Claude Code or Codex then starts in the session's folder with what the
+  command exported (an activated environment, or a PATH it set), with no
+  *Run post-connect command?* or *launch anyway?* question.
   The command is carried to the machine in a variable of the session, never on
   a command line, and is not written to the app's logs. If the command fails,
   or you stop it with Ctrl-C, the assistant is not started: the tab says why in
@@ -760,10 +759,10 @@ written to the app log.
 everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
-machine: a usual SSH session uses the remote's own login, and a Claude Code tab
-through the session helper (preview) uses its account's own sign-in on that
-machine. CCC does not sign an account in for you: Claude Code signs in from the
-account's own stored login exactly as it does in a normal terminal. The app
+machine: a Claude Code tab on another machine (preview) uses its account's own
+sign-in there, or the machine's own for a config with no account. CCC does not
+sign an account in for you: Claude Code signs in from the account's own stored
+login exactly as it does in a normal terminal. The app
 never renews a sign-in itself either: Claude Code renews an account's sign-in
 when a session opens on it.
 
@@ -1255,13 +1254,13 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   (`~/.codex/skills`, or `skills` in the
   folder `CODEX_HOME` names), where Codex lists them for every session that
   uses that folder, started in CCC or not. CCC rewrites or removes only the skill
-  folders it marked as its own, removes them when you turn Codex or the built-in
-  tools off, and never touches a skill of your own with the same name, or a
+  folders it marked as its own, removes them when you turn Codex or
+  Agent tools off, and never touches a skill of your own with the same name, or a
   link of yours at that name: the session then uses yours, and the canvas page
   names it. Rename yours, or run the session on a Codex account you added with
   **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
-  copies stay if you uninstall CCC: turn Codex or the built-in tools off
+  copies stay if you uninstall CCC: turn Codex or Agent tools off
   first, or delete the three folders afterwards.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
   When the question has to be typed into Codex's prompt, CCC removes the
