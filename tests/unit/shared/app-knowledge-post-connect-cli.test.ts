@@ -33,7 +33,7 @@ describe('a post-connect command on fish, csh or tcsh: what is not as the sh fam
     expect(text).not.toContain('ends the tab on fish')
     expect(text).toContain('Debian\'s own csh package (the Berkeley csh, not tcsh')
     expect(text).toContain('a Ctrl-C ends the tab after the shell\'s own message, with no line and no shell')
-    expect(text).toContain('readlink -f /bin/csh')
+    expect(text).toContain('the file csh points to is named bsd-csh')
     expect(text).toContain('start it with sh')
   })
 

@@ -98,7 +98,7 @@ instance of it. You can run many sessions from the same config.
   on csh and tcsh the tab says the command failed (exit status 1) and leaves
   you at your shell. Debian's own csh package (the Berkeley csh, not tcsh) is
   the exception: there a builtin of the shell failing in the command (a `cd` to
-  a folder that is not there, an undefined variable) or a Ctrl-C ends the tab
+  a folder that is not there, a variable that is not set) or a Ctrl-C ends the tab
   after the shell's own message (see Known issues and workarounds in Ask
   Conductor).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
