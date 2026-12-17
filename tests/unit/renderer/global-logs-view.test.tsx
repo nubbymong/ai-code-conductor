@@ -1192,16 +1192,16 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     expect(container.querySelector('[role="group"][aria-label="Show"]')).toBeTruthy()
   })
 
-  it('Tools: its names and how often each ran, most first, no transcript and no view switch while it is shown; Messages brings them back', async () => {
+  it('Tools: its names and how often each ran, most first, the messages put away (kept, unseen) and no view switch while it is shown; Messages brings them back', async () => {
     const { container } = await mount(<GlobalLogsView />)
     await click(chip(container, 'tools'))
     expect(chip(container, 'tools').getAttribute('aria-pressed')).toBe('true')
     const rows = Array.from(byId(container, 'logs-tools')!.querySelectorAll('.lg-li')) as HTMLElement[]
     expect(rows.map((r) => [r.querySelector('.lg-nm')?.textContent, r.querySelector('.ct')?.textContent])).toEqual([['Bash', '5'], ['Edit', '3'], ['Read', '1']])
-    expect(byId(container, 'chat-transcript')).toBeNull()
+    expect(byId(container, 'chat-transcript')!.closest('.lg-main')!.hasAttribute('data-away')).toBe(true)
     expect(byId(container, 'logs-view')).toBeNull()
     await click(chip(container, 'messages'))
-    expect(byId(container, 'chat-transcript')).toBeTruthy()
+    expect(byId(container, 'chat-transcript')!.closest('.lg-main')!.hasAttribute('data-away')).toBe(false)
     expect(byId(container, 'logs-view')).toBeTruthy()
     expect(byId(container, 'logs-tools')).toBeNull()
   })
@@ -1280,7 +1280,8 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
   })
 
   it('a push that names the open conversation reads the cost again with the head; one that names another reads neither', async () => {
-    conversationFn.mockResolvedValue(detail({ fileKeys: ['k1'] }))
+    // each answer is its own object, as one that crossed the bridge is
+    conversationFn.mockImplementation(async () => detail({ fileKeys: ['k1'] }))
     sessionDetail.mockResolvedValue({ costUsd: 1.5, model: 'claude-opus-4-8', lastTs: TODAY_TS })
     const { container } = await mount(<GlobalLogsView />)
     expect(conversationFn).toHaveBeenCalledTimes(1)
@@ -1291,14 +1292,15 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     expect(conversationFn).toHaveBeenCalledTimes(1)
     expect(outlineFn).toHaveBeenCalledTimes(1)
     expect(sessionDetail.mock.calls.length).toBe(costReads)
-    // the end of the one-time build is the list's, not the conversation's
+    // the end of the one-time build reads the head once (a head that could not be read while it ran recovers)
     await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
-    expect(conversationFn).toHaveBeenCalledTimes(1)
+    expect(conversationFn).toHaveBeenCalledTimes(2)
+    expect(outlineFn).toHaveBeenCalledTimes(2)
     // this one moved on: its head, its outline and the cost it has so far
     sessionDetail.mockResolvedValue({ costUsd: 2.25, model: 'claude-opus-4-8', lastTs: TODAY_TS })
     await act(async () => { push({ sessionId: 's2', configId: null, count: 2, conversationId: 2 }); await wait(LIST_REFRESH_MS + 150) })
-    expect(conversationFn).toHaveBeenCalledTimes(2)
-    expect(outlineFn).toHaveBeenCalledTimes(2)
+    expect(conversationFn).toHaveBeenCalledTimes(3)
+    expect(outlineFn).toHaveBeenCalledTimes(3)
     expect(facts(container)).toContain('$2.25')
   })
 

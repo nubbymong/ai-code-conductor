@@ -4,8 +4,10 @@
 // page's ONE useWindowedTurns instance and shares it across the transcript and the outline's
 // jumps, so they drive one window and never a second subscription. The page keys it by
 // conversation: a new conversation is a new window, a new match in the same conversation is a
-// jump within it. Its head reads the conversation's facts once (and again when the list moved
-// on), and the cost only where Tokenomics knows it.
+// jump within it. Its head reads the conversation's facts when the first page of messages has
+// landed (and again when this conversation moved on), and the cost only where Tokenomics knows
+// it. The messages and the outline stay where they are while the Tools or the Files list shows
+// (the list lies over them), so a reader who looks and comes back finds the line they left.
 import { useEffect, useRef, useState } from 'react'
 import ChatTranscriptView from './ChatTranscriptView'
 import { ConversationFacts, ConversationMeta, FilesList, ToolsList } from './ConversationParts'
@@ -29,12 +31,12 @@ export interface JumpRequest { runId: number; idx: number; seq: number }
 type Show = 'messages' | 'tools' | 'files'
 const NO_KEYS: readonly string[] = []
 
-export default function OpenConversation({ conversationId, title, live, version, hits, jumpRequest, accountName, onDelete }: {
+export default function OpenConversation({ conversationId, title, live, changed, hits, jumpRequest, accountName, onDelete }: {
   conversationId: number
   title: string
   live: boolean
-  /** Changes when the list moved on: the outline and the head read again. */
-  version: number
+  /** Changes when THIS conversation moved on (a push that names it, the end of the one-time build): the outline and the head read again. */
+  changed: number
   /** The matches of the search that are in this conversation. */
   hits: readonly OutlineHit[]
   /** A match the reader picked; taken once, whatever the number of shows. */
@@ -53,9 +55,11 @@ export default function OpenConversation({ conversationId, title, live, version,
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null)
   // The part of the conversation on screen, which the transcript tells and the outline draws.
   const [view, setView] = useState<OutlineView | null>(null)
-  const detail = useConversationDetail(conversationId, version)
+  // The head and the outline read once the first page is in (or has failed): the worker's one queue never puts them ahead of it.
+  const pageIn = !win.loading || win.messages.length > 0
+  const detail = useConversationDetail(conversationId, changed * 2 + (live ? 1 : 0), pageIn)
   const facts = detail.kind === 'ready' ? detail.detail.facts : null
-  const cost = useConversationCost(facts?.fileKeys ?? NO_KEYS)
+  const cost = useConversationCost(facts?.fileKeys ?? NO_KEYS, facts)
 
   // A jump is taken once: a page that was hidden has this effect set up again when
   // it is shown (PageHost), and the reader is not taken back to a place they left.
@@ -95,8 +99,8 @@ export default function OpenConversation({ conversationId, title, live, version,
         </div>
         {facts && <ConversationFacts facts={facts} cost={cost} />}
       </div>
-      {show === 'messages' ? (
-        <div className="lg-main">
+      <div className="lg-stack">
+        <div className="lg-main" data-away={show === 'messages' ? undefined : ''}>
           <ChatTranscriptView
             messages={win.messages}
             follow={win.follow}
@@ -121,16 +125,15 @@ export default function OpenConversation({ conversationId, title, live, version,
           />
           <Outline
             conversationId={conversationId}
-            enabled={!win.loading || win.messages.length > 0}
-            version={version}
+            enabled={pageIn}
+            version={changed}
             hits={hits}
             view={view}
             onJump={win.jumpTo}
           />
         </div>
-      ) : (
-        <div className="lg-main">{show === 'tools' ? <ToolsList state={detail} /> : <FilesList state={detail} />}</div>
-      )}
+        {show !== 'messages' && <div className="lg-over">{show === 'tools' ? <ToolsList state={detail} /> : <FilesList state={detail} />}</div>}
+      </div>
     </article>
   )
 }

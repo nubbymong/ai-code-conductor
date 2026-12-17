@@ -60,6 +60,7 @@ beforeEach(() => {
   outline = vi.fn(async () => { calls.push('outline'); return { prompts: [], resumes: [] } })
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
   ;(HTMLElement.prototype as any).scrollTo = (HTMLElement.prototype as any).scrollTo ?? function () {}
+  ;(HTMLElement.prototype as any).scrollIntoView = (HTMLElement.prototype as any).scrollIntoView ?? function () {}
   ;(globalThis as any).window.electronAPI = {
     logs2: { readMessages, conversation, outline, onNewMessages: () => () => {}, setFollow: vi.fn() },
     tokenomics: { sessionDetail: vi.fn().mockResolvedValue(null) },

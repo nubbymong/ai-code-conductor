@@ -334,7 +334,7 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
     expect(state.querySelector('span')!.textContent).toBe('Logging is off')
     expect(container.textContent).not.toMatch(/indexing/i)
-    expect(container.querySelector('[data-testid="log-empty-state"]')).toBeNull()
+    expect(emptyReason(container)).toBe('logging-off')
     expect(conversationForSession).not.toHaveBeenCalled()
     await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
     expect(updateSettings).toHaveBeenCalledWith({ loggingEnabled: true })

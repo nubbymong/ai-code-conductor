@@ -8,7 +8,7 @@ import { getModelShort } from '../tokenomics/modelColors'
 import { AccountDot, MachineHeadMark } from './ConversationList'
 import LogState from './LogState'
 import Skeleton from './Skeleton'
-import { costOf, hoursOf, inProject, numOf, projectName, whenOf } from './list-words'
+import { costOf, hoursOf, inProject, numOf, pathTail, projectWords, whenOf } from './list-words'
 import type { DetailState } from '../../hooks/useConversationFacts'
 import type { ConversationCost } from '../../hooks/useConversationFacts'
 import type { ConversationDetailFacts } from '../../../shared/logs-conversations'
@@ -26,7 +26,7 @@ export function ConversationMeta({ facts, cost, accountName, now }: {
   accountName: (email: string) => string | null
   now: number
 }) {
-  const project = projectName(facts.projectCwd)
+  const project = projectWords(facts.projectCwd, facts.projectIsHome)
   const machine = facts.machineId ?? ''
   const accounts = facts.accounts
   return (
@@ -64,7 +64,7 @@ export function ConversationFacts({ facts, cost }: { facts: ConversationDetailFa
 }
 
 /** One list of the head: a name, how often, and a bar against the most. */
-function Counted({ rows, rest }: { rows: ReadonlyArray<{ name: string; count: number; title?: string }>; rest?: { name: string; count: number } }) {
+function Counted({ rows, rest }: { rows: ReadonlyArray<{ name: string; count: number; title?: string }>; rest?: { name: string } }) {
   const max = rows.reduce((m, r) => Math.max(m, r.count), 1)
   return (
     <div className="lg-col">
@@ -78,7 +78,7 @@ function Counted({ rows, rest }: { rows: ReadonlyArray<{ name: string; count: nu
       {rest && (
         <div className="lg-li lg-rest">
           <span className="lg-nm">{rest.name}</span>
-          <span className="ct">{numOf(rest.count)}</span>
+          <span className="ct" />
           <span />
         </div>
       )}
@@ -111,6 +111,9 @@ export function ToolsList({ state }: { state: DetailState }) {
   )
 }
 
+/** The most characters of a file's path the list draws; a longer one loses its start (the whole path is its title). */
+const FILE_NAME_MAX = 56
+
 /** Files: each file an edit touched, how often, the most first; the project folder taken off the front of those under it. */
 export function FilesList({ state }: { state: DetailState }) {
   return (
@@ -120,8 +123,8 @@ export function FilesList({ state }: { state: DetailState }) {
         const more = facts.nFile - files.length
         return (
           <Counted
-            rows={files.map((f) => ({ name: inProject(f.path, facts.projectCwd), count: f.count, title: f.path }))}
-            rest={more > 0 ? { name: `${numOf(more)} more`, count: more } : undefined}
+            rows={files.map((f) => ({ name: pathTail(inProject(f.path, facts.projectCwd), FILE_NAME_MAX), count: f.count, title: f.path }))}
+            rest={more > 0 ? { name: `${numOf(more)} more` } : undefined}
           />
         )
       }}

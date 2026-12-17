@@ -45,6 +45,7 @@ export default function LogsPane({ sessionId }: Props) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId))
   const config = useConfigStore((s) => s.configs.find((c) => c.id === session?.configId))
   const globalLogging = useSettingsStore((s) => s.settings.loggingEnabled)
+  const updateSettings = useSettingsStore((s) => s.updateSettings)
 
   const handleClose = useCallback(() => togglePane(sessionId), [togglePane, sessionId])
 
@@ -111,6 +112,8 @@ export default function LogsPane({ sessionId }: Props) {
     // yet): the push says when the conversation is bound, even with no line yet stored
     // (count 0), or has a new one.
     unsub = window.electronAPI.logs2.onNewMessages((e) => {
+      // The end of the one-time build names no session: a pane that opened while it ran, and found no conversation for its session, asks again.
+      if (e.built) { if (hereRef.current === null) { pushes.current++; setTries((n) => n + 1) } return }
       if (e.sessionId !== sessionId) return
       heard = true
       pushes.current++
@@ -137,6 +140,7 @@ export default function LogsPane({ sessionId }: Props) {
   const [conv, setConv] = useState<{ sessionId: string; id: number | null | 'failed' } | null>(null)
   const [tries, setTries] = useState(0)
   const pushes = useRef(0)
+  const hereRef = useRef<number | null | 'failed'>(null)
   useEffect(() => {
     if (!canIndex || !onScreen) return
     let live = true
@@ -156,6 +160,7 @@ export default function LogsPane({ sessionId }: Props) {
     return () => { live = false }
   }, [sessionId, canIndex, onScreen, tries])
   const here = conv && conv.sessionId === sessionId ? conv.id : null
+  hereRef.current = here
   const [mview, chooseView] = useLogsView()
 
   // Resolve the empty reason (if any) for the chrome.
@@ -192,7 +197,14 @@ export default function LogsPane({ sessionId }: Props) {
         </button>
       </div>
       {emptyReason !== null ? (
-        <LogEmptyState reason={emptyReason} watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null} agentName={caps.agentName || undefined} machine={machine} />
+        // Logging off is said in the page's words; Turn on is the global switch's, which the page turns on too (a configuration that has it off is that session's own).
+        <LogEmptyState
+          reason={emptyReason}
+          watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null}
+          agentName={caps.agentName || undefined}
+          machine={machine}
+          onTurnOn={globalLogging === false ? () => void updateSettings({ loggingEnabled: true }) : undefined}
+        />
       ) : typeof here === 'number' ? (
         <SessionTranscript key={here} conversationId={here} view={mview} />
       ) : here === 'failed' ? (

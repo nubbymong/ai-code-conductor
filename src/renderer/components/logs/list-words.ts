@@ -85,6 +85,11 @@ export function projectName(cwd: string | null): string | null {
   return parts.length ? parts[parts.length - 1] : null
 }
 
+/** What a conversation's project is called: its folder's name, Home folder for the home folder (as its group is), nothing for none. */
+export function projectWords(cwd: string | null, isHome?: boolean): string | null {
+  return isHome ? 'Home folder' : projectName(cwd)
+}
+
 /** What a group is called in the list. */
 export function groupLabel(by: ConversationBy, g: ConversationGroup, now: number, accountName?: (email: string) => string | null): string {
   switch (by) {
@@ -146,13 +151,28 @@ export function whenOf(firstTs: number, lastTs: number, live: boolean, now: numb
   return `${stampOf(firstTs, now)} \u2013 ${to}`
 }
 
-/** The time a conversation was worked on, as a number and its word: 42 min, 2.5 hours (as the facts row draws them). */
+/** The time a conversation was worked on, as a number and its short word: 42 min, 2.5 h (as the facts row draws them). */
 export function hoursOf(ms: number): { n: string; word: string } {
   if (ms < 60_000) return { n: '<1', word: 'min' }
   if (ms < 3_600_000) return { n: String(Math.round(ms / 60_000)), word: 'min' }
   const h = ms / 3_600_000
-  const n = h < 10 ? String(Math.round(h * 10) / 10) : String(Math.round(h))
-  return { n, word: n === '1' ? 'hour' : 'hours' }
+  return { n: h < 10 ? String(Math.round(h * 10) / 10) : String(Math.round(h)), word: 'h' }
+}
+
+/**
+ * A path cut to `max` characters at its START: its name and the folders nearest it stay, whole folders only
+ * (a name that alone is too long loses its own start, so its end, the extension, is read). The cut is marked
+ * by an ellipsis; the caller keeps the whole path for the title.
+ */
+export function pathTail(path: string, max: number): string {
+  if (path.length <= max) return path
+  const cuts: number[] = []
+  for (let i = 0; i < path.length; i++) if (path[i] === '/' || path[i] === '\\') cuts.push(i)
+  // the longest tail that starts after a separator and fits with the ellipsis and that separator before it
+  for (const at of cuts) {
+    if (path.length - at - 1 + 2 <= max && at < path.length - 1) return `\u2026${path[at]}${path.slice(at + 1)}`
+  }
+  return `\u2026${path.slice(path.length - (max - 1))}`
 }
 
 /** What a conversation cost: $0.42, $12.3, $123, $1.2k (the Tokenomics page's own steps). */

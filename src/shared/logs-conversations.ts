@@ -69,6 +69,8 @@ export interface ConversationRow {
   firstTs: number
   lastTs: number
   live: boolean
+  /** The project is the home folder (the list names it 'Home folder'), as a project group's isHome says. */
+  projectIsHome?: boolean
 }
 
 /** A place in a conversation the outline marks. */
@@ -116,6 +118,8 @@ export interface ConversationDetailFacts {
   runs: number
   accounts: string[]
   fileKeys: string[]
+  /** The project is the home folder (the head names it 'Home folder'). */
+  projectIsHome?: boolean
 }
 
 /** A tool and how often it ran, or a file and how often an edit tool touched it. */
@@ -159,6 +163,7 @@ export interface PlacedHit {
   snippet: string
   title: string
   live: boolean
+  projectIsHome?: boolean
 }
 
 /**

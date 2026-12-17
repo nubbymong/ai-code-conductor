@@ -3224,5 +3224,6 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-li .bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); overflow: hidden; }
 .lg-li .bar .lg-fill { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--text-secondary) 70%, transparent); }
 .lg-rest .lg-nm { color: var(--text-muted); }
+@media (prefers-contrast: more) { .lg-vsw .t-seg[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--border-strong), var(--highlight-inset); } }
 .lg-vsw .t-seg:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .lg-body *, .lg-tx * { transition: none !important; } }

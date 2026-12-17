@@ -1048,7 +1048,12 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const r = range(s)
       if (r === null || r.hi < r.lo) continue
       const rows = (fromEnd ? stmtSpanRowsDesc : stmtSpanRowsAsc).all({ runId: s.runId, lo: r.lo, hi: r.hi, limit: p.limit - out.length }) as PageRow[]
-      for (const row of rows) out.push(row)
+      // A divider between two runs stands where the stretch that is shown starts (that is when the conversation was taken
+      // up again), not where the run started: a run that read the file again before it went on started long before.
+      for (const row of rows) {
+        if (s.startTs >= 0) row.runStartedAt = s.startTs
+        out.push(row)
+      }
     }
     return out
   }
@@ -1110,7 +1115,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       // and the anchor is not itself a divider (idx === -1), synthesize a
       // trailing divider so consumers concatenating pages see the boundary.
       if (rows.length > 0 && rows[rows.length - 1].runId !== page.anchor.runId && page.anchor.idx !== -1) {
-        stitchOpts.trailingDivider = { runId: page.anchor.runId, ts: anchorRun.startedAt, provider: anchorRun.provider }
+        // dated by the stretch the anchor is in (aKey is where it stands in the scope's order), as the divider of a tail read is
+        stitchOpts.trailingDivider = { runId: page.anchor.runId, ts: aKey >= 0 ? aKey : anchorRun.startedAt, provider: anchorRun.provider }
       }
     } else {
       rows = stmts.newer(params)
@@ -1713,19 +1719,16 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
            r.sessionId AS sessionId, c.firstTs AS firstTs, c.lastTs AS lastTs, c.nPrompt AS nPrompt, c.nReply AS nReply, c.nTool AS nTool,
            ${liveSql} AS isLive
     FROM conversations c LEFT JOIN runs r ON r.runId = c.lastRunId WHERE c.convId = ?`)
-  const stmtDetailTools: Statement = sqlite.prepare(
-    `SELECT m.toolName AS name, COUNT(*) AS n ${toolRows} GROUP BY m.toolName ORDER BY n DESC, m.toolName`,
+  // ONE pass over the shown calls gives both lists: each tool and how often it ran, and each file an edit tool touched
+  // (a row for each tool with no path, and for each path of an edit tool). The path is the one key of the tool's input
+  // the app kept (file_path, in a JSON object; each kept value is cut to a length, and a cut one is listed as it was
+  // kept). A tool whose input is not JSON, or has no file_path, names no file.
+  const stmtDetailCalls: Statement = sqlite.prepare(
+    `SELECT m.toolName AS name,
+            CASE WHEN m.toolName IN ('Edit', 'Write', 'MultiEdit') AND json_valid(m.toolMeta) THEN json_extract(m.toolMeta, '$.file_path') END AS path,
+            COUNT(*) AS n
+     ${toolRows} GROUP BY name, path`,
   )
-  // The files an edit tool touched: the path is one of the keys the app kept of the tool's input (a JSON
-  // object, cut where it was too long: then it is not read).
-  const fileRows = `FROM conversation_spans s
-    JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
-    WHERE s.convId = ? AND s.shown = 1 AND m.kind = 'tool_call' AND m.toolName IN ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
-      AND json_valid(m.toolMeta) AND json_extract(m.toolMeta, '$.file_path') IS NOT NULL`
-  const stmtDetailFiles: Statement = sqlite.prepare(
-    `SELECT json_extract(m.toolMeta, '$.file_path') AS path, COUNT(*) AS n ${fileRows} GROUP BY path ORDER BY n DESC, path LIMIT ${CONVERSATION_FILES_MAX}`,
-  )
-  const stmtDetailFileCount: Statement = sqlite.prepare(`SELECT COUNT(DISTINCT json_extract(m.toolMeta, '$.file_path')) AS n ${fileRows}`)
   const stmtDetailSpans: Statement = sqlite.prepare(`
     SELECT s.runId AS runId, s.fromIdx AS fromIdx, s.toIdx AS toIdx, s.startTs AS startTs, r.accountEmail AS accountEmail
     FROM conversation_spans s JOIN runs r ON r.runId = s.runId
@@ -2139,9 +2142,17 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         const last = stmtSpanLastTs.get({ runId: s.runId, from: s.fromIdx, to: s.toIdx ?? Number.MAX_SAFE_INTEGER }) as { ts: number } | undefined
         if (last && s.startTs >= 0 && last.ts > s.startTs) activeMs += last.ts - s.startTs
       }
-      const tools = (stmtDetailTools.all(conversationId) as Array<{ name: string | null; n: number }>).map((t) => ({ name: t.name ?? 'tool', count: t.n }))
-      const files = (stmtDetailFiles.all(conversationId) as Array<{ path: string; n: number }>).map((f) => ({ path: f.path, count: f.n }))
-      const nFile = (stmtDetailFileCount.get(conversationId) as { n: number }).n
+      const byTool = new Map<string | null, number>()
+      const byPath = new Map<string, number>()
+      for (const c of stmtDetailCalls.all(conversationId) as Array<{ name: string | null; path: unknown; n: number }>) {
+        byTool.set(c.name, (byTool.get(c.name) ?? 0) + c.n)
+        if (c.path !== null && c.path !== undefined) byPath.set(String(c.path), (byPath.get(String(c.path)) ?? 0) + c.n)
+      }
+      // most used first, a tie by name as the database orders text (by its bytes; a call with no name first)
+      const byBytes = (a: string, b: string): number => (a === b ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b)))
+      const tools = [...byTool].sort((a, b) => b[1] - a[1] || byBytes(a[0] ?? '', b[0] ?? '')).map(([name, count]) => ({ name: name ?? 'tool', count }))
+      const files = [...byPath].sort((a, b) => b[1] - a[1] || byBytes(a[0], b[0])).slice(0, CONVERSATION_FILES_MAX).map(([path, count]) => ({ path, count }))
+      const nFile = byPath.size
       const fileKeys = (stmtDetailKeys.all(conversationId) as Array<{ fileKey: string }>).map((k) => k.fileKey)
       return {
         facts: {
