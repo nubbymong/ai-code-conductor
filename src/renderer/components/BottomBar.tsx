@@ -16,6 +16,12 @@ import { PathHintNotice, cliHelpLooksText, pathHintIsNote } from '../onboarding/
 import { openInstallTab, useInstallTabRunning, type InstallTab } from '../utils/installTab'
 import { updateCheckResultFrom } from '../../shared/update-check'
 
+/** The CLI dot's poll, and how long after a first "not found" the bar asks
+ *  again before it shows red (the first answer after a start can be false
+ *  for a Claude Code that is installed). */
+const CLI_POLL_MS = 30_000
+const CLI_CONFIRM_MS = 2_000
+
 /** Where the confirmation says the line runs. */
 const CONFIRM_WHERE = 'Run this in a new terminal tab? It types the line below, and the app checks again when the command ends.'
 
@@ -58,7 +64,13 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // the multi-account cluster nested inside it.
   const statusType = useRegionTypography('status')
 
+  // The CLI dot's three states (2.1.3-beta.40, CLIC40): null is Checking, from
+  // mount until a settled answer; true is found; false is not found, the only
+  // state in which the press opens the help. `cliShown` is the same value
+  // for the poll below, which must read what the dot shows now.
   const [cliAvailable, setCliAvailable] = useState<boolean | null>(null)
+  const cliShown = useRef<boolean | null>(null)
+  const showCli = useCallback((v: boolean | null) => { cliShown.current = v; setCliAvailable(v) }, [])
   const [updateAvailable, setUpdateAvailable] = useState(false)
   // The version the update check offers, prerelease part kept, for the Update
   // pill's title; null until main names one.
@@ -102,7 +114,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
     try { found = (await window.electronAPI.cli.check()) === true } catch { found = false }
     if (!mounted.current) return
     setRechecking(false)
-    setCliAvailable(found)
+    showCli(found)
     setStillMissing(found ? null : after)
     setPathHint(!found && r.ok ? r.pathHint : undefined)
     if (found) setShowCliHelp(false)
@@ -140,14 +152,55 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
 
   // Ported from StatusBar: initial check + 30s poll. Keeps the CLI dot live
   // so the user notices if claude drops off PATH mid-session.
+  //
+  // The dot never starts red (2.1.3-beta.40, CLIC40). At a start with tabs to
+  // bring back the first answer can be false for a Claude Code that is
+  // installed: main's PATH is not yet read from the registry (main now waits
+  // for that, cli-handlers.ts). So a false is not settled the first time: the
+  // dot shows Checking, or stays as it was, and the bar asks again after
+  // CLI_CONFIRM_MS; only a second false turns it red. A true is settled at
+  // once. A check that throws is not an answer: Checking before any, the
+  // last answer after. Red that is already shown needs no confirm.
   useEffect(() => {
     if (claudeOff) return
-    window.electronAPI.cli.check().then(setCliAvailable)
-    const interval = setInterval(() => {
-      window.electronAPI.cli.check().then(setCliAvailable)
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [claudeOff])
+    let live = true
+    let confirm: ReturnType<typeof setTimeout> | null = null
+    // A fresh check starts at Checking, not at the answer of before.
+    showCli(null)
+    const ask = async (): Promise<boolean | null> => {
+      try { return (await window.electronAPI.cli.check()) === true } catch { return null }
+    }
+    const cancelConfirm = (): void => {
+      if (confirm !== null) clearTimeout(confirm)
+      confirm = null
+    }
+    const poll = async (): Promise<void> => {
+      const first = await ask()
+      if (!live || first === null) return
+      if (first || cliShown.current === false) {
+        // Found, or not found again while red: nothing to confirm.
+        cancelConfirm()
+        showCli(first)
+        return
+      }
+      // Not found, not yet settled: ask once more shortly.
+      cancelConfirm()
+      confirm = setTimeout(() => {
+        confirm = null
+        void ask().then((second) => {
+          if (!live || second === null) return
+          showCli(second)
+        })
+      }, CLI_CONFIRM_MS)
+    }
+    void poll()
+    const interval = setInterval(() => { void poll() }, CLI_POLL_MS)
+    return () => {
+      live = false
+      cancelConfirm()
+      clearInterval(interval)
+    }
+  }, [claudeOff, showCli])
 
   // Update availability: check on mount, then re-check on a 30-min interval and
   // when the window regains focus (debounced to <=1/5min). Without this the
@@ -214,13 +267,20 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
         {!claudeOff && (
           <button
             className="flex items-center gap-1.5 focus-ring rounded"
-            title={cliAvailable ? 'Claude CLI available' : cliAvailable === false ? 'Claude CLI not found -- click for help' : 'Checking CLI...'}
+            title={cliAvailable ? 'Claude CLI available' : cliAvailable === false ? 'Claude CLI not found -- click for help' : 'Checking CLI'}
+            aria-label={cliAvailable == null ? 'Checking CLI' : undefined}
             onClick={() => { if (cliAvailable === false) setShowCliHelp(true) }}
             data-testid="bottom-bar-cli"
+            data-cli-state={cliAvailable == null ? 'checking' : cliAvailable ? 'found' : 'missing'}
           >
+            {/* Checking: a thin neutral ring on the Machines host-check beat
+                (styles.css .rr-host-check; still under reduced motion, at rest
+                without focus, paused while the window is hidden). Found and
+                not found: the solid dots. */}
             <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: cliAvailable == null ? 'var(--text-muted)' : cliAvailable ? 'var(--status-success)' : 'var(--status-danger)' }}
+              className={cliAvailable == null ? 'rr-host-check cli-dot-checking w-1.5 h-1.5 rounded-full' : 'w-1.5 h-1.5 rounded-full'}
+              style={cliAvailable == null ? undefined : { background: cliAvailable ? 'var(--status-success)' : 'var(--status-danger)' }}
+              data-testid="bottom-bar-cli-dot"
             />
             <span className={cliAvailable === false ? 'text-red' : ''}>CLI</span>
           </button>
