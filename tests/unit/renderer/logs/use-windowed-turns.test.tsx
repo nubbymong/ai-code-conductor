@@ -948,3 +948,256 @@ describe('useWindowedTurns: the edges (LOGS40 review round)', () => {
     expect(call.anchor).toEqual({ runId: RUN, idx: 51 })
   })
 })
+
+// ---- LOGS40 PR 2, the second review round: a fill never trades one end for the other; follow only where the end was ----
+describe('useWindowedTurns: fills, and where following comes back (LOGS40 second review round)', () => {
+  const idxs = (r: { current: ReturnType<typeof useWindowedTurns> }) => r.current.messages.map((m) => m.idx)
+  const rowsTo = (n: number): Logs2Message[] => Array.from({ length: n }, (_, i) => makeMsg(i))
+  /** A read that stays open until the test lets it answer. */
+  function held() {
+    let release: (rows: Logs2Message[]) => void = () => undefined
+    const answer = new Promise<Logs2Message[]>((res) => { release = res })
+    return { answer, release }
+  }
+
+  it('a fill reads no page when three are held, and the end and the follow are kept; a press still reads it (control)', async () => {
+    DATA = rowsTo(PAGE_SIZE * 8)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    for (let i = 0; i < 2; i++) { await act(async () => { await result.current.loadOlder() }); await flush() }
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(true)
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadOlder({ fill: true }) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from)
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(true)
+    // a press is the reader's: it reads, and the newest page goes
+    await act(async () => { await result.current.loadOlder({ fill: false }) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from + 1)
+    expect(result.current.atEnd).toBe(false)
+  })
+
+  it('a fill fills: with fewer than three pages held it reads, at either end', async () => {
+    DATA = rowsTo(PAGE_SIZE * 8)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.loadOlder({ fill: true }) })
+    await flush()
+    expect(result.current.pageCount).toBe(2)
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 700 }) })
+    await flush()
+    expect(result.current.pageCount).toBe(2)
+    await act(async () => { await result.current.loadNewer({ fill: true }) })
+    await flush()
+    expect(result.current.pageCount).toBe(3)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(1000)
+  })
+
+  it('a fill for the newer end reads no page when three are held; the oldest page is not let go', async () => {
+    DATA = rowsTo(PAGE_SIZE * 8)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 700 }) })
+    await flush()
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    const first = idxs(result)[0]
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadNewer({ fill: true }) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from)
+    expect(idxs(result)[0]).toBe(first)
+    // a press reads it, and the oldest page goes
+    await act(async () => { await result.current.loadNewer({ fill: false }) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from + 1)
+    expect(idxs(result)[0]).toBeGreaterThan(first)
+  })
+
+  it('two fills asked together from two pages: the second to land is let go, so the window stays at three pages', async () => {
+    DATA = rowsTo(PAGE_SIZE * 8)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 700 }) })
+    await flush()
+    expect(result.current.pageCount).toBe(2)
+    const older = held()
+    const newer = held()
+    readMessages.mockImplementationOnce(() => older.answer)
+    readMessages.mockImplementationOnce(() => newer.answer)
+    let a: Promise<void> = Promise.resolve()
+    let b: Promise<void> = Promise.resolve()
+    act(() => { a = result.current.loadOlder({ fill: true }) })
+    act(() => { b = result.current.loadNewer({ fill: true }) })
+    await act(async () => { older.release(DATA.slice(400, 600)); await a })
+    await act(async () => { newer.release(DATA.slice(801, 1001)); await b })
+    await flush()
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    const ids = idxs(result)
+    expect(ids[0]).toBe(400)
+    expect(ids[ids.length - 1]).toBe(800) // the newer page was let go: the window did not turn the other way
+    expect(result.current.loadingNewer).toBe(false)
+  })
+
+  it('a newer page that lands at the end for a reader who jumped there does not make them follow: the end was never held', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 350 }) })
+    await flush()
+    expect(result.current.atEnd).toBe(false)
+    await act(async () => { await result.current.loadNewer({ stillAtBottom: () => true }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(false)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(TOTAL - 1)
+  })
+
+  it('a newer read that comes back empty for a reader at the bottom is the end: they follow (control, a window that had it)', async () => {
+    DATA = rowsTo(451)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 350 }) })
+    await flush()
+    expect(result.current.atEnd).toBe(false) // exactly a full forward page: the end is not known yet
+    await act(async () => { await result.current.loadNewer({ stillAtBottom: () => true }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(true)
+  })
+
+  it('a newer page that was let go as formed again takes no part: no follow, no trim token', async () => {
+    DATA = rowsTo(1000)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    for (let i = 0; i < 2; i++) { await act(async () => { await result.current.loadOlder() }); await flush() }
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    act(() => result.current.setFollow(false)) // scrolled up
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 50, conversationId: 1 }) }) // a push: more below
+    await flush()
+    expect(result.current.atEnd).toBe(false)
+    DATA = rowsTo(1050)
+    const slow = held()
+    readMessages.mockImplementationOnce(() => slow.answer)
+    let newer: Promise<void> = Promise.resolve()
+    act(() => { newer = result.current.loadNewer({ stillAtBottom: () => true }) })
+    // while it is on its way, an older page lets the newest page go: the window the newer page was asked for is gone
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    const trim = result.current.trimToken
+    expect(idxs(result)[idxs(result).length - 1]).toBe(799)
+    await act(async () => { slow.release(DATA.slice(1000, 1050)); await newer })
+    await flush()
+    expect(result.current.trimToken).toBe(trim)
+    expect(result.current.follow).toBe(false)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(799)
+    expect(result.current.loadingNewer).toBe(false)
+  })
+
+  it('a window that only missed rows keeps that through an older page that does not cut it: its last page makes a reader at the bottom follow (control)', async () => {
+    DATA = rowsTo(1000)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    act(() => result.current.setFollow(false))
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 10, conversationId: 1 }) })
+    await flush()
+    expect(result.current.atEnd).toBe(false)
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(result.current.pageCount).toBe(2) // nothing was cut
+    DATA = rowsTo(1010)
+    await act(async () => { await result.current.loadNewer({ stillAtBottom: () => true }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(true)
+  })
+
+  it('a window whose end an older page cut is no longer one that only missed rows: its last page, read forward, does not make a reader follow', async () => {
+    DATA = rowsTo(500)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    // a jump that holds the end of the conversation, its last page short
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 460 }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    act(() => result.current.setFollow(false))
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 20, conversationId: 1 }) })
+    await flush()
+    expect(result.current.atEnd).toBe(false) // behind: it held the end, and a push said there is more
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    // the third older page let the newest go: the window ends in the middle of the conversation
+    expect(idxs(result)[idxs(result).length - 1]).toBe(459)
+    DATA = rowsTo(520)
+    await act(async () => { await result.current.loadNewer({ stillAtBottom: () => true }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(519)
+    expect(result.current.follow).toBe(false)
+  })
+
+  describe('a jump that could not be read is let go by any later read that succeeds', () => {
+    const failedJump = async () => {
+      const t = renderHook(() => useWindowedTurns(SCOPE))
+      await flush()
+      readMessages.mockImplementationOnce(async () => { throw new Error('worker busy') })
+      await act(async () => { await t.result.current.jumpTo({ runId: RUN, idx: 250 }) })
+      await flush()
+      expect(t.result.current.pageError).toBe('jump')
+      return t
+    }
+
+    it('an older page', async () => {
+      DATA = rowsTo(PAGE_SIZE * 8)
+      const { result } = await failedJump()
+      await act(async () => { await result.current.loadOlder() })
+      await flush()
+      expect(result.current.pageError).toBeNull()
+    })
+
+    it('a newer page', async () => {
+      DATA = rowsTo(PAGE_SIZE * 8)
+      const { result } = renderHook(() => useWindowedTurns(SCOPE))
+      await flush()
+      await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 700 }) })
+      await flush()
+      readMessages.mockImplementationOnce(async () => { throw new Error('worker busy') })
+      await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 300 }) })
+      await flush()
+      expect(result.current.pageError).toBe('jump')
+      await act(async () => { await result.current.loadNewer() })
+      await flush()
+      expect(result.current.pageError).toBeNull()
+    })
+
+    it('the tail read again for a reader who follows', async () => {
+      const { result } = await failedJump()
+      act(() => result.current.setFollow(true)) // back at the bottom of the end it holds
+      act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 1 }) })
+      await flush()
+      expect(result.current.pageError).toBeNull()
+    })
+
+    it('but an older page that succeeds does not let go a newer page that failed (control)', async () => {
+      DATA = rowsTo(PAGE_SIZE * 8)
+      const { result } = renderHook(() => useWindowedTurns(SCOPE))
+      await flush()
+      await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 700 }) })
+      await flush()
+      readMessages.mockImplementationOnce(async () => { throw new Error('worker busy') })
+      await act(async () => { await result.current.loadNewer() })
+      await flush()
+      expect(result.current.pageError).toBe('newer')
+      await act(async () => { await result.current.loadOlder() })
+      await flush()
+      expect(result.current.pageError).toBe('newer')
+    })
+  })
+})

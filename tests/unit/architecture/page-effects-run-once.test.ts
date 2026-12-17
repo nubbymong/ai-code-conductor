@@ -147,11 +147,9 @@ const ALLOWED: Record<string, string> = {
     'follows the system theme: the same value at a show',
   'hooks/useWindowedTurns.ts#useWindowedTurns:markBehind+setLoadingOlder+setLoadingNewer+setLoading+setError+setPageError+setFollowState+setHeld+setJumpTarget':
     'a new scope only (loadedKey ref): at a show the window the reader had is kept, a follower re-reads the tail, and a reader who is not following is told it may not be the end (markBehind)',
-  'hooks/useWindowedTurns.ts#useWindowedTurns:markBehind':
-    'running at a show is the point: a surface that was away heard nothing, so a reader who is not following no longer knows the end they held is the end',
 }
 /** The size ALLOWED may not exceed: lower it when an entry goes. */
-const MAX_ALLOWED = 53
+const MAX_ALLOWED = 52
 
 // ------------------------------------------------------------------ reading
 type Node = { type: string; loc?: { start: { line: number } }; [k: string]: unknown }

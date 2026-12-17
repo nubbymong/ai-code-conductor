@@ -860,3 +860,143 @@ describe('ChatTranscriptView — the review round', () => {
     expect(arg.stillAtBottom()).toBe(false)
   })
 })
+
+// ---- LOGS40 PR 2, the second review round: what the view asks for, and in what words -------------------
+describe('ChatTranscriptView — the second review round', () => {
+  const proto = Element.prototype as any
+  const hproto = HTMLElement.prototype as any
+  let geo = { scrollHeight: 300, clientHeight: 300 }
+  const origClient = Object.getOwnPropertyDescriptor(hproto, 'clientHeight')
+  const origScroll = Object.getOwnPropertyDescriptor(hproto, 'scrollHeight')
+  const origTop = Object.getOwnPropertyDescriptor(proto, 'scrollTop')
+  const origScrollTo = proto.scrollTo
+  beforeEach(() => {
+    geo = { scrollHeight: 300, clientHeight: 300 }
+    proto.scrollTo = vi.fn()
+    const ofScroller = function (this: HTMLElement) { return this.getAttribute('data-testid') === 'chat-transcript' }
+    Object.defineProperty(hproto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return ofScroller.call(this) ? geo.clientHeight : 0 } })
+    Object.defineProperty(hproto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return ofScroller.call(this) ? geo.scrollHeight : 0 } })
+    const held = new WeakMap<Element, number>()
+    Object.defineProperty(proto, 'scrollTop', {
+      configurable: true,
+      get(this: HTMLElement) { return held.get(this) ?? 0 },
+      set(this: HTMLElement, v: number) { held.set(this, ofScroller.call(this) ? Math.max(0, Math.min(v, geo.scrollHeight - geo.clientHeight)) : v) },
+    })
+  })
+  afterEach(() => {
+    if (origClient) Object.defineProperty(hproto, 'clientHeight', origClient); else delete hproto.clientHeight
+    if (origScroll) Object.defineProperty(hproto, 'scrollHeight', origScroll); else delete hproto.scrollHeight
+    if (origTop) Object.defineProperty(proto, 'scrollTop', origTop); else delete proto.scrollTop
+    if (origScrollTo) proto.scrollTo = origScrollTo; else delete proto.scrollTo
+  })
+
+  const rowsOf = (from: number, to: number): Logs2Message[] =>
+    Array.from({ length: to - from }, (_, i) => msg({ idx: from + i, kind: 'message', role: (from + i) % 2 ? 'assistant' : 'user', content: `m${from + i}`, ts: at(9, from + i) }))
+  const scrollerOf = () => container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+  const draw = (props: Record<string, unknown>) => act(async () => { root.render(React.createElement(ChatTranscriptView, props as any)) })
+  const scrollTo = async (px: number) => {
+    const el = scrollerOf()
+    el.scrollTop = px
+    await act(async () => { el.dispatchEvent(new Event('scroll', { bubbles: true })) })
+  }
+
+  describe('what asks for a page says whether it is a fill', () => {
+    it('what is drawn does not fill the view: the self-load asks for a fill, for either end', async () => {
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      expect(loadOlder).toHaveBeenCalledTimes(1)
+      expect(loadOlder.mock.calls[0]).toEqual([{ fill: true }])
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: true })
+    })
+
+    it('a press on Older or Newer is the reader\'s: no fill (the click event is not what is passed)', async () => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      await flush()
+      await scrollTo(2000) // away from both edges
+      loadOlder.mockClear()
+      loadNewer.mockClear()
+      await press(container.querySelector('[data-sentinel="top"] button'))
+      expect(loadOlder.mock.calls).toEqual([[{ fill: false }]])
+      await press(container.querySelector('[data-sentinel="bottom"] button'))
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: false })
+    })
+
+    it('Retry, in the place of a page that could not be read, asks as the reader does: no fill', async () => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, pageError: 'older', loadOlder, loadNewer })
+      await flush()
+      loadOlder.mockClear()
+      await press(container.querySelector('[data-sentinel="top"] [data-testid="logs-state"] button'))
+      expect(loadOlder.mock.calls).toEqual([[{ fill: false }]])
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, pageError: 'newer', loadOlder, loadNewer })
+      await flush()
+      loadNewer.mockClear()
+      await press(container.querySelector('[data-sentinel="bottom"] [data-testid="logs-state"] button'))
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: false })
+    })
+
+    it('a scroll that reaches one edge is the reader\'s: no fill', async () => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      await flush()
+      loadOlder.mockClear()
+      loadNewer.mockClear()
+      await scrollTo(0)
+      expect(loadOlder.mock.calls).toEqual([[{ fill: false }]])
+      expect(loadNewer).not.toHaveBeenCalled()
+      loadOlder.mockClear()
+      await scrollTo(4700)
+      expect(loadOlder).not.toHaveBeenCalled()
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: false })
+    })
+
+    it('a scroll with both edges within reach is not a reader reaching one: what is drawn does not fill the view, so both asks are fills', async () => {
+      geo = { scrollHeight: 340, clientHeight: 300 } // a little taller than the view: every position is near both edges
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      await flush()
+      loadOlder.mockClear()
+      loadNewer.mockClear()
+      await scrollTo(20)
+      expect(loadOlder.mock.calls).toEqual([[{ fill: true }]])
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: true })
+    })
+  })
+
+  describe('a jump that could not be read is said where the reader is', () => {
+    it('the notice is the one that stays at the top of the scroller\'s view, whatever the reader has scrolled to, and Retry repeats the jump', async () => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      const retry = vi.fn()
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: true, atEnd: true, pageError: 'jump', retry })
+      await scrollTo(1500) // clicked an outline tick from far down the transcript
+      expect(scrollerOf().scrollTop).toBe(1500)
+      const notice = container.querySelector('.lg-jumpfail') as HTMLElement
+      expect(notice).toBeTruthy()
+      expect(notice.parentElement).toBe(scrollerOf())
+      expect(notice.querySelector('[data-testid="logs-state"]')?.textContent).toBe('Could not loadRetry')
+      await press(notice.querySelector('button'))
+      expect(retry).toHaveBeenCalledTimes(1)
+    })
+
+    it('it is drawn only for a jump, not for a page that failed at an edge', async () => {
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: true, pageError: 'older' })
+      expect(container.querySelector('.lg-jumpfail')).toBeNull()
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: true, pageError: null })
+      expect(container.querySelector('.lg-jumpfail')).toBeNull()
+    })
+  })
+})

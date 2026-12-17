@@ -90,3 +90,13 @@ describe('the Logs page\'s block of styles.css', () => {
     expect(logs.find(([s]) => s === '.lg-over')![1]).toMatch(/position:\s*absolute/)
   })
 })
+
+describe('the notice of a jump that could not be read (LOGS40 second review round)', () => {
+  it('stays at the top of the scroller\'s view as the reader scrolls, over the rows, opaque', () => {
+    const notice = logs.find(([s]) => s === '.lg-jumpfail')
+    expect(notice?.[1]).toMatch(/position:\s*sticky/)
+    expect(notice?.[1]).toMatch(/top:\s*0/)
+    expect(notice?.[1]).toMatch(/z-index:\s*\d+/)
+    expect(notice?.[1]).toMatch(/background(?:-color)?:\s*var\(--surface-stage\)/)
+  })
+})
