@@ -398,7 +398,7 @@ describe('nothing closes by itself', () => {
 })
 
 describe('the stylesheet', () => {
-  it('one rule, .tab-pages, beside .tab-strip: the block does not scroll', () => {
+  it('the block\'s rule, .tab-pages, sits beside .tab-strip, and the block does not scroll', () => {
     expect(CSS.match(/\n\.tab-pages \{/g)).toHaveLength(1)
     // Beside it: only comment lines between the strip's rule and the block's.
     const lines = CSS.split('\n')

@@ -840,6 +840,9 @@ input[type="range"] {
    L19's mark, TabNeedsYouMark). A tab with an alert wears its mark there. A
    page tab has no colour of its own: it takes the accent. */
 .tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
+/* The page tabs (One page tab): the pinned pages, then the one page tab, in a block of their own at the strip's right edge, after More tabs. It does not scroll: a page tab is never out of sight, and the row of session tabs takes what is left. A page tab takes the accent (.tab[data-page]). */
+.tab-pages { flex: 0 1 auto; min-width: 0; max-width: 60%; align-self: stretch; display: flex; align-items: flex-end; gap: 3px; margin-left: 6px; }
+.tab-pages > .tab { min-width: 64px; }
 /* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
    by a plain wheel too, and has no bar; it fades at an end with more behind
    it (TabBar.tsx measureTabRow), and the button at its end counts and lists

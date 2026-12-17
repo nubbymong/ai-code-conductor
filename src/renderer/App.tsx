@@ -165,6 +165,10 @@ export default function App() {
     dispatchPages({ type: 'close', page: v })
     setViewRaw((cur) => viewAfterClose(cur, v))
   }
+  // Pin the page tab's page as a tab of its own; unpin one: on screen it moves
+  // into the page tab, off screen it closes.
+  const pinPageTab = (v: PageView) => dispatchPages({ type: 'pin', page: v })
+  const unpinPageTab = (v: PageView) => dispatchPages({ type: 'unpin', page: v, shown: view === v })
   // Activate a session tab: switch the pane back to sessions and select it.
   const activateSessionTab = (id: string) => {
     useSessionStore.getState().setActiveSession(id)
@@ -1798,9 +1802,12 @@ export default function App() {
               <TabBar
                 activeView={view}
                 openPageTabs={openPageTabs}
+                pinnedPages={pages.pinned}
                 onActivateSession={activateSessionTab}
                 onActivatePage={(v) => setView(v)}
                 onClosePage={closePageTab}
+                onPinPage={pinPageTab}
+                onUnpinPage={unpinPageTab}
               />
               <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
                 {/* The live app is always what's behind — the first-config flow is

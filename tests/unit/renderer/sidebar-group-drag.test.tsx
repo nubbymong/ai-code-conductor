@@ -141,7 +141,7 @@ afterEach(() => {
 function draw(): void {
   act(() => {
     sideRoot.render(<Sidebar {...({ currentView: 'sessions', onViewChange: () => {} } as any)} />)
-    tabRoot.render(<TabBar activeView="sessions" openPageTabs={openPages as any} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} />)
+    tabRoot.render(<TabBar activeView="sessions" openPageTabs={openPages as any} pinnedPages={[]} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} />)
   })
 }
 const showSaved = () => act(() => { (sideBox.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
@@ -151,8 +151,8 @@ const showRunning = () => act(() => { (sideBox.querySelector('[data-testid="pane
 const sidebarOrder = () => Array.from(sideBox.querySelectorAll('[data-testid="running-tab"] [data-session-id]')).map((e) => e.getAttribute('data-session-id'))
 /** Top to bottom: the rows of the Saved list. */
 const savedOrder = () => Array.from(sideBox.querySelectorAll('[data-testid="saved-tab"] [data-config-id]')).map((e) => e.getAttribute('data-config-id'))
-/** Left to right: every tab of the strip, sessions then pages. */
-const stripKeys = () => Array.from(tabBox.querySelectorAll('[data-tab-key]')).map((e) => e.getAttribute('data-tab-key'))
+/** Left to right: every tab of the strip, sessions then pages (the pages' own block, at its right edge). */
+const stripKeys = () => Array.from(tabBox.querySelectorAll('[data-tab-key], [data-testid="page-tab"]')).map((e) => e.getAttribute('data-tab-key') ?? `page:${e.getAttribute('data-page')}`)
 /** Left to right: the session tabs. */
 const stripOrder = () => stripKeys().filter((k) => !k?.startsWith('page:'))
 /** Top to bottom: the group blocks drawn. */

@@ -211,7 +211,7 @@ export function overWorst(states: readonly (CardState | undefined)[]): CardState
 }
 
 /** What the list of tabs out of sight says of one tab. */
-export interface TabInfo { key: string; name: string; state?: CardState; color?: string; page?: PageView; ask?: boolean }
+export interface TabInfo { key: string; name: string; state?: CardState; color?: string; ask?: boolean }
 
 /** A tab a tab's edge may stand past the strip's and still count as seen
  *  (mockup v7 overflow(): 10px). */
@@ -262,7 +262,9 @@ function OverRowMark({ state }: { state?: CardState }) {
 }
 
 /** The More tabs menu (11): a row per tab out of sight, in the strip's
- *  order, drawn as its tab (its dot or page icon, its name, its mark). */
+ *  order, drawn as its tab (its dot, its name, its mark). Only session tabs
+ *  scroll, so only they are ever listed: the page tabs have a block of their
+ *  own. */
 export function overTabsMenu(shown: readonly TabInfo[], open: (tab: TabInfo) => void): MenuEntry[] {
   return shown.map((i) => ({
     id: i.key,
@@ -272,7 +274,7 @@ export function overTabsMenu(shown: readonly TabInfo[], open: (tab: TabInfo) => 
     ...(i.state ? { attrs: { state: i.state } } : {}),
     content: (
       <span className="tab-over-row" style={i.color && !i.ask ? ({ ['--sc' as string]: rgbChannels(i.color) } as React.CSSProperties) : undefined}>
-        {i.page ? <span className="tab-ico">{PAGE_TAB_META[i.page]?.icon}</span> : <span className="tab-dot" aria-hidden />}
+        <span className="tab-dot" aria-hidden />
         <span className="svc-mi-l tab-over-nm">{i.name}</span>
         <OverRowMark state={i.state} />
       </span>
@@ -286,6 +288,17 @@ export function tabMenu({ onRename, onClose }: { onRename: () => void; onClose: 
   return [
     { id: 'rename', label: asks(MENU_WORDS.rename), run: onRename, testId: 'tab-menu-rename' },
     { id: 'close', label: MENU_WORDS.closeSession, red: true, run: onClose, testId: 'tab-menu-close' },
+  ]
+}
+
+/** A page tab's own menu (43), on its right-click: Pin tab (Unpin tab on a
+ *  pinned one), then Close. It chooses nothing by being opened. */
+export function pageTabMenu({ pinned, onPin, onUnpin, onClose }: { pinned: boolean; onPin: () => void; onUnpin: () => void; onClose: () => void }): MenuEntry[] {
+  return [
+    pinned
+      ? { id: 'unpin', label: MENU_WORDS.unpinTab, run: onUnpin, testId: 'page-tab-menu-unpin' }
+      : { id: 'pin', label: MENU_WORDS.pinTab, run: onPin, testId: 'page-tab-menu-pin' },
+    { id: 'close', label: MENU_WORDS.close, run: onClose, testId: 'page-tab-menu-close' },
   ]
 }
 
@@ -356,13 +369,19 @@ interface TabBarProps {
   openPageTabs: readonly PageView[]
   /** Activate a session tab (switches the pane back to sessions). */
   onActivateSession: (id: string) => void
+  /** The open pages that are pinned: tabs of their own, left of the page tab. */
+  pinnedPages: readonly PageView[]
   /** Activate an already-open page tab. */
   onActivatePage: (v: PageView) => void
   /** Close a page tab. */
   onClosePage: (v: PageView) => void
+  /** Keep the page tab's page as a tab of its own. */
+  onPinPage: (v: PageView) => void
+  /** Let a pinned page go: on screen it moves into the page tab, off screen it closes. */
+  onUnpinPage: (v: PageView) => void
 }
 
-export default function TabBar({ activeView, openPageTabs, onActivateSession, onActivatePage, onClosePage }: TabBarProps) {
+export default function TabBar({ activeView, openPageTabs, pinnedPages, onActivateSession, onActivatePage, onClosePage, onPinPage, onUnpinPage }: TabBarProps) {
   const { sessions, activeSessionId } = useSessionStore()
   // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
   // bottom is this strip's left to right, live as sessions move or regroup.
@@ -387,8 +406,9 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   // Each tab's link while its session is not live (lane V1: its lamp's ring).
   const links = useTabLinkStore((s) => s.links)
 
-  // A tab's own menu, on the one menu part, at the pointer (one at a time).
-  const [menu, setMenu] = React.useState<{ id: string; at: MenuAt } | null>(null)
+  // A tab's own menu, on the one menu part, at the pointer (one at a time): a
+  // session tab's (10: id its session), or a page tab's (43: page its page).
+  const [menu, setMenu] = React.useState<{ id: string; at: MenuAt; page?: PageView } | null>(null)
   // Mockup v7 .over: the tabs out of sight, the ends of the
   // strip with more behind them, and the list of them, open or not.
   const rowRef = React.useRef<HTMLDivElement>(null)
@@ -427,15 +447,16 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
     return () => { ro?.disconnect(); row.removeEventListener('scroll', soon); window.removeEventListener('resize', soon); if (frame) cancelAnimationFrame(frame) }
   }, [measure, sessions.length === 0 && openPageTabs.length === 0])
 
-  // The open tab is always in view: brought in when it changes, or when the
-  // list of tabs out of sight opens one.
-  const openKey = activeView === 'sessions' ? (activeSessionId ?? null) : `page:${activeView}`
+  // The open session tab is always in view: brought in when it changes, or when
+  // the list of tabs out of sight opens one. A page tab never scrolls out of
+  // sight: its block is outside the row.
+  const openKey = activeView === 'sessions' ? (activeSessionId ?? null) : null
   React.useEffect(() => {
     const row = rowRef.current
     if (!row || !openKey) return
     const el = (Array.from(row.children) as HTMLElement[]).find((t) => t.dataset.tabKey === openKey)
     if (el) { revealTab(row, el); measure() }
-  }, [openKey, sessions.length, openPageTabs.length, measure])
+  }, [openKey, sessions.length, measure])
 
   // Nothing left out of sight: the list has nothing to say.
   React.useEffect(() => { if (hiddenKeys.length === 0) setOverAt(null) }, [hiddenKeys.length])
@@ -582,41 +603,6 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
           </div>
         )
       })}
-      {/* Page tabs — the nav-rail pages (Tokenomics, Logs, Feature Guide, …)
-          opened as tabs. They sit after the session tabs in open order, take
-          the app accent rather than a per-session identity colour, and carry
-          the same close affordance. */}
-      {openPageTabs.map((v) => {
-        const meta = PAGE_TAB_META[v]
-        if (!meta) return null
-        const isActive = activeView === v
-        infos.push({ key: `page:${v}`, name: meta.label, page: v })
-        return (
-          <div key={`page:${v}`} className="tab" data-tab-key={`page:${v}`} data-page={v} data-open={isActive ? 'true' : undefined}>
-            <button
-              data-testid="page-tab"
-              data-page={v}
-              onClick={() => onActivatePage(v)}
-              aria-label={meta.label}
-              aria-current={isActive ? 'page' : undefined}
-              title={meta.label}
-              className="tab-main focus-ring"
-            >
-              <span className="tab-ico">{meta.icon}</span>
-              <span className="tab-tx"><span className="tab-nm">{meta.label}</span></span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onClosePage(v) }}
-              aria-label={`Close ${meta.label}`}
-              title={`Close ${meta.label}`}
-              className="tab-x"
-            >
-              <CardGlyph name="x" />
-            </button>
-          </div>
-        )
-      })}
       </div>
   )
   const shown = hiddenKeys.map((k) => infos.find((i) => i.key === k)).filter((i): i is TabInfo => i !== undefined)
@@ -655,20 +641,74 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
       {overAt && (
         <ItemMenu
           label="More tabs"
-          items={overTabsMenu(shown, (i) => { if (i.page) onActivatePage(i.page); else onActivateSession(i.key) })}
+          items={overTabsMenu(shown, (i) => onActivateSession(i.key))}
           at={overAt}
           onClose={() => setOverAt(null)}
           testId="tab-over-menu"
         />
       )}
 
+      {/* The page tabs (One page tab): the pinned pages, then the one page tab
+          that shows the rest, in a block of their own at the strip's right
+          edge. Outside the scrolling row: never scrolled out of sight, never
+          listed in More tabs, never measured. A page tab takes the app accent
+          rather than a per-session identity colour, and carries the same
+          close affordance. Its right-click opens its menu (43). */}
+      {openPageTabs.length > 0 && (
+        <div className="tab-pages" data-testid="tab-pages">
+          {openPageTabs.map((v) => {
+            const meta = PAGE_TAB_META[v]
+            if (!meta) return null
+            const isActive = activeView === v
+            return (
+              <div key={`page:${v}`} className="tab" data-page={v} data-pinned={pinnedPages.includes(v) ? '' : undefined} data-open={isActive ? 'true' : undefined}>
+                <button
+                  data-testid="page-tab"
+                  data-page={v}
+                  onClick={() => onActivatePage(v)}
+                  // A right-click chooses nothing: the page stays where it was, and Unpin
+                  // on a page that is not on screen closes it.
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setMenu({ id: `page:${v}`, page: v, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
+                  }}
+                  aria-label={meta.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={meta.label}
+                  className="tab-main focus-ring"
+                >
+                  <span className="tab-ico">{meta.icon}</span>
+                  <span className="tab-tx"><span className="tab-nm">{meta.label}</span></span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onClosePage(v) }}
+                  aria-label={`Close ${meta.label}`}
+                  title={`Close ${meta.label}`}
+                  className="tab-x"
+                >
+                  <CardGlyph name="x" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
       {menu && (
         <ItemMenu
-          label="Tab"
-          items={tabMenu({ onRename: () => beginRename(menu.id), onClose: () => closeSession(menu.id) })}
+          label={menu.page ? 'Page tab' : 'Tab'}
+          items={menu.page
+            ? pageTabMenu({
+                pinned: pinnedPages.includes(menu.page),
+                onPin: () => onPinPage(menu.page!),
+                onUnpin: () => onUnpinPage(menu.page!),
+                onClose: () => onClosePage(menu.page!),
+              })
+            : tabMenu({ onRename: () => beginRename(menu.id), onClose: () => closeSession(menu.id) })}
           at={menu.at}
           onClose={() => setMenu(null)}
-          testId="tab-menu"
+          testId={menu.page ? 'page-tab-menu' : 'tab-menu'}
         />
       )}
     </div>
