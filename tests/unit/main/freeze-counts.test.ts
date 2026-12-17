@@ -214,13 +214,37 @@ describe('FRZ40 PR 4: program starts, the app\'s processes and the window\'s min
     const keeper = createProcessKeeper(() => t)
     const m = (pid: number, type: string, cpu: number, kb: number, extra: Record<string, unknown> = {}) => ({ pid, type, cpu: { cumulativeCPUUsage: cpu }, memory: { workingSetSize: kb }, ...extra })
     // First read: what each has used since it began (nothing before it to subtract).
-    const first = keeper.take([m(1, 'Browser', 40, 300_000), m(2, 'Tab', 900, 500_000), m(3, 'GPU', 300, 150_000), m(4, 'Utility', 50, 90_000, { serviceName: 'Usage index worker' })])
-    expect(first.rows).toEqual([['Tab', 900, 488], ['GPU', 300, 146], ['Utility Usage index worker', 50, 88], ['Browser', 40, 293]])
+    const first = keeper.take([m(1, 'Browser', 40, 300_000), m(2, 'Tab', 900, 500_000), m(3, 'GPU', 300, 150_000), m(4, 'Utility', 50, 90_000, { name: 'ccc-tokenomics', serviceName: 'node.mojom.NodeService' })])
+    expect(first.rows).toEqual([['Tab', 900, 488], ['GPU', 300, 146], ['Utility ccc-tokenomics', 50, 88], ['Browser', 40, 293]])
     t += 3_600_000
     // The next read: the hour's own seconds, by process; one process gone, one new.
-    const second = keeper.take([m(1, 'Browser', 52.5, 310_000), m(2, 'Tab', 1_260, 520_000), m(5, 'Utility', 4, 40_000, { name: 'Network Service' })])
+    const second = keeper.take([m(1, 'Browser', 52.5, 310_000), m(2, 'Tab', 1_260, 520_000), m(5, 'Utility', 4, 40_000, { name: 'Network Service', serviceName: 'network.mojom.NetworkService' })])
     expect(second.fromMs).toBe(1_000_000)
     expect(second.rows).toEqual([['Tab', 360, 508], ['Browser', 12.5, 303], ['Utility Network Service', 4, 39]])
+  })
+
+  it('the app\'s three workers are three rows, from the shapes app.getAppMetrics gave on the VM', async () => {
+    const { createProcessKeeper, workerNamesByPid } = await H()
+    // The entries as Electron gave them (scripts/perf's own test holds the same shapes): the service
+    // name of a forked worker is in `name`; `serviceName` is the interface every Node worker shares.
+    const real = [
+      { pid: 120, type: 'Utility', name: 'ccc-tokenomics', serviceName: 'node.mojom.NodeService', cpu: { cumulativeCPUUsage: 335 }, memory: { workingSetSize: 200_000 } },
+      { pid: 121, type: 'Utility', name: null, serviceName: 'node.mojom.NodeService', cpu: { cumulativeCPUUsage: 10 }, memory: { workingSetSize: 60_000 } },
+      { pid: 129, type: 'Utility', name: 'Node Utility Process', serviceName: 'node.mojom.NodeService', cpu: { cumulativeCPUUsage: 6 }, memory: { workingSetSize: 50_000 } },
+      { pid: 112, type: 'Utility', name: 'Network Service', serviceName: 'network.mojom.NetworkService', cpu: { cumulativeCPUUsage: 3 }, memory: { workingSetSize: 40_000 } },
+    ]
+    // Without a word from the Services rows the workers Electron named stay apart, and the two it did not name
+    // are one 'Utility' row, never a row called after the interface they share.
+    const alone = createProcessKeeper(() => 1).take(real as never)
+    expect(alone.rows.map((r) => r[0])).toEqual(['Utility ccc-tokenomics', 'Utility', 'Utility Network Service'])
+    expect(alone.rows[1]).toEqual(['Utility', 16, 107])
+    expect(JSON.stringify(alone.rows)).not.toContain('mojom')
+    // With the Services rows' pids the three workers are three rows, each by the name it was forked with.
+    const known = workerNamesByPid([{ id: 'tokenomics', pid: 120 }, { id: 'logging', pid: 121 }, { id: 'hooks', pid: 129 }, { id: 'mcp', pid: 5 }, { id: 'watchdog', pid: null }, { id: 'logging', pid: 0 }])
+    expect([...known.entries()].sort((a, b) => a[0] - b[0])).toEqual([[120, 'ccc-tokenomics'], [121, 'ccc-transcripts'], [129, 'ccc-hooks-gateway']])
+    const rows = createProcessKeeper(() => 1).take(real as never, known).rows
+    expect(rows.map((r) => r[0])).toEqual(['Utility ccc-tokenomics', 'Utility ccc-transcripts', 'Utility ccc-hooks-gateway', 'Utility Network Service'])
+    expect(rows.map((r) => r[1])).toEqual([335, 10, 6, 3])
   })
 
   it('processes are named by kind or service only: no path, no id, no title', async () => {

@@ -138,7 +138,7 @@ import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
 import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
-import { createProcessKeeper, createWindowTimeKeeper, windowStateOf } from './hourly-processes'
+import { createProcessKeeper, createWindowTimeKeeper, windowStateOf, workerNamesByPid } from './hourly-processes'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
@@ -1420,7 +1420,10 @@ if (!gotTheLock) {
       // unfocused and in front (read once an hour, never at a stall or the quit).
       const processKeeper = createProcessKeeper()
       setHourlyExtras(() => {
-        const procs = processKeeper.take(app.getAppMetrics())
+        // The app's own workers are named by the pids their Services rows give (one Electron lists with no name).
+        let known: Map<number, string> | undefined
+        try { known = workerNamesByPid(serviceRegistry.snapshot().services) } catch { known = undefined }
+        const procs = processKeeper.take(app.getAppMetrics(), known)
         // The same hour, to the week's reading (a process over 5 % of a core for six hours raises).
         try { noteHourlyProcs({ atMs: Date.now(), fromMs: procs.fromMs, rows: procs.rows }) } catch { /* never stops the line */ }
         return { procs, window: windowTime.take() }

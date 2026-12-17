@@ -34,23 +34,44 @@ export interface ProcessMetric {
 /** A name as a row keeps it: a plain word or two, no path, no assignment, no long number. */
 const PLAIN_NAME = /^[A-Za-z][A-Za-z0-9 ._-]{0,39}$/
 const LONG_DIGITS = /\d{6,}/
+/** What Electron calls a utility process that was given no name of its own. */
+const GENERIC_NAME = /^(?:Node Utility Process|Utility Process)$/i
+/** An interface name ('node.mojom.NodeService'): the kind of service it runs, which every worker the
+ *  app forks shares, so it never names one. */
+const INTERFACE_NAME = /\.mojom\./i
 
-/** A utility process's name as a line may carry it: its service name or its
- *  own, only when it is plain; else null. */
-function plainName(m: ProcessMetric): string | null {
-  for (const raw of [m.serviceName, m.name]) {
+/** The app's own utility workers by their row in Services (SERVICE_ID), and the name each is forked with
+ *  (utilityProcess.fork's serviceName). Electron's list puts that text in a process's `name`, but a worker
+ *  seen with none (the transcripts worker on the test VM) is named by the pid its Services row gives. */
+const WORKER_NAMES: Readonly<Record<string, string>> = { hooks: 'ccc-hooks-gateway', logging: 'ccc-transcripts', tokenomics: 'ccc-tokenomics' }
+
+/** The pid of each of the app's own workers, by name, from the Services rows (id and pid). */
+export function workerNamesByPid(services: ReadonlyArray<{ id?: unknown; pid?: unknown }> | null | undefined): Map<number, string> {
+  const out = new Map<number, string>()
+  for (const s of Array.isArray(services) ? services : []) {
+    const name = typeof s?.id === 'string' ? WORKER_NAMES[s.id] : undefined
+    if (name && typeof s.pid === 'number' && Number.isInteger(s.pid) && s.pid > 0) out.set(s.pid, name)
+  }
+  return out
+}
+
+/** A utility process's name as a line may carry it: its own name, then its service name, each only
+ *  when plain and not an interface name or the default; else the name its Services row gives it; else null. */
+function plainName(m: ProcessMetric, known?: ReadonlyMap<number, string>): string | null {
+  for (const raw of [m.name, m.serviceName]) {
     if (typeof raw !== 'string') continue
     const n = raw.trim()
-    if (PLAIN_NAME.test(n) && !LONG_DIGITS.test(n)) return n
+    if (PLAIN_NAME.test(n) && !LONG_DIGITS.test(n) && !GENERIC_NAME.test(n) && !INTERFACE_NAME.test(n)) return n
   }
-  return null
+  const k = known?.get(m.pid)
+  return typeof k === 'string' && PLAIN_NAME.test(k) ? k : null
 }
 
 /** A process's row label: its kind, and for a utility process its plain name. */
-export function processLabel(m: ProcessMetric): string {
+export function processLabel(m: ProcessMetric, known?: ReadonlyMap<number, string>): string {
   const type = typeof m.type === 'string' && PLAIN_NAME.test(m.type) ? m.type : 'Other'
   if (type !== 'Utility') return type
-  const n = plainName(m)
+  const n = plainName(m, known)
   return n ? `Utility ${n}`.slice(0, 40) : 'Utility'
 }
 
@@ -58,8 +79,9 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 const tenth = (v: number) => Math.round(v * 10) / 10
 
 export interface ProcessKeeper {
-  /** The app's processes now, as rows (kind, CPU seconds since the last read, working set in MB), most CPU first. */
-  take(metrics: readonly ProcessMetric[] | null | undefined): { fromMs: number; rows: ProcessRow[] }
+  /** The app's processes now, as rows (kind, CPU seconds since the last read, working set in MB), most CPU first.
+   *  `known` names the app's own workers by pid (workerNamesByPid) for one Electron gave no name. */
+  take(metrics: readonly ProcessMetric[] | null | undefined, known?: ReadonlyMap<number, string>): { fromMs: number; rows: ProcessRow[] }
 }
 
 /** Keeps each process's cumulative CPU between reads, so a read says what the
@@ -69,7 +91,7 @@ export function createProcessKeeper(now: () => number = () => Date.now()): Proce
   let since = now()
   let before = new Map<number, number>()
   return {
-    take(metrics) {
+    take(metrics, known) {
       const at = now()
       const fromMs = since
       since = at
@@ -85,7 +107,7 @@ export function createProcessKeeper(now: () => number = () => Date.now()): Proce
           next.set(m.pid, cumulative)
         }
         const kb = finite(m.memory?.workingSetSize) && (m.memory!.workingSetSize as number) >= 0 ? (m.memory!.workingSetSize as number) : 0
-        const label = processLabel(m)
+        const label = processLabel(m, known)
         const e = byLabel.get(label)
         if (e) { e.cpu += cpu; e.kb += kb } else byLabel.set(label, { cpu, kb })
       }
