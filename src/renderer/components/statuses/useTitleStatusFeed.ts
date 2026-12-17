@@ -17,7 +17,7 @@ import { useAppMetaStore } from '../../stores/appMetaStore'
 import { useSentinelInUse } from '../sentinel/SentinelDot'
 import { isSentinelEnabled } from '../../../shared/sentinel-enabled'
 import { sentinelDot } from '../../../shared/sentinel-result'
-import { sentinelNewsKeys, sentinelSeenOf } from '../../lib/sentinel-news'
+import { sentinelCheckFailed, sentinelNewsKeys, sentinelSeenOf } from '../../lib/sentinel-news'
 
 /**
  * 2.1.3-beta.40 (lane STAT40, PR 2: the fold; the approved "Title bar statuses" v1): the ONE place the title
@@ -151,10 +151,10 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
   const seenKeys = useMemo(() => new Set(sentinelSeenOf(savedKeys)), [savedKeys])
   useEffect(() => {
     const now: SentinelNow = sentinelOn && sentinelSnap
-      ? { ...sentinelDot(sentinelSnap, inUse), news: metaLoaded ? sentinelNewsKeys(sentinelSnap, inUse, seenKeys) : [] }
-      : { state: 'off', tip: 'Sentinel', news: [] }
+      ? { ...sentinelDot(sentinelSnap, inUse), news: metaLoaded ? sentinelNewsKeys(sentinelSnap, inUse, seenKeys) : [], failed: sentinelCheckFailed(sentinelSnap, inUse) }
+      : { state: 'off', tip: 'Sentinel', news: [], failed: false }
     const was = useTitleStatusStore.getState().sentinel
-    if (was.state === now.state && was.tip === now.tip && was.news.length === now.news.length && was.news.every((k, i) => k === now.news[i])) return
+    if (was.state === now.state && was.tip === now.tip && was.failed === now.failed && was.news.length === now.news.length && was.news.every((k, i) => k === now.news[i])) return
     useTitleStatusStore.setState({ sentinel: now })
   })
 

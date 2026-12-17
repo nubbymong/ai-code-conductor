@@ -13,7 +13,7 @@
  * Pure: the title bar's feed (components/statuses/useTitleStatusFeed.ts) reads the snapshot and the saved keys
  * and decides; this holds the rule.
  */
-import { findingCounted, findingHarness, harnessRecord, harnessRunning } from '../../shared/sentinel-result'
+import { findingCounted, findingHarness, harnessRecord, harnessResult, harnessRunning } from '../../shared/sentinel-result'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 
 /** How many seen keys are kept: the newest. */
@@ -51,6 +51,17 @@ export function sentinelNewsKeys(snap: SentinelStateSnapshot | null | undefined,
     if (!seen.has(key)) news.push(key)
   }
   return news
+}
+
+/** Whether the Sentinel part's "not checked" is the RED kind: an assistant in use whose last check could not run (its record
+ *  says `failed`) and is not running now, and whose row says not checked. A check that has not been made yet (no record, or
+ *  one with no time) is the grey waiting kind: that is "Starting" at launch, never news and never red. */
+export function sentinelCheckFailed(snap: SentinelStateSnapshot | null | undefined, inUse: readonly SentinelProvider[]): boolean {
+  if (!snap) return false
+  return inUse.some((h) => {
+    const r = harnessRecord(snap, h)
+    return !!r && r.failed !== null && harnessResult(snap, h).state === 'void'
+  })
 }
 
 /** The seen list after `counting` is marked, the newest kept, or null when it stays as it is. */

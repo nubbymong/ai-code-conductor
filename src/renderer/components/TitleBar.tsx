@@ -13,7 +13,7 @@ import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 import { TitleStatusFeed } from './statuses/useTitleStatusFeed'
-import { useTitleStatusStore } from '../stores/titleStatusStore'
+import { useTitleStatusStore, type SentinelNow } from '../stores/titleStatusStore'
 import { StatusesButton } from './statuses/StatusesButton'
 import { StatusFlyout, type FlyRow } from './statuses/StatusFlyout'
 import { ProviderCap, ProviderLogo, ProviderParts, type ProviderSpec } from './statuses/ProviderCap'
@@ -54,10 +54,12 @@ function formatRelative(iso: string): string {
   return `${hours}h ago`
 }
 
-// What a Services reading and a Sentinel dot are, as the fold counts them. A check that could not run (void) is red, as the
-// approved slide-out table says: the part slides out red, and the button's dot carries the same tone after it goes back.
+// What a Services reading and a Sentinel dot are, as the fold counts them. A check that COULD NOT RUN (void, failed) is red, as
+// the approved slide-out table says: the part slides out red, and the button's dot carries the same tone after it goes back.
+// A check that has not been made yet (void, not failed: no record, or none with a time) is the grey waiting dot, as at launch.
 const SERVICES_TONE: Record<Tone, PartTone> = { green: 'ok', amber: 'warn', red: 'down', grey: 'off' }
-const SENTINEL_TONE = { ok: 'ok', wait: 'wait', down: 'down', warn: 'warn', void: 'down', off: 'off' } as const satisfies Record<string, PartTone>
+const SENTINEL_TONE = { ok: 'ok', wait: 'wait', down: 'down', warn: 'warn', off: 'off' } as const satisfies Record<string, PartTone>
+const sentinelTone = (s: SentinelNow): PartTone => (s.state === 'void' ? (s.failed ? 'down' : 'wait') : SENTINEL_TONE[s.state])
 
 /** The two closing fades of the overlays and the fly-out. */
 const CLOSE_FADE_MS = 200
@@ -94,7 +96,12 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const servicesStays = useRef(false)
   const sentinelStays = useRef(false)
   const sentinelOpener = useRef<HTMLElement | null>(null)
-  const usable = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && el.isConnected && !el.closest('[inert]')
+  // Focus given to something that is shut does nothing, and a browser drops it to the page: not to a part under an inert
+  // ancestor, nor to a count that has nothing to say (an assistant's count is shut with data-off and aria-hidden, which
+  // the stylesheet draws as visibility hidden, a thing jsdom does not apply).
+  const usable = (el: HTMLElement | null | undefined): el is HTMLElement => (
+    !!el && el.isConnected && !el.closest('[inert]') && el.getAttribute('aria-hidden') !== 'true' && !el.hasAttribute('data-off')
+  )
   // Where Escape gives focus back to: the button that opened Services while it is still on the page (and is not a part
   // that folds as the overlay closes), else the Services part while it stays on the bar, else the Statuses button, which
   // always is. The machine part comes and goes (its link comes back, or a second machine is lost and its key becomes the
@@ -267,7 +274,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   }
   const sentinelPart: StatusPart = {
     id: 'sentinel',
-    tone: SENTINEL_TONE[sentinelNow.state],
+    tone: sentinelTone(sentinelNow),
     news: sentinelNow.news.length > 0,
     word: sentinelNow.tip.replace(/^Sentinel: /, ''),
     say: `Sentinel ${sentinelNow.tip.replace(/^Sentinel: /, '')}`,
@@ -358,7 +365,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       parts: (
         <>
           <ConductorHealthPill flyout open={panelOpen} onOpen={() => toggleServices(statusButtonRef.current)} gone={servicesOnBar} />
-          <SentinelDot flyout gone={sentinelOnBar} news={sentinelPart.news} />
+          {/* Red for a check that could not run for as long as it stands, as the button's dot counts it. */}
+          <SentinelDot flyout gone={sentinelOnBar} red={sentinelNow.failed} />
         </>
       ),
     }
@@ -453,7 +461,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             </span>
             <MachineOutPart onOpenServices={toggleServices} servicesOpen={panelOpen} />
             <ConductorHealthPill open={panelOpen} onOpen={() => toggleServices()} buttonRef={servicesRef} gone={!servicesOnBar} />
-            <SentinelDot buttonRef={sentinelRef} gone={!sentinelOnBar} news={sentinelPart.news} />
+            {/* Red only on a bar that is folded (the part slid out for it); a pinned bar draws what it always drew. */}
+            <SentinelDot buttonRef={sentinelRef} gone={!sentinelOnBar} red={sentinelNow.failed && !isPinned(pins, aicc.id)} />
           </span>
           {aiccHostsOverlays && overlays}
         </div>

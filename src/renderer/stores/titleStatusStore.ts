@@ -31,6 +31,8 @@ export interface SentinelNow {
   state: 'ok' | 'wait' | 'down' | 'void' | 'warn' | 'off'
   tip: string
   news: readonly string[]
+  /** The `void` state (an assistant not checked) is red only where a check COULD NOT RUN; one not made yet is grey. */
+  failed: boolean
 }
 
 /** A machine whose link is news, as the fold reads it (lib/linkRetry.ts MachinePart). */
@@ -42,7 +44,7 @@ export interface MachineNews {
 }
 
 export const SERVICES_UNREAD: ServicesNow = { reading: worstService([]), slow: false, why: null }
-export const SENTINEL_UNREAD: SentinelNow = { state: 'off', tip: 'Sentinel', news: [] }
+export const SENTINEL_UNREAD: SentinelNow = { state: 'off', tip: 'Sentinel', news: [], failed: false }
 
 interface TitleStatusState {
   snap: DiagnosticsSnapshot | null

@@ -26,16 +26,17 @@ export function useSentinelInUse(): SentinelProvider[] {
   return React.useMemo(() => key.split(' ').filter(isSentinelProvider), [key])
 }
 
-export default function SentinelDot({ buttonRef, gone = false, flyout = false, news = false }: {
+export default function SentinelDot({ buttonRef, gone = false, flyout = false, red = false }: {
   buttonRef?: React.Ref<HTMLButtonElement>
   /** The part is folded away (2.1.3-beta.40, the title bar's fold): shut in its place, out of the Tab order and of assistive
    *  technology, as the capsule's other parts are (styles.css .cap-part[data-gone]). */
   gone?: boolean
   /** The fly-out's copy of the part: its own test id (each part is in one place, but both are in the page). */
   flyout?: boolean
-  /** The part is out of the fold for news (2.1.3-beta.40): a check that could not run is drawn red then, as the approved
-   *  slide-out table says, not as the grey ring it is while nothing is new. */
-  news?: boolean
+  /** A check that could not run is drawn red (2.1.3-beta.40), as the approved slide-out table says and as the Statuses button
+   *  counts it, not as the grey ring of a part that has nothing to say. The title bar says when: on the fold, for as long as it
+   *  stands; never on a pinned bar, which draws what it always drew. A check that has not been made yet is never red. */
+  red?: boolean
 }) {
   const snap = useSentinelStore((s) => s.snap)
   const open = useSentinelStore((s) => s.panelOpen)
@@ -69,7 +70,7 @@ export default function SentinelDot({ buttonRef, gone = false, flyout = false, n
       data-gone={gone ? '' : undefined}
       aria-hidden={gone || undefined}
       inert={gone || undefined}
-      data-s={news && dot.state === 'void' ? 'down' : dot.state}
+      data-s={red && dot.state === 'void' ? 'down' : dot.state}
       data-testid={flyout ? 'status-sentinel' : 'sentinel-cap'}
       data-state={dot.state}
       data-sentinel-part={flyout ? undefined : ''}
